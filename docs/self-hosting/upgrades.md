@@ -122,6 +122,34 @@ to a newer server stay read-only on boards they would damage
 The sections below list what to do for each version, newest first. Read every one between
 your version and the new one. 0.6 and 0.8 need nothing beyond the usual update.
 
+## Upgrading to 0.12
+
+**Move the database to PostgreSQL 19 first, or keep 18.** The `compose.yaml` of 0.12 runs
+PostgreSQL 19, which stops on a volume that holds a PostgreSQL 18 (or 16) database: replacing
+`compose.yaml` and running `docker compose up -d` leaves the instance down until the database is
+moved. Follow [Upgrading to PostgreSQL 19](#upgrading-to-postgresql-19), or add
+`deploy/compose.postgres18.yaml` to stay on 18 for one more release
+([Staying on PostgreSQL 18 for now](#staying-on-postgresql-18-for-now)).
+
+Then back up, as for any release with migrations: the first start writes
+[the backup before an upgrade](#the-backup-before-an-upgrade), and the way back is that backup,
+restored with 0.11.0 (see [Going back to an older version](#going-back-to-an-older-version)).
+
+- **Set plans are indexed again.** Migration 0059 marks every board that holds a set plan for
+  indexing again, so that a listing of plans (`GET /api/v1/search?type=plan`, which the mobile
+  app's Set plans list reads) names base plans only. The server does it at start and then hourly;
+  until then a setup can still show as a plan of its own. Nothing to run by hand.
+- **Moved cards keep their data out of the old board.** Migration 0060 adds the `element_move`
+  table, which records cards whose comments, reactions, reviews and picks moved to another board
+  with them ([decision 0141](../decisions/0141-scene-data-follows-moved-scenes.md)). It is part of
+  backups.
+- **Update every process together.** In a split setup, update and restart the web, collab and
+  worker containers at once (`docker compose up -d` with the same files does both): a web process
+  left on 0.11 still accepts comments, reactions, reviews and picks about a card that has just
+  moved, on the board it left.
+- **Board documents stay at schema 28.** Browser tabs open from before the upgrade, and the
+  mobile app, keep editing boards.
+
 ## Upgrading to 0.11
 
 Back up first, as for any release with migrations: the first start writes
