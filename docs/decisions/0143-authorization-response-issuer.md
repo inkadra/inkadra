@@ -43,6 +43,16 @@ refuses a response from another issuer than the one it asked.
 - An app configured with an address that the server or its proxy redirects to another origin
   (`http` to `https`, or another host name) sees that other origin as `iss` and must refuse; it
   says which address answered, so the person can sign in with it.
+- **Sign-in through a secondary address fails closed.** Google, SSO and magic links work on
+  `PUBLIC_URL` only (0035: their buttons are hidden elsewhere, their links and callbacks point
+  there): started from a LAN or Tailscale address, the person ends on the public address, where
+  the authorization is made, so `iss` is the public origin and an app that opened `/authorize` on
+  the LAN address refuses. The person signs in with the public address, or
+  with a password on the LAN one. A client must not accept `PUBLIC_URL`, or any origin a server
+  advertises, as another valid issuer: a malicious server could advertise the honest one.
+- **Plain HTTP.** On an `http` address (a LAN one) someone on the network path can read or change
+  the redirect and the exchange, `iss` included; `iss` protects against a malicious server, not
+  against that network (0035 already says HTTP exposes credentials in clear text).
 - No schema change, no migration, no new endpoint; `redirectTo` was already documented as the
   redirect address with parameters added, and clients that do not read `iss` ignore it. The
   Clipper may check it too, in a later change.
