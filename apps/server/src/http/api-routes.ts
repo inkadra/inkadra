@@ -9,6 +9,7 @@ import {
   BOARD_WRITERS_CAPABILITY,
   CLASSIFICATION_DELETE_CAPABILITY,
   COLLAB_PATH,
+  CONDITIONAL_RESTORE_CAPABILITY,
   CREW_ONE_ROW_PER_CHARACTER_CAPABILITY,
   DIAGNOSTIC_PROXY_TRUST_CAPABILITY,
   ELEMENT_DATA_MOVE_CAPABILITY,
@@ -201,6 +202,8 @@ export function registerApiRoutes(app: FastifyInstance, deps: Deps) {
         DIAGNOSTIC_PROXY_TRUST_CAPABILITY,
         // POST /boards/{id}/element-data/move: a card's comments and reviews follow it (0140).
         ELEMENT_DATA_MOVE_CAPABILITY,
+        // `restoreCards` on a board's connection: cards put back only if absent (0142).
+        CONDITIONAL_RESTORE_CAPABILITY,
         // The authorization response of /authorize carries `iss` (RFC 9207, decision 0143).
         AUTHORIZATION_RESPONSE_ISS_CAPABILITY,
         // Settings → Server runs the load test (#908): only where a worker can run it.
