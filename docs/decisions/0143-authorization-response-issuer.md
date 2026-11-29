@@ -1,8 +1,8 @@
 # 0143 · The authorization response names its issuer (RFC 9207)
 
-Proposed, 2026-11-29: a draft until the maintainer approves it. Builds on
-[0035](0035-request-origins-and-canonical-links.md) (an instance answers on several addresses) and
-[0137](0137-clipper-token-scope.md) (the official apps' authorization with a code and PKCE).
+Accepted, 2026-11-29. Builds on [0035](0035-request-origins-and-canonical-links.md) (an instance
+answers on several addresses) and [0137](0137-clipper-token-scope.md) (the official apps'
+authorization with a code and PKCE).
 
 ## Context
 
