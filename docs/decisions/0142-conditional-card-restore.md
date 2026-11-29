@@ -1,9 +1,9 @@
 # 0142 · Cards put back only if they are absent
 
-Proposed, 2026-11-28: a draft until the maintainer approves it. Builds on
-[0101](0101-strict-card-check.md) (how a copy is read), [0120](0120-board-writers.md) (who wrote
-under which client id), [0139](0139-collaborative-update-checks.md) (the checks of a client update)
-and [0141](0141-scene-data-follows-moved-scenes.md) (card data that moved).
+Accepted, 2026-11-29. Builds on [0101](0101-strict-card-check.md) (how a copy is read),
+[0120](0120-board-writers.md) (who wrote under which client id),
+[0139](0139-collaborative-update-checks.md) (the checks of a client update) and
+[0141](0141-scene-data-follows-moved-scenes.md) (card data that moved).
 
 ## Context
 
