@@ -39,7 +39,9 @@ function migrated(elements: Record<string, Record<string, unknown>>, schemaVersi
 }
 
 it('has the fixtures of the releases', () => {
-  expect(tags).toEqual(expect.arrayContaining(['v0.7.0', 'v0.8.0', 'v0.9.0', 'v0.11.0']));
+  expect(tags).toEqual(
+    expect.arrayContaining(['v0.7.0', 'v0.8.0', 'v0.9.0', 'v0.11.0', 'v0.12.0']),
+  );
 });
 
 describe.each(tags)('a board written by %s', (tag) => {
