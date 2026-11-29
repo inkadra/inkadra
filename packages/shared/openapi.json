@@ -3349,7 +3349,7 @@
           "redirectTo": {
             "type": "string",
             "format": "uri",
-            "description": "redirectUri with `code` (valid 2 minutes, once) and `state` added."
+            "description": "redirectUri with `code` (valid 2 minutes, once) or `error`, `state` when it was sent, and `iss` (RFC 9207): the origin of the server address the browser authorized on."
           }
         },
         "required": [

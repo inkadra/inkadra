@@ -145,6 +145,7 @@ describe.skipIf(!url)('http api (needs DATABASE_URL)', () => {
         'diagnostic-proxy-trust',
         'element-data-move',
         'conditional-restore',
+        'authorization-response-iss',
       ],
     });
     const publicBody = (await app.inject('/api/v1/instance')).json();

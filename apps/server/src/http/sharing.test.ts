@@ -1310,9 +1310,11 @@ describe.skipIf(!url)('sharing, invitations, tokens and accounts (needs DATABASE
     expect(denied.status).toBe(200);
     const target = new URL(denied.body.redirectTo);
     expect(target.origin + target.pathname).toBe(redirectUri);
+    // RFC 9207 (decision 0143): the issuer, the address the browser authorized on.
     expect(Object.fromEntries(target.searchParams)).toEqual({
       error: 'access_denied',
       state: 'xyz',
+      iss: new URL(config.PUBLIC_URL).origin,
     });
     const mobile = new URL(
       (await deny({ clientId: 'mobile', redirectUri: 'inkadra://auth', state: undefined })).body
@@ -1353,6 +1355,7 @@ describe.skipIf(!url)('sharing, invitations, tokens and accounts (needs DATABASE
     const first = new URL((await authorize({})).body.redirectTo);
     expect(first.origin + first.pathname).toBe(redirectUri);
     expect(first.searchParams.get('state')).toBe('xyz');
+    expect(first.searchParams.get('iss')).toBe(new URL(config.PUBLIC_URL).origin);
     expect((await exchange(first.searchParams.get('code') ?? '', 'x'.repeat(43))).status).toBe(400);
 
     const second = new URL((await authorize({})).body.redirectTo);
@@ -1369,6 +1372,28 @@ describe.skipIf(!url)('sharing, invitations, tokens and accounts (needs DATABASE
     expect(tokens.body.items).toEqual([
       expect.objectContaining({ name: 'Chrome su MacBook', client: 'clipper' }),
     ]);
+  });
+
+  it('names as issuer the address the browser authorized on (RFC 9207)', async () => {
+    const redirectUri = `https://${EXTENSION_ID}.chromiumapp.org/auth`;
+    const own = new URL(base).origin;
+    // Another address of the same server (a LAN or Tailscale one, decision 0035): its own origin.
+    for (const path of ['/api/v1/app-authorizations', '/api/v1/app-authorizations/deny']) {
+      const response = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { cookie: as.editor.cookie, origin: own, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          clientId: 'clipper',
+          redirectUri,
+          codeChallenge: pkceChallenge(randomBytes(32).toString('base64url')),
+          codeChallengeMethod: 'S256',
+        }),
+      });
+      expect(response.status).toBe(200);
+      const target = new URL(((await response.json()) as { redirectTo: string }).redirectTo);
+      expect(target.searchParams.get('iss')).toBe(own);
+      expect(target.searchParams.has('state')).toBe(false);
+    }
   });
 
   it('counts only failed passwords and leaves another source able to sign in', async () => {

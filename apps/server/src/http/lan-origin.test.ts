@@ -131,6 +131,46 @@ it.skipIf(!process.env.DATABASE_URL)(
       expect(
         httpsLogin.cookies.find((c) => c.name === '__Host-inkadra.session_token')?.secure,
       ).toBe(true);
+      // RFC 9207 (decision 0143): `iss` is the address the browser authorized on.
+      const issuer = async (requestHeaders: Record<string, string>, remoteAddress?: string) => {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/v1/app-authorizations',
+          headers: requestHeaders,
+          ...(remoteAddress ? { remoteAddress } : {}),
+          payload: {
+            clientId: 'mobile',
+            redirectUri: 'inkadra://auth',
+            codeChallenge: 'A'.repeat(43),
+            codeChallengeMethod: 'S256',
+          },
+        });
+        expect(res.statusCode).toBe(200);
+        return new URL(res.json().redirectTo).searchParams.get('iss');
+      };
+      const lanCookie = headers.cookie;
+      expect(await issuer(headers)).toBe('http://nas:7340');
+      // No Origin, a same-origin fetch: the address the request came to.
+      const sameOrigin = { 'sec-fetch-site': 'same-origin', cookie: lanCookie };
+      expect(await issuer({ host: lan.host, ...sameOrigin })).toBe('http://nas:7340');
+      // Always the browser's serialized form, which clients compare as a string.
+      expect(await issuer({ host: 'NAS:7340', ...sameOrigin })).toBe('http://nas:7340');
+      // Forwarded headers only from a trusted proxy.
+      expect(
+        await issuer(
+          { host: lan.host, 'x-forwarded-host': 'evil.test', ...sameOrigin },
+          '203.0.113.9',
+        ),
+      ).toBe('http://nas:7340');
+      const httpsSession = httpsLogin.cookies.find(
+        (c) => c.name === '__Host-inkadra.session_token',
+      )!;
+      const viaProxy = { ...proxy, cookie: `${httpsSession.name}=${httpsSession.value}` };
+      expect(await issuer(viaProxy)).toBe('https://boards.example.test');
+      const { origin: _, ...noOrigin } = viaProxy;
+      expect(await issuer({ ...noOrigin, 'sec-fetch-site': 'same-origin' })).toBe(
+        'https://boards.example.test',
+      );
       const spoof = await app.inject({
         method: 'POST',
         url: '/api/auth/sign-in/email',
