@@ -225,7 +225,9 @@ test('denying an app on /authorize answers it through the server', async ({ page
   const denied = page.waitForResponse((r) => r.url().endsWith('/api/v1/app-authorizations/deny'));
   await page.getByRole('button', { name: 'Annulla' }).click();
   const { redirectTo } = await (await denied).json();
-  expect(redirectTo).toBe('inkadra://auth?error=access_denied&state=s1');
+  // With the issuer, the address this page is on (RFC 9207, decision 0143).
+  const iss = encodeURIComponent(new URL(page.url()).origin);
+  expect(redirectTo).toBe(`inkadra://auth?error=access_denied&state=s1&iss=${iss}`);
 
   // An address that is not allowed hears nothing.
   await page.goto(`/authorize?${query.replace('mobile', 'clipper')}`);

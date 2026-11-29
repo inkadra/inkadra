@@ -18,7 +18,7 @@ import {
   z,
 } from '@inkadra/shared';
 import { and, asc, count, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import sharp from 'sharp';
 import { activeGrant, activeMember } from '../access.ts';
 import { pseudonymizeAudit, recordAudit } from '../audit.ts';
@@ -46,6 +46,7 @@ import { lockActiveAccount, lockDeletions, lockRoles } from '../locks.ts';
 import { type Mailer, securityNotification } from '../mailer.ts';
 import { removeFilesLater } from '../queues.ts';
 import { addressBucket, RateLimiter } from '../rate-limits.ts';
+import { allowedOrigin, requestOrigin } from '../request-origin.ts';
 import { newSecret, pkceChallenge, safeEqual, sha256 } from '../secrets.ts';
 import type { Storage } from '../storage.ts';
 import { largestFiles, myStorage } from '../storage-limits.ts';
@@ -381,6 +382,19 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
 
   // Authorization of the official apps (code + PKCE) -----------------------------
 
+  /**
+   * The issuer of an authorization response (RFC 9207, decision 0143): the address the person's
+   * browser authorized on. Its Origin when it is one of this server's own addresses (the only
+   * ones the CSRF check lets through), else the address the request came to.
+   */
+  const issuerOf = (req: FastifyRequest) => {
+    const { origin } = req.headers;
+    const own = requestOrigin(req);
+    return typeof origin === 'string' && allowedOrigin(origin, own, config.PUBLIC_URL)
+      ? origin
+      : own;
+  };
+
   app.post(v1('/app-authorizations'), async (req) => {
     const session = await requireSession(auth, req, db);
     if (Date.now() - new Date(session.session.createdAt).getTime() >= FRESH_SIGN_IN_MS)
@@ -404,6 +418,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
     const target = new URL(input.redirectUri);
     target.searchParams.set('code', code);
     if (input.state !== undefined) target.searchParams.set('state', input.state);
+    target.searchParams.set('iss', issuerOf(req));
     const body: AppAuthorizationRedirect = { redirectTo: target.toString() };
     return body;
   });
@@ -418,6 +433,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
     const target = new URL(input.redirectUri);
     target.searchParams.set('error', 'access_denied');
     if (input.state !== undefined) target.searchParams.set('state', input.state);
+    target.searchParams.set('iss', issuerOf(req));
     const body: AppAuthorizationRedirect = { redirectTo: target.toString() };
     return body;
   });

@@ -139,10 +139,19 @@ export const CreateAppAuthorization = z
   .openapi('CreateAppAuthorization');
 export type CreateAppAuthorization = z.infer<typeof CreateAppAuthorization>;
 
+/**
+ * Capability: the authorization response names its issuer (RFC 9207). `redirectTo` carries `iss`,
+ * the origin of the server address the person's browser authorized on, so an app can refuse a
+ * code that comes from another server than the one it asked (an OAuth mix-up, decision 0143).
+ */
+export const AUTHORIZATION_RESPONSE_ISS_CAPABILITY = 'authorization-response-iss';
+
 export const AppAuthorizationRedirect = z
   .object({
     redirectTo: z.url().openapi({
-      description: 'redirectUri with `code` (valid 2 minutes, once) and `state` added.',
+      description:
+        'redirectUri with `code` (valid 2 minutes, once) or `error`, `state` when it was sent, ' +
+        'and `iss` (RFC 9207): the origin of the server address the browser authorized on.',
     }),
   })
   .openapi('AppAuthorizationRedirect');
