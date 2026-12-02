@@ -1,6 +1,6 @@
 # 0145 · A moved character card takes its crew row along
 
-Proposed, 2026-12-02. Extends [0141](0141-scene-data-follows-moved-scenes.md) (what the server
+Accepted, 2026-12-02. Extends [0141](0141-scene-data-follows-moved-scenes.md) (what the server
 keeps about a card moves with it) and [0091](0091-troupe.md) (a crew row plays one character
 card).
 
@@ -29,9 +29,12 @@ an edit of the row from a view older than the move could link it there again.
    days, and the rows about the cards. Crew writers take the crew lock and crew rows, a schedule
    save crew rows then days, a crew merge crew rows then days; none takes the Production lock or
    a board row, so they cannot deadlock with it.
-5. No extra role: the move already needs editor on both boards. Re-keying the link reveals
-   nothing about the crew; the answer gives only a count.
-6. Servers advertise `element-data-move-crew` (`ELEMENT_DATA_MOVE_CREW_CAPABILITY`).
+5. No extra role: the move already needs editor on both boards, even when a crew row follows
+   (the maintainer, 2026-12-02). Re-keying the link reveals nothing about the crew; the answer
+   gives only a count.
+6. A board of another project stays refused (0141), the maintainer confirmed: comments and crew
+   rows belong to one project.
+7. Servers advertise `element-data-move-crew` (`ELEMENT_DATA_MOVE_CREW_CAPABILITY`).
 
 ## Consequences
 
