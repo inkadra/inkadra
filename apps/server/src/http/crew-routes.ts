@@ -18,7 +18,7 @@ import type { Auth } from '../auth.ts';
 import { type BoardReader, storedCharacters } from '../board-content.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
-import { board, crewMember, projectMember, shootingDay, user } from '../db/schema.ts';
+import { board, crewMember, elementMove, projectMember, shootingDay, user } from '../db/schema.ts';
 import { checkDemoCrew } from '../demo-crew.ts';
 import { requireActor } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
@@ -137,6 +137,20 @@ export function registerCrewRoutes(
     except?: string,
   ) => {
     if (!character) return;
+    // A card whose data moved to another board is not there any more (decisions 0141, 0145):
+    // a link to it from an older view would point where the card left. Read under the crew
+    // lock, which the move holds.
+    const [moved] = await tx
+      .select({ to: elementMove.toBoardId })
+      .from(elementMove)
+      .where(
+        and(
+          eq(elementMove.boardId, character.boardId),
+          eq(elementMove.elementId, character.elementId),
+        ),
+      );
+    if (moved)
+      throw new HttpError('bad_request', 'Character not found: it moved to another board.');
     const [other] = await tx
       .select({ id: crewMember.id })
       .from(crewMember)

@@ -10467,6 +10467,11 @@
             "minimum": 0,
             "description": "Shooting days with a block that pointed at one of the cards. Days of boards in the trash are left as they are."
           },
+          "crew": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Crew rows that play one of the cards (a character card): their link now names the other board, and their revision went up by one. Absent on servers without `element-data-move-crew`."
+          },
           "guestsOutOfReach": {
             "type": "array",
             "items": {
