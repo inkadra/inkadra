@@ -1,9 +1,12 @@
-import type { CalendarFeed } from '@inkadra/shared';
-import { Button, Dialog, DialogActions, Icon, Input, Toast } from '@inkadra/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { CALENDAR_CALL_WRAP_CAPABILITY, type CalendarFeed } from '@inkadra/shared';
+import { Button, Dialog, DialogActions, Icon, Input, Switch, Toast } from '@inkadra/ui';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, RequestError } from '../lib/api.ts';
 import { useModules } from '../lib/modules.ts';
+import { updatePreferences, usePreferences } from '../lib/preferences.ts';
+import { SessionContext } from '../lib/session-context.ts';
+import { trackSave } from '../routes/settings-save.ts';
 import { Card, Row, useIsPhone } from '../routes/settings-ui.tsx';
 
 const failure = (err: unknown) =>
@@ -13,6 +16,10 @@ export function CalendarSettings() {
   const { t } = useTranslation();
   const phone = useIsPhone();
   const { offers } = useModules();
+  const { calendarCallWrap } = usePreferences();
+  // Older servers drop the preference: the switch shows only where the feed follows it.
+  const callWrap =
+    useContext(SessionContext)?.capabilities?.includes(CALENDAR_CALL_WRAP_CAPABILITY) ?? false;
   const [feed, setFeed] = useState<CalendarFeed | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -115,6 +122,23 @@ export function CalendarSettings() {
               label={t('calendar.shooting')}
               help={t(phone ? 'calendar.shootingHelpPhone' : 'calendar.shootingHelp')}
             />
+          )}
+          {offers('calendar', 'shooting') && callWrap && (
+            <Row
+              anchor="apps.calendarCallWrap"
+              label={t('calendar.callWrap')}
+              help={t(phone ? 'calendar.callWrapHelpPhone' : 'calendar.callWrapHelp')}
+            >
+              <Switch
+                aria-label={t('calendar.callWrap')}
+                checked={calendarCallWrap}
+                onChange={(e) =>
+                  void trackSave(updatePreferences({ calendarCallWrap: e.target.checked })).catch(
+                    () => {},
+                  )
+                }
+              />
+            </Row>
           )}
           <Row
             icon="todo"
