@@ -95,6 +95,7 @@ export function registerCalendarRoutes(
         feed: calendarFeed,
         user: { locale: user.locale },
         preferences: userPreference.preferences,
+        preferencesAt: userPreference.updatedAt,
       })
       .from(calendarFeed)
       .innerJoin(user, and(eq(user.id, calendarFeed.userId), isNull(user.deactivatedAt)))
@@ -186,6 +187,7 @@ export function registerCalendarRoutes(
         config.PUBLIC_URL,
         credential.feed.generation,
         times,
+        credential.preferencesAt,
         boards.map((r) => [r.board.id, r.board.updatedAt, r.projectUpdatedAt, r.docUpdatedAt]),
         days.map((d) => [d.id, d.updatedAt]),
       ]),
@@ -228,7 +230,12 @@ export function registerCalendarRoutes(
         ...(times ? { time: d.callTime, wrap: d.wrap } : {}),
         timeZone: row.timeZone ?? undefined,
         location: d.location,
-        modified: d.updatedAt,
+        // A change of the switch revises every shooting day (timed ↔ all-day): calendar apps
+        // that keep an event until its DTSTAMP moves then take the new one.
+        modified:
+          credential.preferencesAt && credential.preferencesAt > d.updatedAt
+            ? credential.preferencesAt
+            : d.updatedAt,
       });
     }
     const withDocs = boards.filter((r) => r.docUpdatedAt);

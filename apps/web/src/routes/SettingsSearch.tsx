@@ -1,9 +1,11 @@
-import type {
-  ClassificationCatalogs,
-  FeedbackReport,
-  InstanceMember,
-  Invitation,
-  StorageUsage,
+import {
+  CALENDAR_CALL_WRAP_CAPABILITY,
+  type ClassificationCatalogs,
+  type FeedbackReport,
+  type InstanceMember,
+  type Invitation,
+  offered,
+  type StorageUsage,
 } from '@inkadra/shared';
 import { Avatar, Icon, Input, KeyCap } from '@inkadra/ui';
 import { type ReactNode, useEffect, useId, useState } from 'react';
@@ -110,8 +112,16 @@ export function SettingsSearch({
   children: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const { user, instance } = useSession();
+  const { user, instance, capabilities } = useSession();
   const { modulesOff } = usePreferences();
+  // A row its page shows only sometimes is not found while hidden: the calendar's call and wrap
+  // switch needs the server's capability and Production on (as CalendarSettings).
+  const hidden = new Set(
+    capabilities?.includes(CALENDAR_CALL_WRAP_CAPABILITY) &&
+      offered(modulesOff, 'calendar', 'shooting')
+      ? []
+      : ['setting:apps.calendarCallWrap'],
+  );
   const navigate = useNavigate();
   const phone = useIsPhone();
   const listId = useId();
@@ -147,7 +157,9 @@ export function SettingsSearch({
     t,
   );
   const found = [
-    ...searchSettings(pages, query, t, i18n.languages, i18n.language),
+    ...searchSettings(pages, query, t, i18n.languages, i18n.language).filter(
+      (r) => !hidden.has(r.key),
+    ),
     ...fromData.results,
   ];
   const results = RESULT_GROUPS.flatMap((group) => found.filter((r) => r.group === group));

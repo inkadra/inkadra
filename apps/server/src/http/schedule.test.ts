@@ -9,7 +9,13 @@ import * as Y from 'yjs';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
-import { boardDoc, instanceSetting, project as projectTable, shootingDay } from '../db/schema.ts';
+import {
+  boardDoc,
+  instanceSetting,
+  project as projectTable,
+  shootingDay,
+  userPreference,
+} from '../db/schema.ts';
 import { testDeps } from '../test-deps.ts';
 import { createApp } from './app.ts';
 
@@ -720,16 +726,28 @@ describe.skipIf(!url)('shooting schedule (needs DATABASE_URL)', () => {
       await request('viewer', 'PATCH', '/me/preferences', { modulesOff: [] });
       expect((await app.inject({ method: 'GET', url })).body).toContain('LOCATION:Rifugio');
       // Without call and wrap times: the days are all-day events, no time anywhere.
+      const hourAgo = new Date(Date.now() - 3_600_000);
+      await db.update(shootingDay).set({ updatedAt: hourAgo });
+      await db.update(userPreference).set({ updatedAt: hourAgo });
+      const timed = await app.inject({ method: 'GET', url });
       await request('viewer', 'PATCH', '/me/preferences', { calendarCallWrap: false });
       const allDay = await app.inject({
         method: 'GET',
         url,
-        headers: { 'if-none-match': String(feed.headers.etag) },
+        headers: { 'if-none-match': String(timed.headers.etag) },
       });
       expect(allDay.statusCode).toBe(200);
       expect(allDay.body).toContain(`DTSTART;VALUE=DATE:${isoDay(5).replace(/-/g, '')}`);
       expect(allDay.body).toContain('LOCATION:Rifugio');
       expect(allDay.body).not.toMatch(/07:30|DTSTART:\d/);
+      // The switch revises the day: its DTSTAMP moves, so calendar apps take the new event.
+      const stampOf = (body: string) =>
+        body
+          .split('BEGIN:VEVENT')
+          .find((event) => event.includes('LOCATION:Rifugio'))
+          ?.match(/DTSTAMP:(\S+)/)?.[1];
+      expect(stampOf(allDay.body)).toBeDefined();
+      expect(stampOf(allDay.body)).not.toBe(stampOf(timed.body));
       await request('viewer', 'PATCH', '/me/preferences', { calendarCallWrap: true });
       expect((await app.inject({ method: 'GET', url })).body).toContain('Call 07:30');
       // A cap keeps the feed bounded.
