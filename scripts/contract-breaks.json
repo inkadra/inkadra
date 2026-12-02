@@ -1,4 +1,10 @@
 {
   "comment": "Changes to /api/v1 since the base release, and to what packages/* export since the parent commit, each accepted on purpose as the exact line scripts/contract-check.mjs prints, with the PR that made it and why installed clients are safe (or BREAKING). CI fails on any other line, and on an openapi line it no longer prints: remove those once a release containing them is the base.",
-  "accepted": []
+  "accepted": [
+    {
+      "break": "openapi: #/components/schemas/ElementDataMoved/properties/crew: (absent) → {\"minimum\":0,\"type\":\"integer\"}",
+      "pr": 1071,
+      "why": "New optional count crew in the answer of element-data/move (decision 0145); clients ignore fields they do not know."
+    }
+  ]
 }
