@@ -144,11 +144,10 @@ export function registerCalendarRoutes(
     const from = new Date(Date.now() - FEED_PAST_DAYS * day).toISOString().slice(0, 10);
     const to = new Date(Date.now() + FEED_FUTURE_DAYS * day).toISOString().slice(0, 10);
     // Production off (decision 0121, #676): no shooting days; they come back when it is on again.
-    const shooting = offered(
-      readUserPreferences(credential.preferences).modulesOff,
-      'calendar',
-      'shooting',
-    );
+    const preferences = readUserPreferences(credential.preferences);
+    const shooting = offered(preferences.modulesOff, 'calendar', 'shooting');
+    // Off: shooting days are all-day events, with no call or wrap time anywhere.
+    const times = preferences.calendarCallWrap;
     const days =
       shooting && boards.length
         ? await db
@@ -186,6 +185,7 @@ export function registerCalendarRoutes(
         settings.name,
         config.PUBLIC_URL,
         credential.feed.generation,
+        times,
         boards.map((r) => [r.board.id, r.board.updatedAt, r.projectUpdatedAt, r.docUpdatedAt]),
         days.map((d) => [d.id, d.updatedAt]),
       ]),
@@ -221,10 +221,11 @@ export function registerCalendarRoutes(
       events.push({
         uid: `shooting-${d.id}`,
         title: `${row.board.title} · ${row.name}`,
-        description: `${texts.call(d.callTime, d.location, d.wrap === d.callTime ? null : d.wrap)}\n${link(row.board)}`,
+        description: times
+          ? `${texts.call(d.callTime, d.location, d.wrap === d.callTime ? null : d.wrap)}\n${link(row.board)}`
+          : [d.location, link(row.board)].filter(Boolean).join('\n'),
         date: d.date,
-        time: d.callTime,
-        wrap: d.wrap,
+        ...(times ? { time: d.callTime, wrap: d.wrap } : {}),
         timeZone: row.timeZone ?? undefined,
         location: d.location,
         modified: d.updatedAt,

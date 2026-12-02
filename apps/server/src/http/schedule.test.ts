@@ -719,6 +719,19 @@ describe.skipIf(!url)('shooting schedule (needs DATABASE_URL)', () => {
       expect(off.body).toContain('Hidden from guests');
       await request('viewer', 'PATCH', '/me/preferences', { modulesOff: [] });
       expect((await app.inject({ method: 'GET', url })).body).toContain('LOCATION:Rifugio');
+      // Without call and wrap times: the days are all-day events, no time anywhere.
+      await request('viewer', 'PATCH', '/me/preferences', { calendarCallWrap: false });
+      const allDay = await app.inject({
+        method: 'GET',
+        url,
+        headers: { 'if-none-match': String(feed.headers.etag) },
+      });
+      expect(allDay.statusCode).toBe(200);
+      expect(allDay.body).toContain(`DTSTART;VALUE=DATE:${isoDay(5).replace(/-/g, '')}`);
+      expect(allDay.body).toContain('LOCATION:Rifugio');
+      expect(allDay.body).not.toMatch(/07:30|DTSTART:\d/);
+      await request('viewer', 'PATCH', '/me/preferences', { calendarCallWrap: true });
+      expect((await app.inject({ method: 'GET', url })).body).toContain('Call 07:30');
       // A cap keeps the feed bounded.
       await db
         .insert(shootingDay)

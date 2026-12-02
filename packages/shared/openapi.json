@@ -11151,6 +11151,10 @@
             "maxLength": 64,
             "description": "Administrators: the release whose update pop-up this person already saw, so it shows once per version (#515)."
           },
+          "calendarCallWrap": {
+            "type": "boolean",
+            "description": "The private calendar link gives shooting days with their call and wrap times; off, as all-day events with no times. On by default. Servers that read it advertise `calendar-call-wrap`."
+          },
           "updateSkipped": {
             "type": [
               "string",
@@ -11184,6 +11188,7 @@
           "tutorialHints",
           "serverView",
           "updateSeen",
+          "calendarCallWrap",
           "updateSkipped"
         ]
       },
@@ -11354,6 +11359,10 @@
             ],
             "maxLength": 64,
             "description": "Administrators: the release whose update pop-up this person already saw, so it shows once per version (#515)."
+          },
+          "calendarCallWrap": {
+            "type": "boolean",
+            "description": "The private calendar link gives shooting days with their call and wrap times; off, as all-day events with no times. On by default. Servers that read it advertise `calendar-call-wrap`."
           },
           "updateSkipped": {
             "type": [

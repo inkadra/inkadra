@@ -126,11 +126,20 @@ const fields = {
         'Administrators: the release whose update pop-up this person already saw, so it shows ' +
         'once per version (#515).',
     }),
+  calendarCallWrap: z.boolean().openapi({
+    description:
+      'The private calendar link gives shooting days with their call and wrap times; off, as ' +
+      'all-day events with no times. On by default. Servers that read it advertise ' +
+      '`calendar-call-wrap`.',
+  }),
   updateSkipped: z.string().max(64).nullable().openapi({
     description:
       'Administrators: the release this person chose to skip; the settings stop pointing at it.',
   }),
 };
+
+/** Capability of servers whose calendar link follows `calendarCallWrap`. */
+export const CALENDAR_CALL_WRAP_CAPABILITY = 'calendar-call-wrap';
 
 export const UserPreferences = z.object(fields).openapi('UserPreferences');
 export type UserPreferences = z.infer<typeof UserPreferences>;
@@ -195,6 +204,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   serverView: 'simple',
   updateSeen: null,
   updateSkipped: null,
+  calendarCallWrap: true,
 };
 
 /**
