@@ -142,6 +142,7 @@ describe.skipIf(!url)('http api (needs DATABASE_URL)', () => {
         'backup-targets',
         'per-member-project-order',
         'crew-one-row-per-character',
+        'crew-replace-character',
         'diagnostic-proxy-trust',
         'element-data-move',
         'conditional-restore',
