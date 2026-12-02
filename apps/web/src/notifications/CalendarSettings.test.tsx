@@ -71,7 +71,13 @@ it.each([
   async (capabilities, off, shown) => {
     modules.off = off;
     vi.spyOn(api, 'get').mockResolvedValue({ enabled: true, url: 'https://x/calendar/t.ics' });
-    const session = { instance: null, user: null, loading: false, capabilities } as SessionState;
+    const session: SessionState = {
+      instance: null,
+      user: null,
+      loading: false,
+      refresh: async () => {},
+      capabilities,
+    };
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
