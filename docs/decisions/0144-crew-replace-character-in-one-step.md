@@ -1,6 +1,6 @@
 # 0144 · A character card changes crew row in one step
 
-Proposed, 2026-12-02. Extends [0091](0091-troupe.md) (one crew row per character
+Accepted, 2026-12-02. Extends [0091](0091-troupe.md) (one crew row per character
 card).
 
 ## Context
@@ -27,7 +27,9 @@ leaves the first done: the card unplayed, the edit lost.
    it: nothing is written.
 4. **Sent again**: when this row already holds the edit and `from` no longer plays the card, the
    answer is the rows as they are, with no write and no revision check. A retry after a lost
-   answer finds its own result.
+   answer finds its own result. The maintainer chose this over the merge's rule (a retry is a
+   409 and the client reads the crew again) on 2026-12-02, so the call is safe to resend from a
+   client's queue.
 5. Servers advertise `crew-replace-character` (`CREW_REPLACE_CHARACTER_CAPABILITY`, 0120, 0122).
 
 ## Consequences
