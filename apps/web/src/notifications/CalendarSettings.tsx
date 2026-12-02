@@ -126,6 +126,7 @@ export function CalendarSettings() {
           {offers('calendar', 'shooting') && callWrap && (
             <Row
               anchor="apps.calendarCallWrap"
+              icon="clock"
               label={t('calendar.callWrap')}
               help={t(phone ? 'calendar.callWrapHelpPhone' : 'calendar.callWrapHelp')}
             >
