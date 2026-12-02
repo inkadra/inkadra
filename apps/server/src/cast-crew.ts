@@ -3,7 +3,7 @@ import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { type Actor, boardRoles, projectRole } from './access.ts';
 import { type BoardReader, storedCharacters } from './board-content.ts';
 import type { Database } from './db/client.ts';
-import { board, castLink, crewMember, shootingDay } from './db/schema.ts';
+import { board, castLink, crewMember, elementMove, shootingDay } from './db/schema.ts';
 
 /**
  * A crew row in department Cast is the one link from a person to an account (decisions 0091,
@@ -181,7 +181,18 @@ export async function linkCastName(
   ]);
   const cards = characterCards(tx, reader, allowed);
   const keys = await crewCastKeys(rows, cards);
-  const card = (await cards(boardId)).find((c) => castNameKey(c.name) === key);
+  const found = (await cards(boardId)).find((c) => castNameKey(c.name) === key);
+  // A card whose data moved off this board is not there any more (0145): no row links it here,
+  // even while the stored board still holds it. Read under the crew lock, which the move holds.
+  const moved =
+    found &&
+    (
+      await tx
+        .select({ to: elementMove.toBoardId })
+        .from(elementMove)
+        .where(and(eq(elementMove.boardId, boardId), eq(elementMove.elementId, found.elementId)))
+    ).length > 0;
+  const card = moved ? undefined : found;
   const actor = card?.actor.trim() ?? '';
   // Only a row that holds the name counts as linked. A row found by its actor holds no card yet
   // and takes this one, even when it already has the account; the next card of that actor then

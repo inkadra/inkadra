@@ -2857,7 +2857,8 @@ registry.registerPath({
     'For cards moved to another board of the same project with the same ids (decision 0140: ' +
     'scenes moving into a storyboard). Comments with their replies, reactions and read marks, ' +
     'reactions on the cards, review statuses and their history, guest picks, notifications ' +
-    'about the cards, and the shooting-day blocks that point at them follow the cards to ' +
+    'about the cards, the shooting-day blocks that point at them, and the crew rows that play ' +
+    'them (character cards, `element-data-move-crew`) follow the cards to ' +
     '`toBoardId`, in one transaction; nothing is copied or deleted. From then on, comments, ' +
     'reactions, reviews and picks about those cards on the source board answer 404 `not_found` ' +
     '(a move back lifts it). Days of boards in the trash are left as they are. Needs editor on both ' +
@@ -2879,7 +2880,10 @@ registry.registerPath({
       ...json(ApiError),
     },
     409: {
-      description: 'The other board already holds data about one of these cards',
+      description:
+        'The other board already holds data about one of these cards. With details.reason ' +
+        '`crew_character_there`, a crew row already plays one of these character cards there ' +
+        '(details.elementIds); nothing moved.',
       ...json(ApiError),
     },
   },

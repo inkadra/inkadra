@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  ELEMENT_DATA_CREW_THERE,
   type ElementDataMoved,
   Id,
   MoveElementData,
@@ -136,23 +137,30 @@ async function outOfReach(
   ];
 }
 
-/** Crew rows whose character card is one of `ids` on board `boardId` (decision 0145). */
-const playing = (boardId: string, ids: string[]) =>
+/** Crew rows of the project whose character card is one of `ids` on `boardId` (0145). */
+const playing = (projectId: string, boardId: string, ids: string[]) =>
   and(
+    eq(crewMember.projectId, projectId),
     sql`${crewMember.character}->>'boardId' = ${boardId}`,
     inArray(sql`${crewMember.character}->>'elementId'`, ids),
   );
+
+/** The ids among `ids` that a crew row of the project plays on board `boardId`. */
+async function idsPlayed(tx: Transaction, projectId: string, boardId: string, ids: string[]) {
+  const rows = await tx
+    .selectDistinct({ id: sql<string>`${crewMember.character}->>'elementId'` })
+    .from(crewMember)
+    .where(playing(projectId, boardId, ids));
+  return new Set(rows.map((r) => r.id));
+}
 
 /**
  * The ids among `ids` that board `boardId` keeps comments, reactions, reviews or picks about, or
  * that a crew row plays there.
  */
-async function idsWithData(tx: Transaction, boardId: string, ids: string[]) {
+async function idsWithData(tx: Transaction, projectId: string, boardId: string, ids: string[]) {
   const found = [
-    ...(await tx
-      .selectDistinct({ id: sql<string>`${crewMember.character}->>'elementId'` })
-      .from(crewMember)
-      .where(playing(boardId, ids))),
+    ...[...(await idsPlayed(tx, projectId, boardId, ids))].map((id) => ({ id })),
     ...(await tx
       .selectDistinct({ id: comment.elementId })
       .from(comment)
@@ -222,7 +230,7 @@ export function registerElementDataRoutes(app: FastifyInstance, deps: Deps) {
       const players = await tx
         .select({ id: crewMember.id })
         .from(crewMember)
-        .where(and(eq(crewMember.projectId, projectId), playing(from, elementIds)))
+        .where(playing(projectId, from, elementIds))
         .orderBy(asc(crewMember.id))
         .for('update');
 
@@ -258,10 +266,19 @@ export function registerElementDataRoutes(app: FastifyInstance, deps: Deps) {
           throw new HttpError('forbidden', 'A shooting day of these cards needs the editor role.');
       }
 
-      const here = await idsWithData(tx, from, elementIds);
+      const here = await idsWithData(tx, projectId, from, elementIds);
       const moving = elementIds.filter((id) => here.has(id));
       if (moving.length) {
-        const there = await idsWithData(tx, to, moving);
+        // A crew row playing the card there is said apart (0145): the row, not a comment,
+        // keeps the card from moving. No row is named: a board editor may not see the crew.
+        const played = await idsPlayed(tx, projectId, to, moving);
+        if (played.size)
+          throw new HttpError(
+            'conflict',
+            'A crew member already plays one of these character cards on the other board.',
+            { reason: ELEMENT_DATA_CREW_THERE, elementIds: [...played] },
+          );
+        const there = await idsWithData(tx, projectId, to, moving);
         if (there.size)
           throw new HttpError(
             'conflict',

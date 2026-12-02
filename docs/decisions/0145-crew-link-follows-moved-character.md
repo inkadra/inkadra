@@ -20,10 +20,16 @@ an edit of the row from a view older than the move could link it there again.
    so an edit made on the row as it was is refused as stale and never turns the link back.
    `ElementDataMoved.crew` says how many (optional in the schema: older servers do not send it).
 2. A crew row of the other board that already plays one of the cards is data the other board
-   keeps about it: the move is refused with 409 and moves nothing, as for comments (0141).
+   keeps about it: the move is refused with 409 and moves nothing, as for comments (0141). That
+   409 says so apart, `details.reason` `crew_character_there` (`ELEMENT_DATA_CREW_THERE`) with
+   the cards in `details.elementIds`, without naming the row: a board editor may not see the
+   crew (0091).
 3. Linking a crew row to a card whose data moved off that board is refused as a card that is not
-   there (400 "Character not found"), even while the stored board still holds it. Moving the data
-   back lifts that, as for comments.
+   there (400 "Character not found"), even while the stored board still holds it; linking a cast
+   name on that board (`PUT …/schedule/cast-links`) gives no row that card. Moving the data back
+   lifts both, as for comments. An edit of a crew row is checked for a stale revision before its
+   links: one made on the row as it was before the move is a 409 with the row as it is now
+   (`details.current`), never a refused link.
 4. **Lock order.** The move takes the Production lock, then the crew lock every write of a
    character link takes, then the two board rows, the crew rows it changes by id, the shooting
    days, and the rows about the cards. Crew writers take the crew lock and crew rows, a schedule

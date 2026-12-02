@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createElement } from '@inkadra/canvas-core';
 import { createBoardDoc, roots } from '@inkadra/doc-schema';
-import type { ElementDataMoved, ScheduleBlock } from '@inkadra/shared';
+import {
+  ELEMENT_DATA_CREW_THERE,
+  type ElementDataMoved,
+  type ScheduleBlock,
+} from '@inkadra/shared';
 import { eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -549,6 +553,10 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
       .returning();
     const refused = await move('owner', source, { toBoardId: root, elementIds: [card] });
     expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error.details).toEqual({
+      reason: ELEMENT_DATA_CREW_THERE,
+      elementIds: [card],
+    });
     expect((await crewOf(row?.id))?.character).toEqual({ boardId: source, elementId: card });
     await db.delete(crewMember).where(eq(crewMember.id, taken?.id ?? ''));
 
@@ -566,8 +574,8 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
     expect((await move('owner', source, { toBoardId: root, elementIds: [card] })).json().crew).toBe(
       0,
     );
-    // An edit from a view older than the move cannot turn the link back: the card moved (and
-    // the revision is stale).
+    // An edit from a view older than the move cannot turn the link back: it is stale (409, the
+    // row as it is now); sent again on the current revision, the card is not there any more.
     const crewPath = `/projects/${projectId}/crew/${row?.id}`;
     const edit = {
       ...person,
@@ -577,7 +585,15 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
       position: 0,
       character: { boardId: source, elementId: card },
     };
-    expect((await post('owner', crewPath, 'PUT', { ...edit, revision: 1 })).statusCode).toBe(400);
+    const stale = await post('owner', crewPath, 'PUT', { ...edit, revision: 1 });
+    expect(stale.statusCode, stale.body).toBe(409);
+    expect(stale.json().error.details.current.character).toEqual({
+      boardId: root,
+      elementId: card,
+    });
+    const current = await post('owner', crewPath, 'PUT', { ...edit, revision: 2 });
+    expect(current.statusCode, current.body).toBe(400);
+    expect(current.json().error.message).toMatch(/moved/);
     expect((await crewOf(row?.id))?.character).toEqual({ boardId: root, elementId: card });
     // Nor can another row link the card where it was, though the stored board still holds it.
     const linked = await post('owner', `/projects/${projectId}/crew/${unrelated?.id}`, 'PUT', {
@@ -587,6 +603,18 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
     });
     expect(linked.statusCode, linked.body).toBe(400);
     expect(linked.json().error.message).toMatch(/moved/);
+
+    // Linking the cast name on the board it left makes no row play it there either.
+    const cast = await post('owner', `/boards/${source}/schedule/cast-links`, 'PUT', {
+      name: 'Nina',
+      userId: people.owner.id,
+    });
+    expect(cast.statusCode, cast.body).toBe(204);
+    expect(
+      (await db.select().from(crewMember)).filter(
+        (r) => r.character?.boardId === source && r.character.elementId === card,
+      ),
+    ).toEqual([]);
 
     const back = await move('owner', root, { toBoardId: source, elementIds: [card] });
     expect(back.json<ElementDataMoved>().crew).toBe(1);

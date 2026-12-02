@@ -21,6 +21,12 @@ export const ELEMENT_DATA_MOVE_CAPABILITY = 'element-data-move';
  */
 export const ELEMENT_DATA_MOVE_CREW_CAPABILITY = 'element-data-move-crew';
 
+/**
+ * `details.reason` of the 409 refusing a move because a crew row already plays one of the
+ * character cards on the other board (`details.elementIds`); nothing moved (decision 0145).
+ */
+export const ELEMENT_DATA_CREW_THERE = 'crew_character_there';
+
 /** At most this many cards in one move: a storyboard's scenes with all their frames. */
 export const ELEMENT_DATA_MOVE_MAX = 5000;
 

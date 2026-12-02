@@ -290,6 +290,13 @@ export function registerCrewRoutes(
       .from(crewMember)
       .where(and(eq(crewMember.projectId, projectId), eq(crewMember.id, memberId)));
     if (!stored) throw new HttpError('not_found', 'Crew member not found.');
+    // A stale edit is answered as stale before its links are checked: one from an older view
+    // of a row whose card moved meanwhile (0145) is a 409 with the row as it is, not a refused
+    // link. The guarded update below still catches a change that races this read.
+    if (stored.revision !== revision)
+      throw new HttpError('conflict', 'Crew member changed by another person.', {
+        current: (await readRows([stored]))[0],
+      });
     await validateLinks(actor, projectId, input, stored);
     const relinked =
       stored.character?.boardId !== input.character?.boardId ||
