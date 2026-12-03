@@ -320,7 +320,8 @@ function useSubscribeAll(key: string) {
 
 /** Which of these assets move (`Asset.animated`); an asset not loaded yet does not. */
 export function useAnimatedAssets(ids: readonly string[]): ReadonlySet<string> {
-  const key = ids.join(' ');
+  // Deduplicated and sorted: the same assets give the same key whatever their order on the board.
+  const key = [...new Set(ids)].sort().join(' ');
   const joined = useSyncExternalStore(useSubscribeAll(key), () =>
     (key ? key.split(' ') : [])
       .filter((id) => {

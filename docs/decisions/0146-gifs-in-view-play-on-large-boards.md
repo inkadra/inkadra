@@ -19,9 +19,12 @@ pictures playing, not with the size of the board.
 
 On a large board the canvas picks which moving pictures play (`playingPictures`): image cards
 placed on the canvas, in view (not the overscan), at least 120 px wide on screen, the largest
-first and then the nearest the middle of the view, 8 at most. Hovered and selected cards play
-anyway; `prefers-reduced-motion` still keeps every poster. Boards of 60 cards or fewer play
-every picture, as before.
+area in view first and then the nearest the middle of the view, 8 at most. A picture already
+playing is favoured while it stays in view (it keeps playing down to 80% of the threshold and
+its area in view counts one and a half times), so a small pan or zoom does not switch it off
+and restart it. Hovered and selected cards play anyway; `prefers-reduced-motion` still keeps
+every poster. Boards of 60 cards or fewer play every picture, as before.
 
-Pictures inside a column or group keep the old rule (hover or selection) on a large board: the
-canvas has no canvas-space rect for them without measuring the page.
+Pictures inside a column or group, and those in the Unsorted tray, keep the old rule (hover or
+selection) on a large board: the canvas has no canvas-space rect for them without measuring the
+page.

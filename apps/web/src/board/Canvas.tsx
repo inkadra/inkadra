@@ -216,7 +216,7 @@ import { useBoardCounts } from './live-counts.ts';
 import { MapDraft, type MapSource } from './MapDraft.tsx';
 import { MapDialog } from './MapExplore.tsx';
 import { fillMapPreview } from './maps.ts';
-import { playingPictures } from './moving.tsx';
+import { playingPictures, usePrefersReducedMotion } from './moving.tsx';
 import { NoteSideSheet } from './NoteSideSheet.tsx';
 import { fillFragment, isEmpty } from './note.tsx';
 import { selectedBlocks } from './note-format.ts';
@@ -3470,27 +3470,35 @@ export function Canvas({
 
   // shortcut: only pictures placed on the canvas autoplay on a large board, not those inside a
   // column or group (no canvas rect without measuring the DOM); they still play on hover.
+  const stillPictures = usePrefersReducedMotion();
   const pictures = useMemo(
     () =>
-      largeBoard
+      largeBoard && !stillPictures
         ? visible.filter((el): el is Extract<typeof el, { type: 'image' }> => el.type === 'image')
         : [],
-    [largeBoard, visible],
+    [largeBoard, stillPictures, visible],
   );
   const animated = useAnimatedAssets(pictures.map((el) => el.assetId));
+  // The current pick, favoured by the next one so pictures at the edges don't flicker.
+  const playedRef = useRef<ReadonlySet<string>>(EMPTY_SET);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
   const playingKey = useMemo(() => {
     if (!largeBoard) return null;
+    if (stillPictures) return '';
     const moving = pictures.filter((el) => animated.has(el.assetId));
     const view = visibleWorld(viewport, size.w, size.h);
     const rects = moving.map((el) => ({ id: el.id, rect: store.rectOf(el) }));
-    return playingPictures(rects, view, viewport.zoom).join(' ');
-  }, [largeBoard, pictures, animated, viewport, size, store, sizeVersion]);
+    // Sorted: the same pictures give the same key however the ranking orders them.
+    return playingPictures(rects, view, viewport.zoom, playedRef.current).sort().join(' ');
+  }, [largeBoard, stillPictures, pictures, animated, viewport, size, store, sizeVersion]);
   // The same set while the same pictures play, so image cards re-render only when it changes.
   const playing = useMemo(
-    () => (playingKey === null ? null : new Set(playingKey ? playingKey.split(' ') : [])),
+    () => (playingKey === null ? null : playingKey ? new Set(playingKey.split(' ')) : EMPTY_SET),
     [playingKey],
   );
+  useEffect(() => {
+    playedRef.current = playing ?? EMPTY_SET;
+  }, [playing]);
 
   const arrows = useMemo(
     () => snap.canvas.filter((e): e is ArrowElement => e.type === 'arrow'),
@@ -4993,18 +5001,21 @@ export function Canvas({
         <div className="canvas__tray">
           <UploadPanel />
           {/* Guests don't see the unsorted tray; members and previews still do. */}
+          {/* On a large board the tray's GIFs play only on hover or selection. */}
           {!guest && (
-            <UnsortedDrawer
-              ref={unsortedRef}
-              items={snap.unsorted}
-              open={unsortedOpen}
-              onToggle={() => setUnsortedOpen((o) => !o)}
-              onPlaceAll={placeAllUnsorted}
-              selection={selection}
-              dropping={overlay.drop?.kind === 'unsorted'}
-              dragging={overlay.moving !== undefined}
-              draggingIds={draggingNested}
-            />
+            <PlayingContext.Provider value={largeBoard ? EMPTY_SET : null}>
+              <UnsortedDrawer
+                ref={unsortedRef}
+                items={snap.unsorted}
+                open={unsortedOpen}
+                onToggle={() => setUnsortedOpen((o) => !o)}
+                onPlaceAll={placeAllUnsorted}
+                selection={selection}
+                dropping={overlay.drop?.kind === 'unsorted'}
+                dragging={overlay.moving !== undefined}
+                draggingIds={draggingNested}
+              />
+            </PlayingContext.Provider>
           )}
         </div>
         {/* On the body: the dialog is the viewport's, not a card of the board. */}
