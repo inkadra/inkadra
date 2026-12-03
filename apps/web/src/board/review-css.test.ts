@@ -19,12 +19,12 @@ function files(dir: string): string[] {
 }
 
 describe('review.css', () => {
-  it('is imported by every component that uses its review-link or review-error classes', () => {
+  it('or review-link.css is imported by every component that uses review-link or review-error', () => {
     const missing = files(src).filter((path) => {
       const code = readFileSync(path, 'utf8');
       return (
-        /className=\{?["'`][^"'`]*\breview-(link|error)\b/.test(code) &&
-        !code.includes("review.css'")
+        /["'`][^"'`\n]*\breview-(link|error)\b/.test(code) &&
+        !/^import\s+['"][^'"]*review(-link)?\.css['"]/m.test(code)
       );
     });
     expect(missing).toEqual([]);
