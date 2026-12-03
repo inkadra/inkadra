@@ -1,4 +1,5 @@
 import type { Project } from '@inkadra/shared';
+import { RequestError } from '../lib/api.ts';
 import { canExportProject } from './ProjectTransfer.tsx';
 
 /**
@@ -29,6 +30,20 @@ export function toggleAll(selected: ReadonlySet<string>, ids: readonly string[])
     else next.add(id);
   }
   return next;
+}
+
+/**
+ * The selection kept to the projects on screen: a folded group, a filter or a project deleted
+ * elsewhere drops out of it, so no action reaches a project the person cannot see. The same set
+ * when nothing changes.
+ */
+export function keepShown(
+  selected: ReadonlySet<string>,
+  order: readonly string[],
+): ReadonlySet<string> {
+  const shown = new Set(order);
+  const kept = [...selected].filter((id) => shown.has(id));
+  return kept.length === selected.size ? selected : new Set(kept);
 }
 
 export type BulkAction = 'pin' | 'move' | 'export' | 'archive' | 'delete';
@@ -78,3 +93,7 @@ export async function runBulk<T>(
 /** The names that failed, listed as the language does ("A, B and C"). */
 export const failedNames = (names: readonly string[], language: string) =>
   new Intl.ListFormat(language, { type: 'conjunction' }).format(names);
+
+/** A project that is gone already (deleted elsewhere) counts as deleted, not as a failure. */
+export const goneAlready = (error: unknown) =>
+  error instanceof RequestError && error.status === 404;

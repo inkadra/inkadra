@@ -55,7 +55,7 @@ import {
   useDragging,
   useProjectGroups,
 } from './project-groups.ts';
-import { groupState, rangeIds, toggleAll } from './project-selection.ts';
+import { groupState, keepShown, rangeIds, toggleAll } from './project-selection.ts';
 import { getCachedProjects, refreshProjects, subscribeProjects } from './projects.ts';
 import {
   archivedProjects,
@@ -108,6 +108,22 @@ export function Projects() {
   const [picking, setPicking] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const anchor = useRef<string | null>(null);
+  // A bulk action is running: the selection, Escape and Done wait for it (one run at a time).
+  const [running, setRunning] = useState(false);
+  const runningNow = useRef(false);
+  const onBusy = (now: boolean) => {
+    runningNow.current = now;
+    setRunning(now);
+  };
+  const page = useRef<HTMLDivElement>(null);
+  /** Where the focus goes once the page has drawn the next state (entering or leaving). */
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    const target = focusNext.current;
+    if (!target) return;
+    focusNext.current = null;
+    page.current?.querySelector<HTMLElement>(target)?.focus();
+  });
   const [query, setQuery] = useState({
     search: '',
     status: 'all',
@@ -193,17 +209,49 @@ export function Projects() {
     ...grouped.loose,
     ...shownGroups.filter(({ group }) => !group.collapsed).flatMap(({ items: inside }) => inside),
   ].map((row) => row.project.id);
-  const selectedRows = visible.filter((row) => selected.has(row.project.id));
+  // Only what is on screen counts: a project in a folded group, filtered out or deleted from
+  // another tab is no longer selected, so no action reaches it unseen.
+  const orderKey = order.join(' ');
+  useEffect(() => {
+    if (items === null) return;
+    setSelected((current) => keepShown(current, orderKey ? orderKey.split(' ') : []));
+  }, [orderKey, items]);
+  const shown = new Set(order);
+  const selectedRows = visible.filter(
+    (row) => selected.has(row.project.id) && shown.has(row.project.id),
+  );
   const selecting = picking || selectedRows.length > 0;
   /** A new selection; on a computer the last project unselected ends it, as Done does. */
   const select = (next: ReadonlySet<string>) => {
+    if (runningNow.current) return;
     setSelected(next);
-    if (next.size === 0 && !phone) setPicking(false);
+    if (next.size === 0 && !phone) {
+      setPicking(false);
+      // The bars go away with the selection: the focus in them goes back to Select.
+      if (document.activeElement?.closest('.projects-selection, .projects-bulk'))
+        focusNext.current = '[data-tour="projects-select"]';
+    }
   };
   const exitSelection = () => {
+    if (runningNow.current) return;
     setPicking(false);
     setSelected(new Set());
     anchor.current = null;
+    // Back to Select, which takes the place of the selection bar.
+    focusNext.current = '[data-tour="projects-select"]';
+  };
+  /** Selecting starts; the focus goes to the box of `id`, else of the first project. */
+  const startSelection = (id?: string) => {
+    if (runningNow.current) return;
+    setPicking(true);
+    const first = id ?? order[0];
+    if (id) {
+      anchor.current = id;
+      select(new Set([...selected, id]));
+    }
+    focusNext.current = first
+      ? `[data-project="${first}"] .project-card__select input`
+      : '.projects-selection__done';
   };
   /** A press on a project's box, or on the card while selecting: Shift takes the range. */
   const pick = (id: string, range: boolean) => {
@@ -218,30 +266,47 @@ export function Projects() {
     select(next);
   };
   const selectAll = (all: boolean) => select(all ? new Set(order) : new Set());
-  /** The arrows go from card to card in the order on screen; with Shift they select too. */
-  const step = (id: string, delta: number, extend: boolean) => {
+  /**
+   * The arrows go from card to card in the order on screen, from the box to the next box and
+   * from the title to the next title; with Shift they select the range from the anchor, which
+   * the first Shift+arrow sets.
+   */
+  const step = (id: string, delta: number, extend: boolean, part: string) => {
     const next = order[Math.max(0, Math.min(order.length - 1, order.indexOf(id) + delta))];
     if (!next) return;
-    if (extend) select(new Set([...selected, id, next]));
-    document.querySelector<HTMLElement>(`[data-project="${next}"] .ink-cover-card__link`)?.focus();
+    if (extend) {
+      if (!anchor.current || !order.includes(anchor.current)) anchor.current = id;
+      select(new Set([...selected, ...rangeIds(order, anchor.current, next)]));
+    }
+    page.current?.querySelector<HTMLElement>(`[data-project="${next}"] ${part}`)?.focus();
   };
   const keys = useRef({ selecting, order, exitSelection, select });
   keys.current = { selecting, order, exitSelection, select };
   // ⌘A / Ctrl+A selects every project on screen, Escape ends the selection; not in fields,
-  // dialogs or menus, which have their own.
+  // dialogs or menus, which have their own, nor while something covers the page (the Inbox).
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      const target = event.target as Element;
+      const target = event.target;
       if (
         event.defaultPrevented ||
+        !(target instanceof Element) ||
+        (target instanceof HTMLElement && target.isContentEditable) ||
         target.closest(
           'input:not([type="checkbox"]), textarea, select, [contenteditable="true"], dialog, [role="menu"]',
-        )
+        ) ||
+        !page.current ||
+        page.current.closest('[inert], [aria-hidden="true"]')
       )
         return;
       const now = keys.current;
       if (event.key === 'Escape' && now.selecting) now.exitSelection();
-      else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+      else if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'a' &&
+        now.order.length > 0
+      ) {
         event.preventDefault();
         now.select(new Set(now.order));
       }
@@ -266,17 +331,11 @@ export function Projects() {
       checked={selected.has(row.project.id)}
       onPick={pick}
       onStep={step}
-      onStartSelection={() => {
-        setPicking(true);
-        anchor.current = row.project.id;
-        select(new Set([...selected, row.project.id]));
-      }}
+      onStartSelection={() => startSelection(row.project.id)}
       busy={busy}
       mutate={mutate}
       onAppearanceSaved={replace}
-      onDeleted={() =>
-        setItems((current) => current?.filter((r) => r.project.id !== row.project.id) ?? null)
-      }
+      onDeleted={() => removeRows([row.project.id])}
       onError={() => setError(true)}
     />
   );
@@ -291,19 +350,20 @@ export function Projects() {
         aria-label={label}
         checked={groupState(selected, ids) === true}
         indeterminate={groupState(selected, ids) === 'mixed'}
-        disabled={ids.length === 0}
+        disabled={ids.length === 0 || running}
         onChange={() => select(toggleAll(selected, ids))}
       />
     </span>
   );
   const noProjects = items !== null && items.length === 0;
   return (
-    <div className={`projects-page${selecting ? ' is-selecting' : ''}`}>
+    <div ref={page} className={`projects-page${selecting ? ' is-selecting' : ''}`}>
       {selecting ? (
         <SelectionHeader
           count={selectedRows.length}
           total={order.length}
           phone={phone}
+          busy={running}
           onAll={selectAll}
           onExit={exitSelection}
         />
@@ -340,7 +400,7 @@ export function Projects() {
                 variant="ghost"
                 icon="check"
                 data-tour="projects-select"
-                onClick={() => setPicking(true)}
+                onClick={() => startSelection()}
               >
                 {t('projectsSelect.button')}
               </Button>
@@ -501,7 +561,12 @@ export function Projects() {
               group={group}
               count={inside.length}
               chosen={chosen}
-              selectBox={groupBox(ids, t('projectsSelect.group', { name: group.name }))}
+              // A folded group's projects are out of the selection: no box until it opens.
+              selectBox={
+                group.collapsed
+                  ? null
+                  : groupBox(ids, t('projectsSelect.group', { name: group.name }))
+              }
               view={view}
               onDrop={drop(group.id)}
               onNewProject={canCreateProjects ? () => openNewProject(group.id) : undefined}
@@ -516,13 +581,12 @@ export function Projects() {
         total={order.length}
         groups={groups}
         phone={phone}
+        busy={running}
+        onBusy={onBusy}
         onAll={selectAll}
         onExit={exitSelection}
         onSaved={replace}
-        onDeleted={(ids) => {
-          removeRows(ids);
-          setSelected((current) => new Set([...current].filter((id) => !ids.includes(id))));
-        }}
+        onDeleted={removeRows}
       />
     </div>
   );
@@ -634,8 +698,8 @@ function ProjectCard({
   checked: boolean;
   /** Its box, or the card while selecting, was pressed; `range` with Shift. */
   onPick: (id: string, range: boolean) => void;
-  /** An arrow key on the card: to the one before or after, selecting them with Shift. */
-  onStep: (id: string, delta: number, extend: boolean) => void;
+  /** An arrow key on the card: to the one before or after (its `part`), with Shift selecting. */
+  onStep: (id: string, delta: number, extend: boolean, part: string) => void;
   onStartSelection: () => void;
   onError: () => void;
   onAppearanceSaved: (project: Project) => void;
@@ -717,9 +781,11 @@ function ProjectCard({
   ]
     .filter(Boolean)
     .join(', ');
+  // While selecting, a right click, a long press or Shift+F10 select like a press: no menu.
+  const menuProps = selecting ? {} : targetProps;
   // While selecting, or with ⌘/Ctrl or Shift, a press on the card selects instead of opening.
   const onClickCapture = (event: MouseEvent<HTMLElement>) => {
-    targetProps.onClickCapture?.(event);
+    menuProps.onClickCapture?.(event);
     const target = event.target as Element;
     if (
       event.defaultPrevented ||
@@ -733,25 +799,37 @@ function ProjectCard({
     onPick(p.id, event.shiftKey);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    targetProps.onKeyDown?.(event);
-    if (event.defaultPrevented || !(event.target as Element).matches('.ink-cover-card__link'))
-      return;
+    menuProps.onKeyDown?.(event);
+    const target = event.target as Element;
+    // The same keys on the title link and on the project's box.
+    const part = target.matches('.ink-cover-card__link')
+      ? '.ink-cover-card__link'
+      : target.matches('.project-card__select input')
+        ? '.project-card__select input'
+        : null;
+    if (event.defaultPrevented || !part) return;
     const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (event.key === ' ') {
+      // The box's own Space would toggle it again on release, without the Shift range.
       event.preventDefault();
       onPick(p.id, event.shiftKey);
     } else if (delta) {
       event.preventDefault();
-      onStep(p.id, delta, event.shiftKey);
+      onStep(p.id, delta, event.shiftKey, part);
     }
+  };
+  const onKeyUp = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === ' ' && (event.target as Element).matches('.project-card__select input'))
+      event.preventDefault();
   };
   return (
     <CoverCard
       className={`project-card${dragging ? ' is-dragging' : ''}${checked ? ' is-selected' : ''}`}
       data-project={p.id}
-      {...targetProps}
+      {...menuProps}
       onClickCapture={onClickCapture}
       onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
       // No dragging while selecting: a press there selects.
       {...(selecting ? {} : drag)}
       cover={<BoardPreview boardId={p.rootBoardId} project={p} />}

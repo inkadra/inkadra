@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { RequestError } from '../lib/api.ts';
 import {
   bulkTargets,
   failedNames,
+  goneAlready,
   groupState,
+  keepShown,
   rangeIds,
   runBulk,
   toggleAll,
@@ -46,5 +49,18 @@ describe('selecting several projects (in-app report 34)', () => {
     expect(seen).toEqual(['a', 'b', 'c']);
     expect(result).toEqual({ done: ['a', 'c'], failed: ['b'] });
     expect(failedNames(['Neon', 'Lago'], 'en')).toBe('Neon and Lago');
+  });
+
+  it('keeps only the projects on screen in the selection, the same set when all are', () => {
+    const selected = new Set(['a', 'c']);
+    expect(keepShown(selected, order)).toBe(selected);
+    expect([...keepShown(selected, ['a', 'b'])]).toEqual(['a']);
+    expect(keepShown(selected, []).size).toBe(0);
+  });
+
+  it('counts a project already gone (404) as deleted, any other error as a failure', () => {
+    expect(goneAlready(new RequestError(404, 'not_found', 'gone'))).toBe(true);
+    expect(goneAlready(new RequestError(500, 'internal', 'boom'))).toBe(false);
+    expect(goneAlready(new Error('offline'))).toBe(false);
   });
 });

@@ -24,6 +24,7 @@ import {
   bulkTargets,
   canBulk,
   failedNames,
+  goneAlready,
   runBulk,
 } from './project-selection.ts';
 import { deleteProject, refreshProjects } from './projects.ts';
@@ -34,12 +35,15 @@ export function SelectionHeader({
   count,
   total,
   phone,
+  busy,
   onAll,
   onExit,
 }: {
   count: number;
   total: number;
   phone: boolean;
+  /** An action is running: the selection stays as it is until it ends. */
+  busy: boolean;
   onAll: (all: boolean) => void;
   onExit: () => void;
 }) {
@@ -47,14 +51,16 @@ export function SelectionHeader({
   const all = count === total && total > 0;
   return (
     <section className="projects-selection" aria-label={t('projectsSelect.region')}>
-      <IconButton icon="close" label={t('projectsSelect.exit')} onClick={onExit} />
+      {/* The page keeps its heading for screen readers while the bar stands in for it. */}
+      <h1 className="ink-sr-only">{t('nav.projects')}</h1>
+      <IconButton icon="close" label={t('projectsSelect.exit')} disabled={busy} onClick={onExit} />
       <span className="projects-selection__count" aria-hidden="true">
         {count === 0 ? t('projectsSelect.none') : t('projectsSelect.count', { count })}
       </span>
       <span className="ink-sr-only" aria-live="polite">
-        {count > 0 && t('projectsSelect.announce', { count })}
+        {t('projectsSelect.announce', { count })}
       </span>
-      <Button variant="ghost" onClick={() => onAll(!all)}>
+      <Button variant="ghost" disabled={busy || total === 0} onClick={() => onAll(!all)}>
         {all
           ? t('projectsSelect.clear')
           : phone
@@ -62,7 +68,7 @@ export function SelectionHeader({
             : t('projectsSelect.all', { total })}
       </Button>
       {!phone && <KeyCap>Esc</KeyCap>}
-      <Button variant="ghost" className="projects-selection__done" onClick={onExit}>
+      <Button variant="ghost" className="projects-selection__done" disabled={busy} onClick={onExit}>
         {t('projectsSelect.done')}
       </Button>
     </section>
@@ -86,6 +92,8 @@ export function BulkBar({
   total,
   groups,
   phone,
+  busy,
+  onBusy,
   onAll,
   onExit,
   onSaved,
@@ -96,15 +104,23 @@ export function BulkBar({
   total: number;
   groups: ProjectGroup[];
   phone: boolean;
+  /** An action is running (`onBusy`): the page holds the selection and its keys meanwhile. */
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
   onAll: (all: boolean) => void;
   onExit: () => void;
   onSaved: (project: Project) => void;
   onDeleted: (ids: string[]) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [dialog, setDialog] = useState<'export' | 'delete' | 'deleteOne' | 'newGroup' | null>(null);
+  // The projects a dialog acts on are the ones selected when it opened.
+  const [dialog, setDialog] = useState<{
+    kind: 'export' | 'delete' | 'deleteOne' | 'newGroup';
+    rows: ProjectOverview[];
+  } | null>(null);
+  const open = (kind: 'export' | 'delete' | 'deleteOne' | 'newGroup') => setDialog({ kind, rows });
   const [menu, setMenu] = useState<{ kind: 'move' | 'more'; left: number; bottom: number } | null>(
     null,
   );
@@ -112,39 +128,53 @@ export function BulkBar({
   const projects = rows.map((r) => r.project);
   const n = projects.length;
   const closeToast = useCallback(() => setToast(null), []);
+  /** The projects the open dialog's action reaches, among the ones selected when it opened. */
+  const frozen = (action: 'export' | 'delete') =>
+    bulkTargets(
+      action,
+      (dialog?.rows ?? []).map((r) => r.project),
+    );
 
-  /** Runs one action over `targets`; says how it went, with Retry on the ones that failed. */
+  /**
+   * Runs one action over `targets`, one at a time and never two at once; says how it went, with
+   * Retry on the ones that failed. `prior` are the ones a run before this Retry already did, so
+   * the count and Undo cover them too.
+   */
   async function run(
     targets: Project[],
     work: (p: Project) => Promise<Project | undefined>,
     done: (count: number) => string,
     after?: { exit?: boolean; undo?: (done: Project[]) => () => void },
+    prior: Project[] = [],
   ) {
-    setBusy(true);
+    if (running.current || targets.length === 0) return;
+    running.current = true;
+    onBusy(true);
     setToast(null);
     const result = await runBulk(targets, async (p) => {
       const updated = await work(p);
       if (updated) onSaved(updated);
     });
-    setBusy(false);
     await refreshProjects().catch(() => {});
+    running.current = false;
+    onBusy(false);
+    const all = [...prior, ...result.done];
     if (result.failed.length > 0) {
       setToast({
         text: t('projectsBulk.partial', {
-          done: result.done.length,
-          total: targets.length,
+          done: all.length,
+          total: prior.length + targets.length,
           names: failedNames(
             result.failed.map((p) => p.name),
             i18n.language,
           ),
         }),
-        retry: () => void run(result.failed, work, done, after),
+        retry: () => void run(result.failed, work, done, after, all),
       });
-      return result;
+      return;
     }
-    setToast({ text: done(result.done.length), ok: true, undo: after?.undo?.(result.done) });
+    setToast({ text: done(all.length), ok: true, undo: after?.undo?.(all) });
     if (after?.exit) onExit();
-    return result;
   }
 
   const allPinned = n > 0 && projects.every((p) => p.pinned);
@@ -157,15 +187,18 @@ export function BulkBar({
     );
   };
 
-  const move = (groupId: string | null) =>
+  const move = (groupId: string | null, among: Project[] = projects) =>
     void run(
-      projects.filter((p) => (p.group?.id ?? null) !== groupId),
+      among.filter((p) => (p.group?.id ?? null) !== groupId),
       (p) => moveToGroup(p.id, groupId),
       (count) => t('projectsBulk.moved', { count }),
     );
 
-  const archiving = bulkTargets('archive', projects);
-  const restore = archiving.length > 0 && archiving.every((p) => p.archivedAt);
+  // Archive skips the ones archived already (and Restore the active ones), so Undo puts back
+  // only what this changed.
+  const owned = bulkTargets('archive', projects);
+  const restore = owned.length > 0 && owned.every((p) => p.archivedAt);
+  const archiving = owned.filter((p) => !!p.archivedAt === restore);
   const setArchived = (archived: boolean) => (p: Project) =>
     api.patch<Project>(`/projects/${p.id}`, { archived });
   const archive = () =>
@@ -184,9 +217,16 @@ export function BulkBar({
 
   const exporting = bulkTargets('export', projects);
   const deleting = rows.filter((r) => canBulk('delete', r.project));
-  const remove = () => {
-    if (n === 1 && deleting.length === 1) setDialog('deleteOne');
-    else setDialog('delete');
+  const remove = () => open(n === 1 && deleting.length === 1 ? 'deleteOne' : 'delete');
+  /** Deletes one project; one deleted elsewhere already counts as done (no endless Retry). */
+  const deleteOne = async (p: Project) => {
+    try {
+      await deleteProject(p.id);
+    } catch (error) {
+      if (!goneAlready(error)) throw error;
+    }
+    onDeleted([p.id]);
+    return undefined;
   };
 
   const openMenu = (kind: 'move' | 'more') => (event: { currentTarget: HTMLElement }) => {
@@ -217,28 +257,26 @@ export function BulkBar({
     onClick: (event: { currentTarget: HTMLElement }) => void,
     extra: { short?: string; danger?: boolean; menu?: boolean } = {},
   ) => {
-    const button = (
-      <button
-        type="button"
-        className={`ink-btn ink-btn--ghost projects-bulk__btn${extra.danger ? ' is-danger' : ''}`}
-        disabled={busy || count === 0}
-        aria-haspopup={extra.menu ? 'menu' : undefined}
-        aria-expanded={extra.menu ? menu?.kind === key : undefined}
-        onClick={onClick}
-      >
-        <Icon name={icon} size={16} />
-        <span>{phone && extra.short ? extra.short : label}</span>
-        {part(count)}
-      </button>
-    );
-    // A disabled button gets no pointer events: the reason sits on its wrapper.
-    return count === 0 && !busy ? (
-      <Tooltip key={key} content={t(`projectsBulk.only.${key}`)}>
-        <span className="projects-bulk__why">{button}</span>
-      </Tooltip>
-    ) : (
+    // An action none of them allows stays focusable with its reason: in the tooltip on hover
+    // and focus, and said in a toast when pressed (on a phone there is no hover).
+    const why = count === 0 ? t(`projectsBulk.only.${key}`) : undefined;
+    return (
       <span key={key} className="projects-bulk__why">
-        {button}
+        <Tooltip content={why}>
+          <Button
+            variant="ghost"
+            className={`projects-bulk__btn${extra.danger ? ' is-danger' : ''}`}
+            disabled={busy}
+            aria-disabled={why ? true : undefined}
+            aria-haspopup={extra.menu ? 'menu' : undefined}
+            aria-expanded={extra.menu ? menu?.kind === key : undefined}
+            onClick={(event) => (why ? setToast({ text: why }) : onClick(event))}
+          >
+            <Icon name={icon} size={16} />
+            <span>{phone && extra.short ? extra.short : label}</span>
+            {part(count)}
+          </Button>
+        </Tooltip>
       </span>
     );
   };
@@ -298,7 +336,7 @@ export function BulkBar({
         className="ink-menu__item"
         onClick={() => {
           closeMenu(false);
-          setDialog('newGroup');
+          open('newGroup');
         }}
       >
         <Icon name="plus" size={14} />
@@ -319,16 +357,23 @@ export function BulkBar({
         type="button"
         role="menuitem"
         className="ink-menu__item is-danger"
-        disabled={deleting.length === 0}
+        // Stays in the menu's walk so its reason is read; the reason is written out too.
+        aria-disabled={deleting.length === 0 || undefined}
         onClick={() => {
+          if (deleting.length === 0) return;
           closeMenu(false);
           remove();
         }}
       >
         <Icon name="trash" size={14} />
-        {deleting.length < n
-          ? t('projectsBulk.deleteSome', { some: deleting.length, total: n })
-          : t('projectsBulk.delete')}
+        {deleting.length === 0
+          ? t('projectsBulk.delete')
+          : deleting.length < n
+            ? t('projectsBulk.deleteSome', { some: deleting.length, total: n })
+            : t('projectsBulk.delete')}
+        {deleting.length === 0 && (
+          <span className="projects-bulk__here">{t('projectsBulk.only.delete')}</span>
+        )}
       </button>
     </Menu>
   );
@@ -349,6 +394,7 @@ export function BulkBar({
                   aria-label={t('projectsBulk.selectAll')}
                   checked={n === total}
                   indeterminate={n < total}
+                  disabled={busy}
                   onChange={() => onAll(n < total)}
                 />
                 {t('projectsSelect.count', { count: n })}
@@ -366,7 +412,7 @@ export function BulkBar({
             'upload',
             t('projectsBulk.export'),
             exporting.length,
-            () => setDialog('export'),
+            () => open('export'),
             { short: t('projectsBulk.exportShort') },
           )}
           {action(
@@ -377,9 +423,9 @@ export function BulkBar({
             archive,
           )}
           {phone ? (
-            <button
-              type="button"
-              className="ink-btn ink-btn--ghost projects-bulk__btn"
+            <Button
+              variant="ghost"
+              className="projects-bulk__btn"
               aria-haspopup="menu"
               aria-expanded={menu?.kind === 'more'}
               disabled={busy}
@@ -387,7 +433,7 @@ export function BulkBar({
             >
               <Icon name="more" size={16} />
               <span>{t('projectsBulk.more')}</span>
-            </button>
+            </Button>
           ) : (
             <>
               <span className="projects-bulk__sep" aria-hidden="true" />
@@ -398,6 +444,7 @@ export function BulkBar({
                 icon="close"
                 className="projects-bulk__close"
                 label={t('projectsBulk.cancel')}
+                disabled={busy}
                 onClick={onExit}
               />
             </>
@@ -434,21 +481,31 @@ export function BulkBar({
           onClose={closeToast}
         />
       )}
-      {dialog === 'newGroup' && (
-        <ProjectGroupDialog onClose={() => setDialog(null)} onCreated={(group) => move(group.id)} />
+      {dialog?.kind === 'newGroup' && (
+        <ProjectGroupDialog
+          onClose={() => setDialog(null)}
+          onCreated={(group) =>
+            move(
+              group.id,
+              dialog.rows.map((r) => r.project),
+            )
+          }
+        />
       )}
-      {dialog === 'export' && (
+      {dialog?.kind === 'export' && (
         <BulkConfirmDialog
-          title={t('projectsBulk.exportTitle', { count: exporting.length })}
-          rows={rows}
+          title={t('projectsBulk.exportTitle', { count: frozen('export').length })}
+          rows={dialog.rows}
           reaches={(p) => canBulk('export', p)}
           skipped={t('projectsBulk.skipped.export')}
-          confirm={t('projectsBulk.exportConfirm', { count: exporting.length })}
+          confirm={t('projectsBulk.exportConfirm', { count: frozen('export').length })}
+          count={frozen('export').length}
           onClose={() => setDialog(null)}
           onConfirm={() => {
+            const targets = frozen('export');
             setDialog(null);
             void run(
-              exporting,
+              targets,
               async (p) => {
                 await api.post(`/projects/${p.id}/exports`, {});
                 return undefined;
@@ -458,43 +515,41 @@ export function BulkBar({
           }}
         >
           <p className="ink-muted">{t('transfer.exportLead')}</p>
-          <p className="ink-muted">{t('projectsBulk.exportNote')}</p>
+          <p className="ink-muted">
+            {t('projectsBulk.exportNote', { count: frozen('export').length })}
+          </p>
         </BulkConfirmDialog>
       )}
-      {dialog === 'delete' && (
+      {dialog?.kind === 'delete' && (
         <BulkConfirmDialog
-          title={t('projectsBulk.deleteTitle', { count: deleting.length })}
-          rows={rows}
+          title={t('projectsBulk.deleteTitle', { count: frozen('delete').length })}
+          rows={dialog.rows}
           reaches={(p) => canBulk('delete', p)}
           skipped={t('projectsBulk.skipped.delete')}
-          confirm={t('projectsBulk.deleteConfirm', { count: deleting.length })}
-          typeCount={deleting.length}
+          confirm={t('projectsBulk.deleteConfirm', { count: frozen('delete').length })}
+          count={frozen('delete').length}
+          typeCount
           danger
           onClose={() => setDialog(null)}
-          onConfirm={async () => {
+          onConfirm={() => {
+            const targets = frozen('delete');
             setDialog(null);
-            const result = await run(
-              deleting.map((r) => r.project),
-              async (p) => {
-                await deleteProject(p.id);
-                return undefined;
-              },
-              (count) => t('projectsBulk.deleted', { count }),
-              { exit: true },
-            );
-            onDeleted(result.done.map((p) => p.id));
+            void run(targets, deleteOne, (count) => t('projectsBulk.deleted', { count }), {
+              exit: true,
+            });
           }}
         >
-          <p>{t('projectsBulk.deleteBody')}</p>
+          <p>{t('projectsBulk.deleteBody', { count: frozen('delete').length })}</p>
         </BulkConfirmDialog>
       )}
-      {dialog === 'deleteOne' && deleting[0] && (
+      {dialog?.kind === 'deleteOne' && dialog.rows[0] && (
         <DeleteProjectDialog
-          project={deleting[0].project}
+          project={dialog.rows[0].project}
           onClose={() => setDialog(null)}
           onDeleted={() => {
+            const id = dialog.rows[0]?.project.id;
             setDialog(null);
-            onDeleted([deleting[0]?.project.id ?? '']);
+            if (id) onDeleted([id]);
             onExit();
           }}
         />
@@ -513,6 +568,7 @@ function BulkConfirmDialog({
   reaches,
   skipped,
   confirm,
+  count,
   typeCount,
   danger,
   children,
@@ -524,7 +580,10 @@ function BulkConfirmDialog({
   reaches: (project: Project) => boolean;
   skipped: string;
   confirm: string;
-  typeCount?: number;
+  /** How many projects it reaches; with none there is nothing to confirm. */
+  count: number;
+  /** The number has to be typed before the button turns on (deleting). */
+  typeCount?: boolean;
   danger?: boolean;
   children: ReactNode;
   onClose: () => void;
@@ -533,7 +592,7 @@ function BulkConfirmDialog({
   const { t } = useTranslation();
   const [typed, setTyped] = useState('');
   const id = useId();
-  const ok = typeCount === undefined || typed.trim() === String(typeCount);
+  const ok = count > 0 && (!typeCount || typed.trim() === String(count));
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ok) onConfirm();
@@ -563,16 +622,17 @@ function BulkConfirmDialog({
             ),
           )}
         </ul>
-        {typeCount !== undefined && (
+        {typeCount && (
           <>
             <p className="projects-bulk__warning">
-              <b>{t('projectDelete.irreversible')}</b> {t('projectsBulk.deleteAlternatives')}
+              <b>{t('projectDelete.irreversible')}</b>{' '}
+              {t('projectsBulk.deleteAlternatives', { count })}
             </p>
             <div className="ink-field">
               <label className="ink-field__label" htmlFor={id}>
                 <Trans
                   i18nKey="projectsBulk.typeCount"
-                  values={{ number: typeCount }}
+                  values={{ number: count }}
                   components={{ b: <b /> }}
                 />
               </label>

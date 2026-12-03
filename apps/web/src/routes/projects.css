@@ -668,7 +668,7 @@
 .projects-bulk__btn.is-danger {
   color: var(--ink-danger-fg);
 }
-.projects-bulk__btn.is-danger:hover:not(:disabled) {
+.projects-bulk__btn.is-danger:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--ink-danger-bg);
 }
 .projects-bulk__part {
@@ -757,4 +757,13 @@
     padding: 4px;
     font-size: 11px;
   }
+}
+/* An action none of the selected projects allows: still focusable, so its reason is reachable. */
+.projects-bulk__btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.projects-bulk__menu .ink-menu__item[aria-disabled="true"] {
+  color: var(--ink-text-muted);
+  cursor: default;
 }

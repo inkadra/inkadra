@@ -2,6 +2,7 @@ import { Button } from '@inkadra/ui';
 import { Trans, useTranslation } from 'react-i18next';
 import { CLIPPER_STORE_URL } from '../lib/clipper.ts';
 import { useProjects } from './AppLayout.tsx';
+import './projects.css';
 
 /**
  * No project yet, on Home and Projects: the way to the first one and four things worth knowing
