@@ -122,7 +122,13 @@ export function Projects() {
     const target = focusNext.current;
     if (!target) return;
     focusNext.current = null;
-    page.current?.querySelector<HTMLElement>(target)?.focus();
+    // With no project left, Select is gone too: the empty state's first button takes it.
+    (
+      page.current?.querySelector<HTMLElement>(target) ??
+      page.current?.querySelector<HTMLElement>(
+        '.project-tips button, .projects-page__actions button',
+      )
+    )?.focus();
   });
   const [query, setQuery] = useState({
     search: '',
@@ -214,7 +220,10 @@ export function Projects() {
   const orderKey = order.join(' ');
   useEffect(() => {
     if (items === null) return;
-    setSelected((current) => keepShown(current, orderKey ? orderKey.split(' ') : []));
+    const shownIds = orderKey ? orderKey.split(' ') : [];
+    setSelected((current) => keepShown(current, shownIds));
+    // A range never starts from a project that left the screen.
+    if (anchor.current && !shownIds.includes(anchor.current)) anchor.current = null;
   }, [orderKey, items]);
   const shown = new Set(order);
   const selectedRows = visible.filter(
@@ -225,6 +234,8 @@ export function Projects() {
   const select = (next: ReadonlySet<string>) => {
     if (runningNow.current) return;
     setSelected(next);
+    // An empty selection has no anchor: the next Shift range starts afresh.
+    if (next.size === 0) anchor.current = null;
     if (next.size === 0 && !phone) {
       setPicking(false);
       // The bars go away with the selection: the focus in them goes back to Select.
@@ -255,7 +266,8 @@ export function Projects() {
   };
   /** A press on a project's box, or on the card while selecting: Shift takes the range. */
   const pick = (id: string, range: boolean) => {
-    if (range && anchor.current) {
+    if (runningNow.current) return;
+    if (range && anchor.current && order.includes(anchor.current)) {
       select(new Set([...selected, ...rangeIds(order, anchor.current, id)]));
       return;
     }
@@ -274,7 +286,7 @@ export function Projects() {
   const step = (id: string, delta: number, extend: boolean, part: string) => {
     const next = order[Math.max(0, Math.min(order.length - 1, order.indexOf(id) + delta))];
     if (!next) return;
-    if (extend) {
+    if (extend && !runningNow.current) {
       if (!anchor.current || !order.includes(anchor.current)) anchor.current = id;
       select(new Set([...selected, ...rangeIds(order, anchor.current, next)]));
     }
@@ -295,7 +307,9 @@ export function Projects() {
           'input:not([type="checkbox"]), textarea, select, [contenteditable="true"], dialog, [role="menu"]',
         ) ||
         !page.current ||
-        page.current.closest('[inert], [aria-hidden="true"]')
+        page.current.closest('[inert], [aria-hidden="true"]') ||
+        // A modal dialog or a menu is open even when the focus fell to the body.
+        document.querySelector('dialog[open], [role="menu"]')
       )
         return;
       const now = keys.current;
@@ -332,7 +346,7 @@ export function Projects() {
       onPick={pick}
       onStep={step}
       onStartSelection={() => startSelection(row.project.id)}
-      busy={busy}
+      busy={busy || running}
       mutate={mutate}
       onAppearanceSaved={replace}
       onDeleted={() => removeRows([row.project.id])}
@@ -839,6 +853,7 @@ function ProjectCard({
             <Checkbox
               aria-label={t('projectsSelect.project', { name: p.name })}
               checked={checked}
+              disabled={busy}
               onChange={() => {}}
               onClick={(event) => onPick(p.id, event.shiftKey)}
             />

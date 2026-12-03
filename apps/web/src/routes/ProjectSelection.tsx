@@ -451,8 +451,9 @@ export function BulkBar({
           )}
         </div>
       )}
-      {moveMenu}
-      {moreMenu}
+      {/* A menu goes with the bar: no actions on an emptied selection or during a run. */}
+      {n > 0 && !busy && moveMenu}
+      {n > 0 && !busy && moreMenu}
       {toast && (
         <Toast
           text={toast.text}

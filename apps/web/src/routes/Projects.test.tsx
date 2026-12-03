@@ -531,6 +531,31 @@ describe('several projects at once (in-app report 34)', () => {
     expect(checked()).toEqual(['a', 'b', 'c']);
   });
 
+  it('forgets the anchor once the selection is emptied', async () => {
+    await renderThree();
+    await act(async () => box('a')?.click());
+    await act(async () => box('a')?.click());
+    // a was the last anchor; with nothing selected, Shift+Down from b must not reach back to a.
+    await act(async () => box('b')?.focus());
+    await act(async () =>
+      box('b')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }),
+      ),
+    );
+    expect(checked()).toEqual(['b', 'c']);
+  });
+
+  it('ignores ⌘A while a dialog is open over the page', async () => {
+    await renderThree();
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    const key = selectAllKey();
+    await act(async () => document.body.dispatchEvent(key));
+    expect(key.defaultPrevented).toBe(false);
+    expect(checked()).toEqual([]);
+    dialog.remove();
+  });
+
   it('drops the projects of a folded group from the selection', async () => {
     const group = { id: 'g1', name: 'Aurora', color: 'orange', position: 'a0', collapsed: false };
     vi.mocked(api.get).mockImplementation(async (path: string) =>
