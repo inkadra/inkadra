@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  ELEMENT_DATA_CREW_THERE,
   type ElementDataMoved,
   Id,
   MoveElementData,
@@ -22,6 +23,7 @@ import type { Database } from '../db/client.ts';
 import {
   board,
   comment,
+  crewMember,
   elementMove,
   elementReaction,
   elementReview,
@@ -135,9 +137,30 @@ async function outOfReach(
   ];
 }
 
-/** The ids among `ids` that board `boardId` keeps comments, reactions, reviews or picks about. */
-async function idsWithData(tx: Transaction, boardId: string, ids: string[]) {
+/** Crew rows of the project whose character card is one of `ids` on `boardId` (0145). */
+const playing = (projectId: string, boardId: string, ids: string[]) =>
+  and(
+    eq(crewMember.projectId, projectId),
+    sql`${crewMember.character}->>'boardId' = ${boardId}`,
+    inArray(sql`${crewMember.character}->>'elementId'`, ids),
+  );
+
+/** The ids among `ids` that a crew row of the project plays on board `boardId`. */
+async function idsPlayed(tx: Transaction, projectId: string, boardId: string, ids: string[]) {
+  const rows = await tx
+    .selectDistinct({ id: sql<string>`${crewMember.character}->>'elementId'` })
+    .from(crewMember)
+    .where(playing(projectId, boardId, ids));
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * The ids among `ids` that board `boardId` keeps comments, reactions, reviews or picks about, or
+ * that a crew row plays there.
+ */
+async function idsWithData(tx: Transaction, projectId: string, boardId: string, ids: string[]) {
   const found = [
+    ...[...(await idsPlayed(tx, projectId, boardId, ids))].map((id) => ({ id })),
     ...(await tx
       .selectDistinct({ id: comment.elementId })
       .from(comment)
@@ -193,12 +216,23 @@ export function registerElementDataRoutes(app: FastifyInstance, deps: Deps) {
       // picks take the board row `for share` first (lockCardData), so they wait for this move
       // and then see the card gone. Two moves between the same boards run one after the other.
       await lockProduction(tx, projectId);
+      // The crew lock of every write of a character link (crew-routes `lockCrew`), so no row
+      // links the card on either board meanwhile (one row per card, 0091). No crew writer takes
+      // the Production lock or a board row.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${projectId}, 0))`);
       await tx
         .select({ id: board.id })
         .from(board)
         .where(inArray(board.id, [from, to]))
         .orderBy(asc(board.id))
         .for('no key update');
+      // Crew rows before shooting days, as a crew merge and a schedule save take them.
+      const players = await tx
+        .select({ id: crewMember.id })
+        .from(crewMember)
+        .where(playing(projectId, from, elementIds))
+        .orderBy(asc(crewMember.id))
+        .for('update');
 
       // Shooting days whose blocks point at the cards, on boards not in the trash: found first,
       // then locked by id and read again. Days of a trashed board are left as they are.
@@ -232,10 +266,19 @@ export function registerElementDataRoutes(app: FastifyInstance, deps: Deps) {
           throw new HttpError('forbidden', 'A shooting day of these cards needs the editor role.');
       }
 
-      const here = await idsWithData(tx, from, elementIds);
+      const here = await idsWithData(tx, projectId, from, elementIds);
       const moving = elementIds.filter((id) => here.has(id));
       if (moving.length) {
-        const there = await idsWithData(tx, to, moving);
+        // A crew row playing the card there is said apart (0145): the row, not a comment,
+        // keeps the card from moving. No row is named: a board editor may not see the crew.
+        const played = await idsPlayed(tx, projectId, to, moving);
+        if (played.size)
+          throw new HttpError(
+            'conflict',
+            'A crew member already plays one of these character cards on the other board.',
+            { reason: ELEMENT_DATA_CREW_THERE, elementIds: [...played] },
+          );
+        const there = await idsWithData(tx, projectId, to, moving);
         if (there.size)
           throw new HttpError(
             'conflict',
@@ -305,6 +348,24 @@ export function registerElementDataRoutes(app: FastifyInstance, deps: Deps) {
             .where(and(eq(sharePick.boardId, from), inArray(sharePick.elementId, moving)))
             .returning({ elementId: sharePick.elementId })
         : [];
+      // The crew row that plays a moved character card names its new board; its revision goes
+      // up, so an edit from an older view of the row is refused, never turning it back.
+      const crew = players.length
+        ? await tx
+            .update(crewMember)
+            .set({
+              character: sql`jsonb_set(${crewMember.character}, '{boardId}', ${JSON.stringify(to)}::jsonb)`,
+              revision: sql`${crewMember.revision} + 1`,
+              updatedAt: new Date(),
+            })
+            .where(
+              inArray(
+                crewMember.id,
+                players.map((p) => p.id),
+              ),
+            )
+            .returning({ id: crewMember.id })
+        : [];
       // Notifications about the cards open them where they are now. Retried moves find the
       // ones about cards whose comments already went (the ids, not only `moving`).
       const commentIds = comments.map((c) => c.id);
@@ -353,6 +414,7 @@ export function registerElementDataRoutes(app: FastifyInstance, deps: Deps) {
         picks: picks.length,
         notifications: notifications.length,
         shootingDays: changedDays.length,
+        crew: crew.length,
         guestsOutOfReach,
       };
       return {

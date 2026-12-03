@@ -150,6 +150,11 @@
       "break": "openapi: #/components/schemas/UserPreferences/required/24: (absent) → \"updateSkipped\"",
       "pr": 1070,
       "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/ElementDataMoved/properties/crew: (absent) → {\"minimum\":0,\"type\":\"integer\"}",
+      "pr": 1071,
+      "why": "New optional count crew in the answer of element-data/move (decision 0145); clients ignore fields they do not know."
     }
   ]
 }

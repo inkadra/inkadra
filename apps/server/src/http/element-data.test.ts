@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { createElement } from '@inkadra/canvas-core';
 import { createBoardDoc, roots } from '@inkadra/doc-schema';
-import type { ElementDataMoved, ScheduleBlock } from '@inkadra/shared';
+import {
+  ELEMENT_DATA_CREW_THERE,
+  type ElementDataMoved,
+  type ScheduleBlock,
+} from '@inkadra/shared';
 import { eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +20,7 @@ import {
   boardGrant,
   comment,
   commentReaction,
+  crewMember,
   elementMove,
   elementReaction,
   elementReview,
@@ -361,6 +367,7 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
       picks: 1,
       notifications: 1,
       shootingDays: 1,
+      crew: 0,
       // The guest's link is on the source board and does not reach the storyboard.
       guestsOutOfReach: [scene],
     });
@@ -428,6 +435,7 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
       picks: 0,
       notifications: 0,
       shootingDays: 0,
+      crew: 0,
       guestsOutOfReach: [],
     });
     expect(await boardOf(elementReview)).toEqual([storyboard]);
@@ -495,6 +503,125 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
     await db.update(board).set({ deletedAt: new Date() }).where(eq(board.id, storyboard));
     expect((await move('owner', source, ok)).statusCode).toBe(404);
     expect(await boardOf(elementReview)).toEqual([source]);
+  });
+
+  it('takes the crew row that plays a moved character card along (decision 0145)', async () => {
+    const doc = createBoardDoc(source);
+    const { id: card } = createElement(
+      doc,
+      'character',
+      { x: 0, y: 0 },
+      { name: 'Nina' },
+      { userId: null },
+    );
+    const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+    doc.destroy();
+    await db
+      .insert(boardDoc)
+      .values({ boardId: source, state, size: state.length, schemaVersion: 3 });
+    const person = { role: '', department: 'Cast', phone: '', email: '', pickup: '', notes: '' };
+    const [row] = await db
+      .insert(crewMember)
+      .values({
+        ...person,
+        projectId,
+        name: 'Ada',
+        character: { boardId: source, elementId: card },
+      })
+      .returning();
+    const [unrelated] = await db
+      .insert(crewMember)
+      .values({
+        ...person,
+        projectId,
+        name: 'Bea',
+        character: { boardId: source, elementId: other },
+      })
+      .returning();
+    const crewOf = async (id: string | undefined) =>
+      (
+        await db
+          .select()
+          .from(crewMember)
+          .where(eq(crewMember.id, id ?? ''))
+      )[0];
+
+    // A row of the other board already playing the card: refused, nothing moves.
+    const [taken] = await db
+      .insert(crewMember)
+      .values({ ...person, projectId, name: 'Cleo', character: { boardId: root, elementId: card } })
+      .returning();
+    const refused = await move('owner', source, { toBoardId: root, elementIds: [card] });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error.details).toEqual({
+      reason: ELEMENT_DATA_CREW_THERE,
+      elementIds: [card],
+    });
+    expect((await crewOf(row?.id))?.character).toEqual({ boardId: source, elementId: card });
+    await db.delete(crewMember).where(eq(crewMember.id, taken?.id ?? ''));
+
+    const res = await move('owner', source, { toBoardId: root, elementIds: [card] });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json<ElementDataMoved>().crew).toBe(1);
+    expect(await crewOf(row?.id)).toMatchObject({
+      character: { boardId: root, elementId: card },
+      revision: 2,
+    });
+    expect(await crewOf(unrelated?.id)).toMatchObject({
+      character: { boardId: source, elementId: other },
+      revision: 1,
+    });
+    expect((await move('owner', source, { toBoardId: root, elementIds: [card] })).json().crew).toBe(
+      0,
+    );
+    // An edit from a view older than the move cannot turn the link back: it is stale (409, the
+    // row as it is now); sent again on the current revision, the card is not there any more.
+    const crewPath = `/projects/${projectId}/crew/${row?.id}`;
+    const edit = {
+      ...person,
+      name: 'Ada',
+      userId: null,
+      onSetContact: false,
+      position: 0,
+      character: { boardId: source, elementId: card },
+    };
+    const stale = await post('owner', crewPath, 'PUT', { ...edit, revision: 1 });
+    expect(stale.statusCode, stale.body).toBe(409);
+    expect(stale.json().error.details.current.character).toEqual({
+      boardId: root,
+      elementId: card,
+    });
+    const current = await post('owner', crewPath, 'PUT', { ...edit, revision: 2 });
+    expect(current.statusCode, current.body).toBe(400);
+    expect(current.json().error.message).toMatch(/moved/);
+    expect((await crewOf(row?.id))?.character).toEqual({ boardId: root, elementId: card });
+    // Nor can another row link the card where it was, though the stored board still holds it.
+    const linked = await post('owner', `/projects/${projectId}/crew/${unrelated?.id}`, 'PUT', {
+      ...edit,
+      name: 'Bea',
+      revision: 1,
+    });
+    expect(linked.statusCode, linked.body).toBe(400);
+    expect(linked.json().error.message).toMatch(/moved/);
+
+    // Linking the cast name on the board it left makes no row play it there either.
+    const cast = await post('owner', `/boards/${source}/schedule/cast-links`, 'PUT', {
+      name: 'Nina',
+      userId: people.owner.id,
+    });
+    expect(cast.statusCode, cast.body).toBe(204);
+    expect(
+      (await db.select().from(crewMember)).filter(
+        (r) => r.character?.boardId === source && r.character.elementId === card,
+      ),
+    ).toEqual([]);
+
+    const back = await move('owner', root, { toBoardId: source, elementIds: [card] });
+    expect(back.json<ElementDataMoved>().crew).toBe(1);
+    expect(await crewOf(row?.id)).toMatchObject({
+      character: { boardId: source, elementId: card },
+      revision: 3,
+    });
   });
 
   it('counts guests reached when the storyboard sits under their link’s board', async () => {

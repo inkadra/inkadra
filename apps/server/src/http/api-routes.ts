@@ -15,6 +15,7 @@ import {
   CREW_REPLACE_CHARACTER_CAPABILITY,
   DIAGNOSTIC_PROXY_TRUST_CAPABILITY,
   ELEMENT_DATA_MOVE_CAPABILITY,
+  ELEMENT_DATA_MOVE_CREW_CAPABILITY,
   type Health,
   IDEMPOTENT_IMPORT_CAPABILITY,
   type Instance,
@@ -206,6 +207,8 @@ export function registerApiRoutes(app: FastifyInstance, deps: Deps) {
         DIAGNOSTIC_PROXY_TRUST_CAPABILITY,
         // POST /boards/{id}/element-data/move: a card's comments and reviews follow it (0140).
         ELEMENT_DATA_MOVE_CAPABILITY,
+        // The move also turns the crew row that plays a moved character card (0145).
+        ELEMENT_DATA_MOVE_CREW_CAPABILITY,
         // `restoreCards` on a board's connection: cards put back only if absent (0142).
         CONDITIONAL_RESTORE_CAPABILITY,
         // The authorization response of /authorize carries `iss` (RFC 9207, decision 0143).

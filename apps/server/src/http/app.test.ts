@@ -145,6 +145,7 @@ describe.skipIf(!url)('http api (needs DATABASE_URL)', () => {
         'crew-replace-character',
         'diagnostic-proxy-trust',
         'element-data-move',
+        'element-data-move-crew',
         'conditional-restore',
         'authorization-response-iss',
         'calendar-call-wrap',

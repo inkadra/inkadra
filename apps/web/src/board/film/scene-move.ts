@@ -159,6 +159,7 @@ const moveData = async (from: string, to: string, ids: readonly string[]) => {
     picks: 0,
     notifications: 0,
     shootingDays: 0,
+    crew: 0,
     guestsOutOfReach: [],
   };
   for (let at = 0; at < ids.length; at += ELEMENT_DATA_MOVE_MAX) {
@@ -172,7 +173,7 @@ const moveData = async (from: string, to: string, ids: readonly string[]) => {
         throw new DataMoveError(ids.slice(0, sent), error);
       });
     for (const key of Object.keys(total) as (keyof ElementDataMoved)[])
-      if (key !== 'guestsOutOfReach') total[key] += moved[key];
+      if (key !== 'guestsOutOfReach') total[key] = (total[key] ?? 0) + (moved[key] ?? 0);
     total.guestsOutOfReach.push(...(moved.guestsOutOfReach ?? []));
   }
   return total;
