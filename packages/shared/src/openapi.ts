@@ -74,10 +74,12 @@ import { API_PREFIX, AUTH_PREFIX } from './constants.ts';
 import {
   BulkCreateCrew,
   Crew,
+  CrewCharacterReplaced,
   CrewCharacters,
   CrewMember,
   CrewMemberInput,
   MergeCrewMember,
+  ReplaceCrewCharacter,
   UpdateCrewMember,
 } from './crew.ts';
 import { CreateDemoSandbox, DemoSandbox } from './demo.ts';
@@ -525,6 +527,28 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  security: secured,
+  tags: ['Crew'],
+  method: 'post',
+  path: `${crewPath}/{memberId}/replace-character`,
+  summary: 'Link a character card another crew member plays, in one step',
+  description:
+    'Saves this row with the edit given, which links the character card the row `from` plays, and unlinks it from `from`, in one transaction (decision 0144). Both revisions are checked. Sent again once done (the edit saved, `from` no longer playing the card), it answers the rows as they are without writing. Servers that answer it advertise `crew-replace-character`.',
+  request: {
+    params: z.object({ projectId: Id, memberId: Id }),
+    body: json(ReplaceCrewCharacter),
+  },
+  responses: {
+    200: { description: 'Replaced', ...json(CrewCharacterReplaced) },
+    409: {
+      description:
+        'Stale revision: details.current holds the latest of this row, or details.from the latest of the other. Or, with details.reason `character_taken`, a third row plays the card too (details.member).',
+      ...json(ApiError),
+    },
+    ...errors,
+  },
+});
 registry.registerPath({
   method: 'get',
   path: `${crewPath}/characters`,

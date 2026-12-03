@@ -1,4 +1,20 @@
 {
   "comment": "Changes to /api/v1 since the base release, and to what packages/* export since the parent commit, each accepted on purpose as the exact line scripts/contract-check.mjs prints, with the PR that made it and why installed clients are safe (or BREAKING). CI fails on any other line, and on an openapi line it no longer prints: remove those once a release containing them is the base.",
-  "accepted": []
+  "accepted": [
+    {
+      "break": "openapi: #/components/schemas/CrewCharacterReplaced: (absent) → {\"properties\":{\"from\":{\"$ref\":\"#/components/schemas/CrewMember\"},\"member\":{\"$ref\":\"#/components/schemas/CrewMember\"}},\"r…#57ed4e9c542fec825fc848c1ae25cd148076378795201147dd8d487a84505e13",
+      "pr": 1069,
+      "why": "New schema of the replace-character endpoint; nothing existing refers to it."
+    },
+    {
+      "break": "openapi: #/components/schemas/ReplaceCrewCharacter: (absent) → {\"additionalProperties\":false,\"properties\":{\"character\":{\"additionalProperties\":false,\"properties\":{\"boardId\":{\"format\":…#c1ff2bd359e8d1136af5769d007e36e3541f4dea18af0e4888672db0563f1413",
+      "pr": 1069,
+      "why": "New schema of the replace-character endpoint; nothing existing refers to it."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1projects~1{projectId}~1crew~1{memberId}~1replace-character: (absent) → {\"post\":{\"parameters\":[{\"in\":\"path\",\"name\":\"projectId\",\"required\":true,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}},{\"in\"…#bcf194a84c2b057369c2cc5ace69622b7a98f9a5b6c5e563a66dbac2393b5ca1",
+      "pr": 1069,
+      "why": "New endpoint replace-character (decision 0144), advertised as crew-replace-character; installed clients do not call it."
+    }
+  ]
 }

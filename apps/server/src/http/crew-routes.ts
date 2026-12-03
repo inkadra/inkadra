@@ -8,10 +8,11 @@ import {
   Id,
   MergeCrewMember,
   mergeCrewInputs,
+  ReplaceCrewCharacter,
   UpdateCrewMember,
   z,
 } from '@inkadra/shared';
-import { and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { boardRoles, requireBoardRole, requireProjectRole } from '../access.ts';
 import type { Auth } from '../auth.ts';
@@ -134,7 +135,7 @@ export function registerCrewRoutes(
     tx: Transaction,
     projectId: string,
     character: z.infer<typeof CrewMemberInput>['character'],
-    except?: string,
+    except: string[] = [],
   ) => {
     if (!character) return;
     const [other] = await tx
@@ -144,7 +145,7 @@ export function registerCrewRoutes(
         and(
           eq(crewMember.projectId, projectId),
           sql`${crewMember.character} = ${JSON.stringify(character)}::jsonb`,
-          except ? ne(crewMember.id, except) : undefined,
+          except.length ? notInArray(crewMember.id, except) : undefined,
         ),
       )
       .orderBy(asc(crewMember.position), asc(crewMember.id))
@@ -283,7 +284,7 @@ export function registerCrewRoutes(
     const [row] = await db.transaction(async (tx) => {
       if (relinked && input.character) {
         await lockCrew(tx, projectId);
-        await checkCharacterFree(tx, projectId, input.character, memberId);
+        await checkCharacterFree(tx, projectId, input.character, [memberId]);
       }
       return tx
         .update(crewMember)
@@ -361,6 +362,77 @@ export function registerCrewRoutes(
       return merged;
     });
     return (await readRows([row]))[0];
+  });
+  /**
+   * Replace in one step (decision 0144): this row saves the edit that links the card `from`
+   * plays, and `from` lets it go, under the crew lock with both rows locked, so the card is never
+   * unplayed or played twice in between and neither row overwrites a colleague's edit.
+   */
+  app.post(`${base}/:memberId/replace-character`, async (req) => {
+    const actor = await requireActor(auth, req, db);
+    const { projectId, memberId } = MemberParams.parse(req.params);
+    await requireProjectRole(db, actor, projectId, 'editor');
+    const { revision, from, fromRevision, ...input } = ReplaceCrewCharacter.parse(req.body);
+    if (from === memberId) throw new HttpError('bad_request', 'A row cannot replace itself.');
+    const [stored] = await db
+      .select()
+      .from(crewMember)
+      .where(and(eq(crewMember.projectId, projectId), eq(crewMember.id, memberId)));
+    if (!stored) throw new HttpError('not_found', 'Crew member not found.');
+    await validateLinks(actor, projectId, input, stored);
+    const done = await db.transaction(async (tx) => {
+      // The crew lock first (as every write of a character link), then both rows by id.
+      await lockCrew(tx, projectId);
+      const rows = await tx
+        .select()
+        .from(crewMember)
+        .where(and(eq(crewMember.projectId, projectId), inArray(crewMember.id, [memberId, from])))
+        .orderBy(asc(crewMember.id))
+        .for('update');
+      const row = rows.find((r) => r.id === memberId);
+      const other = rows.find((r) => r.id === from);
+      if (!row || !other) throw new HttpError('not_found', 'Crew member not found.');
+      const plays = (r: typeof row) =>
+        r.character?.boardId === input.character.boardId &&
+        r.character?.elementId === input.character.elementId;
+      const current = inputOf(row) as Record<string, unknown>;
+      // A retry after a lost answer: the edit is saved and `from` let the card go. Answered as
+      // the first time, with no write.
+      if (
+        !plays(other) &&
+        plays(row) &&
+        Object.entries(input).every(([key, value]) => key === 'character' || current[key] === value)
+      )
+        return [row, other] as const;
+      if (row.revision !== revision)
+        throw new HttpError('conflict', 'Crew member changed by another person.', {
+          current: (await readRows([row]))[0],
+        });
+      if (other.revision !== fromRevision)
+        throw new HttpError('conflict', 'Crew member changed by another person.', {
+          from: (await readRows([other]))[0],
+        });
+      if (!plays(other))
+        throw new HttpError('bad_request', 'The other row does not play this character.');
+      // Rows that already shared the card (old cast links) keep refusing: one row per card.
+      await checkCharacterFree(tx, projectId, input.character, [memberId, from]);
+      const [released] = await tx
+        .update(crewMember)
+        .set({ character: null, revision: fromRevision + 1, updatedAt: sql`now()` })
+        .where(eq(crewMember.id, from))
+        .returning();
+      const [saved] = await tx
+        .update(crewMember)
+        .set({ ...input, revision: revision + 1, updatedAt: sql`now()` })
+        .where(eq(crewMember.id, memberId))
+        .returning();
+      if (!saved || !released) throw new Error('Crew member missing');
+      return [saved, released] as const;
+    });
+    const [member, released] = await readRows([...done]).then((rows) =>
+      done.map((d) => rows.find((r) => r.id === d.id)),
+    );
+    return { member, from: released };
   });
   app.delete(`${base}/:memberId`, async (req, reply) => {
     const actor = await requireActor(auth, req, db);
