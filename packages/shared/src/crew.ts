@@ -47,6 +47,27 @@ export const UpdateCrewMember = z
  */
 export const CHARACTER_TAKEN = 'character_taken';
 export const CREW_ONE_ROW_PER_CHARACTER_CAPABILITY = 'crew-one-row-per-character';
+/**
+ * "Replace in one step" (decision 0144): the row of the path saves this edit, which links the
+ * character card the row `from` plays, and `from` stops playing it, in one transaction. Both
+ * revisions are checked; a retry after a lost answer finds it done and answers the same.
+ * Servers that answer it advertise `CREW_REPLACE_CHARACTER_CAPABILITY`.
+ */
+export const ReplaceCrewCharacter = z
+  .strictObject({
+    ...UpdateCrewMember.shape,
+    character: z.object({ boardId: Id, elementId: ElementRef }).strict(),
+    from: Id.openapi({ description: 'The row that plays the character card now.' }),
+    fromRevision: z.number().int().min(1),
+  })
+  .openapi('ReplaceCrewCharacter');
+export type ReplaceCrewCharacter = z.infer<typeof ReplaceCrewCharacter>;
+export const CREW_REPLACE_CHARACTER_CAPABILITY = 'crew-replace-character';
+/** Both rows as they are after the replacement: `from` with no character. */
+export const CrewCharacterReplaced = z
+  .object({ member: CrewMember, from: CrewMember })
+  .openapi('CrewCharacterReplaced');
+export type CrewCharacterReplaced = z.infer<typeof CrewCharacterReplaced>;
 /** Merges the row `from` into the row of the path, which is kept; both revisions are checked. */
 export const MergeCrewMember = z
   .object({

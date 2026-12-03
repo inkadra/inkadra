@@ -12,6 +12,7 @@ import {
   COLLAB_PATH,
   CONDITIONAL_RESTORE_CAPABILITY,
   CREW_ONE_ROW_PER_CHARACTER_CAPABILITY,
+  CREW_REPLACE_CHARACTER_CAPABILITY,
   DIAGNOSTIC_PROXY_TRUST_CAPABILITY,
   ELEMENT_DATA_MOVE_CAPABILITY,
   type Health,
@@ -199,6 +200,8 @@ export function registerApiRoutes(app: FastifyInstance, deps: Deps) {
         PER_MEMBER_PROJECT_ORDER_CAPABILITY,
         // A character card is linked to one crew row; a second is 409 `character_taken` (0091).
         CREW_ONE_ROW_PER_CHARACTER_CAPABILITY,
+        // POST /projects/{id}/crew/{memberId}/replace-character: one step (decision 0144).
+        CREW_REPLACE_CHARACTER_CAPABILITY,
         // GET /diagnostics may answer the check `proxy_trust_narrow`.
         DIAGNOSTIC_PROXY_TRUST_CAPABILITY,
         // POST /boards/{id}/element-data/move: a card's comments and reviews follow it (0140).
