@@ -562,19 +562,14 @@
 .projects-page.is-selecting .projects-selection {
   margin-bottom: 16px;
 }
-/* The box of a card: on hover or focus, always while selecting; above the card's link. */
+/* The box of a card: on hover or focus, always while selecting; above the card's link.
+   No plate behind it: the box itself is larger, with a shadow to stand out on any cover. */
 .project-card__select {
   position: absolute;
   z-index: 1;
-  top: 8px;
-  left: 8px;
+  top: 12px;
+  left: 12px;
   display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--ink-radius-xs);
-  background: var(--ink-surface-1);
-  box-shadow: var(--ink-shadow-menu);
   opacity: 0;
   transition: opacity var(--ink-dur-fast) var(--ink-ease-out);
 }
@@ -595,10 +590,20 @@
 .projects-page.is-selecting .project-card {
   user-select: none;
 }
+.project-card__select .ink-choice,
+.project-card__select .ink-choice__box {
+  width: 20px;
+  height: 20px;
+}
+.project-card__select .ink-choice__box {
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+/* A finger gets a 32px target around the 20px box. */
 @media (pointer: coarse) {
-  .project-card__select {
-    width: 32px;
-    height: 32px;
+  .project-card__select .ink-choice > input {
+    inset: -6px;
+    width: auto;
+    height: auto;
   }
 }
 /* A group's box: on hover or focus of its header, always while selecting. */
