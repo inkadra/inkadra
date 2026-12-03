@@ -244,9 +244,9 @@ export function BulkBar({
     if (focus) opener.current?.focus();
   };
 
-  /** "2 of 3" after an action that reaches only some of the selected projects. */
+  /** "2 of 3" after an action that reaches only some of the selected projects (none: its reason). */
   const part = (count: number) =>
-    count < n && !phone ? (
+    count > 0 && count < n && !phone ? (
       <span className="projects-bulk__part">{t('projectsBulk.of', { some: count, total: n })}</span>
     ) : null;
   const action = (
