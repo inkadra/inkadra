@@ -58,6 +58,7 @@ import {
   unreadBadge,
 } from './model.ts';
 import { type SwipeAction, SwipeRow } from './SwipeRow.tsx';
+import '../board/review.css';
 import './notifications.css';
 
 const POLL_MS = 60_000;

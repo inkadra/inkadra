@@ -10,6 +10,7 @@ import { ReviewChip } from './CardReview.tsx';
 import { GuestTag } from './GuestTag.tsx';
 import { authorName, type Page, REVIEW_STATUSES, reviewKey } from './review-model.ts';
 import { canComment, getReviews, refreshReviews, useReviews } from './review-store.ts';
+import './review.css';
 
 function Attribution({ author, at }: { author: Author; at: string }) {
   const { t } = useTranslation();
