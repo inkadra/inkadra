@@ -3,7 +3,7 @@ import type { Project, ProjectMember } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api.ts';
 import { Projects } from './Projects.tsx';
 import { refreshGroups } from './project-groups.ts';
@@ -14,11 +14,16 @@ const session = vi.hoisted(() => ({ role: 'member' }));
 const creation = vi.hoisted(() => ({ allowed: true }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, values?: { bytes?: string }) => values?.bytes ?? key,
+    t: (key: string, values?: Record<string, unknown>) =>
+      (values?.bytes as string | undefined) ??
+      (values && 'some' in values ? `${key} ${values.some}/${values.total}` : key),
     i18n: { language: 'en' },
   }),
+  Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
 }));
-vi.mock('../lib/api.ts', () => ({ api: { get: vi.fn(), put: vi.fn(), patch: vi.fn() } }));
+vi.mock('../lib/api.ts', () => ({
+  api: { get: vi.fn(), put: vi.fn(), patch: vi.fn(), post: vi.fn() },
+}));
 vi.mock('../lib/session.tsx', () => ({
   useSession: () => ({ user: { id: 'me', role: session.role } }),
 }));
@@ -102,6 +107,7 @@ it('shows the Home card with the actions in its menu', async () => {
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
   ).toEqual([
+    'projectsSelect.menuprojectsSelect.space',
     'appearance.title',
     'projectsPage.pin',
     'nav.addStoryboard',
@@ -114,7 +120,7 @@ it('shows the Home card with the actions in its menu', async () => {
   ]);
   vi.mocked(api.put).mockResolvedValue({ ...project, pinned: true });
   await act(async () =>
-    document.querySelector<HTMLButtonElement>('[role="menuitem"]:nth-child(2)')?.click(),
+    document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[2]?.click(),
   );
   expect(api.put).toHaveBeenCalledWith('/projects/p1/pin', { pinned: true });
   expect(host.querySelector('.project-card__badge')?.textContent).toBe('projectsPage.pinned');
@@ -171,7 +177,10 @@ it('shows New project off, with why, to people who cannot create projects', asyn
   const actions = host.querySelector('.projects-page__actions');
   const button = [...(actions?.querySelectorAll('button') ?? [])];
   // New group stays on: groups are personal (decision 0056). New project, off, is in the top bar.
-  expect(button.map((b) => [b.textContent, b.disabled])).toEqual([['groups.new', false]]);
+  expect(button.map((b) => [b.textContent, b.disabled])).toEqual([
+    ['projectsSelect.button', false],
+    ['groups.new', false],
+  ]);
   expect(actions?.textContent).toContain('projectCreation.off');
   // No import and no guided setup either.
   expect(actions?.querySelector('a')).toBeNull();
@@ -315,4 +324,121 @@ it('shows each group of the person with its projects, and folds it', async () =>
 it('shows a single shooting date once', async () => {
   await render([], { ...project, shootingStart: '2026-11-07', shootingEnd: '2026-11-07' });
   expect(host.querySelector('.project-card')?.textContent).not.toContain(' – ');
+});
+
+describe('several projects at once (in-app report 34)', () => {
+  const owned = (id: string, name: string, myRole: Project['myRole'] = 'owner') =>
+    ({ ...project, id, name, rootBoardId: `root-${id}`, myRole }) as Project;
+  const a = owned('a', 'Spot');
+  const b = owned('b', 'Neon');
+  const c = owned('c', 'Lago', 'editor');
+  async function renderThree() {
+    vi.mocked(projectOverviews).mockResolvedValue(
+      [a, b, c].map((p) => ({ project: p, boards: [], members: [], activity: p.updatedAt })),
+    );
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <Projects />
+        </MemoryRouter>,
+      ),
+    );
+  }
+  const box = (id: string) =>
+    host.querySelector<HTMLInputElement>(`[data-project="${id}"] .project-card__select input`);
+  const checked = () => (['a', 'b', 'c'] as const).filter((id) => box(id)?.checked);
+  const barButton = (text: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')].find((button) =>
+      button.textContent?.includes(text),
+    );
+
+  it('selects with a card press while selecting, a Shift range, ⌘A, and leaves with Escape', async () => {
+    await renderThree();
+    await act(async () =>
+      [...host.querySelectorAll<HTMLButtonElement>('.projects-page__actions button')]
+        .find((button) => button.textContent === 'projectsSelect.button')
+        ?.click(),
+    );
+    expect(host.querySelector('.projects-selection')?.textContent).toContain('projectsSelect.none');
+    // The card selects instead of opening, and drags no more.
+    const link = host.querySelector<HTMLAnchorElement>('[data-project="a"] .ink-cover-card__link');
+    const press = new MouseEvent('click', { bubbles: true, cancelable: true });
+    await act(async () => link?.dispatchEvent(press));
+    expect(press.defaultPrevented).toBe(true);
+    expect(checked()).toEqual(['a']);
+    expect(host.querySelector('[data-project="a"]')?.getAttribute('draggable')).toBeNull();
+    await act(async () =>
+      box('c')?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })),
+    );
+    expect(checked()).toEqual(['a', 'b', 'c']);
+    expect(host.querySelector('[role="toolbar"]')?.textContent).toContain('projectsSelect.count');
+    await act(async () =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    expect(checked()).toEqual([]);
+    expect(host.querySelector('.projects-selection')).toBeNull();
+    // ⌘A / Ctrl+A selects every project on screen.
+    await act(async () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(checked()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('archives the projects the person owns, says which failed, and retries those', async () => {
+    await renderThree();
+    await act(async () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
+    // Archive reaches the two owned projects of three; Export all three (owner and editor).
+    expect(barButton('projectsPage.archive')?.textContent).toContain('projectsBulk.of 2/3');
+    expect(barButton('projectsBulk.export')?.textContent).not.toContain('projectsBulk.of');
+    vi.mocked(api.patch).mockImplementation(async (path: string) => {
+      if (path === '/projects/b') throw new Error('offline');
+      return { ...a, archivedAt: '2026-12-01T10:00:00Z' };
+    });
+    await act(async () => barButton('projectsPage.archive')?.click());
+    expect(vi.mocked(api.patch).mock.calls.map(([path]) => path)).toEqual([
+      '/projects/a',
+      '/projects/b',
+    ]);
+    const toast = host.querySelector('.ink-toast');
+    expect(toast?.textContent).toContain('projectsBulk.partial');
+    // Still selected, so nothing is lost; Retry goes again over the one that failed.
+    expect(checked()).toEqual(['a', 'b', 'c']);
+    vi.mocked(api.patch).mockReset();
+    vi.mocked(api.patch).mockResolvedValue({ ...b, archivedAt: '2026-12-01T10:00:00Z' });
+    await act(async () =>
+      [...(toast?.querySelectorAll('button') ?? [])]
+        .find((button) => button.textContent === 'projectsPage.retry')
+        ?.click(),
+    );
+    expect(api.patch).toHaveBeenCalledExactlyOnceWith('/projects/b', { archived: true });
+    expect(checked()).toEqual([]);
+  });
+
+  it('deletes several only once their number is typed, skipping the ones not owned', async () => {
+    await renderThree();
+    await act(async () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true }),
+      ),
+    );
+    await act(async () => barButton('projectsBulk.delete')?.click());
+    const dialog = host.querySelector('dialog');
+    expect(dialog?.querySelector('.is-skipped')?.textContent).toContain('Lago');
+    const confirm = dialog?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(confirm?.disabled).toBe(true);
+    await act(async () => type(dialog?.querySelector('input') as HTMLInputElement, '2'));
+    expect(confirm?.disabled).toBe(false);
+    vi.mocked(deleteProject).mockResolvedValue();
+    await act(async () => dialog?.querySelector('form')?.requestSubmit());
+    expect(vi.mocked(deleteProject).mock.calls).toEqual([['a'], ['b']]);
+    expect(
+      [...host.querySelectorAll('.project-card h2')].map((title) => title.textContent),
+    ).toEqual(['Lago']);
+  });
 });

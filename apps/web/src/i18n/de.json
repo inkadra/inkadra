@@ -3732,6 +3732,86 @@
     "timeZoneHint": "Sonnenauf- und -untergang auf der Dispo nutzen diese Zeitzone.",
     "storageShort": "{{bytes}} Originaldateien auf dieser Instanz."
   },
+  "projectsSelect": {
+    "button": "Auswählen",
+    "menu": "Auswählen",
+    "space": "Leertaste",
+    "project": "{{name}} auswählen",
+    "group": "Alle in {{name}} auswählen",
+    "loose": "Alle Projekte ohne Gruppe auswählen",
+    "looseTitle": "Ohne Gruppe",
+    "region": "Auswahl",
+    "exit": "Auswahl beenden",
+    "none": "Projekte auswählen",
+    "count_one": "{{count}} ausgewählt",
+    "count_other": "{{count}} ausgewählt",
+    "announce_one": "{{count}} Projekt ausgewählt",
+    "announce_other": "{{count}} Projekte ausgewählt",
+    "all": "Alle auswählen ({{total}})",
+    "allShort": "Alle",
+    "clear": "Auswahl aufheben",
+    "done": "Fertig"
+  },
+  "projectsBulk": {
+    "toolbar": "Aktionen für die ausgewählten Projekte",
+    "selectAll": "Alle auswählen",
+    "pin": "Anpinnen",
+    "unpin": "Lösen",
+    "moveShort": "Gruppe",
+    "export": "Exportieren…",
+    "exportShort": "Exportieren",
+    "delete": "Löschen…",
+    "deleteSome": "Löschen… ({{some}} von {{total}})",
+    "more": "Mehr",
+    "of": "{{some}} von {{total}}",
+    "cancel": "Auswahl aufheben (Esc)",
+    "only": {
+      "export": "Nur Eigentümer und Bearbeiter können exportieren",
+      "archive": "Nur Eigentümer können archivieren",
+      "delete": "Nur Eigentümer können löschen"
+    },
+    "moveTitle_one": "{{count}} Projekt verschieben nach",
+    "moveTitle_other": "{{count}} Projekte verschieben nach",
+    "alreadyHere_one": "{{count}} schon hier",
+    "alreadyHere_other": "{{count}} schon hier",
+    "newGroup": "Neue Gruppe mit diesen Projekten…",
+    "pinned_one": "{{count}} Projekt angepinnt",
+    "pinned_other": "{{count}} Projekte angepinnt",
+    "unpinned_one": "{{count}} Projekt gelöst",
+    "unpinned_other": "{{count}} Projekte gelöst",
+    "moved_one": "{{count}} Projekt verschoben",
+    "moved_other": "{{count}} Projekte verschoben",
+    "archived_one": "{{count}} Projekt archiviert",
+    "archived_other": "{{count}} Projekte archiviert",
+    "unarchived_one": "{{count}} Projekt wiederhergestellt",
+    "unarchived_other": "{{count}} Projekte wiederhergestellt",
+    "deleted_one": "{{count}} Projekt gelöscht",
+    "deleted_other": "{{count}} Projekte gelöscht",
+    "exported_one": "{{count}} Export gestartet: Eine Benachrichtigung meldet, wenn er fertig ist.",
+    "exported_other": "{{count}} Exporte gestartet: Eine Benachrichtigung meldet, wenn sie fertig sind.",
+    "partial": "{{done}} von {{total}} erledigt; fehlgeschlagen: {{names}}",
+    "exportTitle_one": "{{count}} Projekt exportieren?",
+    "exportTitle_other": "{{count}} Projekte exportieren?",
+    "exportNote": "Jedes Projekt wird ein eigenes Archiv. Eine Benachrichtigung meldet, wenn sie fertig sind.",
+    "exportConfirm_one": "{{count}} Projekt exportieren",
+    "exportConfirm_other": "{{count}} Projekte exportieren",
+    "deleteTitle_one": "{{count}} Projekt löschen?",
+    "deleteTitle_other": "{{count}} Projekte löschen?",
+    "deleteBody": "Alle Boards, Assets und Dateien dieser Projekte werden für alle Mitglieder gelöscht.",
+    "deleteAlternatives": "Um sie aus dem Weg zu räumen, archiviere sie stattdessen. Um eine Kopie zu behalten, exportiere sie vorher.",
+    "skipped": {
+      "export": "übersprungen: nur Eigentümer und Bearbeiter",
+      "delete": "übersprungen: du bist kein Eigentümer"
+    },
+    "typeCount": "Gib <b>{{number}}</b> ein, um zu bestätigen",
+    "typePlaceholder": "Anzahl der Projekte",
+    "deleteConfirm_one": "{{count}} Projekt löschen",
+    "deleteConfirm_other": "{{count}} Projekte löschen"
+  },
+  "projectTips": {
+    "body": "Boards entstehen in einem Projekt: Lege eines mit Typ, Drehdaten und Team an.",
+    "create": "Erstes Projekt anlegen"
+  },
   "projectDelete": {
     "menu": "Projekt löschen…",
     "title": "„{{name}}“ löschen?",
@@ -3764,11 +3844,6 @@
     "count_other": "{{count}} Projekte"
   },
   "onboarding": {
-    "guidedSetup": "Erste Schritte",
-    "title": "Neues Projekt",
-    "firstTitle": "Dein erstes Projekt",
-    "subtitle": "Wähle die Termine und lade dein Team ein. Du kannst später alles ändern.",
-    "firstSubtitle": "Wähle einen Startpunkt und lade dein Team ein. Die Details kannst du später ergänzen.",
     "type": "Projekttyp",
     "types": {
       "short_film": "Kurzfilm",
@@ -6138,6 +6213,23 @@
           "2": {
             "title": "Ein Jahr lang",
             "text": "Ältere Ereignisse werden von selbst entfernt."
+          }
+        }
+      },
+      "projects": {
+        "name": "Projekte",
+        "steps": {
+          "0": {
+            "title": "Mehrere Projekte auswählen",
+            "text": "Tippe auf Auswählen oder ⌘/Strg-Klicke eine Karte, um mehrere zu wählen. Umschalt-Klick nimmt einen Bereich, ⌘/Strg+A alle."
+          },
+          "1": {
+            "title": "Alle auf einmal",
+            "text": "Anpinnen, in eine Gruppe verschieben, exportieren, archivieren oder löschen: alle ausgewählten zusammen. Jede Aktion sagt, für wie viele sie gilt."
+          },
+          "2": {
+            "title": "Gruppen",
+            "text": "Ziehe Projekte in eine Gruppe oder nutze In Gruppe verschieben. Gruppen siehst nur du."
           }
         }
       }

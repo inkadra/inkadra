@@ -16,11 +16,10 @@ export function UpdatePopup() {
   const release = usePendingUpdate();
   const { data } = useUpdates();
   const { updateSeen } = usePreferences();
-  const { pathname, search } = useLocation();
+  const { search } = useLocation();
   // The cached preferences of another device could show it once more: wait for the account.
   if (!release || !data || !preferencesLoaded() || updateSeen === release.version) return null;
-  if (pathname === '/onboarding' || new URLSearchParams(search).get('section') === 'updates')
-    return null;
+  if (new URLSearchParams(search).get('section') === 'updates') return null;
   if (!shows()) return null;
   return <Card key={release.version} />;
 }

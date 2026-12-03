@@ -424,3 +424,7 @@
     text-align: left;
   }
 }
+/* The key that does the same (Select: Space), at the end of its row. */
+.project-context-menu .ink-kc {
+  margin-left: auto;
+}

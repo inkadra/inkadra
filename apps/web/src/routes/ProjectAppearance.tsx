@@ -7,6 +7,7 @@ import {
   type DialogHandle,
   Icon,
   type IconName,
+  KeyCap,
   Menu,
   NavItem,
   ProjectGlyph,
@@ -60,6 +61,10 @@ export interface ProjectMenuItem {
   disabled?: boolean;
   /** Goes after Export project…, at the end of the menu (Archive). */
   trailing?: boolean;
+  /** Goes first, set apart from the rest (Select). */
+  leading?: boolean;
+  /** The key that does the same, shown at the end of the row. */
+  keys?: string;
   /** Destructive: set apart at the end, in the danger colour. */
   danger?: boolean;
   /** A colour choice: consecutive swatches share one row, after their `label` heading. */
@@ -125,12 +130,13 @@ export function useMenu(label: string, items: ProjectMenuItem[]) {
       >
         {item.icon && <Icon name={item.icon} size={14} />}
         {item.label}
+        {item.keys && <KeyCap>{item.keys}</KeyCap>}
       </button>
     );
   const rows: ReactNode[] = [];
   items.forEach((item, i) => {
     const previous = items[i - 1];
-    if (item.danger && !previous?.danger && i > 0)
+    if ((item.danger && !previous?.danger && i > 0) || (previous?.leading && !item.leading))
       rows.push(<hr key={`sep-${item.label}`} className="project-context-menu__separator" />);
     if (!item.swatch) rows.push(button(item));
     else if (previous?.swatch?.group !== item.swatch.group) {
@@ -197,6 +203,7 @@ export function useProjectMenu(
   const groups = useProjectGroups();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const items: ProjectMenuItem[] = [
+    ...extra.filter((item) => item.leading),
     ...(canEditProjectAppearance(project)
       ? [{ label: t('appearance.title'), action: () => setEditing(true) }]
       : []),
@@ -204,7 +211,7 @@ export function useProjectMenu(
     ...(groups.length > 0 || project.group
       ? [{ label: t('groups.moveTo'), action: () => setMoving(true) }]
       : []),
-    ...extra.filter((item) => !item.trailing),
+    ...extra.filter((item) => !item.trailing && !item.leading),
     ...(canExportProject(project)
       ? [{ label: t('transfer.exportMenu'), action: () => setExporting(true) }]
       : []),

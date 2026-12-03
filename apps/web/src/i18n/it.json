@@ -3732,6 +3732,86 @@
     "timeZoneHint": "Alba e tramonto dell’ordine del giorno usano questo fuso.",
     "storageShort": "{{bytes}} di file originali nell’istanza."
   },
+  "projectsSelect": {
+    "button": "Seleziona",
+    "menu": "Seleziona",
+    "space": "Spazio",
+    "project": "Seleziona {{name}}",
+    "group": "Seleziona tutti in {{name}}",
+    "loose": "Seleziona tutti i progetti senza gruppo",
+    "looseTitle": "Senza gruppo",
+    "region": "Selezione",
+    "exit": "Esci dalla selezione",
+    "none": "Seleziona i progetti",
+    "count_one": "{{count}} selezionato",
+    "count_other": "{{count}} selezionati",
+    "announce_one": "{{count}} progetto selezionato",
+    "announce_other": "{{count}} progetti selezionati",
+    "all": "Seleziona tutti ({{total}})",
+    "allShort": "Tutti",
+    "clear": "Deseleziona tutti",
+    "done": "Fine"
+  },
+  "projectsBulk": {
+    "toolbar": "Azioni sui progetti selezionati",
+    "selectAll": "Seleziona tutti",
+    "pin": "Fissa",
+    "unpin": "Togli",
+    "moveShort": "Gruppo",
+    "export": "Esporta…",
+    "exportShort": "Esporta",
+    "delete": "Elimina…",
+    "deleteSome": "Elimina… ({{some}} di {{total}})",
+    "more": "Altro",
+    "of": "{{some}} di {{total}}",
+    "cancel": "Annulla selezione (Esc)",
+    "only": {
+      "export": "Solo proprietari ed editor possono esportare",
+      "archive": "Solo chi è proprietario può archiviare",
+      "delete": "Solo chi è proprietario può eliminare"
+    },
+    "moveTitle_one": "Sposta {{count}} progetto in",
+    "moveTitle_other": "Sposta {{count}} progetti in",
+    "alreadyHere_one": "{{count}} già qui",
+    "alreadyHere_other": "{{count}} già qui",
+    "newGroup": "Nuovo gruppo con questi progetti…",
+    "pinned_one": "{{count}} progetto fissato",
+    "pinned_other": "{{count}} progetti fissati",
+    "unpinned_one": "{{count}} progetto tolto dai fissati",
+    "unpinned_other": "{{count}} progetti tolti dai fissati",
+    "moved_one": "{{count}} progetto spostato",
+    "moved_other": "{{count}} progetti spostati",
+    "archived_one": "{{count}} progetto archiviato",
+    "archived_other": "{{count}} progetti archiviati",
+    "unarchived_one": "{{count}} progetto ripristinato",
+    "unarchived_other": "{{count}} progetti ripristinati",
+    "deleted_one": "{{count}} progetto eliminato",
+    "deleted_other": "{{count}} progetti eliminati",
+    "exported_one": "{{count}} esportazione avviata: una notifica ti avvisa quando è pronta.",
+    "exported_other": "{{count}} esportazioni avviate: una notifica ti avvisa quando sono pronte.",
+    "partial": "{{done}} di {{total}} fatti; non riusciti: {{names}}",
+    "exportTitle_one": "Esportare {{count}} progetto?",
+    "exportTitle_other": "Esportare {{count}} progetti?",
+    "exportNote": "Ogni progetto diventa un archivio a sé. Una notifica ti avvisa quando sono pronti.",
+    "exportConfirm_one": "Esporta {{count}} progetto",
+    "exportConfirm_other": "Esporta {{count}} progetti",
+    "deleteTitle_one": "Eliminare {{count}} progetto?",
+    "deleteTitle_other": "Eliminare {{count}} progetti?",
+    "deleteBody": "Tutte le board, gli asset e i file di questi progetti vengono eliminati per tutti i membri.",
+    "deleteAlternatives": "Per toglierli di mezzo, archiviali. Per tenerne una copia, esportali prima.",
+    "skipped": {
+      "export": "saltato: solo proprietari ed editor",
+      "delete": "saltato: non sei proprietario"
+    },
+    "typeCount": "Scrivi <b>{{number}}</b> per confermare",
+    "typePlaceholder": "Numero di progetti",
+    "deleteConfirm_one": "Elimina {{count}} progetto",
+    "deleteConfirm_other": "Elimina {{count}} progetti"
+  },
+  "projectTips": {
+    "body": "Le board nascono dentro un progetto: crealo con tipo, date delle riprese e team.",
+    "create": "Crea il tuo primo progetto"
+  },
   "projectDelete": {
     "menu": "Elimina progetto…",
     "title": "Eliminare «{{name}}»?",
@@ -3764,11 +3844,6 @@
     "count_other": "{{count}} progetti"
   },
   "onboarding": {
-    "guidedSetup": "Primi passi",
-    "title": "Nuovo progetto",
-    "firstTitle": "Il tuo primo progetto",
-    "subtitle": "Scegli le date e invita il team. Potrai cambiare tutto dopo.",
-    "firstSubtitle": "Scegli il punto di partenza e invita il team. Puoi completare i dettagli più avanti.",
     "type": "Tipo di progetto",
     "types": {
       "short_film": "Cortometraggio",
@@ -6138,6 +6213,23 @@
           "2": {
             "title": "Resta un anno",
             "text": "Gli eventi più vecchi si rimuovono da soli."
+          }
+        }
+      },
+      "projects": {
+        "name": "Progetti",
+        "steps": {
+          "0": {
+            "title": "Seleziona più progetti",
+            "text": "Premi Seleziona, o ⌘/Ctrl‑clic su una card, per sceglierne diversi. Shift‑clic prende un intervallo, ⌘/Ctrl+A tutti."
+          },
+          "1": {
+            "title": "Tutti insieme",
+            "text": "Fissa, sposta in gruppo, esporta, archivia o elimina i selezionati insieme. Ogni azione dice a quanti si applica."
+          },
+          "2": {
+            "title": "Gruppi",
+            "text": "Trascina i progetti in un gruppo, o usa Sposta in gruppo. I gruppi sono solo tuoi."
           }
         }
       }
