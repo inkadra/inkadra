@@ -89,6 +89,7 @@ describe('searching the settings', () => {
     expect(english('time').map((r) => r.key)).toEqual([
       'setting:preferences.timeFormat',
       'setting:backups.time',
+      'setting:apps.calendarCallWrap',
       'setting:tutorials.hints',
     ]);
     for (const query of ['re', 'acc', 'spa', 'pro', 'ver'])

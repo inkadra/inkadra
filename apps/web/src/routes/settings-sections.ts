@@ -110,6 +110,7 @@ export const SETTINGS: SettingEntry[] = [
   ]),
   s('notifications.releaseNews', 'settingsUi.notifications.releaseNews'),
   s('apps.calendar', 'calendar.link', ['calendar.title']),
+  s('apps.calendarCallWrap', 'calendar.callWrap', ['calendar.title']),
   s('apps.clipper', 'settingsUi.apps.clipper', ['settings.tokens.clipper.title']),
   s('apps.tokens', 'settings.tokens.title'),
   s('tutorials.welcome', 'tutorial.settings.welcomeTitle'),

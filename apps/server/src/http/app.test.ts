@@ -147,6 +147,7 @@ describe.skipIf(!url)('http api (needs DATABASE_URL)', () => {
         'element-data-move',
         'conditional-restore',
         'authorization-response-iss',
+        'calendar-call-wrap',
       ],
     });
     const publicBody = (await app.inject('/api/v1/instance')).json();

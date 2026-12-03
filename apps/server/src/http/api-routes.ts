@@ -7,6 +7,7 @@ import {
   AUTHORIZATION_RESPONSE_ISS_CAPABILITY,
   BACKUP_TARGETS_CAPABILITY,
   BOARD_WRITERS_CAPABILITY,
+  CALENDAR_CALL_WRAP_CAPABILITY,
   CLASSIFICATION_DELETE_CAPABILITY,
   COLLAB_PATH,
   CONDITIONAL_RESTORE_CAPABILITY,
@@ -209,6 +210,8 @@ export function registerApiRoutes(app: FastifyInstance, deps: Deps) {
         CONDITIONAL_RESTORE_CAPABILITY,
         // The authorization response of /authorize carries `iss` (RFC 9207, decision 0143).
         AUTHORIZATION_RESPONSE_ISS_CAPABILITY,
+        // The calendar link follows the preference `calendarCallWrap`.
+        CALENDAR_CALL_WRAP_CAPABILITY,
         // Settings → Server runs the load test (#908): only where a worker can run it.
         ...(deps.jobs.runLoadTest ? [LOAD_TEST_CAPABILITY] : []),
         // Only where live playback actually runs: a GPU fast enough, and turned on (0128).

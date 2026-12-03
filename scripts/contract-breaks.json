@@ -15,6 +15,141 @@
       "break": "openapi: #/paths/~1api~1v1~1projects~1{projectId}~1crew~1{memberId}~1replace-character: (absent) → {\"post\":{\"parameters\":[{\"in\":\"path\",\"name\":\"projectId\",\"required\":true,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}},{\"in\"…#bcf194a84c2b057369c2cc5ace69622b7a98f9a5b6c5e563a66dbac2393b5ca1",
       "pr": 1069,
       "why": "New endpoint replace-character (decision 0144), advertised as crew-replace-character; installed clients do not call it."
+    },
+    {
+      "break": "openapi: #/components/schemas/UpdateUserPreferences/properties/calendarCallWrap: (absent) → {\"type\":\"boolean\"}",
+      "pr": 1070,
+      "why": "New optional preference calendarCallWrap; older clients never send it."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/properties/calendarCallWrap: (absent) → {\"type\":\"boolean\"}",
+      "pr": 1070,
+      "why": "New preference calendarCallWrap, always present in the answer; clients ignore fields they do not know."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/0: \"dateFormat\" → \"calendarCallWrap\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/1: \"dotGrid\" → \"dateFormat\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/2: \"doubleClickNote\" → \"dotGrid\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/3: \"keepAroundContent\" → \"doubleClickNote\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/4: \"moduleNotices\" → \"keepAroundContent\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/5: \"modulesOff\" → \"moduleNotices\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/6: \"planAttach\" → \"modulesOff\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/7: \"planFavorites\" → \"planAttach\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/8: \"planGhosts\" → \"planFavorites\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/9: \"planHidden\" → \"planGhosts\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/10: \"planRecents\" → \"planHidden\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/11: \"planShelf\" → \"planRecents\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/12: \"planSnap\" → \"planShelf\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/13: \"releaseNews\" → \"planSnap\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/14: \"serverView\" → \"releaseNews\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/15: \"shotGroupBy\" → \"serverView\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/16: \"snapToGrid\" → \"shotGroupBy\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/17: \"timeFormat\" → \"snapToGrid\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/18: \"toolbar\" → \"timeFormat\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/19: \"tutorialHints\" → \"toolbar\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/20: \"tutorialsSeen\" → \"tutorialHints\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/21: \"undoButtons\" → \"tutorialsSeen\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/22: \"updateSeen\" → \"undoButtons\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/23: \"updateSkipped\" → \"updateSeen\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
+    },
+    {
+      "break": "openapi: #/components/schemas/UserPreferences/required/24: (absent) → \"updateSkipped\"",
+      "pr": 1070,
+      "why": "The sorted required list of UserPreferences shifts by one for the new calendarCallWrap; every earlier field is still required."
     }
   ]
 }

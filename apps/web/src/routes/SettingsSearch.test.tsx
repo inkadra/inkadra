@@ -8,6 +8,7 @@ import { forgetSettingsData, SettingsSearch } from './SettingsSearch.tsx';
 const session = vi.hoisted(() => ({
   user: { id: 'me', role: 'admin' },
   instance: { demo: false },
+  capabilities: [] as string[],
 }));
 const people = vi.hoisted(() => ({
   members: [{ id: 'u1', name: 'Antonino', email: 'a@example.com', role: 'member' }],
@@ -44,6 +45,7 @@ let root = createRoot(host);
 const ANTONINO = people.members;
 afterEach(async () => {
   session.user.role = 'admin';
+  session.capabilities = [];
   people.members = ANTONINO;
   get.mockClear();
   forgetSettingsData();
@@ -183,4 +185,13 @@ it('never loads or shows admin-only data to members', async () => {
   expect(options()).toEqual(['admin.theme']);
   await type('settingsUi.pages.reports');
   expect(options()).toEqual([]);
+});
+
+it('finds the calendar call and wrap switch only where the page shows it', async () => {
+  const { type, options } = await render();
+  await type('calendar.callWrap');
+  expect(options()).toEqual([]);
+  session.capabilities = ['calendar-call-wrap'];
+  await type('calendar.callWra');
+  expect(options()).toEqual(['calendar.callWrap']);
 });
