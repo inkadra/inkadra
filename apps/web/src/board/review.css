@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Shared with screens outside the board (the Inbox), which import review-link.css alone. */
-@import './review-link.css';
+@import "./review-link.css";
 .review-hidden {
   position: absolute;
   width: 1px;
