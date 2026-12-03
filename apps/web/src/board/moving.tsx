@@ -1,3 +1,4 @@
+import type { Rect } from '@inkadra/canvas-core';
 import { MOVING_THUMBNAIL_MAX_WIDTH } from '@inkadra/shared';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
@@ -23,6 +24,54 @@ export function movingVariantUrl(asset: MovingAsset, pixels: number): string | n
   const want = Math.min(pixels, MOVING_THUMBNAIL_MAX_WIDTH);
   const fit = variants.find((v) => v.width >= want) ?? variants.at(-1);
   return fit && fit.width <= MOVING_THUMBNAIL_MAX_WIDTH ? `${fit.url}?animated=1` : null;
+}
+
+/** Moving pictures that play at once on a large board; the others keep their poster. */
+export const PLAYING_MAX = 8;
+/** Narrower than this on screen, a moving picture on a large board keeps its poster. */
+export const PLAYING_MIN_PX = 120;
+/**
+ * A picture already playing keeps playing down to this share of `PLAYING_MIN_PX`, and counts
+ * its visible area this many times over against newcomers, so a small pan or zoom at the
+ * threshold or at the cut does not flip it on and off (and restart it from its first frame).
+ */
+const KEEP_MIN = 0.8;
+const KEEP_BONUS = 1.5;
+
+/** Area of `rect` inside `view`. */
+function visibleArea(rect: Rect, view: Rect): number {
+  const w = Math.min(rect.x + rect.w, view.x + view.w) - Math.max(rect.x, view.x);
+  const h = Math.min(rect.y + rect.h, view.y + view.h) - Math.max(rect.y, view.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/**
+ * Which moving pictures of a large board play on their own: those in `view` and at least
+ * `PLAYING_MIN_PX` wide on screen, the largest visible area first and then the nearest the
+ * middle of the view, `PLAYING_MAX` at most. Those in `playing` (the current pick) are
+ * favoured while they stay in view, so they do not flicker. Hovered and selected cards play
+ * anyway. Ids in the order chosen.
+ */
+export function playingPictures(
+  pictures: ReadonlyArray<{ id: string; rect: Rect }>,
+  view: Rect,
+  zoom: number,
+  playing: ReadonlySet<string> = new Set(),
+): string[] {
+  const cx = view.x + view.w / 2;
+  const cy = view.y + view.h / 2;
+  const off = ({ x, y, w, h }: Rect) => Math.hypot(x + w / 2 - cx, y + h / 2 - cy);
+  return pictures
+    .map((p) => {
+      const kept = playing.has(p.id);
+      const area = visibleArea(p.rect, view);
+      const wide = p.rect.w * zoom >= PLAYING_MIN_PX * (kept ? KEEP_MIN : 1);
+      return { ...p, score: wide && area > 0 ? area * (kept ? KEEP_BONUS : 1) : 0 };
+    })
+    .filter((p) => p.score > 0)
+    .sort((a, b) => b.score - a.score || off(a.rect) - off(b.rect))
+    .slice(0, PLAYING_MAX)
+    .map((p) => p.id);
 }
 
 const canMatch = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function';
@@ -51,8 +100,10 @@ export function usePrefersReducedMotion(): boolean {
  */
 function useMovingReady(moving: string | null): string | null {
   const [ready, setReady] = useState<{ url: string; asset: string } | null>(null);
+  // Already loaded (it played before and comes back): no new probe, no extra render.
+  const loaded = ready?.url === moving;
   useEffect(() => {
-    if (!moving) return;
+    if (!moving || loaded) return;
     let alive = true;
     const probe = new Image();
     probe.onload = () => {
@@ -63,7 +114,7 @@ function useMovingReady(moving: string | null): string | null {
       alive = false;
       probe.onload = null;
     };
-  }, [moving]);
+  }, [moving, loaded]);
   if (!moving) return null;
   return ready?.asset === movingAsset(moving) ? ready.url : null;
 }
@@ -75,8 +126,8 @@ const movingAsset = (url: string) => url.slice(0, url.lastIndexOf('/'));
  * A picture that shows its moving variant when it has one and motion is welcome, and the
  * poster otherwise.
  *
- * `moving` is null when motion is off for another reason too: on a large board the cards
- * pass it only once they are hovered or selected.
+ * `moving` is null when motion is off for another reason too: on a large board only the
+ * pictures `playingPictures` picks, and hovered or selected cards, pass it.
  */
 export function MovingPicture({
   poster,

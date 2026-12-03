@@ -35,7 +35,7 @@ import { CardCaption } from './CardCaption.tsx';
 import { CardReview } from './CardReview.tsx';
 import { CroppedImage } from './CroppedImage.tsx';
 import { copyHex, hexToRgb } from './colors.ts';
-import { CardExtrasContext, GuestModeContext, useBoard } from './context.ts';
+import { CardExtrasContext, GuestModeContext, PlayingContext, useBoard } from './context.ts';
 import { isContextualFocus } from './editing-focus.ts';
 import { FileCard, RawImageFooter } from './FileCard.tsx';
 import { useBoardAspect } from './film/aspect.ts';
@@ -523,7 +523,8 @@ function ImageCard({
   width: number;
   selected: boolean;
 }) {
-  const { scale, largeBoard, cropping } = useBoard();
+  const { scale, cropping } = useBoard();
+  const playing = useContext(PlayingContext);
   const { t } = useTranslation();
   const asset = useAsset(element.assetId);
   const progress = useUploadProgress(element.assetId);
@@ -544,9 +545,9 @@ function ImageCard({
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const src =
     (ready ? pickVariant(ready, width * scale * dpr) : '') || localPreview(element.assetId) || '';
-  // A board with many cards keeps the posters and plays a GIF only on hover or selection.
+  // A large board plays only the GIFs the canvas picked, plus the hovered or selected one.
   const moving =
-    ready && (!largeBoard || selected || hover)
+    ready && (!playing || playing.has(element.id) || selected || hover)
       ? movingVariantUrl(ready, width * scale * dpr)
       : null;
   const baseW = ready?.width && ready.width > 0 ? ready.width : 4;

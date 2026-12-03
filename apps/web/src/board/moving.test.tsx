@@ -2,7 +2,13 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MovingPicture, movingVariantUrl } from './moving.tsx';
+import {
+  MovingPicture,
+  movingVariantUrl,
+  PLAYING_MAX,
+  PLAYING_MIN_PX,
+  playingPictures,
+} from './moving.tsx';
 
 const variants = [
   { width: 256, url: '/variants/256' },
@@ -27,6 +33,85 @@ describe('movingVariantUrl', () => {
     expect(
       movingVariantUrl({ animated: true, variants: [{ width: 2048, url: '/variants/2048' }] }, 300),
     ).toBeNull();
+  });
+});
+
+describe('playingPictures', () => {
+  const view = { x: 0, y: 0, w: 1000, h: 800 };
+  const at = (id: string, x: number, w = 200) => ({ id, rect: { x, y: 0, w, h: w } });
+
+  it('plays the pictures in view that are wide enough on screen', () => {
+    const pictures = [at('in', 0), at('out', 2000), at('tiny', 300, 40)];
+    expect(playingPictures(pictures, view, 1)).toEqual(['in']);
+    // Zoomed out, a 200-wide card is too small to see move.
+    expect(playingPictures(pictures, view, (PLAYING_MIN_PX - 1) / 200)).toEqual([]);
+  });
+
+  it('plays the largest first, at most PLAYING_MAX at once', () => {
+    const pictures = Array.from({ length: PLAYING_MAX + 4 }, (_, i) =>
+      at(`p${i}`, i * 10, 150 + i),
+    );
+    const playing = playingPictures(pictures, view, 1);
+    expect(playing).toHaveLength(PLAYING_MAX);
+    expect(playing[0]).toBe(`p${PLAYING_MAX + 3}`);
+    expect(playing).not.toContain('p0');
+  });
+
+  it('among pictures of one size, plays those nearest the middle of the view', () => {
+    const row = Array.from({ length: PLAYING_MAX + 2 }, (_, i) => at(`r${i}`, i * 100, 120));
+    const view = { x: 0, y: 0, w: (PLAYING_MAX + 2) * 100, h: 800 };
+    const playing = playingPictures(row, view, 1);
+    expect(playing).not.toContain('r0');
+    expect(playing).not.toContain(`r${PLAYING_MAX + 1}`);
+  });
+
+  it('works in a translated view and leaves out pictures beyond it on either axis', () => {
+    const moved = { x: 5000, y: -3000, w: 1000, h: 800 };
+    const put = (id: string, x: number, y: number) => ({ id, rect: { x, y, w: 200, h: 200 } });
+    const pictures = [
+      put('in', 5400, -2700),
+      put('above', 5400, -3300),
+      put('below', 5400, -2150),
+      put('left', 4700, -2700),
+      put('origin', 0, 0),
+    ];
+    expect(playingPictures(pictures, moved, 1)).toEqual(['in']);
+  });
+
+  it('plays a picture exactly PLAYING_MIN_PX wide on screen, not one a pixel narrower', () => {
+    expect(playingPictures([at('edge', 0, PLAYING_MIN_PX)], view, 1)).toEqual(['edge']);
+    expect(playingPictures([at('edge', 0, PLAYING_MIN_PX - 1)], view, 1)).toEqual([]);
+  });
+
+  it('ranks by the area in view, not the whole card', () => {
+    // The big one hangs mostly outside the view: its visible part is smaller.
+    const pictures = [at('small', 100, 300), { id: 'big', rect: { x: 900, y: 0, w: 600, h: 600 } }];
+    expect(playingPictures(pictures, view, 1)).toEqual(['small', 'big']);
+  });
+
+  it('keeps a playing picture just below the threshold and at the cut', () => {
+    const narrow = at('narrow', 0, PLAYING_MIN_PX - 10);
+    expect(playingPictures([narrow], view, 1)).toEqual([]);
+    expect(playingPictures([narrow], view, 1, new Set(['narrow']))).toEqual(['narrow']);
+
+    // One more of the same size than fit: the one playing keeps its place against a newcomer.
+    const row = Array.from({ length: PLAYING_MAX + 1 }, (_, i) => at(`c${i}`, i * 100, 120));
+    const wide = { x: 0, y: 0, w: (PLAYING_MAX + 1) * 100, h: 800 };
+    const first = playingPictures(row, wide, 1);
+    const left = row.find((p) => !first.includes(p.id));
+    // Nudge the view so the one left out is now nearer the middle than one that plays.
+    const nudged = { ...wide, x: left?.id === 'c0' ? -20 : 20 };
+    const next = playingPictures(row, nudged, 1, new Set(first));
+    expect(new Set(next)).toEqual(new Set(first));
+  });
+
+  it('gives the same pick for the same pictures in any order', () => {
+    const pictures = Array.from({ length: PLAYING_MAX + 3 }, (_, i) => at(`s${i}`, i * 80, 150));
+    const a = playingPictures(pictures, view, 1).sort().join(' ');
+    const b = playingPictures([...pictures].reverse(), view, 1)
+      .sort()
+      .join(' ');
+    expect(a).toBe(b);
   });
 });
 

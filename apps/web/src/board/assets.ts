@@ -1,5 +1,5 @@
 import { ASSET_LOOKUP_MAX, type Asset, type AssetLookup, Id } from '@inkadra/shared';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { retryAfterMs } from '../guest/model.ts';
 import { createPoller, type Poller, type PollOutcome } from '../guest/poller.ts';
 import { api, RequestError } from '../lib/api.ts';
@@ -305,26 +305,44 @@ export function useAsset(id: string | undefined): Asset | 'missing' | undefined 
   );
 }
 
+/** Subscribes to every asset of a space-separated key, for the hooks over many assets. */
+function useSubscribeAll(key: string) {
+  return useCallback(
+    (listener: () => void) => {
+      const stops = (key ? key.split(' ') : []).map((id) => subscribe(id, listener));
+      return () => {
+        for (const stop of stops) stop();
+      };
+    },
+    [key],
+  );
+}
+
+/** Which of these assets move (`Asset.animated`); an asset not loaded yet does not. */
+export function useAnimatedAssets(ids: readonly string[]): ReadonlySet<string> {
+  // Deduplicated and sorted: the same assets give the same key whatever their order on the board.
+  const key = [...new Set(ids)].sort().join(' ');
+  const joined = useSyncExternalStore(useSubscribeAll(key), () =>
+    (key ? key.split(' ') : [])
+      .filter((id) => {
+        const asset = cache.get(id);
+        return asset && asset !== 'missing' && asset.animated;
+      })
+      .join(' '),
+  );
+  return useMemo(() => new Set(joined ? joined.split(' ') : []), [joined]);
+}
+
 /** The palette the media worker found in each of these pictures; empty until it has. */
 export function useAssetPalettes(ids: readonly string[]): string[][] {
   const key = ids.join(' ');
-  const joined = useSyncExternalStore(
-    useCallback(
-      (listener) => {
-        const stops = (key ? key.split(' ') : []).map((id) => subscribe(id, listener));
-        return () => {
-          for (const stop of stops) stop();
-        };
-      },
-      [key],
-    ),
-    () =>
-      (key ? key.split(' ') : [])
-        .map((id) => {
-          const asset = cache.get(id);
-          return asset && asset !== 'missing' ? (asset.palette ?? []).join(',') : '';
-        })
-        .join(' '),
+  const joined = useSyncExternalStore(useSubscribeAll(key), () =>
+    (key ? key.split(' ') : [])
+      .map((id) => {
+        const asset = cache.get(id);
+        return asset && asset !== 'missing' ? (asset.palette ?? []).join(',') : '';
+      })
+      .join(' '),
   );
   return joined ? joined.split(' ').map((palette) => (palette ? palette.split(',') : [])) : [];
 }

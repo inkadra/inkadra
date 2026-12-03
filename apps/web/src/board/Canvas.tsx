@@ -122,7 +122,7 @@ import { ProjectAppearanceDialog } from '../routes/ProjectAppearance.tsx';
 import { accessNotices } from './access-notices.ts';
 import { addedSummary } from './added-summary.ts';
 import { ArrowLayer, ArrowStyleButtons, onArrowStyleButton } from './arrows.tsx';
-import { getCachedAsset } from './assets.ts';
+import { getCachedAsset, useAnimatedAssets } from './assets.ts';
 import { BOARD_CARD_SIZE, showsPreview } from './BoardCardPreview.tsx';
 import {
   canRenameBoard,
@@ -169,7 +169,13 @@ import {
 import { decodeClipboard, encodeClipboard, skippedNotice } from './clipboard.ts';
 import { addPalette, swatchColors } from './colors.ts';
 import type { BoardConnection } from './connection.ts';
-import { BoardContext, type BoardContextValue, GuestModeContext, LARGE_BOARD } from './context.ts';
+import {
+  BoardContext,
+  type BoardContextValue,
+  GuestModeContext,
+  LARGE_BOARD,
+  PlayingContext,
+} from './context.ts';
 import { isDoubleTap, stayedStill, type Tap } from './double-tap.ts';
 import { EmptyBoardStart } from './EmptyBoardStart.tsx';
 import { easeCards } from './ease-cards.ts';
@@ -210,6 +216,7 @@ import { useBoardCounts } from './live-counts.ts';
 import { MapDraft, type MapSource } from './MapDraft.tsx';
 import { MapDialog } from './MapExplore.tsx';
 import { fillMapPreview } from './maps.ts';
+import { playingPictures, usePrefersReducedMotion } from './moving.tsx';
 import { NoteSideSheet } from './NoteSideSheet.tsx';
 import { fillFragment, isEmpty } from './note.tsx';
 import { selectedBlocks } from './note-format.ts';
@@ -3414,7 +3421,6 @@ export function Canvas({
       boards,
       boardCounts,
       scale,
-      largeBoard,
       editing,
       setEditing,
       cropping,
@@ -3442,7 +3448,6 @@ export function Canvas({
       boards,
       boardCounts,
       scale,
-      largeBoard,
       editing,
       setEditing,
       cropping,
@@ -3462,6 +3467,38 @@ export function Canvas({
         (selection.has(el.id) || editing === el.id || intersects(store.rectOf(el), area)),
     );
   }, [snap, viewport, size, selection, editing, store, sizeVersion]);
+
+  // shortcut: only pictures placed on the canvas autoplay on a large board, not those inside a
+  // column or group (no canvas rect without measuring the DOM); they still play on hover.
+  const stillPictures = usePrefersReducedMotion();
+  const pictures = useMemo(
+    () =>
+      largeBoard && !stillPictures
+        ? visible.filter((el): el is Extract<typeof el, { type: 'image' }> => el.type === 'image')
+        : [],
+    [largeBoard, stillPictures, visible],
+  );
+  const animated = useAnimatedAssets(pictures.map((el) => el.assetId));
+  // The current pick, favoured by the next one so pictures at the edges don't flicker.
+  const playedRef = useRef<ReadonlySet<string>>(EMPTY_SET);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
+  const playingKey = useMemo(() => {
+    if (!largeBoard) return null;
+    if (stillPictures) return '';
+    const moving = pictures.filter((el) => animated.has(el.assetId));
+    const view = visibleWorld(viewport, size.w, size.h);
+    const rects = moving.map((el) => ({ id: el.id, rect: store.rectOf(el) }));
+    // Sorted: the same pictures give the same key however the ranking orders them.
+    return playingPictures(rects, view, viewport.zoom, playedRef.current).sort().join(' ');
+  }, [largeBoard, stillPictures, pictures, animated, viewport, size, store, sizeVersion]);
+  // The same set while the same pictures play, so image cards re-render only when it changes.
+  const playing = useMemo(
+    () => (playingKey === null ? null : playingKey ? new Set(playingKey.split(' ')) : EMPTY_SET),
+    [playingKey],
+  );
+  useEffect(() => {
+    playedRef.current = playing ?? EMPTY_SET;
+  }, [playing]);
 
   const arrows = useMemo(
     () => snap.canvas.filter((e): e is ArrowElement => e.type === 'arrow'),
@@ -4305,20 +4342,22 @@ export function Canvas({
             transform: `translate(${-viewport.x * viewport.zoom}px, ${-viewport.y * viewport.zoom}px) scale(${viewport.zoom})`,
           }}
         >
-          {visible.map((el) => (
-            <Card
-              key={el.id}
-              element={el}
-              selected={selection.has(el.id)}
-              offset={overlay.moving?.has(el.id) ? overlay.offset : undefined}
-              resize={overlay.resize?.id === el.id ? overlay.resize : undefined}
-              childrenOf={isContainer(el) ? snap.columns.get(el.id) : undefined}
-              selection={isContainer(el) ? selection : undefined}
-              draggingIds={isContainer(el) ? draggingNested : undefined}
-              zoom={drawsOutline(el) ? viewport.zoom : undefined}
-              tabStop={el.id === tabStop}
-            />
-          ))}
+          <PlayingContext.Provider value={playing}>
+            {visible.map((el) => (
+              <Card
+                key={el.id}
+                element={el}
+                selected={selection.has(el.id)}
+                offset={overlay.moving?.has(el.id) ? overlay.offset : undefined}
+                resize={overlay.resize?.id === el.id ? overlay.resize : undefined}
+                childrenOf={isContainer(el) ? snap.columns.get(el.id) : undefined}
+                selection={isContainer(el) ? selection : undefined}
+                draggingIds={isContainer(el) ? draggingNested : undefined}
+                zoom={drawsOutline(el) ? viewport.zoom : undefined}
+                tabStop={el.id === tabStop}
+              />
+            ))}
+          </PlayingContext.Provider>
           {!readOnly &&
             !overlay.offset &&
             visible
@@ -4962,18 +5001,21 @@ export function Canvas({
         <div className="canvas__tray">
           <UploadPanel />
           {/* Guests don't see the unsorted tray; members and previews still do. */}
+          {/* On a large board the tray's GIFs play only on hover or selection. */}
           {!guest && (
-            <UnsortedDrawer
-              ref={unsortedRef}
-              items={snap.unsorted}
-              open={unsortedOpen}
-              onToggle={() => setUnsortedOpen((o) => !o)}
-              onPlaceAll={placeAllUnsorted}
-              selection={selection}
-              dropping={overlay.drop?.kind === 'unsorted'}
-              dragging={overlay.moving !== undefined}
-              draggingIds={draggingNested}
-            />
+            <PlayingContext.Provider value={largeBoard ? EMPTY_SET : null}>
+              <UnsortedDrawer
+                ref={unsortedRef}
+                items={snap.unsorted}
+                open={unsortedOpen}
+                onToggle={() => setUnsortedOpen((o) => !o)}
+                onPlaceAll={placeAllUnsorted}
+                selection={selection}
+                dropping={overlay.drop?.kind === 'unsorted'}
+                dragging={overlay.moving !== undefined}
+                draggingIds={draggingNested}
+              />
+            </PlayingContext.Provider>
           )}
         </div>
         {/* On the body: the dialog is the viewport's, not a card of the board. */}
