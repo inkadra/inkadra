@@ -34,6 +34,15 @@ time leaves the event without an end; an earlier wrap is an overnight shoot endi
 Stored document snapshots have the same short persistence delay as My Tasks (#304).
 ETags describe the full current representation, including removals; clients must revalidate.
 
+## Update 2026-12-02: call and wrap times
+
+A personal preference, `calendarCallWrap` (on by default, capability `calendar-call-wrap`),
+leaves the call and wrap times out: shooting days become all-day events whose description is
+the location and the link. The ETag also covers that switch and when the person's preferences
+last changed, and a shooting day's DTSTAMP is the later of the day's change and that moment, so
+calendar apps take each day again when it turns from timed to all-day or back. The web shows
+the switch in the calendar card only where the server has the capability and Production is on.
+
 ## Consequences
 
 Possession of a URL grants access to its events. The credential is derived from `AUTH_SECRET`,

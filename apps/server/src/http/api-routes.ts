@@ -7,10 +7,12 @@ import {
   AUTHORIZATION_RESPONSE_ISS_CAPABILITY,
   BACKUP_TARGETS_CAPABILITY,
   BOARD_WRITERS_CAPABILITY,
+  CALENDAR_CALL_WRAP_CAPABILITY,
   CLASSIFICATION_DELETE_CAPABILITY,
   COLLAB_PATH,
   CONDITIONAL_RESTORE_CAPABILITY,
   CREW_ONE_ROW_PER_CHARACTER_CAPABILITY,
+  CREW_REPLACE_CHARACTER_CAPABILITY,
   DIAGNOSTIC_PROXY_TRUST_CAPABILITY,
   ELEMENT_DATA_MOVE_CAPABILITY,
   ELEMENT_DATA_MOVE_CREW_CAPABILITY,
@@ -199,6 +201,8 @@ export function registerApiRoutes(app: FastifyInstance, deps: Deps) {
         PER_MEMBER_PROJECT_ORDER_CAPABILITY,
         // A character card is linked to one crew row; a second is 409 `character_taken` (0091).
         CREW_ONE_ROW_PER_CHARACTER_CAPABILITY,
+        // POST /projects/{id}/crew/{memberId}/replace-character: one step (decision 0144).
+        CREW_REPLACE_CHARACTER_CAPABILITY,
         // GET /diagnostics may answer the check `proxy_trust_narrow`.
         DIAGNOSTIC_PROXY_TRUST_CAPABILITY,
         // POST /boards/{id}/element-data/move: a card's comments and reviews follow it (0140).
@@ -209,6 +213,8 @@ export function registerApiRoutes(app: FastifyInstance, deps: Deps) {
         CONDITIONAL_RESTORE_CAPABILITY,
         // The authorization response of /authorize carries `iss` (RFC 9207, decision 0143).
         AUTHORIZATION_RESPONSE_ISS_CAPABILITY,
+        // The calendar link follows the preference `calendarCallWrap`.
+        CALENDAR_CALL_WRAP_CAPABILITY,
         // Settings → Server runs the load test (#908): only where a worker can run it.
         ...(deps.jobs.runLoadTest ? [LOAD_TEST_CAPABILITY] : []),
         // Only where live playback actually runs: a GPU fast enough, and turned on (0128).

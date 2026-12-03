@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { createElement } from '@inkadra/canvas-core';
 import { CURRENT_SCHEMA_VERSION, createBoardDoc } from '@inkadra/doc-schema';
-import { Crew, CrewMember } from '@inkadra/shared';
+import { Crew, CrewCharacterReplaced, CrewMember } from '@inkadra/shared';
 import { eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -333,6 +333,86 @@ describe.skipIf(!url)('private project crew', () => {
       revision: 2,
     });
     expect(changed.statusCode).toBe(400);
+  });
+  it('replaces the row that plays a character card in one step (decision 0144)', async () => {
+    const [stored] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
+    const doc = new Y.Doc();
+    if (stored) Y.applyUpdate(doc, stored.state);
+    const { id: nina } = createElement(
+      doc,
+      'character',
+      { x: 0, y: 0 },
+      { name: 'Nina' },
+      { userId: null },
+    );
+    const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+    doc.destroy();
+    await db
+      .update(boardDoc)
+      .set({ state, size: state.length })
+      .where(eq(boardDoc.boardId, boardId));
+    const character = { boardId, elementId: nina };
+    const add = async (values: Record<string, unknown>) =>
+      CrewMember.parse((await request('editor', 'POST', base(), { ...input, ...values })).json());
+    const dora = await add({ name: 'Dora', character });
+    const eva = await add({ name: 'Eva', role: 'Stand-in' });
+    const edit = { ...input, name: 'Eva', role: 'Lead', character, revision: eva.revision };
+    const replace = (as: string, body: Record<string, unknown>) =>
+      request(as, 'POST', `${base()}/${eva.id}/replace-character`, {
+        ...edit,
+        from: dora.id,
+        fromRevision: dora.revision,
+        ...body,
+      });
+    expect((await replace('viewer', {})).statusCode).toBe(403);
+    expect((await replace('editor', { from: eva.id })).statusCode).toBe(400);
+    const staleFrom = await replace('editor', { fromRevision: dora.revision + 1 });
+    expect(staleFrom.statusCode).toBe(409);
+    expect(staleFrom.json().error.details.from).toMatchObject({ id: dora.id, character });
+    const stale = await replace('editor', { revision: eva.revision + 1 });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.details.current).toMatchObject({ id: eva.id, character: null });
+
+    const done = await replace('editor', {});
+    expect(done.statusCode).toBe(200);
+    const replaced = CrewCharacterReplaced.parse(done.json());
+    expect(replaced.member).toMatchObject({ id: eva.id, role: 'Lead', character, revision: 2 });
+    expect(replaced.from).toMatchObject({ id: dora.id, character: null, revision: 2 });
+    // Sent again after a lost answer: the same answer, nothing written.
+    const again = await replace('editor', {});
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toEqual(done.json());
+    const crew = Crew.parse((await request('viewer', 'GET', base())).json()).items;
+    expect(crew.filter((r) => r.character?.elementId === nina).map((r) => r.id)).toEqual([eva.id]);
+
+    // The row named as `from` must play the card; a third row playing it too is refused.
+    const fay = await add({ name: 'Fay' });
+    const fromFay = await request('editor', 'POST', `${base()}/${dora.id}/replace-character`, {
+      ...input,
+      name: 'Dora',
+      character,
+      revision: 2,
+      from: fay.id,
+      fromRevision: fay.revision,
+    });
+    expect(fromFay.statusCode).toBe(400);
+    await db.insert(crewMember).values({ ...input, name: 'Old cast link', projectId, character });
+    const shared = await request('editor', 'POST', `${base()}/${dora.id}/replace-character`, {
+      ...input,
+      name: 'Dora',
+      character,
+      revision: 2,
+      from: eva.id,
+      fromRevision: 2,
+    });
+    expect(shared.statusCode).toBe(409);
+    expect(shared.json().error.details).toMatchObject({
+      reason: 'character_taken',
+      member: { name: 'Old cast link', character },
+    });
+    const after = Crew.parse((await request('viewer', 'GET', base())).json()).items;
+    expect(after.find((r) => r.id === eva.id)).toMatchObject({ character, revision: 2 });
+    await db.delete(crewMember).where(eq(crewMember.name, 'Old cast link'));
   });
   it('merges a duplicate row into another and moves its day calls', async () => {
     const add = async (values: Record<string, unknown>) =>

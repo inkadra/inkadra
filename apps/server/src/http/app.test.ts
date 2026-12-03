@@ -142,11 +142,13 @@ describe.skipIf(!url)('http api (needs DATABASE_URL)', () => {
         'backup-targets',
         'per-member-project-order',
         'crew-one-row-per-character',
+        'crew-replace-character',
         'diagnostic-proxy-trust',
         'element-data-move',
         'element-data-move-crew',
         'conditional-restore',
         'authorization-response-iss',
+        'calendar-call-wrap',
       ],
     });
     const publicBody = (await app.inject('/api/v1/instance')).json();

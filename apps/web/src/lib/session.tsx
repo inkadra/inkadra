@@ -19,6 +19,8 @@ export interface SessionState {
   user: User | null;
   loading: boolean;
   version?: string;
+  /** What this server offers beyond v1 (`/instance/version`), once signed in. */
+  capabilities?: readonly string[];
   enrollmentRequired?: boolean;
   /** The first load could not reach the server (#821); it tries again by itself. */
   unreachable?: boolean;
@@ -33,6 +35,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [enrollmentRequired, setEnrollmentRequired] = useState(false);
   const [version, setVersion] = useState<string>();
+  const [capabilities, setCapabilities] = useState<readonly string[]>();
   const latest = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -62,6 +65,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (call !== latest.current) return;
     setEnrollmentRequired(required);
     setVersion(identity?.version);
+    setCapabilities(identity?.capabilities);
     setAssetLookup(identity?.capabilities?.includes(ASSET_LOOKUP_CAPABILITY) ?? false);
     setElementDataMove(identity?.capabilities?.includes(ELEMENT_DATA_MOVE_CAPABILITY) ?? false);
     setInstance(inst);
@@ -111,6 +115,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         refresh,
         enrollmentRequired,
         version,
+        capabilities,
         unreachable: loading && failures > 0,
         retry,
       }}
