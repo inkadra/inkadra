@@ -708,6 +708,17 @@ select {
   /* Continuous glass also repaints while the board moves; keep its sampling radius small. */
   --ink-float-blur: blur(8px) saturate(1.2);
 }
+/* Beside a page's surface the background is flat: the menu shadow reads heavy there, so the
+   panels keep their hairline with a soft shadow. A board keeps the full one. */
+/* The Inbox covers a board with such a surface too. */
+.ink-shell:not(.ink-shell--canvas),
+.ink-shell:has(.notifications--fixed) {
+  --ink-float-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 0 0 1px var(--ink-float-hairline);
+}
+/* A peeking sidebar floats over the page, not beside it: it keeps the full shadow. */
+.ink-shell--collapsed.ink-shell--peek > .ink-sidebar {
+  --ink-float-shadow: var(--ink-shadow-menu), 0 0 0 1px var(--ink-float-hairline);
+}
 .ink-shell__launcher,
 .ink-shell__edge,
 .ink-header__divider {
