@@ -122,6 +122,17 @@ to a newer server stay read-only on boards they would damage
 The sections below list what to do for each version, newest first. Read every one between
 your version and the new one. 0.6 and 0.8 need nothing beyond the usual update.
 
+## Upgrading to 0.13
+
+Nothing to do beyond the usual update: 0.13 has no database migrations, and going back to 0.12.0
+needs no restore.
+
+- **Last release with PostgreSQL 18.** `deploy/compose.postgres18.yaml` still runs 18 in 0.13;
+  the next release removes it. Move to 19 before then
+  ([Upgrading to PostgreSQL 19](#upgrading-to-postgresql-19)).
+- **Board documents stay at schema 28.** Browser tabs open from before the upgrade, and the
+  mobile app, keep editing boards.
+
 ## Upgrading to 0.12
 
 **Move the database to PostgreSQL 19 first, or keep 18.** The `compose.yaml` of 0.12 runs
@@ -561,7 +572,7 @@ Keep the volume you have and add `deploy/compose.postgres18.yaml` to every comma
 docker compose -f compose.yaml -f deploy/compose.postgres18.yaml up -d
 ```
 
-PostgreSQL 18 stays supported, and CI keeps running the upgrade from it, for one more release.
+PostgreSQL 18 stays supported, and CI keeps running the upgrade from it, up to 0.13.
 After that the file is removed: move to 19 before then. Installs on 16 (or on 18 in the old
 layout) keep
 `deploy/compose.postgres-old-layout.yaml` as they have it (see
