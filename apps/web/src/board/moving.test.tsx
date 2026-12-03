@@ -56,6 +56,14 @@ describe('playingPictures', () => {
     expect(playing[0]).toBe(`p${PLAYING_MAX + 3}`);
     expect(playing).not.toContain('p0');
   });
+
+  it('among pictures of one size, plays those nearest the middle of the view', () => {
+    const row = Array.from({ length: PLAYING_MAX + 2 }, (_, i) => at(`r${i}`, i * 100, 120));
+    const view = { x: 0, y: 0, w: (PLAYING_MAX + 2) * 100, h: 800 };
+    const playing = playingPictures(row, view, 1);
+    expect(playing).not.toContain('r0');
+    expect(playing).not.toContain(`r${PLAYING_MAX + 1}`);
+  });
 });
 
 describe('MovingPicture', () => {

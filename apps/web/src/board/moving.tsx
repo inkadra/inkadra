@@ -33,17 +33,20 @@ export const PLAYING_MIN_PX = 120;
 
 /**
  * Which moving pictures of a large board play on their own: those in `view` and at least
- * `PLAYING_MIN_PX` wide on screen, the largest first, `PLAYING_MAX` at most. Hovered and
- * selected cards play anyway. Ids in the order they were chosen.
+ * `PLAYING_MIN_PX` wide on screen, the largest first and then the nearest the middle of the
+ * view, `PLAYING_MAX` at most. Hovered and selected cards play anyway. Ids in the order chosen.
  */
 export function playingPictures(
   pictures: ReadonlyArray<{ id: string; rect: Rect }>,
   view: Rect,
   zoom: number,
 ): string[] {
+  const cx = view.x + view.w / 2;
+  const cy = view.y + view.h / 2;
+  const off = ({ x, y, w, h }: Rect) => Math.hypot(x + w / 2 - cx, y + h / 2 - cy);
   return pictures
     .filter((p) => p.rect.w * zoom >= PLAYING_MIN_PX && intersects(p.rect, view))
-    .sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h || (a.id < b.id ? -1 : 1))
+    .sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h || off(a.rect) - off(b.rect))
     .slice(0, PLAYING_MAX)
     .map((p) => p.id);
 }
