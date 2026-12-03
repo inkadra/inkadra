@@ -32,7 +32,7 @@ assets[id] = { id, projectId:'p', kind:'file', mime:'application/octet-stream', 
 return createElement(doc,'file',{x:20+i*260,y:20},{assetId:id,w:240},{userId:'u'});
 });
 setAssetLoader(async id => assets[id] ?? null);
-const ctx = { store, readOnly:true, projectId:'p', boardId:'visual', userId:'u', boards:[], scale:1, largeBoard:false, editing:null, setEditing:()=>{}, openBoard:()=>{}, setNoteEditor:()=>{}, frameLabels:new Map() };
+const ctx = { store, readOnly:true, projectId:'p', boardId:'visual', userId:'u', boards:[], scale:1, editing:null, setEditing:()=>{}, openBoard:()=>{}, setNoteEditor:()=>{}, frameLabels:new Map() };
 const view = (scenario === 'cards' ? React.createElement(BoardContext.Provider,{value:ctx}, React.createElement('div',{style:{display:'flex',flexWrap:'wrap',gap:20,padding:20,background:'var(--ink-bg-canvas)',minHeight:'100vh'}},...elements.map(el=>React.createElement('div',{key:el.id,style:{width:240}},React.createElement(FileCard,{element:el,width:240}))))) : React.createElement(MediaViewer,{store,element:elements[0],projectId:'p',userId:'u',readOnly:false,onClose:()=>{},onOfficeTable:()=>{},instanceAdmin:scenario==='unavailable-admin'}));
 ReactDOM.createRoot(document.getElementById('root')).render(view);
 </script></body></html>`;

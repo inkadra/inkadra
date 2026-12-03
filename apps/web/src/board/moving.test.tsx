@@ -2,7 +2,13 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MovingPicture, movingVariantUrl } from './moving.tsx';
+import {
+  MovingPicture,
+  movingVariantUrl,
+  PLAYING_MAX,
+  PLAYING_MIN_PX,
+  playingPictures,
+} from './moving.tsx';
 
 const variants = [
   { width: 256, url: '/variants/256' },
@@ -27,6 +33,28 @@ describe('movingVariantUrl', () => {
     expect(
       movingVariantUrl({ animated: true, variants: [{ width: 2048, url: '/variants/2048' }] }, 300),
     ).toBeNull();
+  });
+});
+
+describe('playingPictures', () => {
+  const view = { x: 0, y: 0, w: 1000, h: 800 };
+  const at = (id: string, x: number, w = 200) => ({ id, rect: { x, y: 0, w, h: w } });
+
+  it('plays the pictures in view that are wide enough on screen', () => {
+    const pictures = [at('in', 0), at('out', 2000), at('tiny', 300, 40)];
+    expect(playingPictures(pictures, view, 1)).toEqual(['in']);
+    // Zoomed out, a 200-wide card is too small to see move.
+    expect(playingPictures(pictures, view, (PLAYING_MIN_PX - 1) / 200)).toEqual([]);
+  });
+
+  it('plays the largest first, at most PLAYING_MAX at once', () => {
+    const pictures = Array.from({ length: PLAYING_MAX + 4 }, (_, i) =>
+      at(`p${i}`, i * 10, 150 + i),
+    );
+    const playing = playingPictures(pictures, view, 1);
+    expect(playing).toHaveLength(PLAYING_MAX);
+    expect(playing[0]).toBe(`p${PLAYING_MAX + 3}`);
+    expect(playing).not.toContain('p0');
   });
 });
 

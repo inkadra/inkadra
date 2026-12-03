@@ -1,3 +1,4 @@
+import { intersects, type Rect } from '@inkadra/canvas-core';
 import { MOVING_THUMBNAIL_MAX_WIDTH } from '@inkadra/shared';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
@@ -23,6 +24,28 @@ export function movingVariantUrl(asset: MovingAsset, pixels: number): string | n
   const want = Math.min(pixels, MOVING_THUMBNAIL_MAX_WIDTH);
   const fit = variants.find((v) => v.width >= want) ?? variants.at(-1);
   return fit && fit.width <= MOVING_THUMBNAIL_MAX_WIDTH ? `${fit.url}?animated=1` : null;
+}
+
+/** Moving pictures that play at once on a large board; the others keep their poster. */
+export const PLAYING_MAX = 8;
+/** Narrower than this on screen, a moving picture on a large board keeps its poster. */
+export const PLAYING_MIN_PX = 120;
+
+/**
+ * Which moving pictures of a large board play on their own: those in `view` and at least
+ * `PLAYING_MIN_PX` wide on screen, the largest first, `PLAYING_MAX` at most. Hovered and
+ * selected cards play anyway. Ids in the order they were chosen.
+ */
+export function playingPictures(
+  pictures: ReadonlyArray<{ id: string; rect: Rect }>,
+  view: Rect,
+  zoom: number,
+): string[] {
+  return pictures
+    .filter((p) => p.rect.w * zoom >= PLAYING_MIN_PX && intersects(p.rect, view))
+    .sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h || (a.id < b.id ? -1 : 1))
+    .slice(0, PLAYING_MAX)
+    .map((p) => p.id);
 }
 
 const canMatch = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function';
@@ -75,8 +98,8 @@ const movingAsset = (url: string) => url.slice(0, url.lastIndexOf('/'));
  * A picture that shows its moving variant when it has one and motion is welcome, and the
  * poster otherwise.
  *
- * `moving` is null when motion is off for another reason too: on a large board the cards
- * pass it only once they are hovered or selected.
+ * `moving` is null when motion is off for another reason too: on a large board only the
+ * pictures `playingPictures` picks, and hovered or selected cards, pass it.
  */
 export function MovingPicture({
   poster,
