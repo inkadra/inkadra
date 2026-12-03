@@ -35,6 +35,7 @@ import {
   useUnsorted,
 } from './home-data.ts';
 import { dueThisWeek, MyTasks, useMyTasks } from './MyTasks.tsx';
+import { ProjectTips } from './ProjectTips.tsx';
 import './home.css';
 
 export function greetingKey(hour: number) {
@@ -160,6 +161,7 @@ export function Home() {
           </section>
         )}
       </header>
+      {projects?.length === 0 && <ProjectTips />}
       <div className="home__columns">
         <Section
           id="home-recent"

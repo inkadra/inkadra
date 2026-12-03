@@ -14,6 +14,7 @@ vi.mock('react-i18next', () => ({
       values ? `${key} ${JSON.stringify(values)}` : key,
     i18n: { language: 'en' },
   }),
+  Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
 }));
 vi.mock('../lib/api.ts', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('../lib/session.tsx', () => ({ useSession: () => ({ user: { name: 'Giulia Bianchi' } }) }));
@@ -242,6 +243,10 @@ it('keeps the empty Home greeting without a redundant projects section', async (
   expect(host.querySelector('h1')?.textContent).toContain('Giulia');
   expect(host.querySelector('[aria-labelledby="home-projects"]')).toBeNull();
   expect(host.querySelectorAll('.home__template')).toHaveLength(0);
+  // The first steps of the guided setup page, beside the way to the first project.
+  const tips = host.querySelector('.project-tips');
+  expect(tips?.textContent).toContain('onboarding.tips.search');
+  expect(tips?.querySelector('button')?.textContent).toBe('projectTips.create');
 });
 
 it('shows root boards among the four recent boards without guessing kinds from titles', async () => {

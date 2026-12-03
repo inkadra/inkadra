@@ -92,7 +92,6 @@ import {
   reportGroupError,
   useProjectGroups,
 } from './project-groups.ts';
-import { onboardingTitle } from './project-setup.ts';
 import { getCachedProjects, refreshProjects, subscribeProjects } from './projects.ts';
 import { ProjectsContext } from './projects-context.ts';
 import { SearchDialog } from './SearchDialog.tsx';
@@ -412,8 +411,6 @@ export function AppLayout({ home }: { home?: ReactNode }) {
   // The root board is the project's own page, also when a link names it (`/p/:id/b/:root`).
   const pathBoardId = pathname.split('/')[4];
   const boardId = pathBoardId === current?.rootBoardId ? undefined : pathBoardId;
-  // The same title as the guided setup page.
-  const onboardingCrumb = onboardingTitle(projects);
   // Inside a project the bottom bar's New adds the board there, when the person may.
   const here = writable.find((p) => p.id === projectId);
   const openBoardId = boardId ?? current?.rootBoardId;
@@ -785,10 +782,7 @@ export function AppLayout({ home }: { home?: ReactNode }) {
               data-feedback-secret
             >
               <span style={{ fontWeight: 600 }}>
-                {current?.name ??
-                  (pathname === '/onboarding'
-                    ? onboardingCrumb && t(onboardingCrumb)
-                    : t(pathname === '/projects' ? 'nav.projects' : 'nav.home'))}
+                {current?.name ?? t(pathname === '/projects' ? 'nav.projects' : 'nav.home')}
               </span>
             </nav>
           )}

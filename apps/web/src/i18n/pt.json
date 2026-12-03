@@ -3732,6 +3732,89 @@
     "timeZoneHint": "O nascer e o pôr do sol da ordem do dia usam este fuso.",
     "storageShort": "{{bytes}} de arquivos originais nesta instância."
   },
+  "projectsSelect": {
+    "button": "Selecionar",
+    "menu": "Selecionar",
+    "space": "Espaço",
+    "project": "Selecionar {{name}}",
+    "group": "Selecionar todos em {{name}}",
+    "loose": "Selecionar todos os projetos sem grupo",
+    "looseTitle": "Sem grupo",
+    "region": "Seleção",
+    "exit": "Sair da seleção",
+    "none": "Selecione projetos",
+    "count_one": "{{count}} selecionado",
+    "count_other": "{{count}} selecionados",
+    "announce_one": "{{count}} projeto selecionado",
+    "announce_other": "{{count}} projetos selecionados",
+    "all": "Selecionar todos ({{total}})",
+    "allShort": "Todos",
+    "clear": "Desmarcar todos",
+    "done": "Concluído"
+  },
+  "projectsBulk": {
+    "toolbar": "Ações nos projetos selecionados",
+    "selectAll": "Selecionar todos",
+    "pin": "Fixar",
+    "unpin": "Desafixar",
+    "moveShort": "Grupo",
+    "export": "Exportar…",
+    "exportShort": "Exportar",
+    "delete": "Excluir…",
+    "deleteSome": "Excluir… ({{some}} de {{total}})",
+    "more": "Mais",
+    "of": "{{some}} de {{total}}",
+    "cancel": "Cancelar seleção (Esc)",
+    "only": {
+      "export": "Somente proprietários e editores podem exportar",
+      "archive": "Somente proprietários podem arquivar",
+      "delete": "Somente proprietários podem excluir"
+    },
+    "moveTitle_one": "Mover {{count}} projeto para",
+    "moveTitle_other": "Mover {{count}} projetos para",
+    "alreadyHere_one": "{{count}} já aqui",
+    "alreadyHere_other": "{{count}} já aqui",
+    "newGroup": "Novo grupo com estes projetos…",
+    "pinned_one": "{{count}} projeto fixado",
+    "pinned_other": "{{count}} projetos fixados",
+    "unpinned_one": "{{count}} projeto desafixado",
+    "unpinned_other": "{{count}} projetos desafixados",
+    "moved_one": "{{count}} projeto movido",
+    "moved_other": "{{count}} projetos movidos",
+    "archived_one": "{{count}} projeto arquivado",
+    "archived_other": "{{count}} projetos arquivados",
+    "unarchived_one": "{{count}} projeto restaurado",
+    "unarchived_other": "{{count}} projetos restaurados",
+    "deleted_one": "{{count}} projeto excluído",
+    "deleted_other": "{{count}} projetos excluídos",
+    "exported_one": "{{count}} exportação iniciada: uma notificação avisa quando estiver pronta.",
+    "exported_other": "{{count}} exportações iniciadas: uma notificação avisa quando estiverem prontas.",
+    "partial": "{{done}} de {{total}} feitos; falharam: {{names}}",
+    "exportTitle_one": "Exportar {{count}} projeto?",
+    "exportTitle_other": "Exportar {{count}} projetos?",
+    "exportNote_one": "O projeto vira um arquivo. Uma notificação avisa quando estiver pronto.",
+    "exportNote_other": "Cada projeto vira um arquivo próprio. Uma notificação avisa quando estiverem prontos.",
+    "exportConfirm_one": "Exportar {{count}} projeto",
+    "exportConfirm_other": "Exportar {{count}} projetos",
+    "deleteTitle_one": "Excluir {{count}} projeto?",
+    "deleteTitle_other": "Excluir {{count}} projetos?",
+    "deleteBody_one": "Todos os quadros, recursos e arquivos deste projeto são excluídos para todos os membros.",
+    "deleteBody_other": "Todos os quadros, recursos e arquivos destes projetos são excluídos para todos os membros.",
+    "deleteAlternatives_one": "Para tirá-lo do caminho, arquive-o. Para guardar uma cópia, exporte-o antes.",
+    "deleteAlternatives_other": "Para tirá-los do caminho, arquive-os. Para guardar uma cópia, exporte-os antes.",
+    "skipped": {
+      "export": "ignorado: somente proprietários e editores",
+      "delete": "ignorado: você não é proprietário"
+    },
+    "typeCount": "Digite <b>{{number}}</b> para confirmar",
+    "typePlaceholder": "Número de projetos",
+    "deleteConfirm_one": "Excluir {{count}} projeto",
+    "deleteConfirm_other": "Excluir {{count}} projetos"
+  },
+  "projectTips": {
+    "body": "Os quadros vivem dentro de um projeto: crie um com tipo, datas de filmagem e equipe.",
+    "create": "Criar seu primeiro projeto"
+  },
   "projectDelete": {
     "menu": "Excluir projeto…",
     "title": "Excluir “{{name}}”?",
@@ -3764,11 +3847,6 @@
     "count_other": "{{count}} projetos"
   },
   "onboarding": {
-    "guidedSetup": "Primeiros passos",
-    "title": "Novo projeto",
-    "firstTitle": "Seu primeiro projeto",
-    "subtitle": "Escolha as datas e convide a equipe. Você poderá alterar tudo depois.",
-    "firstSubtitle": "Escolha um ponto de partida e convide a equipe. Você pode completar os detalhes mais tarde.",
     "type": "Tipo de projeto",
     "types": {
       "short_film": "Curta-metragem",
@@ -6138,6 +6216,23 @@
           "2": {
             "title": "Mantido por um ano",
             "text": "Eventos mais antigos são removidos sozinhos."
+          }
+        }
+      },
+      "projects": {
+        "name": "Projetos",
+        "steps": {
+          "0": {
+            "title": "Selecione vários projetos",
+            "text": "Toque em Selecionar, ou ⌘/Ctrl-clique em um cartão, para escolher vários. Shift-clique pega um intervalo, ⌘/Ctrl+A todos."
+          },
+          "1": {
+            "title": "Todos de uma vez",
+            "text": "Fixe, mova para um grupo, exporte, arquive ou exclua os selecionados juntos. Cada ação diz a quantos se aplica."
+          },
+          "2": {
+            "title": "Grupos",
+            "text": "Arraste projetos para um grupo, ou use Mover para grupo. Os grupos são só seus."
           }
         }
       }

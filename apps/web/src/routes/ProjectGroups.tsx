@@ -45,9 +45,12 @@ export function GroupDot({ color }: { color: ProjectGroup['color'] }) {
 export function ProjectGroupDialog({
   group,
   onClose,
+  onCreated,
 }: {
   group?: ProjectGroup;
   onClose: () => void;
+  /** A new group was made (the selected projects then go into it). */
+  onCreated?: (group: ProjectGroup) => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(group?.name ?? '');
@@ -61,7 +64,10 @@ export function ProjectGroupDialog({
     setError(false);
     try {
       if (group) await updateGroup(group.id, { name: name.trim(), color });
-      else await createGroup({ name: name.trim(), color });
+      else {
+        const created = await createGroup({ name: name.trim(), color });
+        onCreated?.(created);
+      }
       onClose();
     } catch {
       setError(true);

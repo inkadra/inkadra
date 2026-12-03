@@ -2,6 +2,7 @@ import type { Project, ProjectGroup } from '@inkadra/shared';
 import {
   Avatar,
   Button,
+  Checkbox,
   CoverCard,
   Dialog,
   DialogActions,
@@ -13,6 +14,8 @@ import {
 } from '@inkadra/ui';
 import {
   type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -42,6 +45,8 @@ import {
   useGroupMenu,
   useProjectDrag,
 } from './ProjectGroups.tsx';
+import { BulkBar, SelectionHeader } from './ProjectSelection.tsx';
+import { ProjectTips } from './ProjectTips.tsx';
 import {
   groupProjects,
   moveToGroup,
@@ -50,6 +55,7 @@ import {
   useDragging,
   useProjectGroups,
 } from './project-groups.ts';
+import { groupState, keepShown, rangeIds, toggleAll } from './project-selection.ts';
 import { getCachedProjects, refreshProjects, subscribeProjects } from './projects.ts';
 import {
   archivedProjects,
@@ -98,6 +104,32 @@ export function Projects() {
   const [view, setView] = useState('grid');
   const groups = useProjectGroups();
   const [newGroup, setNewGroup] = useState(false);
+  // Several projects selected (in-app report 34): `picking` once Select was pressed.
+  const [picking, setPicking] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const anchor = useRef<string | null>(null);
+  // A bulk action is running: the selection, Escape and Done wait for it (one run at a time).
+  const [running, setRunning] = useState(false);
+  const runningNow = useRef(false);
+  const onBusy = (now: boolean) => {
+    runningNow.current = now;
+    setRunning(now);
+  };
+  const page = useRef<HTMLDivElement>(null);
+  /** Where the focus goes once the page has drawn the next state (entering or leaving). */
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    const target = focusNext.current;
+    if (!target) return;
+    focusNext.current = null;
+    // With no project left, Select is gone too: the empty state's first button takes it.
+    (
+      page.current?.querySelector<HTMLElement>(target) ??
+      page.current?.querySelector<HTMLElement>(
+        '.project-tips button, .projects-page__actions button',
+      )
+    )?.focus();
+  });
   const [query, setQuery] = useState({
     search: '',
     status: 'all',
@@ -177,6 +209,125 @@ export function Projects() {
     query.status !== 'all' ||
     query.type !== 'all' ||
     query.person !== 'all';
+  // The order on screen, for Shift ranges, the arrows and select all: folded groups are out.
+  const shownGroups = grouped.groups.filter(({ items: inside }) => !filtered || inside.length > 0);
+  const order = [
+    ...grouped.loose,
+    ...shownGroups.filter(({ group }) => !group.collapsed).flatMap(({ items: inside }) => inside),
+  ].map((row) => row.project.id);
+  // Only what is on screen counts: a project in a folded group, filtered out or deleted from
+  // another tab is no longer selected, so no action reaches it unseen.
+  const orderKey = order.join(' ');
+  useEffect(() => {
+    if (items === null) return;
+    const shownIds = orderKey ? orderKey.split(' ') : [];
+    setSelected((current) => keepShown(current, shownIds));
+    // A range never starts from a project that left the screen.
+    if (anchor.current && !shownIds.includes(anchor.current)) anchor.current = null;
+  }, [orderKey, items]);
+  const shown = new Set(order);
+  const selectedRows = visible.filter(
+    (row) => selected.has(row.project.id) && shown.has(row.project.id),
+  );
+  const selecting = picking || selectedRows.length > 0;
+  /** A new selection; on a computer the last project unselected ends it, as Done does. */
+  const select = (next: ReadonlySet<string>) => {
+    if (runningNow.current) return;
+    setSelected(next);
+    // An empty selection has no anchor: the next Shift range starts afresh.
+    if (next.size === 0) anchor.current = null;
+    if (next.size === 0 && !phone) {
+      setPicking(false);
+      // The bars go away with the selection: the focus in them goes back to Select.
+      if (document.activeElement?.closest('.projects-selection, .projects-bulk'))
+        focusNext.current = '[data-tour="projects-select"]';
+    }
+  };
+  const exitSelection = () => {
+    if (runningNow.current) return;
+    setPicking(false);
+    setSelected(new Set());
+    anchor.current = null;
+    // Back to Select, which takes the place of the selection bar.
+    focusNext.current = '[data-tour="projects-select"]';
+  };
+  /** Selecting starts; the focus goes to the box of `id`, else of the first project. */
+  const startSelection = (id?: string) => {
+    if (runningNow.current) return;
+    setPicking(true);
+    const first = id ?? order[0];
+    if (id) {
+      anchor.current = id;
+      select(new Set([...selected, id]));
+    }
+    focusNext.current = first
+      ? `[data-project="${first}"] .project-card__select input`
+      : '.projects-selection__done';
+  };
+  /** A press on a project's box, or on the card while selecting: Shift takes the range. */
+  const pick = (id: string, range: boolean) => {
+    if (runningNow.current) return;
+    if (range && anchor.current && order.includes(anchor.current)) {
+      select(new Set([...selected, ...rangeIds(order, anchor.current, id)]));
+      return;
+    }
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    anchor.current = id;
+    select(next);
+  };
+  const selectAll = (all: boolean) => select(all ? new Set(order) : new Set());
+  /**
+   * The arrows go from card to card in the order on screen, from the box to the next box and
+   * from the title to the next title; with Shift they select the range from the anchor, which
+   * the first Shift+arrow sets.
+   */
+  const step = (id: string, delta: number, extend: boolean, part: string) => {
+    const next = order[Math.max(0, Math.min(order.length - 1, order.indexOf(id) + delta))];
+    if (!next) return;
+    if (extend && !runningNow.current) {
+      if (!anchor.current || !order.includes(anchor.current)) anchor.current = id;
+      select(new Set([...selected, ...rangeIds(order, anchor.current, next)]));
+    }
+    page.current?.querySelector<HTMLElement>(`[data-project="${next}"] ${part}`)?.focus();
+  };
+  const keys = useRef({ selecting, order, exitSelection, select });
+  keys.current = { selecting, order, exitSelection, select };
+  // ⌘A / Ctrl+A selects every project on screen, Escape ends the selection; not in fields,
+  // dialogs or menus, which have their own, nor while something covers the page (the Inbox).
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const target = event.target;
+      if (
+        event.defaultPrevented ||
+        !(target instanceof Element) ||
+        (target instanceof HTMLElement && target.isContentEditable) ||
+        target.closest(
+          'input:not([type="checkbox"]), textarea, select, [contenteditable="true"], dialog, [role="menu"]',
+        ) ||
+        !page.current ||
+        page.current.closest('[inert], [aria-hidden="true"]') ||
+        // A modal dialog or a menu is open even when the focus fell to the body.
+        document.querySelector('dialog[open], [role="menu"]')
+      )
+        return;
+      const now = keys.current;
+      if (event.key === 'Escape' && now.selecting) now.exitSelection();
+      else if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'a' &&
+        now.order.length > 0
+      ) {
+        event.preventDefault();
+        now.select(new Set(now.order));
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   /** A project dropped on a group (or, with null, outside any) goes last there. */
   const drop = (groupId: string | null) => (projectId: string) => {
     setError(false);
@@ -184,16 +335,21 @@ export function Projects() {
       .then(replace)
       .catch(() => setError(true));
   };
+  const removeRows = (ids: string[]) =>
+    setItems((current) => current?.filter((r) => !ids.includes(r.project.id)) ?? null);
   const card = (row: ProjectOverview) => (
     <ProjectCard
       key={row.project.id}
       row={row}
-      busy={busy}
+      selecting={selecting}
+      checked={selected.has(row.project.id)}
+      onPick={pick}
+      onStep={step}
+      onStartSelection={() => startSelection(row.project.id)}
+      busy={busy || running}
       mutate={mutate}
       onAppearanceSaved={replace}
-      onDeleted={() =>
-        setItems((current) => current?.filter((r) => r.project.id !== row.project.id) ?? null)
-      }
+      onDeleted={() => removeRows([row.project.id])}
       onError={() => setError(true)}
     />
   );
@@ -202,149 +358,181 @@ export function Projects() {
   const change = (key: keyof typeof query, value: string) =>
     setQuery((q) => ({ ...q, [key]: value }));
   const filterCount = [query.status, query.type, query.person].filter((v) => v !== 'all').length;
+  const groupBox = (ids: string[], label: string) => (
+    <span className="projects-page__group-box">
+      <Checkbox
+        aria-label={label}
+        checked={groupState(selected, ids) === true}
+        indeterminate={groupState(selected, ids) === 'mixed'}
+        disabled={ids.length === 0 || running}
+        onChange={() => select(toggleAll(selected, ids))}
+      />
+    </span>
+  );
+  const noProjects = items !== null && items.length === 0;
   return (
-    <div className="projects-page">
-      <header className="projects-page__head">
-        <div>
-          <h1>{t('nav.projects')}</h1>
-          {items && (
-            <p className="ink-muted">
-              {t('projectsPage.counts', {
-                active: items.filter((r) => !r.project.archivedAt).length,
-                archived: items.filter((r) => r.project.archivedAt).length,
-              })}
-              {/* What the instance keeps, for the administrator: once known, in the same line. */}
-              {user?.role === 'admin' && (usage !== null || usageError) && ' '}
-              {user?.role === 'admin' && (usage !== null || usageError) && (
-                <span
-                  className="projects-page__storage"
-                  title={usage !== null ? storageNote : undefined}
-                >
-                  {usage !== null
-                    ? t('projectsPage.storageShort', { bytes: formatStorage(usage, i18n.language) })
-                    : t('projectsPage.storageError')}
-                </span>
-              )}
-            </p>
-          )}
-        </div>
-        <div className="projects-page__actions">
-          {canCreateProjects ? (
-            <>
-              <Link className="ink-btn ink-btn--ghost" to="/onboarding">
-                {t('onboarding.guidedSetup')}
-              </Link>
+    <div ref={page} className={`projects-page${selecting ? ' is-selecting' : ''}`}>
+      {selecting ? (
+        <SelectionHeader
+          count={selectedRows.length}
+          total={order.length}
+          phone={phone}
+          busy={running}
+          onAll={selectAll}
+          onExit={exitSelection}
+        />
+      ) : (
+        <header className="projects-page__head">
+          <div>
+            <h1>{t('nav.projects')}</h1>
+            {items && (
+              <p className="ink-muted">
+                {t('projectsPage.counts', {
+                  active: items.filter((r) => !r.project.archivedAt).length,
+                  archived: items.filter((r) => r.project.archivedAt).length,
+                })}
+                {/* What the instance keeps, for the administrator: once known, in the same line. */}
+                {user?.role === 'admin' && (usage !== null || usageError) && ' '}
+                {user?.role === 'admin' && (usage !== null || usageError) && (
+                  <span
+                    className="projects-page__storage"
+                    title={usage !== null ? storageNote : undefined}
+                  >
+                    {usage !== null
+                      ? t('projectsPage.storageShort', {
+                          bytes: formatStorage(usage, i18n.language),
+                        })
+                      : t('projectsPage.storageError')}
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
+          <div className="projects-page__actions">
+            {items && items.length > 0 && (
+              <Button
+                variant="ghost"
+                icon="check"
+                data-tour="projects-select"
+                onClick={() => startSelection()}
+              >
+                {t('projectsSelect.button')}
+              </Button>
+            )}
+            {canCreateProjects ? (
               <Button variant="ghost" onClick={openImportProject}>
                 {t('transfer.importMenu')}
               </Button>
-            </>
-          ) : (
-            // Decision 0041: New project in the top bar is off; this says why. A screen reader
-            // already hears it as that button's description.
-            <span className="ink-muted projects-page__off" aria-hidden="true">
-              {t('projectCreation.off')}
-            </span>
-          )}
-          {/* Groups are personal: everyone sorts their own list (decision 0056). */}
-          <Button onClick={() => setNewGroup(true)}>{t('groups.new')}</Button>
-        </div>
-      </header>
-      <div className="projects-page__filters">
-        <label className="projects-page__search">
-          <Icon name="search" size={15} />
-          <Input
-            type="search"
-            aria-label={t('projectsPage.search')}
-            placeholder={t('projectsPage.search')}
-            value={query.search}
-            onChange={(e) => change('search', e.target.value)}
-          />
-        </label>
-        <FilterButton
-          count={filterCount}
-          summary={t('filterBar.shownProjects', {
-            shown: visible.length,
-            count: items?.length ?? 0,
-          })}
-          showLabel={t('filterBar.showProjects', { count: visible.length })}
-          onClear={() => setQuery((q) => ({ ...q, status: 'all', type: 'all', person: 'all' }))}
-        >
-          <FilterField label={t('projectsPage.status')} set={query.status !== 'all'}>
-            <Select
-              aria-label={t('projectsPage.status')}
-              value={query.status}
-              onChange={(e) => change('status', e)}
-            >
-              {['all', 'active', 'archived'].map((v) => (
-                <option key={v} value={v}>
-                  {t(`projectsPage.${v}`)}
-                </option>
-              ))}
-            </Select>
-          </FilterField>
-          <FilterField label={t('onboarding.type')} set={query.type !== 'all'}>
-            <Select
-              aria-label={t('onboarding.type')}
-              value={query.type}
-              onChange={(e) => change('type', e)}
-            >
-              <option value="all">{t('projectsPage.all')}</option>
-              {catalogs.projectTypes.map(({ id: v }) => (
-                <option key={v} value={v}>
-                  {typeLabel(v)}
-                </option>
-              ))}
-            </Select>
-          </FilterField>
-          {others && (
-            <FilterField label={t('projectsPage.people')} set={query.person !== 'all'}>
+            ) : (
+              // Decision 0041: New project in the top bar is off; this says why. A screen reader
+              // already hears it as that button's description.
+              <span className="ink-muted projects-page__off" aria-hidden="true">
+                {t('projectCreation.off')}
+              </span>
+            )}
+            {/* Groups are personal: everyone sorts their own list (decision 0056). */}
+            <Button onClick={() => setNewGroup(true)}>{t('groups.new')}</Button>
+          </div>
+        </header>
+      )}
+      {!selecting && (
+        <div className="projects-page__filters">
+          <label className="projects-page__search">
+            <Icon name="search" size={15} />
+            <Input
+              type="search"
+              aria-label={t('projectsPage.search')}
+              placeholder={t('projectsPage.search')}
+              value={query.search}
+              onChange={(e) => change('search', e.target.value)}
+            />
+          </label>
+          <FilterButton
+            count={filterCount}
+            summary={t('filterBar.shownProjects', {
+              shown: visible.length,
+              count: items?.length ?? 0,
+            })}
+            showLabel={t('filterBar.showProjects', { count: visible.length })}
+            onClear={() => setQuery((q) => ({ ...q, status: 'all', type: 'all', person: 'all' }))}
+          >
+            <FilterField label={t('projectsPage.status')} set={query.status !== 'all'}>
               <Select
-                aria-label={t('projectsPage.people')}
-                value={query.person}
-                onChange={(e) => change('person', e)}
+                aria-label={t('projectsPage.status')}
+                value={query.status}
+                onChange={(e) => change('status', e)}
               >
-                <option value="all">{t('projectsPage.all')}</option>
-                {[...people].map(([id, person]) => (
-                  <option key={id} value={id}>
-                    {person.name}
+                {['all', 'active', 'archived'].map((v) => (
+                  <option key={v} value={v}>
+                    {t(`projectsPage.${v}`)}
                   </option>
                 ))}
               </Select>
             </FilterField>
-          )}
-        </FilterButton>
-        <MenuButton
-          icon="sort"
-          className="projects-page__sort"
-          menuLabel={t('projectsPage.sort')}
-          label={
-            <>
-              <span>{t('projectsPage.sort')}:</span> {t(`projectsPage.sorts.${query.sort}`)}
-            </>
-          }
-        >
-          <MenuChoices
-            title={t('projectsPage.sort')}
-            value={query.sort}
-            options={['activity', 'name', 'created'].map((v) => ({
-              value: v,
-              label: t(`projectsPage.sorts.${v}`),
-            }))}
-            onChange={(v) => change('sort', v)}
-          />
-        </MenuButton>
-        <div className="projects-page__view">
-          {(['grid', 'list'] as const).map((v) => (
-            <IconButton
-              key={v}
-              icon={v === 'grid' ? 'tiles' : 'list'}
-              label={t(`projectsPage.${v}`)}
-              aria-pressed={view === v}
-              onClick={() => setView(v)}
+            <FilterField label={t('onboarding.type')} set={query.type !== 'all'}>
+              <Select
+                aria-label={t('onboarding.type')}
+                value={query.type}
+                onChange={(e) => change('type', e)}
+              >
+                <option value="all">{t('projectsPage.all')}</option>
+                {catalogs.projectTypes.map(({ id: v }) => (
+                  <option key={v} value={v}>
+                    {typeLabel(v)}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+            {others && (
+              <FilterField label={t('projectsPage.people')} set={query.person !== 'all'}>
+                <Select
+                  aria-label={t('projectsPage.people')}
+                  value={query.person}
+                  onChange={(e) => change('person', e)}
+                >
+                  <option value="all">{t('projectsPage.all')}</option>
+                  {[...people].map(([id, person]) => (
+                    <option key={id} value={id}>
+                      {person.name}
+                    </option>
+                  ))}
+                </Select>
+              </FilterField>
+            )}
+          </FilterButton>
+          <MenuButton
+            icon="sort"
+            className="projects-page__sort"
+            menuLabel={t('projectsPage.sort')}
+            label={
+              <>
+                <span>{t('projectsPage.sort')}:</span> {t(`projectsPage.sorts.${query.sort}`)}
+              </>
+            }
+          >
+            <MenuChoices
+              title={t('projectsPage.sort')}
+              value={query.sort}
+              options={['activity', 'name', 'created'].map((v) => ({
+                value: v,
+                label: t(`projectsPage.sorts.${v}`),
+              }))}
+              onChange={(v) => change('sort', v)}
             />
-          ))}
+          </MenuButton>
+          <div className="projects-page__view">
+            {(['grid', 'list'] as const).map((v) => (
+              <IconButton
+                key={v}
+                icon={v === 'grid' ? 'tiles' : 'list'}
+                label={t(`projectsPage.${v}`)}
+                aria-pressed={view === v}
+                onClick={() => setView(v)}
+              />
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       {phone && <GroupSaveError />}
       {error && (
         <p role="alert">
@@ -353,7 +541,9 @@ export function Projects() {
         </p>
       )}
       {!items && !error && <p role="status">{t('comments.loading')}</p>}
-      {items && visible.length === 0 && (
+      {/* No project at all: the first steps beside New project, where the guided setup was. */}
+      {noProjects && <ProjectTips />}
+      {items && !noProjects && visible.length === 0 && (
         <div className="projects-page__empty">
           <h2>{t('projectsPage.empty')}</h2>
           <p className="ink-muted">
@@ -361,25 +551,57 @@ export function Projects() {
           </p>
         </div>
       )}
+      {selecting && grouped.loose.length > 0 && shownGroups.length > 0 && (
+        <div className="project-group-head projects-page__loose-head">
+          {groupBox(
+            grouped.loose.map((row) => row.project.id),
+            t('projectsSelect.loose'),
+          )}
+          <span className="project-group-head__count">
+            {t('projectsSelect.looseTitle')} · {grouped.loose.length}
+          </span>
+        </div>
+      )}
       <LooseProjects view={view} empty={grouped.loose.length === 0} onDrop={drop(null)}>
         {grouped.loose.map(card)}
       </LooseProjects>
       {items &&
-        grouped.groups
-          .filter(({ items: inside }) => !filtered || inside.length > 0)
-          .map(({ group, items: inside }) => (
+        shownGroups.map(({ group, items: inside }) => {
+          const ids = inside.map((row) => row.project.id);
+          const chosen = ids.filter((id) => selected.has(id)).length;
+          return (
             <GroupSection
               key={group.id}
               group={group}
               count={inside.length}
+              chosen={chosen}
+              // A folded group's projects are out of the selection: no box until it opens.
+              selectBox={
+                group.collapsed
+                  ? null
+                  : groupBox(ids, t('projectsSelect.group', { name: group.name }))
+              }
               view={view}
               onDrop={drop(group.id)}
               onNewProject={canCreateProjects ? () => openNewProject(group.id) : undefined}
             >
               {inside.map(card)}
             </GroupSection>
-          ))}
+          );
+        })}
       {newGroup && <ProjectGroupDialog onClose={() => setNewGroup(false)} />}
+      <BulkBar
+        rows={selectedRows}
+        total={order.length}
+        groups={groups}
+        phone={phone}
+        busy={running}
+        onBusy={onBusy}
+        onAll={selectAll}
+        onExit={exitSelection}
+        onSaved={replace}
+        onDeleted={removeRows}
+      />
     </div>
   );
 }
@@ -415,6 +637,8 @@ function LooseProjects({
 function GroupSection({
   group,
   count,
+  chosen,
+  selectBox,
   view,
   onDrop,
   onNewProject,
@@ -422,6 +646,10 @@ function GroupSection({
 }: {
   group: ProjectGroup;
   count: number;
+  /** How many of its projects are selected. */
+  chosen: number;
+  /** The box that selects all its projects. */
+  selectBox: ReactNode;
   view: string;
   onDrop: (projectId: string) => void;
   onNewProject?: () => void;
@@ -436,6 +664,7 @@ function GroupSection({
   return (
     <section className="project-group-section" aria-label={group.name} {...target.props}>
       <div className={`project-group-head${target.isOver ? ' is-drop' : ''}`}>
+        {selectBox}
         <button
           type="button"
           className="project-group-head__toggle"
@@ -448,7 +677,10 @@ function GroupSection({
           <GroupDot color={group.color} />
           {group.name}
         </button>
-        <span className="project-group-head__count">{t('groups.count', { count })}</span>
+        <span className="project-group-head__count">
+          {t('groups.count', { count })}
+          {chosen > 0 && ` · ${t('projectsSelect.count', { count: chosen })}`}
+        </span>
         {trigger('project-navigation__options project-group-head__options')}
       </div>
       {open && (
@@ -464,6 +696,11 @@ function GroupSection({
 
 function ProjectCard({
   row,
+  selecting,
+  checked,
+  onPick,
+  onStep,
+  onStartSelection,
   busy,
   mutate,
   onAppearanceSaved,
@@ -471,6 +708,13 @@ function ProjectCard({
   onError,
 }: {
   row: ProjectOverview;
+  selecting: boolean;
+  checked: boolean;
+  /** Its box, or the card while selecting, was pressed; `range` with Shift. */
+  onPick: (id: string, range: boolean) => void;
+  /** An arrow key on the card: to the one before or after (its `part`), with Shift selecting. */
+  onStep: (id: string, delta: number, extend: boolean, part: string) => void;
+  onStartSelection: () => void;
   onError: () => void;
   onAppearanceSaved: (project: Project) => void;
   onDeleted: () => void;
@@ -488,9 +732,27 @@ function ProjectCard({
   const dragging = useDragging() === p.id;
   const editor = p.myRole === 'owner' || p.myRole === 'editor';
   // The actions the sidebar menu has for the same project, plus the ones of this page.
-  const { trigger, targetProps, layer } = useProjectMenu(
+  const {
+    trigger,
+    targetProps,
+    layer,
+  }: {
+    trigger: (className: string) => ReactNode;
+    targetProps: {
+      onClickCapture?: (event: MouseEvent<HTMLElement>) => void;
+      onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+    };
+    layer: ReactNode;
+  } = useProjectMenu(
     p,
     [
+      {
+        label: t('projectsSelect.menu'),
+        icon: 'check',
+        keys: t('projectsSelect.space'),
+        leading: true,
+        action: onStartSelection,
+      },
       {
         label: t(p.pinned ? 'projectsPage.unpin' : 'projectsPage.pin'),
         disabled: busy,
@@ -533,20 +795,75 @@ function ProjectCard({
   ]
     .filter(Boolean)
     .join(', ');
+  // While selecting, a right click, a long press or Shift+F10 select like a press: no menu.
+  const menuProps = selecting ? {} : targetProps;
+  // While selecting, or with ⌘/Ctrl or Shift, a press on the card selects instead of opening.
+  const onClickCapture = (event: MouseEvent<HTMLElement>) => {
+    menuProps.onClickCapture?.(event);
+    const target = event.target as Element;
+    if (
+      event.defaultPrevented ||
+      !event.currentTarget.contains(target) ||
+      target.closest('dialog, .project-card__select, .project-card__options')
+    )
+      return;
+    if (!selecting && !event.metaKey && !event.ctrlKey && !event.shiftKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onPick(p.id, event.shiftKey);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    menuProps.onKeyDown?.(event);
+    const target = event.target as Element;
+    // The same keys on the title link and on the project's box.
+    const part = target.matches('.ink-cover-card__link')
+      ? '.ink-cover-card__link'
+      : target.matches('.project-card__select input')
+        ? '.project-card__select input'
+        : null;
+    if (event.defaultPrevented || !part) return;
+    const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (event.key === ' ') {
+      // The box's own Space would toggle it again on release, without the Shift range.
+      event.preventDefault();
+      onPick(p.id, event.shiftKey);
+    } else if (delta) {
+      event.preventDefault();
+      onStep(p.id, delta, event.shiftKey, part);
+    }
+  };
+  const onKeyUp = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === ' ' && (event.target as Element).matches('.project-card__select input'))
+      event.preventDefault();
+  };
   return (
     <CoverCard
-      className={`project-card${dragging ? ' is-dragging' : ''}`}
-      {...targetProps}
-      {...drag}
+      className={`project-card${dragging ? ' is-dragging' : ''}${checked ? ' is-selected' : ''}`}
+      data-project={p.id}
+      {...menuProps}
+      onClickCapture={onClickCapture}
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
+      // No dragging while selecting: a press there selects.
+      {...(selecting ? {} : drag)}
       cover={<BoardPreview boardId={p.rootBoardId} project={p} />}
       overlay={
         <>
+          <span className="project-card__select">
+            <Checkbox
+              aria-label={t('projectsSelect.project', { name: p.name })}
+              checked={checked}
+              disabled={busy}
+              onChange={() => {}}
+              onClick={(event) => onPick(p.id, event.shiftKey)}
+            />
+          </span>
           {(p.pinned || p.archivedAt) && (
             <span className="project-card__badge">
               {t(p.archivedAt ? 'projectsPage.archived' : 'projectsPage.pinned')}
             </span>
           )}
-          {trigger('project-card__options')}
+          {!selecting && trigger('project-card__options')}
         </>
       }
       name={

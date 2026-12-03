@@ -308,8 +308,9 @@ async function main() {
       });
       await closeAll(page);
       await shoot('16-onboarding', async () => {
+        // A saved /onboarding link opens New project over the Projects page.
         await page.goto(`${base}/onboarding`);
-        await page.getByRole('heading').first().waitFor();
+        await page.getByRole('dialog').last().waitFor();
       });
       await shoot('17-settings', async () => {
         await page.goto(`${base}/settings`);

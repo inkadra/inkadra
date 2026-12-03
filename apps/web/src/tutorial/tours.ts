@@ -134,6 +134,20 @@ export const TOURS: Tour[] = [
     ],
   },
   {
+    // Selecting several projects and acting on them at once (in-app report 34).
+    id: 'projects',
+    group: 'start',
+    icon: 'tiles',
+    offer: 'projects-select',
+    href: '/projects',
+    steps: [
+      { anchor: 'projects-select', media: 'grid', side: 'bottom' },
+      // On screen once something is selected; skipped before that.
+      { anchor: 'projects-bulkbar', media: 'pin', side: 'top' },
+      { anchor: null, media: 'drag' },
+    ],
+  },
+  {
     id: 'inbox',
     group: 'start',
     icon: 'inbox',

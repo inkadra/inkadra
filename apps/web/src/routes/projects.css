@@ -1,15 +1,16 @@
+/* A column as tall as the page, so the bar of the selection sits at its foot. */
 .projects-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  box-sizing: border-box;
   max-width: 1600px;
   padding: 28px 32px;
   margin: 0 auto;
 }
-.projects-page h1,
-.onboarding-page h1 {
-  margin: 0 0 8px;
-  font-size: 24px;
-}
 .projects-page h1 {
   margin: 0;
+  font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -37,14 +38,6 @@
 .projects-page__off {
   max-width: 340px;
   font-size: 12px;
-}
-.onboarding-page__off {
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: var(--ink-radius-sm);
-  background: var(--ink-surface-2);
-  color: var(--ink-text-secondary);
-  font-size: 13px;
 }
 .project-type-field {
   display: flex;
@@ -108,10 +101,12 @@
 .projects-page__items--list {
   grid-template-columns: 1fr;
 }
+/* Beside the selection box, which holds the top left corner; the foot of the cover has the
+   preview's own label. */
 .project-card__badge {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 10px;
+  left: 40px;
   padding: 2px 8px;
   border-radius: var(--ink-radius-full);
   background: var(--ink-surface-float);
@@ -184,17 +179,6 @@
 .projects-page__empty {
   text-align: center;
   padding: 60px 20px;
-}
-.onboarding-page {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
-  gap: 24px;
-  padding: 32px;
-  max-width: 1400px;
-  margin: 0 auto;
-}
-.onboarding-page__form {
-  padding: 28px;
 }
 /* New project: name, type, dates and team in view; the icon under one quiet disclosure. */
 .project-setup {
@@ -479,16 +463,7 @@
   color: var(--ink-text-primary);
 }
 
-@media (max-width: 900px) {
-  .onboarding-page {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 20px 16px;
-  }
-}
 @media (max-width: 640px) {
-  .onboarding-page__form {
-    padding: 20px 16px;
-  }
   .projects-page__items--list .project-card {
     grid-template-columns: 112px minmax(0, 1fr);
   }
@@ -514,4 +489,281 @@
   .project-setup .ink-dialog__actions > .ink-btn {
     flex: 1;
   }
+}
+
+/* No project yet (in-app report 34): the first one, and what is worth knowing. */
+.project-tips {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  margin: 20px 0;
+  padding: 24px;
+}
+.project-tips h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.project-tips h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.project-tips p {
+  margin: 0 0 16px;
+}
+.project-tips ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-text-secondary);
+  font-size: 13px;
+  line-height: 1.8;
+}
+.project-tips li a {
+  color: var(--ink-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .project-tips {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px 16px;
+  }
+}
+
+/* Selecting several projects (in-app report 34). */
+.projects-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--ink-radius-md);
+  background: var(--ink-accent-soft-bg);
+  color: var(--ink-accent-soft-fg);
+  font-size: 13px;
+  font-weight: 500;
+}
+.projects-selection__count {
+  flex: 1;
+  min-width: 0;
+}
+.projects-selection .ink-btn,
+.projects-selection .ink-iconbtn {
+  color: inherit;
+}
+.projects-selection .ink-btn:hover:not(:disabled),
+.projects-selection .ink-iconbtn:hover {
+  background: color-mix(in srgb, var(--ink-accent-soft-fg) 12%, transparent);
+}
+.projects-selection__done {
+  font-weight: 600;
+}
+.projects-page.is-selecting .projects-selection {
+  margin-bottom: 16px;
+}
+/* The box of a card: on hover or focus, always while selecting; above the card's link. */
+.project-card__select {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--ink-radius-xs);
+  background: var(--ink-surface-1);
+  box-shadow: var(--ink-shadow-menu);
+  opacity: 0;
+  transition: opacity var(--ink-dur-fast) var(--ink-ease-out);
+}
+@media (hover: hover) {
+  .project-card:hover .project-card__select {
+    opacity: 1;
+  }
+}
+.project-card:focus-within .project-card__select,
+.project-card.is-selected .project-card__select,
+.projects-page.is-selecting .project-card__select {
+  opacity: 1;
+}
+.project-card.is-selected {
+  border-color: var(--ink-accent-primary);
+  box-shadow: 0 0 0 1px var(--ink-accent-primary);
+}
+.projects-page.is-selecting .project-card {
+  user-select: none;
+}
+@media (pointer: coarse) {
+  .project-card__select {
+    width: 32px;
+    height: 32px;
+  }
+}
+/* A group's box: on hover or focus of its header, always while selecting. */
+.projects-page__group-box {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+}
+.project-group-head:hover .projects-page__group-box,
+.project-group-head .projects-page__group-box:focus-within,
+.projects-page.is-selecting .projects-page__group-box {
+  opacity: 1;
+}
+.projects-page__loose-head {
+  margin-top: 0;
+}
+
+/* The bar of the selected projects: floating at the foot of the page. */
+.projects-bulk {
+  position: sticky;
+  z-index: 5;
+  bottom: 16px;
+  height: 0;
+  margin-top: auto;
+}
+.projects-page.is-selecting {
+  padding-bottom: 96px;
+}
+.projects-bulk__bar {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--ink-border-default);
+  border-radius: var(--ink-radius-lg);
+  background: var(--ink-surface-float);
+  box-shadow: var(--ink-shadow-menu);
+  white-space: nowrap;
+  animation: ink-rise-in var(--ink-dur-base) var(--ink-ease-out) backwards;
+}
+.projects-bulk__count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.projects-bulk__sep {
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: var(--ink-border-default);
+}
+.projects-bulk__why {
+  display: inline-flex;
+}
+.projects-bulk__btn {
+  gap: 6px;
+}
+.projects-bulk__btn.is-danger {
+  color: var(--ink-danger-fg);
+}
+.projects-bulk__btn.is-danger:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--ink-danger-bg);
+}
+.projects-bulk__part {
+  color: var(--ink-text-muted);
+  font-weight: 400;
+}
+.projects-bulk .ink-toast {
+  bottom: 64px;
+}
+.projects-bulk__menu {
+  top: auto;
+}
+.projects-bulk__here {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--ink-text-muted);
+  font-size: 12px;
+}
+.projects-bulk__nogroup {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: 1.5px solid var(--ink-text-muted);
+  border-radius: 50%;
+}
+.projects-bulk__list {
+  max-height: 180px;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  border-radius: var(--ink-radius-sm);
+  background: var(--ink-surface-2);
+  list-style: none;
+  font-size: 13px;
+}
+.projects-bulk__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+.projects-bulk__list li > span:first-child,
+.projects-bulk__list s {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.projects-bulk__list li > .ink-muted {
+  flex: none;
+  font-size: 12px;
+}
+.projects-bulk__list .is-skipped {
+  color: var(--ink-text-secondary);
+}
+.projects-bulk__warning {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--ink-danger-border);
+  border-radius: var(--ink-radius-sm);
+  background: var(--ink-danger-bg);
+  color: var(--ink-danger-fg);
+  font-size: 13px;
+}
+/* A phone: across the page, icons over short labels; Delete is under More. */
+@media (width < 768px) {
+  .projects-bulk {
+    bottom: 12px;
+  }
+  .projects-bulk__bar {
+    left: 0;
+    right: 0;
+    translate: none;
+    justify-content: space-around;
+    padding: 4px;
+  }
+  .projects-bulk__why {
+    flex: 1;
+  }
+  .projects-bulk__btn {
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    height: auto;
+    min-height: 48px;
+    padding: 4px;
+    font-size: 11px;
+  }
+}
+/* An action none of the selected projects allows: still focusable, so its reason is reachable. */
+.projects-bulk__btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.projects-bulk__menu .ink-menu__item[aria-disabled="true"] {
+  color: var(--ink-text-muted);
+  cursor: default;
 }

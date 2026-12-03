@@ -3732,6 +3732,89 @@
     "timeZoneHint": "Sunrise and sunset on the call sheet use this time zone.",
     "storageShort": "{{bytes}} of original files on this instance."
   },
+  "projectsSelect": {
+    "button": "Select",
+    "menu": "Select",
+    "space": "Space",
+    "project": "Select {{name}}",
+    "group": "Select all in {{name}}",
+    "loose": "Select all projects without a group",
+    "looseTitle": "No group",
+    "region": "Selection",
+    "exit": "Leave selection",
+    "none": "Select projects",
+    "count_one": "{{count}} selected",
+    "count_other": "{{count}} selected",
+    "announce_one": "{{count}} project selected",
+    "announce_other": "{{count}} projects selected",
+    "all": "Select all ({{total}})",
+    "allShort": "All",
+    "clear": "Clear selection",
+    "done": "Done"
+  },
+  "projectsBulk": {
+    "toolbar": "Actions on the selected projects",
+    "selectAll": "Select all",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "moveShort": "Group",
+    "export": "Export…",
+    "exportShort": "Export",
+    "delete": "Delete…",
+    "deleteSome": "Delete… ({{some}} of {{total}})",
+    "more": "More",
+    "of": "{{some}} of {{total}}",
+    "cancel": "Clear selection (Esc)",
+    "only": {
+      "export": "Only owners and editors can export",
+      "archive": "Only owners can archive",
+      "delete": "Only owners can delete"
+    },
+    "moveTitle_one": "Move {{count}} project to",
+    "moveTitle_other": "Move {{count}} projects to",
+    "alreadyHere_one": "{{count}} already here",
+    "alreadyHere_other": "{{count}} already here",
+    "newGroup": "New group with these projects…",
+    "pinned_one": "{{count}} project pinned",
+    "pinned_other": "{{count}} projects pinned",
+    "unpinned_one": "{{count}} project unpinned",
+    "unpinned_other": "{{count}} projects unpinned",
+    "moved_one": "{{count}} project moved",
+    "moved_other": "{{count}} projects moved",
+    "archived_one": "{{count}} project archived",
+    "archived_other": "{{count}} projects archived",
+    "unarchived_one": "{{count}} project restored",
+    "unarchived_other": "{{count}} projects restored",
+    "deleted_one": "{{count}} project deleted",
+    "deleted_other": "{{count}} projects deleted",
+    "exported_one": "{{count}} export started: a notification tells you when it is ready.",
+    "exported_other": "{{count}} exports started: a notification tells you when they are ready.",
+    "partial": "{{done}} of {{total}} done; failed: {{names}}",
+    "exportTitle_one": "Export {{count}} project?",
+    "exportTitle_other": "Export {{count}} projects?",
+    "exportNote_one": "The project becomes an archive. A notification tells you when it is ready.",
+    "exportNote_other": "Each project becomes an archive of its own. A notification tells you when they are ready.",
+    "exportConfirm_one": "Export {{count}} project",
+    "exportConfirm_other": "Export {{count}} projects",
+    "deleteTitle_one": "Delete {{count}} project?",
+    "deleteTitle_other": "Delete {{count}} projects?",
+    "deleteBody_one": "All boards, assets and files of this project are deleted for every member.",
+    "deleteBody_other": "All boards, assets and files of these projects are deleted for every member.",
+    "deleteAlternatives_one": "To put it out of the way, archive it instead. To keep a copy, export it first.",
+    "deleteAlternatives_other": "To put them out of the way, archive them instead. To keep a copy, export them first.",
+    "skipped": {
+      "export": "skipped: owners and editors only",
+      "delete": "skipped: you are not an owner"
+    },
+    "typeCount": "Type <b>{{number}}</b> to confirm",
+    "typePlaceholder": "Number of projects",
+    "deleteConfirm_one": "Delete {{count}} project",
+    "deleteConfirm_other": "Delete {{count}} projects"
+  },
+  "projectTips": {
+    "body": "Boards live inside a project: create one with its type, shooting dates and team.",
+    "create": "Create your first project"
+  },
   "projectDelete": {
     "menu": "Delete project…",
     "title": "Delete “{{name}}”?",
@@ -3764,11 +3847,6 @@
     "count_other": "{{count}} projects"
   },
   "onboarding": {
-    "guidedSetup": "Getting started",
-    "title": "New project",
-    "firstTitle": "Your first project",
-    "subtitle": "Choose dates and invite your team. You can change everything later.",
-    "firstSubtitle": "Choose a starting point and invite your team. You can finish the details later.",
     "type": "Project type",
     "types": {
       "short_film": "Short film",
@@ -6138,6 +6216,23 @@
           "2": {
             "title": "Kept for a year",
             "text": "Older events are removed on their own."
+          }
+        }
+      },
+      "projects": {
+        "name": "Projects",
+        "steps": {
+          "0": {
+            "title": "Select several projects",
+            "text": "Press Select, or ⌘/Ctrl-click a card, to pick several. Shift-click takes a range, ⌘/Ctrl+A all of them."
+          },
+          "1": {
+            "title": "All at once",
+            "text": "Pin, move to a group, export, archive or delete the selected ones together. Each action says how many it reaches."
+          },
+          "2": {
+            "title": "Groups",
+            "text": "Drag projects into a group, or use Move to group. Groups are yours alone."
           }
         }
       }

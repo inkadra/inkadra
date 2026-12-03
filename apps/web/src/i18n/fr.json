@@ -3732,6 +3732,89 @@
     "timeZoneHint": "Le lever et le coucher du soleil de la feuille de service utilisent ce fuseau.",
     "storageShort": "{{bytes}} de fichiers originaux sur cette instance."
   },
+  "projectsSelect": {
+    "button": "Sélectionner",
+    "menu": "Sélectionner",
+    "space": "Espace",
+    "project": "Sélectionner {{name}}",
+    "group": "Tout sélectionner dans {{name}}",
+    "loose": "Sélectionner tous les projets sans groupe",
+    "looseTitle": "Sans groupe",
+    "region": "Sélection",
+    "exit": "Quitter la sélection",
+    "none": "Sélectionnez des projets",
+    "count_one": "{{count}} sélectionné",
+    "count_other": "{{count}} sélectionnés",
+    "announce_one": "{{count}} projet sélectionné",
+    "announce_other": "{{count}} projets sélectionnés",
+    "all": "Tout sélectionner ({{total}})",
+    "allShort": "Tous",
+    "clear": "Tout désélectionner",
+    "done": "Terminé"
+  },
+  "projectsBulk": {
+    "toolbar": "Actions sur les projets sélectionnés",
+    "selectAll": "Tout sélectionner",
+    "pin": "Épingler",
+    "unpin": "Désépingler",
+    "moveShort": "Groupe",
+    "export": "Exporter…",
+    "exportShort": "Exporter",
+    "delete": "Supprimer…",
+    "deleteSome": "Supprimer… ({{some}} sur {{total}})",
+    "more": "Plus",
+    "of": "{{some}} sur {{total}}",
+    "cancel": "Annuler la sélection (Échap)",
+    "only": {
+      "export": "Seuls les propriétaires et les éditeurs peuvent exporter",
+      "archive": "Seuls les propriétaires peuvent archiver",
+      "delete": "Seuls les propriétaires peuvent supprimer"
+    },
+    "moveTitle_one": "Déplacer {{count}} projet vers",
+    "moveTitle_other": "Déplacer {{count}} projets vers",
+    "alreadyHere_one": "{{count}} déjà ici",
+    "alreadyHere_other": "{{count}} déjà ici",
+    "newGroup": "Nouveau groupe avec ces projets…",
+    "pinned_one": "{{count}} projet épinglé",
+    "pinned_other": "{{count}} projets épinglés",
+    "unpinned_one": "{{count}} projet désépinglé",
+    "unpinned_other": "{{count}} projets désépinglés",
+    "moved_one": "{{count}} projet déplacé",
+    "moved_other": "{{count}} projets déplacés",
+    "archived_one": "{{count}} projet archivé",
+    "archived_other": "{{count}} projets archivés",
+    "unarchived_one": "{{count}} projet restauré",
+    "unarchived_other": "{{count}} projets restaurés",
+    "deleted_one": "{{count}} projet supprimé",
+    "deleted_other": "{{count}} projets supprimés",
+    "exported_one": "{{count}} export lancé : une notification vous prévient quand il est prêt.",
+    "exported_other": "{{count}} exports lancés : une notification vous prévient quand ils sont prêts.",
+    "partial": "{{done}} sur {{total}} faits ; échec : {{names}}",
+    "exportTitle_one": "Exporter {{count}} projet ?",
+    "exportTitle_other": "Exporter {{count}} projets ?",
+    "exportNote_one": "Le projet devient une archive. Une notification vous prévient quand elle est prête.",
+    "exportNote_other": "Chaque projet devient une archive à part. Une notification vous prévient quand elles sont prêtes.",
+    "exportConfirm_one": "Exporter {{count}} projet",
+    "exportConfirm_other": "Exporter {{count}} projets",
+    "deleteTitle_one": "Supprimer {{count}} projet ?",
+    "deleteTitle_other": "Supprimer {{count}} projets ?",
+    "deleteBody_one": "Tous les tableaux, ressources et fichiers de ce projet sont supprimés pour tous les membres.",
+    "deleteBody_other": "Tous les tableaux, ressources et fichiers de ces projets sont supprimés pour tous les membres.",
+    "deleteAlternatives_one": "Pour le mettre de côté, archivez-le plutôt. Pour en garder une copie, exportez-le d’abord.",
+    "deleteAlternatives_other": "Pour les mettre de côté, archivez-les plutôt. Pour en garder une copie, exportez-les d’abord.",
+    "skipped": {
+      "export": "ignoré : propriétaires et éditeurs seulement",
+      "delete": "ignoré : vous n’êtes pas propriétaire"
+    },
+    "typeCount": "Saisissez <b>{{number}}</b> pour confirmer",
+    "typePlaceholder": "Nombre de projets",
+    "deleteConfirm_one": "Supprimer {{count}} projet",
+    "deleteConfirm_other": "Supprimer {{count}} projets"
+  },
+  "projectTips": {
+    "body": "Les tableaux vivent dans un projet : créez-en un avec son type, ses dates de tournage et son équipe.",
+    "create": "Créer votre premier projet"
+  },
   "projectDelete": {
     "menu": "Supprimer le projet…",
     "title": "Supprimer « {{name}} » ?",
@@ -3764,11 +3847,6 @@
     "count_other": "{{count}} projets"
   },
   "onboarding": {
-    "guidedSetup": "Premiers pas",
-    "title": "Nouveau projet",
-    "firstTitle": "Votre premier projet",
-    "subtitle": "Choisissez les dates et invitez l’équipe. Vous pourrez tout changer plus tard.",
-    "firstSubtitle": "Choisissez un point de départ et invitez l’équipe. Vous pourrez compléter les détails plus tard.",
     "type": "Type de projet",
     "types": {
       "short_film": "Court métrage",
@@ -6138,6 +6216,23 @@
           "2": {
             "title": "Gardé un an",
             "text": "Les événements plus anciens s’effacent seuls."
+          }
+        }
+      },
+      "projects": {
+        "name": "Projets",
+        "steps": {
+          "0": {
+            "title": "Sélectionnez plusieurs projets",
+            "text": "Appuyez sur Sélectionner, ou ⌘/Ctrl-clic sur une carte, pour en choisir plusieurs. Maj-clic prend une plage, ⌘/Ctrl+A tout."
+          },
+          "1": {
+            "title": "Tous en même temps",
+            "text": "Épinglez, déplacez dans un groupe, exportez, archivez ou supprimez les projets sélectionnés ensemble. Chaque action indique combien elle en touche."
+          },
+          "2": {
+            "title": "Groupes",
+            "text": "Faites glisser des projets dans un groupe, ou utilisez Déplacer dans un groupe. Les groupes ne sont qu’à vous."
           }
         }
       }
