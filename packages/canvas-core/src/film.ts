@@ -374,7 +374,19 @@ function updateMarks<T extends Stroke | FrameShape>(
   const map = roots(doc).elements.get(frameId);
   const list = map?.get('type') === 'frame' ? map.get(key) : undefined;
   if (!(list instanceof Y.Array)) return 0;
-  const byId = new Map(changes.map((c) => [c.id, c as Record<string, unknown>]));
+  // Only the fields of the schema are written: a key it does not know would make the card foreign
+  // to the strict check (decision 0101). Fields the mark already holds are kept, known or not.
+  const fields = Object.keys(schema.shape).filter((field) => field !== 'id');
+  const byId = new Map(
+    changes.map((c) => [
+      c.id,
+      Object.fromEntries(
+        fields
+          .filter((f) => Object.hasOwn(c, f))
+          .map((f) => [f, (c as Record<string, unknown>)[f]]),
+      ),
+    ]),
+  );
   let changed = 0;
   doc.transact(() => {
     const items = list.toArray();
@@ -383,11 +395,12 @@ function updateMarks<T extends Stroke | FrameShape>(
       const change = byId.get(storedItemId(item) as string);
       if (!change) continue;
       const current = item instanceof Y.Map ? item.toJSON() : (item as Record<string, unknown>);
-      const next = { ...current, ...change, id: current.id };
+      const next: Record<string, unknown> = { ...current, ...change, id: current.id };
+      for (const [field, value] of Object.entries(change))
+        if (value === undefined) delete next[field];
       if (!schema.safeParse(next).success) continue;
       if (item instanceof Y.Map) {
         for (const [field, value] of Object.entries(change)) {
-          if (field === 'id') continue;
           if (value === undefined) item.delete(field);
           else item.set(field, value);
         }

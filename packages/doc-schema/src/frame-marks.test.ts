@@ -174,21 +174,38 @@ describe('frame marks as Y.Maps (decision 0147)', () => {
       new Set([...(before as FrameElement).strokes!.map((s) => s.id), 'stroke-9']),
     );
 
-    // The next conversion (the server's) leaves one of each, in the order of before.
+    // Both heal at once too: their deletions of the later copies agree, and the stroke drawn
+    // meanwhile is converted twice, side by side. Nothing is lost, the first copies keep the order.
+    const order = ['stroke-0', 'stroke-1', 'stroke-2', 'stroke-3', 'stroke-9'];
     expect(prepareFrameMarks(a)).toBe(2);
+    expect(prepareFrameMarks(b)).toBe(2);
+    exchange(a, b);
+    expect(roots(a).elements.get(id)!.toJSON()).toEqual(roots(b).elements.get(id)!.toJSON());
+    const firsts = [...new Set(read(roots(a).elements.get(id)!).strokes?.map((s) => s.id))];
+    expect(firsts).toEqual(order);
+    expect(read(roots(a).elements.get(id)!).shapes).toEqual((before as FrameElement).shapes);
+
+    // The next conversion by one writer (the server) leaves one of each, in the order of before.
+    expect(prepareFrameMarks(a)).toBe(1);
     exchange(a, b);
     for (const d of [a, b]) {
       const map = roots(d).elements.get(id)!;
-      expect(read(map).strokes?.map((s) => s.id)).toEqual([
-        'stroke-0',
-        'stroke-1',
-        'stroke-2',
-        'stroke-3',
-        'stroke-9',
-      ]);
+      expect(read(map).strokes?.map((s) => s.id)).toEqual(order);
       expect(read(map).shapes).toEqual((before as FrameElement).shapes);
       expect(frameMarksDue(map)).toBe(false);
     }
+  });
+
+  it('checks Y.Map marks once, and again after a change of one (strict check, decision 0101)', () => {
+    const doc = createBoardDoc(boardId);
+    const map = oldFrame(doc, 2, 1);
+    prepareFrameMarks(doc);
+    expect(checkCard(map)).toEqual({ status: 'known' });
+    const mark = list(map, 'strokes').get(1) as Y.Map<unknown>;
+    mark.set('pressure', [1, 2]);
+    expect(checkCard(map)).toMatchObject({ status: 'foreign' });
+    mark.delete('pressure');
+    expect(checkCard(map)).toEqual({ status: 'known' });
   });
 
   it('leaves frames without plain marks, and other cards, untouched', () => {

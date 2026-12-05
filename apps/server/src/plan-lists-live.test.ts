@@ -127,5 +127,20 @@ it('converts a plain frame mark that arrives while the board is open (decision 0
   expect(strokes.length).toBe(1);
   expect(strokes.get(0)).toBeInstanceOf(Y.Map);
   expect(strokes.toJSON()).toEqual([stroke]);
+  // Its own conversion does not wake the watch, and a mark drawn as a Y.Map converts nothing.
+  let after = 0;
+  doc.on('afterTransaction', () => {
+    after += 1;
+  });
+  await flush();
+  expect(after).toBe(0);
+  const drawn = { ...stroke, id: 'strokeBBBBBB' };
+  (roots(client).elements.get(FRAME)!.get('strokes') as Y.Array<unknown>).push([
+    new Y.Map(Object.entries(drawn)),
+  ]);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(client, Y.encodeStateVector(doc)));
+  await flush();
+  expect(after).toBe(1);
+  expect(strokes.toJSON()).toEqual([stroke, drawn]);
   stop();
 });

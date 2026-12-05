@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { FRAME_MARK_LISTS, frameMarkMap, roots } from '@inkadra/doc-schema';
+import { FRAME_MARK_LISTS, FrameShape, frameMarkMap, roots, Stroke } from '@inkadra/doc-schema';
 import * as Y from 'yjs';
 
 /**
@@ -37,11 +37,28 @@ const isMarkList = (card: Y.Map<unknown>, key: string) =>
   (FRAME_MARK_LISTS as readonly string[]).includes(key);
 
 /**
+ * The fields of a new mark that landed in a removed frame, as Yjs keeps them: Yjs deletes what
+ * lands in a removed card, so `deleted` says nothing here. A field cleared before the update left
+ * (an optional `opacity` or `text`) arrives collected, as ContentDeleted, and is left out. Null
+ * when what remains is no valid mark of that list.
+ */
+function markFields(key: string, mark: Y.Map<unknown>): Record<string, unknown> | null {
+  const fields: Record<string, unknown> = {};
+  for (const [field, it] of mark._map) {
+    if (it.content instanceof Y.ContentDeleted || !it.content.isCountable()) continue;
+    const value = it.content.getContent().at(-1);
+    if (value !== undefined) fields[field] = value;
+  }
+  return (key === 'strokes' ? Stroke : FrameShape).safeParse(fields).success ? fields : null;
+}
+
+/**
  * New items of a remote transaction in a list (strokes, shapes, items). A frame's marks are Y.Maps
  * (decision 0147): a new one is carried as its fields, a field changed in one (a move) is lost.
  */
 function listEdits(
   list: Y.Array<unknown>,
+  key: string,
   marks: boolean,
   doc: Y.Doc,
   before: Map<number, number>,
@@ -49,20 +66,22 @@ function listEdits(
   const added: unknown[] = [];
   let lost = false;
   for (let item = list._start; item !== null; item = item.right) {
+    // A mark drawn and erased again before the update left, collected: nothing to carry.
+    // shortcut: an erased mark the sender's undo history kept arrives whole and is carried, as
+    // plain strokes were: Yjs deletes everything that lands in a removed card, so the receiver
+    // cannot tell the sender's erase from its own; upgrade if late edits ever read the update.
+    if (item.content instanceof Y.ContentDeleted) continue;
     const type = item.content instanceof Y.ContentType ? item.content.type : null;
     if (!isNew(item, doc, before)) {
       if (marks && type instanceof Y.Map)
         for (const field of type._map.values()) if (isNew(field, doc, before)) lost = true;
       continue;
     }
-    // Yjs deletes what lands in a removed card, so its fields are read as it keeps them.
-    if (marks && type instanceof Y.Map)
-      added.push(
-        Object.fromEntries(
-          [...type._map].map(([field, it]) => [field, it.content.getContent().at(-1)]),
-        ),
-      );
-    else if (type) lost = true;
+    if (marks && type instanceof Y.Map) {
+      const fields = markFields(key, type);
+      if (fields) added.push(fields);
+      else lost = true;
+    } else if (type) lost = true;
     else added.push(...item.content.getContent());
   }
   return { added, lost };
@@ -110,7 +129,7 @@ export function watchRemoval(
           }
         } else if (item.content instanceof Y.ContentType && item.content.type instanceof Y.Array) {
           const marks = isMarkList(map, key);
-          const { added, lost } = listEdits(item.content.type, marks, doc, before);
+          const { added, lost } = listEdits(item.content.type, key, marks, doc, before);
           if (added.length || lost) touched = true;
           if (added.length) edit.appended[key] = added;
           if (lost) edit.lost = true;

@@ -1343,7 +1343,8 @@ export function createCollabServer(deps: {
             // A write that landed during the load goes into the document too, not only into the
             // row: the next store writes the document, and would otherwise lose it. Its lists are
             // prepared too.
-            if (now) {
+            // Unless it is the row read above: nothing landed, nothing to prepare again.
+            if (now && !Buffer.from(now.state).equals(row.state)) {
               Y.applyUpdate(document, now.state);
               preparePlanLists(document);
               prepareFrameMarks(document);

@@ -70,5 +70,12 @@ updates it opens every converted board read-only, as after every bump.
   (Node with a JIT), the encoded state grows about 14% (8.7 to 9.9 MB) and `Y.applyUpdate` about
   85% (144 to 265 ms). Reads are cached per Y.Map (decision 0094). The reference board of
   `bench:reads` still draws plain strokes; `bench:reads` on converted boards is a follow-up.
-- `late-edits` carries a stroke or a shape drawn on a frame just removed (decision 0140) as a mark;
-  a late move of a mark of a removed frame is reported as lost.
+- `late-edits` carries a stroke or a shape drawn on a frame just removed (decision 0140) as a mark,
+  without the fields cleared before it left, and only when it is a valid mark; a late move of a
+  mark of a removed frame is reported as lost. An erased mark that the sender's undo history kept
+  still arrives whole and is carried, as plain strokes were.
+- A move of a still-plain mark that is undone, converted by the server and then redone leaves two
+  copies; the server's next pass keeps the first, so the redo can be dropped. This only happens
+  in the moment before a conversion.
+- The server's live watch reads only the list that changed, in one pass, and ignores its own
+  conversions. The strict check caches the walk of each Y.Map mark until a transaction changes it.

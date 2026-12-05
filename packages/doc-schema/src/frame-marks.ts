@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import * as Y from 'yjs';
-import { frameMarkMap, roots } from './doc.ts';
+import { frameMarkMap, roots, storedItemId } from './doc.ts';
 import { duplicateEntries } from './plan-lists.ts';
 
 /**
@@ -13,17 +13,33 @@ const plainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Y.AbstractType);
 
 /**
- * Whether a frame has marks to convert: a plain object written before schema 29 (or by an older
- * client offline), or two entries with one id (two writers converting at once).
+ * Whether a list of a frame's marks has something to convert: a plain object written before
+ * schema 29 (or by an older client offline), or two entries with one id (two writers converting
+ * at once). One pass over the list, without copying it.
  */
+export function frameMarkListDue(list: Y.Array<unknown>): boolean {
+  const seen = new Set<string>();
+  let due = false;
+  list.forEach((value) => {
+    if (due) return;
+    if (plainObject(value)) {
+      due = true;
+      return;
+    }
+    const id = storedItemId(value);
+    if (typeof id !== 'string') return;
+    if (seen.has(id)) due = true;
+    else seen.add(id);
+  });
+  return due;
+}
+
+/** Whether a frame has marks to convert in one of its lists (frameMarkListDue). */
 export function frameMarksDue(map: Y.Map<unknown>): boolean {
   if (map.get('type') !== 'frame') return false;
   return FRAME_MARK_LISTS.some((key) => {
     const list = map.get(key);
-    return (
-      list instanceof Y.Array &&
-      (list.toArray().some(plainObject) || duplicateEntries(list).length > 0)
-    );
+    return list instanceof Y.Array && frameMarkListDue(list);
   });
 }
 
@@ -45,7 +61,7 @@ export function prepareFrameMarksOf(map: Y.Map<unknown>): number {
   let changed = 0;
   for (const key of FRAME_MARK_LISTS) {
     const list = map.get(key);
-    if (!(list instanceof Y.Array)) continue;
+    if (!(list instanceof Y.Array) || !frameMarkListDue(list)) continue;
     const items = list.toArray();
     let touched = false;
     // From the end, so the places still to visit do not move.

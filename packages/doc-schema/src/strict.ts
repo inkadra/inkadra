@@ -216,6 +216,24 @@ function mayHide(schema: z.ZodType): boolean {
  * the item lives and an edit stores a new one, so each is walked once (as doc.ts parses them).
  */
 const walkedItems = new WeakMap<z.ZodType, WeakMap<object, ForeignIssue[]>>();
+/**
+ * Y.Map list items (a frame's marks, decision 0147; table rows, plan icons) by item schema,
+ * walked again only after a transaction changed them (doc.ts cachedPerMap).
+ */
+const walkedMaps = new WeakMap<z.ZodType, (map: Y.Map<unknown>) => ForeignIssue[]>();
+
+function walkedMap(item: z.ZodType, map: Y.Map<unknown>): ForeignIssue[] {
+  let walkOf = walkedMaps.get(item);
+  if (!walkOf) {
+    walkOf = cachedPerMap((m) => {
+      const found: ForeignIssue[] = [];
+      walk(item, m, [], found);
+      return found;
+    });
+    walkedMaps.set(item, walkOf);
+  }
+  return walkOf(map);
+}
 
 function walkItems(item: z.ZodType, items: unknown[], path: CardPath, out: ForeignIssue[]) {
   if (!mayHide(item)) return;
@@ -226,6 +244,11 @@ function walkItems(item: z.ZodType, items: unknown[], path: CardPath, out: Forei
   }
   for (let i = 0; i < items.length; i++) {
     const value = items[i];
+    if (value instanceof Y.Map) {
+      for (const issue of walkedMap(item, value))
+        out.push({ ...issue, path: [...path, i, ...issue.path] });
+      continue;
+    }
     if (typeof value !== 'object' || value === null || value instanceof Y.AbstractType) {
       walk(item, value, [...path, i], out);
       continue;

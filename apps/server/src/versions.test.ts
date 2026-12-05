@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { fragmentText } from './search/index-doc.ts';
-import { writeVersionOver } from './versions.ts';
+import { versionDoc, writeVersionOver } from './versions.ts';
 
 const BOARD = '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10';
 
@@ -84,6 +84,46 @@ describe('writeVersionOver', () => {
     move(4);
     writeVersionOver(live, version);
     expect(getRestoreCount(live)).toBe(3);
+  });
+
+  it('restores a version saved before schema 29 with its frame marks as Y.Maps (decision 0147)', () => {
+    const stroke = {
+      id: 'stroke01',
+      tool: 'pencil' as const,
+      color: '#1C1C1E',
+      width: 3,
+      points: [0, 0, 9, 9],
+    };
+    const shape = {
+      id: 'shape001',
+      kind: 'rect' as const,
+      color: '#E5484D',
+      width: 4,
+      x0: 1,
+      y0: 1,
+      x1: 9,
+      y1: 9,
+    };
+    // As a build of schema 28 stored the frame: plain marks in Y.Arrays.
+    const old = createBoardDoc(BOARD);
+    old.transact(() => {
+      roots(old).meta.set('schemaVersion', 28);
+      const frame = new Y.Map<unknown>();
+      for (const [k, v] of Object.entries(note('frame000'))) frame.set(k, v);
+      frame.set('type', 'frame');
+      frame.set('strokes', Y.Array.from([stroke]));
+      frame.set('shapes', Y.Array.from([shape]));
+      roots(old).elements.set('frame000', frame);
+    });
+    const live = createBoardDoc(BOARD);
+    addElement(live, { ...note('frame000'), type: 'frame' } as Element);
+    for (const version of [versionDoc({ state: Y.encodeStateAsUpdate(old) }, BOARD), old]) {
+      writeVersionOver(live, version);
+      const frame = roots(live).elements.get('frame000')!;
+      for (const key of ['strokes', 'shapes'])
+        expect((frame.get(key) as Y.Array<unknown>).get(0)).toBeInstanceOf(Y.Map);
+      expect(readElement(frame)).toMatchObject({ strokes: [stroke], shapes: [shape] });
+    }
   });
 
   it('adds back, removes and reverts elements, rich text and fields', () => {
