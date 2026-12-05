@@ -77,6 +77,14 @@ describe('persisted board preview', () => {
     expect(preview.drawing).toHaveLength(2);
     expect(preview.drawing[0]?.path).toMatch(/^M0 0 L4096 4096/);
     expect(preview.drawing[1]?.path).toBe('M0 0 H4096 V4096 H0 Z');
+    // Marks stored as Y.Maps since schema 29 (decision 0147) are drawn the same.
+    for (const key of ['strokes', 'shapes']) {
+      const list = el.get(key) as Y.Array<object>;
+      const marks = list.toArray();
+      list.delete(0, list.length);
+      list.push(marks.map((mark) => new Y.Map(Object.entries(mark))));
+    }
+    expect(projectPreview(Y.encodeStateAsUpdate(doc)).drawing).toEqual(preview.drawing);
     doc.destroy();
   });
 });

@@ -3,7 +3,7 @@ import { createBoardDoc, roots } from '@inkadra/doc-schema';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { listElements, updateElement } from './board.ts';
-import { addFrame, addScene, addStroke } from './film.ts';
+import { addFrame, addScene, addStroke, updateStrokes } from './film.ts';
 import { applyLateEdits, type LateEdit, watchRemoval } from './late-edits.ts';
 import { copySceneCards, planSceneMove, removeSceneCards } from './scene-move.ts';
 
@@ -61,6 +61,29 @@ describe('late edits of moved cards (decision 0140)', () => {
       1,
     );
     expect(there.find((e) => e.id === scene.id)).toMatchObject({ title: 'Central station' });
+    // The stroke arrives as frames store their marks (decision 0147), with its points.
+    const strokes = roots(target).elements.get(frame.id)?.get('strokes') as Y.Array<unknown>;
+    expect(strokes.get(0)).toBeInstanceOf(Y.Map);
+    expect((strokes.get(0) as Y.Map<unknown>).get('points')).toEqual([0, 0, 9, 9]);
+  });
+
+  it('says a late move of a mark of a removed frame could not be carried over', () => {
+    const { mine, theirs, frame } = boards();
+    const stroke = addStroke(mine, frame.id, {
+      tool: 'pencil',
+      color: '#EDEDED',
+      width: 4,
+      points: [0, 0, 9, 9],
+    }) as string;
+    sync(mine, theirs);
+    const plan = planSceneMove(mine, new Map());
+    const late: LateEdit[] = [];
+    const watch = watchRemoval(mine, plan.ids, MOVE, (edits) => late.push(...edits));
+    removeSceneCards(mine, plan, MOVE);
+    updateStrokes(theirs, frame.id, [{ id: stroke, points: [5, 5, 50, 50] }]);
+    sync(theirs, mine);
+    watch.stop();
+    expect(late.find((e) => e.cardId === frame.id)?.lost).toBe(true);
   });
 
   it('says nothing about its own removal or edits of cards that stay', () => {

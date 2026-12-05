@@ -20,6 +20,7 @@ import {
   newElementId,
   PlanElement,
   type PlanIcon,
+  prepareFrameMarksOf,
   preparePlanListsOf,
   readElement,
   roots,
@@ -992,9 +993,12 @@ export function pasteElements(
     for (const write of writes) {
       if ('stored' in write) {
         roots(doc).elements.set(write.id, cloneMap(write.stored));
-        // A new card nobody else has yet: its plan lists are made here (doc-schema).
+        // A new card nobody else has yet: its plan lists and frame marks are made here (doc-schema).
         const added = roots(doc).elements.get(write.id);
-        if (added) preparePlanListsOf(added);
+        if (added) {
+          preparePlanListsOf(added);
+          prepareFrameMarksOf(added);
+        }
         continue;
       }
       const map = addElement(doc, write.element);
@@ -1100,6 +1104,7 @@ export function restoreElements(
           map.set('z', moved.z);
         }
         preparePlanListsOf(map);
+        prepareFrameMarksOf(map);
         continue;
       }
       const map = addElement(
