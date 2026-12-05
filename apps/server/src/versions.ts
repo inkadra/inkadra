@@ -7,6 +7,7 @@ import {
   getSchemaVersion,
   hiddenFromGuests,
   migrateBoardDoc,
+  prepareFrameMarks,
   preparePlanLists,
   roots,
   SchemaTooNewError,
@@ -240,8 +241,10 @@ export function versionDoc(row: { state: Uint8Array }, boardId: string): Y.Doc {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, row.state);
   migrateBoardDoc(doc, boardId);
-  // Its plan lists as the live board has them, so an unchanged list compares as the same.
+  // Its plan lists and frame marks as the live board has them, so an unchanged list compares as
+  // the same.
   preparePlanLists(doc);
+  prepareFrameMarks(doc);
   return doc;
 }
 
@@ -305,6 +308,7 @@ export function writeVersionOver(live: Y.Doc, version: Y.Doc): number | null {
     prepareImageDrawings(live);
     // A version saved before the lists were prepared brings them back as they were then.
     preparePlanLists(live);
+    prepareFrameMarks(live);
     // The storyboard's aspect and animatic sound track come back with the frames.
     for (const key of ['aspect', 'animaticAudio']) {
       const value = then.meta.get(key);

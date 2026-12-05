@@ -3,13 +3,15 @@ import {
   addElement,
   compareZ,
   type Element,
-  type FrameShape,
+  FrameShape,
+  frameMarkMap,
   MAX_SHAPES,
   MAX_STROKE_POINTS,
   newElementId,
   roots,
   STROKE_GRID,
-  type Stroke,
+  Stroke,
+  storedItemId,
   UNSORTED,
 } from '@inkadra/doc-schema';
 import { generateNKeysBetween } from 'fractional-indexing';
@@ -268,6 +270,12 @@ function drawingOf<T>(
   return fresh;
 }
 
+/** A new mark as its card stores it: a Y.Map on a frame (decision 0147), plain on a plan. */
+function markOf<T extends Stroke | FrameShape>(doc: Y.Doc, cardId: string, mark: T) {
+  const type = roots(doc).elements.get(cardId)?.get('type');
+  return (type === 'frame' ? frameMarkMap(mark) : mark) as T;
+}
+
 const strokesOf = (doc: Y.Doc, frameId: string, create: boolean) =>
   drawingOf<Stroke>(doc, frameId, 'strokes', create);
 const shapesOf = (doc: Y.Doc, frameId: string, create: boolean) =>
@@ -285,7 +293,7 @@ export function addStroke(
   doc.transact(() => {
     const strokes = strokesOf(doc, frameId, true);
     if (!strokes) return;
-    strokes.push([{ ...stroke, id }]);
+    strokes.push([markOf(doc, frameId, { ...stroke, id })]);
     added = true;
   }, origin);
   // Null when there is nothing to draw on (a plan whose strokes the server has not prepared).
@@ -304,7 +312,7 @@ export function removeStrokes(
   doc.transact(() => {
     const list = strokes.toArray();
     for (let i = list.length - 1; i >= 0; i--)
-      if (doomed.has(list[i]?.id ?? '')) strokes.delete(i, 1);
+      if (doomed.has(storedItemId(list[i]) as string)) strokes.delete(i, 1);
   }, origin);
 }
 
@@ -324,7 +332,7 @@ export function addShape(
   const shapes = shapesOf(doc, frameId, true);
   if (!shapes || shapes.length >= MAX_SHAPES) return null;
   const id = newElementId();
-  doc.transact(() => shapes.push([{ ...shape, id }]), origin);
+  doc.transact(() => shapes.push([markOf(doc, frameId, { ...shape, id })]), origin);
   return id;
 }
 
@@ -340,8 +348,77 @@ export function removeShapes(
   doc.transact(() => {
     const list = shapes.toArray();
     for (let i = list.length - 1; i >= 0; i--)
-      if (doomed.has(list[i]?.id ?? '')) shapes.delete(i, 1);
+      if (doomed.has(storedItemId(list[i]) as string)) shapes.delete(i, 1);
   }, origin);
+}
+
+/** The fields of a mark to change, by its id. */
+export type MarkChange<T> = { id: string } & Partial<Omit<T, 'id'>>;
+
+/**
+ * Changes fields of marks of a frame in place, as one change: a move gives a stroke new `points`,
+ * a shape new `x0`, `y0`, `x1`, `y1`. Each mark is a Y.Map since schema 29 (decision 0147), so a
+ * change made while someone erases the mark leaves it erased, and of two people moving one mark
+ * the same move wins everywhere, whole when both give the same fields. A mark still stored as a
+ * plain object (the server converts them) is replaced at its place, as before. A change that
+ * would make a mark invalid, or a mark not found, is skipped. Returns how many entries changed.
+ */
+function updateMarks<T extends Stroke | FrameShape>(
+  doc: Y.Doc,
+  frameId: string,
+  key: 'strokes' | 'shapes',
+  schema: typeof Stroke | typeof FrameShape,
+  changes: readonly MarkChange<T>[],
+  origin?: unknown,
+): number {
+  const map = roots(doc).elements.get(frameId);
+  const list = map?.get('type') === 'frame' ? map.get(key) : undefined;
+  if (!(list instanceof Y.Array)) return 0;
+  const byId = new Map(changes.map((c) => [c.id, c as Record<string, unknown>]));
+  let changed = 0;
+  doc.transact(() => {
+    const items = list.toArray();
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      const change = byId.get(storedItemId(item) as string);
+      if (!change) continue;
+      const current = item instanceof Y.Map ? item.toJSON() : (item as Record<string, unknown>);
+      const next = { ...current, ...change, id: current.id };
+      if (!schema.safeParse(next).success) continue;
+      if (item instanceof Y.Map) {
+        for (const [field, value] of Object.entries(change)) {
+          if (field === 'id') continue;
+          if (value === undefined) item.delete(field);
+          else item.set(field, value);
+        }
+      } else {
+        list.delete(i, 1);
+        list.insert(i, [frameMarkMap(next)]);
+      }
+      changed += 1;
+    }
+  }, origin);
+  return changed;
+}
+
+/** Changes strokes of a frame in place (see updateMarks): a move gives them new `points`. */
+export function updateStrokes(
+  doc: Y.Doc,
+  frameId: string,
+  changes: readonly MarkChange<Stroke>[],
+  origin?: unknown,
+): number {
+  return updateMarks(doc, frameId, 'strokes', Stroke, changes, origin);
+}
+
+/** Changes shapes of a frame in place (see updateMarks): a move gives them new corners. */
+export function updateShapes(
+  doc: Y.Doc,
+  frameId: string,
+  changes: readonly MarkChange<FrameShape>[],
+  origin?: unknown,
+): number {
+  return updateMarks(doc, frameId, 'shapes', FrameShape, changes, origin);
 }
 
 /** Removes every stroke and shape of a frame drawing, as one change. */

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import * as Y from 'yjs';
-import { roots } from './doc.ts';
+import { roots, storedItemId } from './doc.ts';
 
 /**
  * A set plan's lists as clients edit them: icons, walls, openings and circuits are Y.Maps in a
@@ -58,18 +58,15 @@ export function planListsState(map: Y.Map<unknown>): 'ready' | 'pending' | 'stuc
   return pending ? 'pending' : 'ready';
 }
 
-const idOf = (value: unknown) =>
-  value instanceof Y.Map ? value.get('id') : (value as { id?: unknown } | null)?.id;
-
 /**
  * The places of the entries of a list whose id an earlier entry has: two clients moving the same
- * item from a setup into its base at once each append a copy (issue #1033). Entries without an id
- * are never counted.
+ * item from a setup into its base at once each append a copy (issue #1033), two writers converting
+ * a frame's marks at once each insert one (decision 0147). Entries without an id are never counted.
  */
-function duplicates(list: Y.Array<unknown>): number[] {
+export function duplicateEntries(list: Y.Array<unknown>): number[] {
   const seen = new Set<unknown>();
   return list.toArray().flatMap((value, index) => {
-    const id = idOf(value);
+    const id = storedItemId(value);
     if (typeof id !== 'string') return [];
     if (seen.has(id)) return [index];
     seen.add(id);
@@ -81,7 +78,7 @@ function duplicates(list: Y.Array<unknown>): number[] {
 export function planListsDuplicated(map: Y.Map<unknown>): boolean {
   return LISTS.some((key) => {
     const list = map.get(key);
-    return list instanceof Y.Array && duplicates(list).length > 0;
+    return list instanceof Y.Array && duplicateEntries(list).length > 0;
   });
 }
 
@@ -112,7 +109,7 @@ export function preparePlanListsOf(map: Y.Map<unknown>): number {
   for (const key of LISTS) {
     const list = map.get(key);
     if (!(list instanceof Y.Array)) continue;
-    const extra = duplicates(list);
+    const extra = duplicateEntries(list);
     for (const index of extra.reverse()) list.delete(index, 1);
     if (extra.length) changed += 1;
   }
