@@ -36,8 +36,10 @@ function drawingOf(el: Y.Map<unknown>, max: number, points: number, texts?: stri
   const out: PreviewPath[] = [];
   const strokes = el.get('strokes');
   const shapes = el.get('shapes');
+  // A frame's marks are Y.Maps since schema 29 (decision 0147), plain objects before.
+  const plain = (value: unknown) => (value instanceof Y.Map ? value.toJSON() : value);
   for (const value of (strokes instanceof Y.Array ? strokes.toArray() : []).slice(0, max)) {
-    const parsed = Stroke.safeParse(value);
+    const parsed = Stroke.safeParse(plain(value));
     if (!parsed.success) continue;
     const stroke = parsed.data;
     const pairs = stroke.points.length / 2;
@@ -50,7 +52,7 @@ function drawingOf(el: Y.Map<unknown>, max: number, points: number, texts?: stri
   }
   for (const value of (shapes instanceof Y.Array ? shapes.toArray() : []).slice(0, 8)) {
     if (out.length >= max + 8) break;
-    const parsed = FrameShape.safeParse(value);
+    const parsed = FrameShape.safeParse(plain(value));
     if (!parsed.success) continue;
     const s = parsed.data;
     if (s.kind === 'text') {

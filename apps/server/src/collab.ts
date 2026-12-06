@@ -15,6 +15,7 @@ import {
   type PresenceState,
   type PresenceUser,
   parseBoardDocName,
+  prepareFrameMarks,
   preparePlanLists,
   validateBoardDoc,
 } from '@inkadra/doc-schema';
@@ -1326,7 +1327,8 @@ export function createCollabServer(deps: {
         // and stored at once: Hocuspocus stores only after a change once the board is open, and
         // a board opened and left without an edit would serve another list at the next load.
         // The row as it is now goes into the document first, so a write that landed meanwhile is kept.
-        const lists = preparePlanLists(document);
+        // So are frames' marks written before schema 29 (decision 0147): one writer converts them.
+        const lists = preparePlanLists(document) + prepareFrameMarks(document);
         if (lists > 0 && row) {
           const written = await db.transaction(async (tx) => {
             // As the normal store: refused once a newer collab process took over (F-24: the load
@@ -1341,9 +1343,11 @@ export function createCollabServer(deps: {
             // A write that landed during the load goes into the document too, not only into the
             // row: the next store writes the document, and would otherwise lose it. Its lists are
             // prepared too.
-            if (now) {
+            // Unless it is the row read above: nothing landed, nothing to prepare again.
+            if (now && !Buffer.from(now.state).equals(row.state)) {
               Y.applyUpdate(document, now.state);
               preparePlanLists(document);
+              prepareFrameMarks(document);
             }
             const state = Y.encodeStateAsUpdate(document);
             sizes.measured(document, state.byteLength);
@@ -1355,7 +1359,8 @@ export function createCollabServer(deps: {
             }
             return storeIfBoardExists(tx, boardId, state, getSchemaVersion(document));
           });
-          if (written) log.info({ boardId, lists }, 'set plan lists prepared and stored');
+          if (written)
+            log.info({ boardId, lists }, 'set plan lists and frame marks prepared and stored');
         }
         // And while it stays open (an older client's paste or edit): prepared right after. The
         // watch goes with the document when it unloads.

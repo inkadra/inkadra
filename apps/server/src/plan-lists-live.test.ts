@@ -92,3 +92,55 @@ it('removes the second copy two clients moving one item into a list left (#1033)
   expect(icons().toJSON()).toEqual([lamp]);
   stop();
 });
+
+it('converts a plain frame mark that arrives while the board is open (decision 0147)', async () => {
+  const doc = board();
+  const FRAME = 'frameAAAAAAAA';
+  addElement(doc, {
+    id: FRAME,
+    type: 'frame',
+    x: 0,
+    y: 0,
+    w: 240,
+    z: 'a1',
+    parent: null,
+    createdAt: 0,
+    createdBy: null,
+  });
+  const stop = preparePlanListsOnChange(doc, (err) => {
+    throw err;
+  });
+  // An older client's stroke, drawn offline as builds before schema 29 stored them.
+  const stroke = {
+    id: 'strokeAAAAAA',
+    tool: 'pencil',
+    color: '#1C1C1E',
+    width: 3,
+    points: [0, 0, 9, 9],
+  };
+  const client = new Y.Doc();
+  Y.applyUpdate(client, Y.encodeStateAsUpdate(doc));
+  (roots(client).elements.get(FRAME)!.get('strokes') as Y.Array<unknown>).push([stroke]);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(client, Y.encodeStateVector(doc)));
+  await flush();
+  const strokes = roots(doc).elements.get(FRAME)!.get('strokes') as Y.Array<unknown>;
+  expect(strokes.length).toBe(1);
+  expect(strokes.get(0)).toBeInstanceOf(Y.Map);
+  expect(strokes.toJSON()).toEqual([stroke]);
+  // Its own conversion does not wake the watch, and a mark drawn as a Y.Map converts nothing.
+  let after = 0;
+  doc.on('afterTransaction', () => {
+    after += 1;
+  });
+  await flush();
+  expect(after).toBe(0);
+  const drawn = { ...stroke, id: 'strokeBBBBBB' };
+  (roots(client).elements.get(FRAME)!.get('strokes') as Y.Array<unknown>).push([
+    new Y.Map(Object.entries(drawn)),
+  ]);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(client, Y.encodeStateVector(doc)));
+  await flush();
+  expect(after).toBe(1);
+  expect(strokes.toJSON()).toEqual([stroke, drawn]);
+  stop();
+});

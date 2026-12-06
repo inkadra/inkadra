@@ -20,7 +20,7 @@ import {
 import { fastCheckOf, UNSURE } from './fast-items.ts';
 
 /** Bump when the shape of the board document changes, and add a migration below. */
-export const CURRENT_SCHEMA_VERSION = 28;
+export const CURRENT_SCHEMA_VERSION = 29;
 
 /**
  * For each document schema since decision 0102, the oldest client schema proven safe to write a
@@ -38,6 +38,7 @@ export const WRITER_SCHEMAS: Readonly<Record<number, { min: number; proof?: stri
   // 27 until the maintainer lowers a minimum for the first time.
   27: { min: 27 },
   28: { min: 28 },
+  29: { min: 29 },
 };
 
 /**
@@ -275,6 +276,13 @@ const migrations: Record<number, Migration> = {
   // catalog (decision 0136). Nothing is written by the migration; older clients stay read-only,
   // since their check would refuse such a card.
   27: () => {},
+  // 29: each mark of a frame drawing (a stroke, a shape) is a Y.Map of its own in the frame's
+  // `strokes` and `shapes` Y.Arrays, so a move sets fields in place and composes with an erase
+  // (decision 0147). Items written before stay plain objects and read as before; the conversion is
+  // no step here, since a step never inserts into a Y.Array: the server converts them when it loads
+  // a board (prepareFrameMarks). Older clients stay read-only: they cannot erase a mark stored as a
+  // Y.Map, and their move would write a plain copy back.
+  28: () => {},
 };
 
 /**
@@ -360,7 +368,7 @@ export function addElement(doc: Y.Doc, element: Element): Y.Map<unknown> {
   doc.transact(() => {
     for (const [key, value] of Object.entries(parsed)) {
       if (value === undefined) continue;
-      map.set(key, toYValue(key, value));
+      map.set(key, toYValue(key, value, parsed.type));
     }
     if (parsed.type === 'note') map.set('body', new Y.XmlFragment());
     // Created with the frame, so two people drawing on a new frame add to the same arrays
@@ -393,13 +401,29 @@ export function tableRowMap(row: TableRow): Y.Map<unknown> {
 }
 
 /**
+ * A mark of a frame drawing (a stroke, a shape) as frames store it since schema 29: its fields in
+ * a Y.Map of its own, so a move sets them in place and an erase deletes the whole mark (decision
+ * 0147). Undefined fields are left out.
+ */
+export function frameMarkMap(mark: object): Y.Map<unknown> {
+  return new Y.Map(Object.entries(mark).filter(([, v]) => v !== undefined));
+}
+
+/** The id of a stored mark or list entry: a Y.Map, or a plain object as written before. */
+export function storedItemId(value: unknown): unknown {
+  if (value instanceof Y.Map) return value.get('id');
+  return typeof value === 'object' && value !== null ? (value as { id?: unknown }).id : undefined;
+}
+
+/**
  * To-do items, table columns, plan icons, walls, openings and circuits are Y.Maps in a Y.Array so two
  * people can edit different items, or different fields of one (decisions 0062, 0104); table rows
- * too, with their cells in a nested Y.Map; pen strokes are plain objects in a Y.Array (so are
- * frame shapes) so two people can draw on the same frame. Everything else is a plain value that
- * a write replaces.
+ * too, with their cells in a nested Y.Map; so are the marks of a frame drawing, strokes and shapes,
+ * since schema 29 (decision 0147). A set plan's strokes and shapes, and an image's strokes, are
+ * plain objects in a Y.Array so two people can draw on them. Everything else is a plain value
+ * that a write replaces.
  */
-function toYValue(key: string, value: unknown): unknown {
+function toYValue(key: string, value: unknown, type: string): unknown {
   if (
     key === 'items' ||
     key === 'columns' ||
@@ -410,6 +434,8 @@ function toYValue(key: string, value: unknown): unknown {
   )
     return Y.Array.from((value as object[]).map(toYMap));
   if (key === 'rows') return Y.Array.from((value as TableRow[]).map(tableRowMap));
+  if ((key === 'strokes' || key === 'shapes') && type === 'frame')
+    return Y.Array.from((value as object[]).map(frameMarkMap));
   if (key === 'strokes' || key === 'shapes') return Y.Array.from(value as object[]);
   return value;
 }
@@ -430,6 +456,10 @@ const STORED_LISTS: Record<string, { maps: boolean; max: number; plainToo?: true
   openings: { maps: true, max: MAX_PLAN_OPENINGS, plainToo: true },
   circuits: { maps: true, max: MAX_PLAN_CIRCUITS, plainToo: true },
 };
+const FRAME_MARK_LIST = {
+  strokes: { maps: true, max: MAX_STROKES, plainToo: true },
+  shapes: { maps: true, max: MAX_SHAPES, plainToo: true },
+} as const;
 const ELEMENT_KEYS = new Map<unknown, Set<string>>(
   Element.options.map((option) => [option.shape.type.value, new Set(Object.keys(option.shape))]),
 );
@@ -457,7 +487,11 @@ export function hasStoredShape(map: Y.Map<unknown>): boolean {
       continue;
     }
     if (!known.has(key)) continue;
-    const list = STORED_LISTS[key];
+    // A frame's marks are Y.Maps since schema 29, plain objects before (decision 0147).
+    const list =
+      type === 'frame' && (key === 'strokes' || key === 'shapes')
+        ? FRAME_MARK_LIST[key]
+        : STORED_LISTS[key];
     if (!list) {
       if (value instanceof Y.AbstractType || !isPlain(value)) return false;
       continue;
