@@ -18,10 +18,10 @@ NETWORK_DAILY_LIMIT = "20"
 DAILY_BYTES = "314572800"
 # A network's share of those bytes, 64 MiB: two of the largest reports.
 NETWORK_DAILY_BYTES = "67108864"
-# About a million hashes per report, some seconds in the background on a server: a speed bump, not
-# a wall (the daily caps are). 20 is the most: every released server refuses a ticket asking more,
-# so the Worker never asks it.
-POW_BITS = "20"
+# About 260,000 hashes per report, a few seconds in the background on a server (still under the
+# server's 30 s wait on a Raspberry Pi): a speed bump, not a wall (the daily caps are). The Worker
+# never asks more than 20: every released server refuses a harder ticket.
+POW_BITS = "18"
 
 # Used tickets, report counters and the daily total, in one SQLite-backed Durable Object.
 [[durable_objects.bindings]]

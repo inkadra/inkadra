@@ -116,7 +116,7 @@ test('too early is refused with retry-after', async () => {
 });
 
 test('proof of work difficulty is clamped to what installed servers solve', async () => {
-  for (const [configured, expected] of [[undefined, 20], ['-5', 0], ['0', 0], ['16', 16], ['20', 20], ['21', 20], ['999', 20]]) {
+  for (const [configured, expected] of [[undefined, 18], ['', 18], [' ', 18], ['-5', 0], ['0', 0], ['16', 16], ['20', 20], ['21', 20], ['999', 20]]) {
     const e = env();
     e.POW_BITS = configured;
     const t = await ticketFor(e);
@@ -126,7 +126,7 @@ test('proof of work difficulty is clamped to what installed servers solve', asyn
 });
 
 test('invalid proof of work configuration cannot issue unusable tickets', async () => {
-  for (const configured of ['invalid', '3.5']) {
+  for (const configured of ['invalid', '3.5', '20.5', 'Infinity']) {
     const e = env();
     e.POW_BITS = configured;
     const response = await challengeRes(e);
@@ -449,6 +449,19 @@ test('@mentions do not notify anyone', () => {
 test('leading zero bits', () => {
   assert.equal(leadingZeroBits(new Uint8Array([0, 0x0f])), 12);
   assert.equal(leadingZeroBits(new Uint8Array([0x80])), 0);
+  assert.equal(leadingZeroBits(new Uint8Array([0, 0, 0x10])), 19);
+  assert.equal(leadingZeroBits(new Uint8Array([0, 0, 0x0f])), 20);
+});
+
+test('a ticket keeps the difficulty it was issued with when POW_BITS changes', async () => {
+  const e = env();
+  mockGitHub();
+  const t = await ticketFor(e);
+  e.POW_BITS = '20';
+  await later(10_000, async () => {
+    const res = await sendReport(e, reportForm(t, await solve(t.seed, t.bits)));
+    assert.equal(res.status, 201);
+  });
 });
 
 async function counterKey(e) {

@@ -16,8 +16,8 @@ selected fields and files here, without reporter or instance metadata.
 Tickets last 30 minutes, are installation-bound and single-use. One SQLite Durable Object makes
 claims atomic. Abuse guards:
 
-- A proof of work of `POW_BITS` (20) leading zero bits: about a million hashes, some seconds of the
-  instance's CPU per report. 20 is also the most the Worker asks: every released instance refuses
+- A proof of work of `POW_BITS` (18) leading zero bits: about 260,000 hashes, a few seconds of the
+  instance's CPU per report. The Worker never asks more than 20: every released instance refuses
   a harder ticket.
 - A wait that doubles from 5 seconds to 5 minutes per installation and per network, counted from
   the last report.
