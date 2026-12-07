@@ -1,10 +1,17 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, type BackupManifest } from '@inkadra/shared';
+import { Decrypter, generateIdentity, identityToRecipient } from 'age-encryption';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
-import { archiveToRestore, type BackupRemote, restoreBackupFiles, verifyBackup } from './backup.ts';
+import {
+  archiveToRestore,
+  type BackupRemote,
+  copyToBucket,
+  restoreBackupFiles,
+  verifyBackup,
+} from './backup.ts';
 import { loadConfig } from './config.ts';
 import { createStorage, localStorage, readAll, type Storage } from './storage.ts';
 import { tempDir } from './test-tmpdir.ts';
@@ -192,6 +199,65 @@ describe('downloading an archive to restore (#899)', () => {
     await expect(archiveToRestore('absent.zip', other, remoteOf(bucket), log)).rejects.toThrow(
       /neither in/,
     );
+  });
+});
+
+describe('copies encrypted with age (BACKUP_AGE_RECIPIENT)', () => {
+  it('uploads only the encrypted copy and restores it with the identity', async () => {
+    const identity = await generateIdentity();
+    const recipient = await identityToRecipient(identity);
+    const name = 'inkadra-backup-20261207-030000-0193f0a4.zip';
+    const backupDir = join(folder('age-backups'), 'backups');
+    // Several chunks of 64 KiB, random so that nothing of it shows through the encryption.
+    const archive = Buffer.concat([Buffer.from('PK'), randomBytes(200_000)]);
+    await mkdir(backupDir, { recursive: true });
+    await writeFile(join(backupDir, name), archive);
+    const bucket = localStorage(join(folder('age-bucket'), 'files'));
+    const written: Array<{ key: string; contentType: string }> = [];
+    const storage: Storage = {
+      ...bucket,
+      async writeStream(key, body, contentType) {
+        written.push({ key, contentType });
+        await bucket.writeStream(key, body, contentType);
+      },
+    };
+    const remote = { storage, prefix: 'backups/', label: 's3://archives/backups/', recipient };
+    expect(await copyToBucket({ remote, backupDir, log }, 'id', name)).toBe(true);
+
+    expect(written).toEqual([
+      { key: `backups/${name}.age`, contentType: 'application/octet-stream' },
+    ]);
+    expect(await bucket.size(`backups/${name}`)).toBeNull();
+    const copy = await readAll(await bucket.read(`backups/${name}.age`), 1024 ** 2);
+    expect(copy.subarray(0, 22).toString()).toBe('age-encryption.org/v1\n');
+    expect(copy.includes(archive.subarray(2, 34))).toBe(false);
+    const decrypter = new Decrypter();
+    decrypter.addIdentity(identity);
+    expect(Buffer.from(await decrypter.decrypt(copy))).toEqual(archive);
+
+    // Restored by its name in the bucket, with or without `.age`, once the identity is given.
+    const dir = join(folder('age-restore'), 'backups');
+    await expect(archiveToRestore(`${name}.age`, dir, remote, log)).rejects.toThrow(
+      /encrypted with age: set BACKUP_AGE_IDENTITY_FILE/,
+    );
+    const other = await generateIdentity();
+    const wrongFile = join(folder('age-wrong'), 'key.txt');
+    await writeFile(wrongFile, `# created: 2026-12-07\n${other}\n`);
+    await expect(archiveToRestore(name, dir, remote, log, wrongFile)).rejects.toThrow();
+    expect(await readdir(dir)).toEqual([]);
+    const notAKey = join(folder('age-not-a-key'), 'key.txt');
+    await writeFile(notAKey, `${recipient}\n`);
+    const refused = archiveToRestore(name, dir, remote, log, notAKey);
+    await expect(refused).rejects.toThrow(/holds something other than age identities/);
+    await expect(refused).rejects.not.toThrow(recipient);
+
+    const keyFile = join(folder('age-key'), 'key.txt');
+    await writeFile(keyFile, `# created: 2026-12-07\n# public key: ${recipient}\n${identity}\n`);
+    expect(await archiveToRestore(`${name}.age`, dir, remote, log, keyFile)).toEqual({
+      path: join(dir, name),
+      downloaded: true,
+    });
+    expect(await readFile(join(dir, name))).toEqual(archive);
   });
 });
 

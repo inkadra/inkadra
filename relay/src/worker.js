@@ -2,8 +2,8 @@
  * Inkadra report relay: a Cloudflare Worker that turns in-app reports into GitHub issues.
  * Adapted from the Final(ish) report relay (same author, same license).
  *
- * The app never holds a GitHub credential: it asks this relay for a ticket when the report form
- * opens, solves a small proof of work while the user writes, then posts the report. The relay
+ * The app never holds a GitHub credential: once a report is sent, the instance's server asks this
+ * relay for a ticket, solves a small proof of work in the background, then posts the report. The relay
  * stores the attachments on the repository's `feedback-assets` branch and opens the issue.
  *
  *   POST /challenge  {installId}            → {ticket, seed, bits, nbf, exp}
@@ -13,8 +13,8 @@
  *
  * Abuse guards (the relay URL ships inside the app, so it is public):
  * - every ticket is signed, short-lived, bound to the install id and usable once;
- * - a proof of work per report (POW_BITS, 16 by default: about a second on a phone, but only
- *   milliseconds on a PC, so it slows casual abuse rather than stopping it);
+ * - a proof of work per report (POW_BITS, 18 by default and 20 at most: about 260,000 hashes, a
+ *   few seconds of a server's CPU in the background), which slows bulk abuse; the caps below stop it;
  * - a wait before each further report that doubles each time, counted both per installation and
  *   per client IP (IPv6 by /64), so a fresh install id alone does not reset it;
  * - a daily cap per network, in reports (NETWORK_DAILY_LIMIT) and in bytes (NETWORK_DAILY_BYTES), IPv6
@@ -104,6 +104,13 @@ const MIN_WAIT = 5; // seconds
 /** How long a write may still be running: a retry inside it waits instead of looking for the issue. */
 const WRITE_GRACE = 10 * 60; // seconds
 const LOG_LIMIT = 6000;
+/**
+ * The hardest proof of work installed servers solve: every release refuses a ticket asking more
+ * (`relayChallenge` in apps/server), so raising this first needs servers that accept it.
+ */
+const MAX_POW_BITS = 20;
+/** Seconds even on a Raspberry Pi, inside the 30 s a server waits for the relay before it says "uncertain". */
+const DEFAULT_POW_BITS = 18;
 
 export default {
   async fetch(request, env) {
@@ -149,8 +156,9 @@ async function challenge(request, env) {
   // A few seconds, or what is left of the wait after the last report: each further one in a day
   // doubles it, up to MAX_WAIT. It counts from that report, as `claim` does, not from this request.
   const wait = Math.max(MIN_WAIT, ready - now);
-  const bits = Math.min(Math.max(Number(env.POW_BITS ?? 16), 0), 32);
-  if (!Number.isInteger(bits)) throw new HttpError(500, 'invalid POW_BITS');
+  const configured = env.POW_BITS?.trim() ? Number(env.POW_BITS) : DEFAULT_POW_BITS;
+  if (!Number.isInteger(configured)) throw new HttpError(500, 'invalid POW_BITS');
+  const bits = Math.min(Math.max(configured, 0), MAX_POW_BITS);
   const payload = {
     ih,
     seed: randomHex(16),
