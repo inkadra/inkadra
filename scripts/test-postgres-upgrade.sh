@@ -10,7 +10,8 @@
 #
 # dump (default)  pg_dump, a new volume for PostgreSQL 19, restore
 # in-place        pgautoupgrade on the volume of the older version
-# 18 (default)    from PostgreSQL 18, as compose.yaml ran it up to 0.11 (deploy/compose.postgres18.yaml)
+# 18 (default)    from PostgreSQL 18, as compose.yaml ran it up to 0.11 (with the
+#                  deploy/compose.postgres18.yaml of 0.13, written below)
 # 16              from PostgreSQL 16 on the old layout (deploy/compose.postgres-old-layout.yaml)
 #
 # Needs Docker with Compose 2.24 or newer, curl and openssl, and port 3000 free (INKADRA_PORT).
@@ -58,8 +59,14 @@ if [[ $from == 16 ]]; then
   old_file=deploy/compose.postgres-old-layout.yaml
   refusal="The volume holds a PostgreSQL 16 database from an older layout"
 else
-  old() { INKADRA_TAG=$from_tag compose -f "$root/compose.yaml" -f "$root/deploy/compose.postgres18.yaml" "$@"; }
-  old_file=deploy/compose.postgres18.yaml
+  # deploy/compose.postgres18.yaml as 0.13 shipped it (0.14 removed it).
+  cat >"$work/compose.postgres18.yaml" <<'YAML'
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+YAML
+  old() { INKADRA_TAG=$from_tag compose -f "$root/compose.yaml" -f "$work/compose.postgres18.yaml" "$@"; }
+  old_file="deploy/compose.postgres18.yaml of 0.13"
   refusal="The volume holds a PostgreSQL 18 database, and this is PostgreSQL 19"
 fi
 new() { compose -f "$root/compose.yaml" "$@"; }

@@ -9,7 +9,6 @@
 #   deploy/compose.nvidia.yaml         hardware video encoding on NVIDIA GPUs (included in the standard image)
 #   deploy/compose.office.yaml         Office document previews, a worker on the -office image (docs/self-hosting/office.md)
 #   deploy/proxy/<name>/compose.yaml   a reverse proxy in the same stack: caddy, traefik, nginx
-#   deploy/compose.postgres18.yaml     stay on PostgreSQL 18 for now (docs/self-hosting/upgrades.md)
 #   deploy/compose.postgres-old-layout.yaml   stay on PostgreSQL 16 for now (docs/self-hosting/upgrades.md)
 #   deploy/compose.demo.yaml           a public demo behind a Cloudflare Tunnel (docs/demo.md)
 
@@ -112,7 +111,7 @@ services:
           [ -f "$$other" ] || continue
           [ "$$other" = "$$PGDATA/PG_VERSION" ] && continue
           echo "The volume holds a PostgreSQL $$(cat "$$other") database, and this is PostgreSQL $$PG_MAJOR." >&2
-          echo "Move it to PostgreSQL $$PG_MAJOR first, or stay on $$(cat "$$other") for now: docs/self-hosting/upgrades.md#upgrading-to-postgresql-19" >&2
+          echo "Move it to PostgreSQL $$PG_MAJOR first: docs/self-hosting/upgrades.md#upgrading-to-postgresql-19" >&2
           exit 1
         done
         exec docker-entrypoint.sh "$$@"
