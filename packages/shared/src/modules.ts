@@ -51,7 +51,7 @@ export const MODULES: Record<ModuleId, ModuleParts> = {
     tools: [],
     // A scene's To bring in the Storyboard view: off, only scenes that have lists keep it.
     menus: ['sceneToBring'],
-    tours: ['schedule', 'troupe'],
+    tours: ['schedule', 'troupe', 'characters'],
     notifications: [],
     exports: ['scenesheets', 'callSheet', 'callsheets'],
     // Off leaves shooting days out of the feed; they stay in Production and come back with it.

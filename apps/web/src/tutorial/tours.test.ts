@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Board } from '@inkadra/shared';
+import { type Board, moduleOf } from '@inkadra/shared';
 import { describe, expect, it } from 'vitest';
 import it_ from '../i18n/it.json';
 import { enabledViews, kindFor, screenOf, screenOpen, startBoard, startViews } from './start.ts';
@@ -168,6 +168,15 @@ describe('the tours of modules (decision 0121)', () => {
     expect(off).not.toContain('shotlist');
     expect(off).not.toContain('setplan');
     expect(off).toEqual(expect.arrayContaining(['board', 'moodboard', 'modules']));
+  });
+
+  it('tie every tour of the Production group to a module', () => {
+    const loose = TOURS.filter(
+      (tour) => tour.group === 'production' && !tour.modules && !moduleOf('tours', tour.id),
+    );
+    expect(loose.map((tour) => tour.id)).toEqual([]);
+    const ids = toursFor(false, false, ['production']).map((tour) => tour.id);
+    expect(ids).not.toContain('characters');
   });
 });
 
