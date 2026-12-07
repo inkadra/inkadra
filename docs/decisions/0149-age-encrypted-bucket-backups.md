@@ -1,4 +1,4 @@
-# 0148 · Backup copies in a bucket are encrypted with age
+# 0149 · Backup copies in a bucket are encrypted with age
 
 Accepted, 2026-12-07.
 
