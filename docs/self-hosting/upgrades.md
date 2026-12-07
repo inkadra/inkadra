@@ -122,6 +122,21 @@ to a newer server stay read-only on boards they would damage
 The sections below list what to do for each version, newest first. Read every one between
 your version and the new one. 0.6 and 0.8 need nothing beyond the usual update.
 
+## Upgrading to 0.14
+
+Nothing to do beyond the usual update: 0.14 has no database migrations.
+
+- **Board documents move from schema 28 to 29.** Each stroke and shape of a storyboard frame is
+  now stored on its own, so an erase racing a move no longer brings the mark back
+  ([decision 0147](../decisions/0147-frame-marks-as-ymaps.md)). The server converts a board's
+  drawings the first time it opens it; nothing to run by hand. Browser tabs open from before the
+  upgrade, and a mobile app that does not know schema 29 yet, stay read-only on boards until they
+  reload or are updated ([decision 0102](../decisions/0102-min-writer-schema.md)). A board,
+  backup or project archive written by 0.14 does not go back to 0.13.0.
+- **PostgreSQL 18 is no longer supported.** `deploy/compose.postgres18.yaml` is still in 0.14
+  and will be removed in a coming release. Move to 19
+  ([Upgrading to PostgreSQL 19](#upgrading-to-postgresql-19)).
+
 ## Upgrading to 0.13
 
 Nothing to do beyond the usual update: 0.13 has no database migrations, and going back to 0.12.0
