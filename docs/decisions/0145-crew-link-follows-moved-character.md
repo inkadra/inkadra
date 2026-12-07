@@ -23,7 +23,11 @@ an edit of the row from a view older than the move could link it there again.
    keeps about it: the move is refused with 409 and moves nothing, as for comments (0141). That
    409 says so apart, `details.reason` `crew_character_there` (`ELEMENT_DATA_CREW_THERE`) with
    the cards in `details.elementIds`, without naming the row: a board editor may not see the
-   crew (0091).
+   crew (0091). Like the clash of comments, it needs both sides: only a card the source board
+   keeps something about (a crew row, comments, reactions, reviews or picks) is refused. A card
+   with nothing there moves (its shooting-day pointers and notifications follow) and the other
+   board's row keeps playing it, untouched, as when a move that already went through is sent
+   again (issue #1085).
 3. Linking a crew row to a card whose data moved off that board is refused as a card that is not
    there (400 "Character not found"), even while the stored board still holds it; linking a cast
    name on that board (`PUT …/schedule/cast-links`) gives no row that card. Moving the data back
