@@ -13,8 +13,8 @@
  *
  * Abuse guards (the relay URL ships inside the app, so it is public):
  * - every ticket is signed, short-lived, bound to the install id and usable once;
- * - a proof of work per report (POW_BITS, 16 by default: about a second on a phone, but only
- *   milliseconds on a PC, so it slows casual abuse rather than stopping it);
+ * - a proof of work per report (POW_BITS, 20 by default and at most: about a million hashes, some
+ *   seconds of a server's CPU in the background), which slows bulk abuse; the caps below stop it;
  * - a wait before each further report that doubles each time, counted both per installation and
  *   per client IP (IPv6 by /64), so a fresh install id alone does not reset it;
  * - a daily cap per network, in reports (NETWORK_DAILY_LIMIT) and in bytes (NETWORK_DAILY_BYTES), IPv6
@@ -104,6 +104,11 @@ const MIN_WAIT = 5; // seconds
 /** How long a write may still be running: a retry inside it waits instead of looking for the issue. */
 const WRITE_GRACE = 10 * 60; // seconds
 const LOG_LIMIT = 6000;
+/**
+ * The hardest proof of work installed servers solve: every release refuses a ticket asking more
+ * (`relayChallenge` in apps/server), so raising this first needs servers that accept it.
+ */
+const MAX_POW_BITS = 20;
 
 export default {
   async fetch(request, env) {
@@ -149,7 +154,7 @@ async function challenge(request, env) {
   // A few seconds, or what is left of the wait after the last report: each further one in a day
   // doubles it, up to MAX_WAIT. It counts from that report, as `claim` does, not from this request.
   const wait = Math.max(MIN_WAIT, ready - now);
-  const bits = Math.min(Math.max(Number(env.POW_BITS ?? 16), 0), 32);
+  const bits = Math.min(Math.max(Number(env.POW_BITS ?? MAX_POW_BITS), 0), MAX_POW_BITS);
   if (!Number.isInteger(bits)) throw new HttpError(500, 'invalid POW_BITS');
   const payload = {
     ih,

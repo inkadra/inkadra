@@ -115,8 +115,8 @@ test('too early is refused with retry-after', async () => {
   assert.ok(Number(res.headers.get('retry-after')) > 0);
 });
 
-test('proof of work difficulty is clamped to the supported range', async () => {
-  for (const [configured, expected] of [[undefined, 16], ['-5', 0], ['0', 0], ['16', 16], ['32', 32], ['999', 32]]) {
+test('proof of work difficulty is clamped to what installed servers solve', async () => {
+  for (const [configured, expected] of [[undefined, 20], ['-5', 0], ['0', 0], ['16', 16], ['20', 20], ['21', 20], ['999', 20]]) {
     const e = env();
     e.POW_BITS = configured;
     const t = await ticketFor(e);
