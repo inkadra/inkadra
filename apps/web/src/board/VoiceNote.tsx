@@ -114,7 +114,6 @@ export function VoiceNoteRecorder({
   }
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape for the whole pill
     <div
       className="voicenote"
       data-chrome
@@ -139,12 +138,7 @@ export function VoiceNoteRecorder({
         {t(denied ? 'board.voiceNote.close' : 'board.voiceNote.cancel')}
       </Button>
       {!denied && (
-        <Button
-          variant="primary"
-          // biome-ignore lint/a11y/noAutofocus: the pill takes the keyboard while it records
-          autoFocus
-          onClick={() => stop(true)}
-        >
+        <Button variant="primary" autoFocus onClick={() => stop(true)}>
           {t('board.voiceNote.save')}
         </Button>
       )}

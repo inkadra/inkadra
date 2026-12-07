@@ -13,7 +13,6 @@ import { Button, Icon, IconButton, Tabs, Toast } from '@inkadra/ui';
 import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -251,7 +250,6 @@ export function PlanViewer({
         </p>
       )}
       <div className="plan-view__body">
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging pans; the keys and the bar do it too. */}
         <div
           ref={surface.surface}
           className="plan-view__stage plan-canvas__surface"

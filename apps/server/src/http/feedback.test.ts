@@ -14,13 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
-import {
-  feedbackAttachment,
-  feedbackReport,
-  instanceSetting,
-  notification,
-  user,
-} from '../db/schema.ts';
+import { feedbackAttachment, feedbackReport, instanceSetting, user } from '../db/schema.ts';
 import { testDeps } from '../test-deps.ts';
 import { createApp } from './app.ts';
 import { sweepFeedback } from './feedback-routes.ts';

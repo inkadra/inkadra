@@ -180,7 +180,6 @@ function ChoiceField({
       defaultValue={isCode ? '' : value}
       aria-label={label}
       readOnly={readOnly}
-      // biome-ignore lint/a11y/noAutofocus: shown because the person picked "Other"
       autoFocus={custom && isCode}
       onBlur={(e) => {
         const next = e.target.value.trim();

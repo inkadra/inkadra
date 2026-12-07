@@ -84,9 +84,7 @@ const ODD: unknown[] = [
   -0.0,
   '#0000FF ',
   ' pencil',
-  // biome-ignore lint/style/useConsistentBuiltinInstantiation: a boxed value, on purpose
   new Number(5),
-  // biome-ignore lint/style/useConsistentBuiltinInstantiation: a boxed value, on purpose
   new String('pencil'),
   new Int32Array([1, 2]),
   new Float64Array([1, 2, 3, 4]),

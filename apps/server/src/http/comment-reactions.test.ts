@@ -1,13 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createBoardDoc, roots } from '@inkadra/doc-schema';
-import type {
-  Comment,
-  CommentThread,
-  ElementReactions,
-  ReactionEmoji,
-  Reactions,
-} from '@inkadra/shared';
+import type { Comment, CommentThread, ElementReactions, Reactions } from '@inkadra/shared';
 import { sql } from 'drizzle-orm';
 import type { HTTPMethods } from 'fastify';
 import pino from 'pino';

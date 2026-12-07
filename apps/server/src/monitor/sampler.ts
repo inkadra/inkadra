@@ -5,7 +5,6 @@ import * as Y from 'yjs';
 import { ChildSampler } from './children.ts';
 import {
   type ContainerReading,
-  type GpuReading,
   GpuWindow,
   gpuPercent,
   readContainer,

@@ -16,6 +16,9 @@ overrides:
   # GHSA-cf2h-pxjq-68xw: quadratic compile time of long wildcards in minimatch 11.0.0-11.0.6
   # (@fastify/static > glob). Remove once glob requires a fixed minimatch.
   "minimatch@>=11.0.0 <11.0.7": ^11.0.7
+  # GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g in glob <=14.0.5 (@fastify/static > glob). Remove once
+  # @fastify/static requires a fixed glob.
+  "glob@>=14.0.0 <14.0.6": ^14.0.6
 
 # Dev-only: prism (`pnpm mock`) mocks the repo's own openapi.json. The patched faker (10.5.0) drops the
 # `faker.address` API that postman-collection 4 calls at load, so `pnpm mock` would crash (#784).

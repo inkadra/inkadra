@@ -184,7 +184,6 @@ export interface CanvasHandle {
 export function selectionMenu(ed: Ed, t: TFunction): MenuItem[] {
   const items = ed.many.length > 1 ? ed.many : ed.item ? [ed.item] : [];
   if (!items.length) return [];
-  const icons = items.some(isIcon);
   const ownLayer = items.every((i) => ed.ownerOf(i.id) === ed.plan.id);
   const layerOfAll = items.every((i) => (i.layer ?? null) === (items[0]?.layer ?? null));
   // Items locked on their own take only Duplicate and Unlock (decision 0114).

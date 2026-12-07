@@ -27,7 +27,6 @@ import { type GlyphColor, glyphColor } from '@inkadra/ui';
 import {
   lazy,
   type ReactNode,
-  Suspense,
   useCallback,
   useEffect,
   useMemo,

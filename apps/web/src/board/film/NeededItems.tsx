@@ -182,7 +182,6 @@ export function NeededItems({
                     <div className="needed__picker">
                       <PeoplePicker
                         people={people}
-                        // biome-ignore lint/a11y/noAutofocus: opened by the "who brings" button.
                         autoFocus
                         value={query}
                         onChange={setQuery}
