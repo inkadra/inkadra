@@ -2907,7 +2907,8 @@ registry.registerPath({
       description:
         'The other board already holds data about one of these cards. With details.reason ' +
         '`crew_character_there`, a crew row already plays one of these character cards there ' +
-        '(details.elementIds); nothing moved.',
+        '(details.elementIds); nothing moved. Only cards the source board keeps data about ' +
+        'are checked, so a retried move succeeds.',
       ...json(ApiError),
     },
   },

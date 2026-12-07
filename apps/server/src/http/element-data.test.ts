@@ -624,6 +624,42 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
     });
   });
 
+  it('refuses a card for a crew row there only when the source board keeps data about it', async () => {
+    // Issue #1085: a crew row of the other board plays the card, the source board has no row.
+    const person = { role: '', department: 'Cast', phone: '', email: '', pickup: '', notes: '' };
+    const [there] = await db
+      .insert(crewMember)
+      .values({
+        ...person,
+        projectId,
+        name: 'Cleo',
+        character: { boardId: root, elementId: scene },
+      })
+      .returning();
+    // Nothing about the card on the source board: nothing clashes, as a retried move (0145 §2).
+    const free = await move('owner', source, { toBoardId: root, elementIds: [scene] });
+    expect(free.statusCode, free.body).toBe(200);
+    expect(free.json<ElementDataMoved>().crew).toBe(0);
+    // Comments about it on the source board: refused, nothing moves, the row is left alone.
+    await db.delete(elementMove);
+    await seed(source, scene);
+    const refused = await move('owner', source, { toBoardId: root, elementIds: [scene] });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error.details).toEqual({
+      reason: ELEMENT_DATA_CREW_THERE,
+      elementIds: [scene],
+    });
+    expect((await db.select().from(comment)).every((c) => c.boardId === source)).toBe(true);
+    expect(
+      (
+        await db
+          .select()
+          .from(crewMember)
+          .where(eq(crewMember.id, there?.id ?? ''))
+      )[0],
+    ).toMatchObject({ character: { boardId: root, elementId: scene }, revision: 1 });
+  });
+
   it('counts guests reached when the storyboard sits under their link’s board', async () => {
     await db.update(board).set({ parentBoardId: source }).where(eq(board.id, storyboard));
     await seed(source, scene);
