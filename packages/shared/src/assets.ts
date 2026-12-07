@@ -240,7 +240,8 @@ export const UploadMetadata = z
     boardId: Id.optional().openapi({
       description:
         'Board the file goes to. People who can edit that board but are not editors of the ' +
-        'whole project (board grants) must send it.',
+        'whole project (board grants) must send it. Until a board shows the file, the people of ' +
+        'this board may open it; without it, the project members.',
     }),
     filename: z.string().min(1).max(255),
     filetype: z.string().min(1).max(255),

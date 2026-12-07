@@ -196,6 +196,7 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
     file: TempFile,
     ctx: {
       projectId: string;
+      boardId: string;
       actor: Actor;
       sourceUrl?: string;
       created: string[];
@@ -219,6 +220,7 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
         storageKey: key,
         sourceUrl: ctx.sourceUrl ?? null,
         createdBy: ctx.actor.id,
+        boardId: ctx.boardId,
       });
     };
     // The row first, pending, so that it holds its place within the storage limits; a clip
@@ -252,9 +254,15 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
   async function fromUrl(
     url: string,
     input: ClipFields,
-    ctx: { projectId: string; actor: Actor; created: string[]; log: FastifyBaseLogger },
+    ctx: {
+      projectId: string;
+      boardId: string;
+      actor: Actor;
+      created: string[];
+      log: FastifyBaseLogger;
+    },
   ): Promise<{ card: NewCard; assetId: string | null }> {
-    const owner = { projectId: ctx.projectId, actorId: ctx.actor.id };
+    const owner = { projectId: ctx.projectId, actorId: ctx.actor.id, boardId: ctx.boardId };
     let fetched: SafeResponse | null = null;
     try {
       fetched = await safeFetch(url, {
@@ -385,7 +393,13 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
         if (input.sourceUrl && !isWebUrl(input.sourceUrl))
           throw new HttpError('bad_request', 'sourceUrl must be an http or https address.');
         const access = await check(input.boardId);
-        const ctx = { projectId: access.board.projectId, actor, created, log: req.log };
+        const ctx = {
+          projectId: access.board.projectId,
+          boardId: input.boardId,
+          actor,
+          created,
+          log: req.log,
+        };
 
         let card: NewCard;
         let assetId: string | null = null;

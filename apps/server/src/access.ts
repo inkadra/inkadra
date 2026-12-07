@@ -270,9 +270,77 @@ export async function requireWriteAccess(
 }
 
 /**
- * Like requireProjectRole, for an asset. Anyone with a role on the project or one of its
- * boards can read it; `role` is the project role, or `viewer` for people with grants only
- * when their best grant is lower, which is what limits downloads.
+ * The role of a person on each of the given files that exists (decision 0148), null for none.
+ * A file is opened through the boards of its project that show it (`board_asset`, a board
+ * cover), not in the trash: the best effective role on them counts. A file no board shows
+ * goes by the board it was uploaded to, else by the project role. The export logo is the
+ * project's: any role in the project reads it, a board grant too. Two queries at most.
+ */
+export async function assetRoles(
+  db: Pick<Database, 'select' | 'execute'>,
+  actor: Pick<Actor, 'id'>,
+  ids: readonly string[],
+): Promise<Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>> {
+  const out = new Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>();
+  if (ids.length === 0) return out;
+  // Qualified by hand: Drizzle leaves the table out of a one-table select, and a bare column
+  // would bind to the subquery's own table.
+  const assetId = sql.raw('"asset"."id"');
+  const projectId = sql.raw('"asset"."project_id"');
+  const boardId = sql.raw('"asset"."board_id"');
+  const logo = sql`exists (select 1 from project_export_settings s
+    where s.project_id = ${projectId} and s.logo_asset_id = ${assetId})`;
+  const rows = await db
+    .select({
+      asset,
+      shownOn: sql<string[]>`array(
+        select ba.board_id from board_asset ba join board b on b.id = ba.board_id
+        where ba.asset_id = ${assetId} and b.project_id = ${projectId}
+          and b.deleted_at is null
+        union
+        select b.id from board b where b.cover_asset_id = ${assetId}
+          and b.project_id = ${projectId} and b.deleted_at is null)::text[]`,
+      uploadedTo: sql<string | null>`(select b.id::text from board b where b.id = ${boardId}
+        and b.project_id = ${projectId} and b.deleted_at is null)`,
+      member: sql<ProjectRole | null>`(select m.role from project_member m
+        where m.project_id = ${projectId} and m.user_id = ${actor.id} and ${live('m')})`,
+      // Only for the logo: the person's grants on the project's boards.
+      grants: sql<ProjectRole[]>`array(select g.role from board_grant g
+        join board b on b.id = g.board_id
+        where ${logo} and b.project_id = ${projectId} and b.deleted_at is null
+          and g.user_id = ${actor.id} and ${live('g')})::text[]`,
+      logo: sql<boolean>`${logo}`,
+    })
+    .from(asset)
+    .where(inArray(asset.id, [...ids]));
+  const boards = (r: (typeof rows)[number]) =>
+    r.logo ? [] : r.shownOn.length > 0 ? r.shownOn : r.uploadedTo ? [r.uploadedTo] : [];
+  const roles = await boardRoles(db, actor, rows.flatMap(boards));
+  for (const r of rows) {
+    const on = boards(r);
+    const role = r.logo
+      ? best([...(r.member ? [r.member] : []), ...r.grants])
+      : on.length > 0
+        ? best(on.flatMap((id) => roles.get(id) ?? []))
+        : r.member;
+    out.set(r.asset.id, { asset: r.asset, role });
+  }
+  return out;
+}
+
+/** The highest of some roles; a role the app does not know wins, so atLeast refuses it. */
+function best(roles: readonly ProjectRole[]): ProjectRole | null {
+  let top: ProjectRole | null = null;
+  for (const role of roles) {
+    if (!(role in rank)) return role;
+    if (!top || higher(role, top)) top = role;
+  }
+  return top;
+}
+
+/**
+ * Like requireProjectRole, for an asset, with the rule of assetRoles. `role` is what limits
+ * downloads.
  */
 export async function requireAssetRole(
   db: Pick<Database, 'select' | 'execute'>,
@@ -280,39 +348,10 @@ export async function requireAssetRole(
   assetId: string,
   needed: ProjectRole,
 ): Promise<{ asset: typeof asset.$inferSelect; role: ProjectRole }> {
-  const [row] = await db.select().from(asset).where(eq(asset.id, assetId));
-  if (!row) throw new HttpError('not_found', 'Asset not found.');
-  // Assets are not tied to a board: the best of the project role and the board grants counts.
-  const [member, grant] = await Promise.all([
-    projectRole(db, actor, row.projectId),
-    bestGrant(db, actor, row.projectId),
-  ]);
-  const role = member && grant ? (higher(grant, member) ? grant : member) : (member ?? grant);
-  if (role === null) throw new HttpError('not_found', 'Asset not found.');
-  if (!atLeast(role, needed)) throw new HttpError('forbidden', `Needs the ${needed} role.`);
-  return { asset: row, role };
-}
-
-async function bestGrant(
-  db: Pick<Database, 'select'>,
-  actor: Pick<Actor, 'id'>,
-  projectId: string,
-): Promise<ProjectRole | null> {
-  const rows = await db
-    .select({ role: boardGrant.role })
-    .from(boardGrant)
-    .innerJoin(board, eq(board.id, boardGrant.boardId))
-    .where(
-      and(
-        eq(boardGrant.userId, actor.id),
-        eq(board.projectId, projectId),
-        isNull(board.deletedAt),
-        activeGrant(),
-      ),
-    );
-  let best: ProjectRole | null = null;
-  for (const r of rows) if (!best || higher(r.role, best)) best = r.role;
-  return best;
+  const found = (await assetRoles(db, actor, [assetId])).get(assetId.toLowerCase());
+  if (!found || found.role === null) throw new HttpError('not_found', 'Asset not found.');
+  if (!atLeast(found.role, needed)) throw new HttpError('forbidden', `Needs the ${needed} role.`);
+  return { asset: found.asset, role: found.role };
 }
 
 /**

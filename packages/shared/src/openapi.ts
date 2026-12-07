@@ -2298,6 +2298,11 @@ registry.registerPath({
   path: v1('/assets/{assetId}'),
   tags: ['Assets'],
   security: secured,
+  description:
+    'Who may open a file, here and on every route under it: the best role the caller has on ' +
+    'the boards of its project that show it (cards, pictures in notes, a cover), not in the ' +
+    'trash. A file no board shows yet goes by the board it was uploaded to, else by the ' +
+    'project role; the export logo by any role in the project. Others get 404.',
   request: { params: idParam('assetId') },
   responses: { 200: { description: 'Asset', ...json(Asset) }, ...errors },
 });
@@ -2309,11 +2314,9 @@ registry.registerPath({
   summary: 'The metadata of many assets at once, as `GET /assets/{assetId}` answers each.',
   description:
     'For a client opening a board with many files: one request instead of one per file. Each ' +
-    'id is answered with the same rule as `GET /assets/{assetId}` (a role on the project or a ' +
-    'grant on one of its boards); ids that do not exist or that the caller cannot read are ' +
-    'left out, never an error. One exception: the files of a project where the caller holds ' +
-    'a role this server does not recognise (written outside the app) are left out, although ' +
-    'the single route may answer some of them. Files still being processed are polled with ' +
+    'id is answered with the same rule as `GET /assets/{assetId}` (a role on a board that ' +
+    'shows the file); ids that do not exist or that the caller cannot read are left out, ' +
+    'never an error. Files still being processed are polled with ' +
     '`GET /assets/{assetId}` as before. Servers that answer advertise `asset-lookup` on ' +
     '`GET /instance/version`; an older server answers 404 `not_found`. At most 120 requests a ' +
     'minute per account.',

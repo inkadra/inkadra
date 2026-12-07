@@ -536,6 +536,25 @@ export const boardElementIndex = pgTable(
   ],
 );
 
+/**
+ * The files each board document shows (decision 0148): cards, pictures in notes, the animatic's
+ * sound. Rebuilt with board_element_index from the document, which stays the source. Who may
+ * open a file follows the boards that show it. No key to `asset`: a document may name any id.
+ */
+export const boardAsset = pgTable(
+  'board_asset',
+  {
+    boardId: uuid('board_id')
+      .notNull()
+      .references(() => board.id, { onDelete: 'cascade' }),
+    assetId: uuid('asset_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.boardId, t.assetId] }),
+    index('board_asset_asset_idx').on(t.assetId),
+  ],
+);
+
 // Files ----------------------------------------------------------------------
 
 export const asset = pgTable(
@@ -591,6 +610,12 @@ export const asset = pgTable(
     animated: boolean('animated').notNull().default(false),
     sourceUrl: text('source_url'),
     createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+    /**
+     * The board the file was uploaded to, whose people may open it until a board shows it
+     * (decision 0148); null for files of the project itself and older files. No key: a board
+     * that is gone simply gives nobody a role.
+     */
+    boardId: uuid('board_id'),
     /** Came with an imported project: the author's name there, display-only (decision 0037). */
     importedAuthor: text('imported_author'),
     createdAt: createdAt(),

@@ -14,7 +14,6 @@ import {
   OfficePartParams,
   OfficePartQuery,
   OfficePreview,
-  ProjectRole,
   VariantParams,
   VariantQuery,
   VideoFrameQuery,
@@ -22,13 +21,13 @@ import {
   type VideoRung,
   z,
 } from '@inkadra/shared';
-import { and, asc, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { type Actor, activeGrant, activeMember, requireAssetRole } from '../access.ts';
+import { assetRoles, requireAssetRole } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
-import { asset, assetVariant, board, boardGrant, projectMember, user } from '../db/schema.ts';
+import { type asset, assetVariant, user } from '../db/schema.ts';
 import { officeKey } from '../media/office.ts';
 import { ensureFreeSpace, NotEnoughSpace, privateInput, withJobDir } from '../media/scratch.ts';
 import { extractVideoFrame, FRAME_MAX_BYTES, mediaTools, NoVideoFrame } from '../media/video.ts';
@@ -265,60 +264,6 @@ export async function sendRanged(
   return reply.send(await storage.read(key));
 }
 
-/**
- * The assets among `ids` the person may read, in one query: the rule of requireAssetRole with
- * the viewer role, the lowest there is, so any active membership of the project or any active
- * grant on one of its boards not in the trash. A role the app does not know (written outside
- * it) fails atLeast in the single route: here it gives nothing and closes the whole project.
- */
-export function readableAssets(
-  db: Pick<Database, 'select'>,
-  actor: Pick<Actor, 'id'>,
-  ids: string[],
-) {
-  const known = ProjectRole.options;
-  const memberships = (roles: 'known' | 'unknown') =>
-    db
-      .select({ projectId: projectMember.projectId })
-      .from(projectMember)
-      .where(
-        and(
-          eq(projectMember.userId, actor.id),
-          activeMember(),
-          roles === 'known'
-            ? inArray(projectMember.role, known)
-            : notInArray(projectMember.role, known),
-        ),
-      );
-  const grants = (roles: 'known' | 'unknown') =>
-    db
-      .select({ projectId: board.projectId })
-      .from(boardGrant)
-      .innerJoin(board, eq(board.id, boardGrant.boardId))
-      .where(
-        and(
-          eq(boardGrant.userId, actor.id),
-          isNull(board.deletedAt),
-          activeGrant(),
-          roles === 'known' ? inArray(boardGrant.role, known) : notInArray(boardGrant.role, known),
-        ),
-      );
-  return db
-    .select()
-    .from(asset)
-    .where(
-      and(
-        inArray(asset.id, ids),
-        or(
-          inArray(asset.projectId, memberships('known')),
-          inArray(asset.projectId, grants('known')),
-        ),
-        notInArray(asset.projectId, memberships('unknown')),
-        notInArray(asset.projectId, grants('unknown')),
-      ),
-    );
-}
-
 export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
   const { db, auth, storage } = deps;
   const frameLimiter = new RateLimiter(FRAMES_PER_MINUTE, 60_000, 'assets-routes:frameLimiter');
@@ -348,7 +293,11 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
     const actor = await requireActor(auth, req, db);
     const { ids } = AssetLookupQuery.parse(req.body);
     await lookups.require(actor.id, 'Too many asset lookups: wait a minute.');
-    const rows = await readableAssets(db, actor, [...new Set(ids.map((id) => id.toLowerCase()))]);
+    // The rule of the single route (assetRoles): the viewer role is the lowest there is.
+    const roles = await assetRoles(db, actor, [...new Set(ids.map((id) => id.toLowerCase()))]);
+    const rows = [...roles.values()].flatMap((r) =>
+      r.role && atLeast(r.role, 'viewer') ? [r.asset] : [],
+    );
     const found = rows.map((r) => r.id);
     const videos = rows.filter((r) => r.kind === 'video').map((r) => r.id);
     const [variants, renditions] = await Promise.all([

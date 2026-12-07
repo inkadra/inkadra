@@ -428,6 +428,13 @@
       "when": 1795680589426,
       "tag": "0060_element_move",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796678878735,
+      "tag": "0061_board_asset",
+      "breakpoints": true
     }
   ]
 }

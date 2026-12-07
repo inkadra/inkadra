@@ -1,5 +1,13 @@
 import { linkedLocation, linkedPlan } from '@inkadra/canvas-core';
-import { CATALOG_UUID, compareZ, type Element, readElement, roots } from '@inkadra/doc-schema';
+import {
+  CATALOG_UUID,
+  compareZ,
+  type Element,
+  getAnimaticAudio,
+  noteImageAssetIds,
+  readElement,
+  roots,
+} from '@inkadra/doc-schema';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import postgres from 'postgres';
@@ -7,7 +15,8 @@ import * as Y from 'yjs';
 import { docCounts, openTasks, unsortedInDoc } from '../board-preview.ts';
 import { reviveUsed } from '../classifications.ts';
 import type { Database } from '../db/client.ts';
-import { asset, board, boardDoc, boardElementIndex, project } from '../db/schema.ts';
+import { asset, board, boardAsset, boardDoc, boardElementIndex, project } from '../db/schema.ts';
+import { elementAssetIds } from '../share-links.ts';
 import { settledWithin } from '../shutdown.ts';
 
 /** One row of board_element_index, before the board and project ids are added. */
@@ -264,6 +273,50 @@ export function entriesFor(doc: Y.Doc, read = readElements(doc)): IndexEntry[] {
   });
 }
 
+/**
+ * Every file a board document shows its people (decision 0148): what its cards show, the
+ * video a still was taken from, pictures in notes and the animatic's sound. Lower case, as
+ * Postgres writes uuids.
+ */
+export function docAssetIds(doc: Y.Doc, read = readElements(doc)): Set<string> {
+  const ids = new Set<string>();
+  const add = (id: string | undefined) => {
+    const valid = uuidOrNull(id);
+    if (valid) ids.add(valid.toLowerCase());
+  };
+  for (const { el, map } of read) {
+    for (const id of elementAssetIds(el)) add(id);
+    if ((el.type === 'image' || el.type === 'frame') && el.source?.kind === 'uploaded-video')
+      add(el.source.assetId);
+    const body = map.get('body');
+    if (body instanceof Y.XmlFragment) for (const id of noteImageAssetIds(body)) add(id);
+  }
+  add(getAnimaticAudio(doc)?.assetId);
+  return ids;
+}
+
+/** Makes the board_asset rows of a board match `files`, writing only the rows that differ. */
+async function writeBoardAssets(tx: Tx | Database, boardId: string, files: Set<string>) {
+  const kept = await tx
+    .select({ assetId: boardAsset.assetId })
+    .from(boardAsset)
+    .where(eq(boardAsset.boardId, boardId));
+  const had = new Set(kept.map((r) => r.assetId));
+  const gone = [...had].filter((id) => !files.has(id));
+  const added = [...files].filter((id) => !had.has(id));
+  for (let i = 0; i < gone.length; i += 500)
+    await tx
+      .delete(boardAsset)
+      .where(
+        and(eq(boardAsset.boardId, boardId), inArray(boardAsset.assetId, gone.slice(i, i + 500))),
+      );
+  for (let i = 0; i < added.length; i += 500)
+    await tx
+      .insert(boardAsset)
+      .values(added.slice(i, i + 500).map((assetId) => ({ boardId, assetId })))
+      .onConflictDoNothing();
+}
+
 /** What a row says, the same however Postgres orders the keys of its jsonb data. */
 function rowKey(r: Omit<IndexEntry, 'elementId'> & { projectId: string }): string {
   const sorted = (_key: string, value: unknown) =>
@@ -412,6 +465,7 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
         },
       });
   }
+  await writeBoardAssets(tx, boardId, docAssetIds(doc, read));
   // Keep updated_at as it is: it says when the document changed, not the index.
   await tx
     .update(boardDoc)

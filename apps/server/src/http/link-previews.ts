@@ -200,7 +200,14 @@ export function nameFromUrl(url: string, fallback: string): string {
 export async function saveFetchedImage(
   deps: Pick<FetchDeps, 'db' | 'storage' | 'config'>,
   image: SafeResponse,
-  opts: { projectId: string; actorId: string; sourceUrl: string; filename?: string },
+  opts: {
+    projectId: string;
+    actorId: string;
+    sourceUrl: string;
+    filename?: string;
+    /** The board the card goes to (decision 0148). */
+    boardId?: string | undefined;
+  },
 ): Promise<string> {
   const mime = sniffImage(image.body.subarray(0, 256));
   if (!mime) throw new FetchRefused('The address does not hold an image.');
@@ -217,6 +224,7 @@ export async function saveFetchedImage(
       storageKey: originalKey(id),
       sourceUrl: opts.sourceUrl,
       createdBy: opts.actorId,
+      boardId: opts.boardId ?? null,
     });
   };
   // The row first, pending, so that it holds its place within the storage limits.
@@ -240,7 +248,7 @@ export async function saveFetchedImage(
 export async function pagePreview(
   deps: FetchDeps,
   page: SafeResponse,
-  opts: { projectId: string; actorId: string },
+  opts: { projectId: string; actorId: string; boardId?: string | undefined },
   log: FastifyBaseLogger,
 ): Promise<LinkPreview> {
   const meta =
@@ -302,7 +310,7 @@ export function registerLinkPreviews(app: FastifyInstance, deps: Deps) {
     const body = await pagePreview(
       { db, storage, allowAddresses, config: deps.config },
       page,
-      { projectId: input.projectId, actorId: actor.id },
+      { projectId: input.projectId, actorId: actor.id, boardId: input.boardId },
       req.log,
     );
     // The preview stands without thumbnails: the upload purge queues the image later.
