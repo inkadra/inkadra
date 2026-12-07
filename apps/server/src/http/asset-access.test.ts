@@ -8,15 +8,26 @@ import {
   roots,
   setAnimaticAudio,
 } from '@inkadra/doc-schema';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
-import { asset, board, boardDoc, boardGrant, projectExportSettings } from '../db/schema.ts';
-import { docAssetIds, writeBoardIndex } from '../search/index-doc.ts';
+import {
+  asset,
+  board,
+  boardAsset,
+  boardDoc,
+  boardElementIndex,
+  boardGrant,
+  projectExportSettings,
+  shareGuest,
+  shareLink,
+  sharePick,
+} from '../db/schema.ts';
+import { backfillIndex, docAssetIds, writeBoardIndex } from '../search/index-doc.ts';
 import { testDeps } from '../test-deps.ts';
 import { createApp } from './app.ts';
 
@@ -80,6 +91,26 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
   const files: Record<string, string> = {};
   const boards: Record<string, string> = {};
   const docs: Record<string, Y.Doc> = {};
+  let projectId = '';
+
+  const send = (method: 'PATCH' | 'POST', path: string, as: string, payload: object) =>
+    app.inject({
+      method,
+      url: `/api/v1${path}`,
+      headers: { cookie: people[as]?.cookie ?? '', origin: config.PUBLIC_URL },
+      payload,
+    });
+  const take = (name: string, from: string) => {
+    const elements = roots(docs[from] as Y.Doc).elements;
+    for (const [key, map] of elements) if (map.get('assetId') === files[name]) elements.delete(key);
+  };
+  const uploadBoard = async (name: string) =>
+    (
+      await db
+        .select({ boardId: asset.boardId })
+        .from(asset)
+        .where(eq(asset.id, files[name] as string))
+    )[0]?.boardId;
 
   const request = (path: string, as: string, headers: Record<string, string> = {}) =>
     app.inject({
@@ -130,7 +161,10 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
   beforeAll(async () => {
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
-    app = await createApp({ config, db, auth: createAuth(config, db), log, ...testDeps(db, log) });
+    const deps = testDeps(db, log);
+    // Exports are queued, never run here.
+    deps.jobs.runTransfer = async () => {};
+    app = await createApp({ config, db, auth: createAuth(config, db), log, ...deps });
     for (const name of ['owner', 'editor', 'granted']) {
       const res = await app.inject({
         method: 'POST',
@@ -158,7 +192,7 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
       headers: owner,
       payload: { role: 'editor' },
     });
-    for (const title of ['A', 'B', 'Trashed']) {
+    for (const title of ['A', 'B', 'Trashed', 'TrashedB']) {
       const res = await app.inject({
         method: 'POST',
         url: `/api/v1/projects/${project.id}/boards`,
@@ -172,8 +206,9 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     await db.insert(boardGrant).values([
       { boardId: boards.B as string, userId: people.editor?.id as string, role: 'viewer' },
       { boardId: boards.A as string, userId: people.granted?.id as string, role: 'editor' },
+      { boardId: boards.TrashedB as string, userId: people.editor?.id as string, role: 'viewer' },
     ]);
-    const projectId = project.id as string;
+    projectId = project.id as string;
     await file('onA', { projectId });
     await file('onB', { projectId });
     await file('onBoth', { projectId });
@@ -183,11 +218,17 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     await file('loose', { projectId });
     await file('logo', { projectId });
     await file('onTrashed', { projectId });
+    await file('onTrashedB', { projectId });
+    await file('uploadedToAThenRemoved', { projectId, boardId: boards.A });
+    await file('video', { projectId, kind: 'video', mime: 'video/mp4' });
+    for (const name of ['uploadedToAThenRemoved', 'video'])
+      addElement(docs.A as Y.Doc, image(files[name] as string));
+    addElement(docs.TrashedB as Y.Doc, image(files.onTrashedB as string));
     for (const name of ['onA', 'onBoth']) addElement(docs.A as Y.Doc, image(files[name] as string));
     for (const name of ['onB', 'onBoth', 'uploadedToAShownOnB'])
       addElement(docs.B as Y.Doc, image(files[name] as string));
     addElement(docs.Trashed as Y.Doc, image(files.onTrashed as string));
-    for (const name of ['A', 'B', 'Trashed']) await index(name);
+    for (const name of ['A', 'B', 'Trashed', 'TrashedB']) await index(name);
     await db
       .update(board)
       .set({ coverAssetId: files.cover })
@@ -195,7 +236,7 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     await db
       .update(board)
       .set({ deletedAt: new Date() })
-      .where(eq(board.id, boards.Trashed as string));
+      .where(inArray(board.id, [boards.Trashed as string, boards.TrashedB as string]));
     await db.insert(projectExportSettings).values({ projectId, logoAssetId: files.logo });
   });
 
@@ -236,5 +277,154 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     await index('A');
     expect(await download('editor', 'onBoth')).toBe(403);
     expect(await read('granted', 'onBoth')).toBe(404);
+  });
+
+  it('drops the upload board once a board shows the file, so a removal does not reopen it', async () => {
+    // Shown on B by the index: A no longer decides, even when B lets it go.
+    expect(await uploadBoard('uploadedToAShownOnB')).toBeNull();
+    take('uploadedToAShownOnB', 'B');
+    await index('B');
+    expect(await read('granted', 'uploadedToAShownOnB')).toBe(404);
+    expect(await uploadBoard('uploadedToAThenRemoved')).toBeNull();
+    expect(await download('granted', 'uploadedToAThenRemoved')).toBe(304);
+    take('uploadedToAThenRemoved', 'A');
+    await index('A');
+    // Shown by no board: the project role.
+    expect(await read('granted', 'uploadedToAThenRemoved')).toBe(404);
+    expect(await download('editor', 'uploadedToAThenRemoved')).toBe(304);
+    // Still waiting for a board: the upload board.
+    expect(await uploadBoard('uploadedToA')).toBe(boards.A);
+  });
+
+  it('keeps a lower grant on a board in the trash', async () => {
+    expect(await read('editor', 'onTrashedB')).toBe(200);
+    expect(await download('editor', 'onTrashedB')).toBe(403);
+    expect(await read('granted', 'onTrashedB')).toBe(404);
+    expect(await download('owner', 'onTrashedB')).toBe(304);
+  });
+
+  it('keeps the rule before 0148 for a project whose documents are not all indexed', async () => {
+    const pending = (value: boolean) =>
+      db
+        .update(boardDoc)
+        .set({ filesIndexed: !value })
+        .where(eq(boardDoc.boardId, boards.B as string));
+    await pending(true);
+    try {
+      expect(await read('granted', 'onB')).toBe(200);
+      expect(await download('editor', 'onB')).toBe(304);
+    } finally {
+      await pending(false);
+    }
+    expect(await read('granted', 'onB')).toBe(404);
+  });
+
+  it('fills board_asset for documents stored before it, in the index backfill', async () => {
+    const B = boards.B as string;
+    await db.delete(boardAsset).where(eq(boardAsset.boardId, B));
+    await db.update(boardDoc).set({ filesIndexed: false }).where(eq(boardDoc.boardId, B));
+    await backfillIndex(db);
+    const rows = await db.select().from(boardAsset).where(eq(boardAsset.boardId, B));
+    expect(rows.map((r) => r.assetId)).toContain(files.onB);
+    const [stored] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, B));
+    expect(stored?.filesIndexed).toBe(true);
+    expect(await read('granted', 'onB')).toBe(404);
+  });
+
+  it('never names a file of another project from a document that names its id', async () => {
+    const other = (await send('POST', '/projects', 'owner', { name: 'Elsewhere' })).json();
+    await file('foreign', {
+      projectId: other.id,
+      filename: 'secret-name.pdf',
+      boardId: other.rootBoardId,
+    });
+    const card = addElement(docs.A as Y.Doc, {
+      ...base(),
+      type: 'file',
+      assetId: files.foreign as string,
+    });
+    await index('A');
+    const [row] = await db
+      .select({ title: boardElementIndex.title, text: boardElementIndex.text })
+      .from(boardElementIndex)
+      .where(eq(boardElementIndex.elementId, String(card.get('id'))));
+    expect(`${row?.title} ${row?.text}`).not.toContain('secret-name');
+    expect(await read('granted', 'foreign')).toBe(404);
+    // Its upload board is another project's: not touched by this board's index.
+    expect(await uploadBoard('foreign')).toBe(other.rootBoardId);
+  });
+
+  it('sets a cover or the logo only from a picture the person may download', async () => {
+    const cover = (as: string, name: string) =>
+      send('PATCH', `/boards/${boards.A}`, as, { coverAssetId: files[name] });
+    expect((await cover('granted', 'onB')).statusCode).toBe(400);
+    expect((await cover('editor', 'onB')).statusCode).toBe(403);
+    expect((await cover('granted', 'video')).statusCode).toBe(400);
+    expect((await cover('granted', 'onA')).statusCode).toBe(200);
+    const logo = (name: string) =>
+      send('PATCH', `/projects/${projectId}/export-settings`, 'editor', {
+        logoAssetId: files[name],
+      });
+    expect((await logo('onB')).statusCode).toBe(403);
+  });
+
+  it('lists in Storage only the files the person may open', async () => {
+    await file('mineOnA', { projectId, createdBy: people.granted?.id ?? null, size: 300 });
+    await file('mineOnB', { projectId, createdBy: people.granted?.id ?? null, size: 500 });
+    addElement(docs.A as Y.Doc, image(files.mineOnA as string));
+    addElement(docs.B as Y.Doc, image(files.mineOnB as string));
+    await index('A');
+    await index('B');
+    const res = await request('/me/storage/files', 'granted');
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.items.map((i: { id: string }) => i.id)).toEqual([files.mineOnA]);
+    expect(body).toMatchObject({ hiddenCount: 1, hiddenBytes: 500 });
+  });
+
+  it('names in the picks of a link only the pictures its manager may open', async () => {
+    const [link] = await db
+      .insert(shareLink)
+      .values({
+        projectId,
+        boardId: boards.A as string,
+        role: 'guest_approve',
+        tokenHash: randomUUID(),
+        tokenSealed: 'sealed',
+        proofing: true,
+      })
+      .returning();
+    const [guest] = await db
+      .insert(shareGuest)
+      .values({ shareLinkId: link?.id as string, sessionExpiresAt: new Date(Date.now() + 60_000) })
+      .returning();
+    await db.insert(sharePick).values(
+      ['onA', 'onB'].map((name) => ({
+        guestId: guest?.id as string,
+        shareLinkId: link?.id as string,
+        boardId: boards.A as string,
+        elementId: `card-${name}`,
+        assetId: files[name] as string,
+        pick: 'picked' as const,
+      })),
+    );
+    const res = await request(`/share-links/${link?.id}/picks`, 'granted');
+    expect(res.statusCode).toBe(200);
+    const items = res.json().items as Array<{
+      elementId: string;
+      assetId: string | null;
+      filename: string | null;
+    }>;
+    const of = (name: string) => items.find((i) => i.elementId === `card-${name}`);
+    expect(of('onA')).toMatchObject({ assetId: files.onA, filename: 'onA.png' });
+    expect(of('onB')).toMatchObject({ assetId: null, filename: null });
+  });
+
+  it('exports a project only for people who may download the files of every board', async () => {
+    const exportAs = (as: string) => send('POST', `/projects/${projectId}/exports`, as, {});
+    const refused = await exportAs('editor');
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error.message).toMatch(/some boards/);
+    expect((await exportAs('owner')).statusCode).toBeLessThan(300);
   });
 });

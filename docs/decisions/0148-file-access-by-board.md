@@ -1,7 +1,8 @@
 # 0148 · Files are opened through the boards that show them
 
 Accepted, 2026-12-07. Supersedes the line of [0011](0011-collaboration-and-access.md) that made
-the files of a project readable by anyone with a role on one of its boards.
+the files of a project readable by anyone with a role on one of its boards, and amends who may
+export a project in [0037](0037-export-import-and-backups.md).
 
 ## Context
 
@@ -16,29 +17,52 @@ with grants see only the granted subtrees, and a lower grant limits what a perso
 
 - **Rule.** The role on a file is the best effective role (0011) the person has on the boards of
   its project that show it and are not in the trash. A board shows a file when its document
-  names it (a card, a character's references, the video a still was taken from, a picture in a
-  note, the animatic's sound) or when it is the board's cover. The download limits of 0011 then
-  apply to that role.
-- **Files no board shows** go by the board they were uploaded to (`asset.board_id`, sent as
-  `boardId` with an upload, a clip or a link or map preview), so the people of that board see a
-  new card's file before its document is indexed, and someone with a grant only can finish an
-  upload. Without that board (older files, files of the project, cards deleted), the project role
-  counts: members keep them, people with grants only do not.
+  names it (an image, file, frame, location, link or map card, a character's picture and
+  references, a set plan's background, the video a still was taken from, a picture in a note,
+  the animatic's sound) or when it is the board's cover. The download limits of 0011 then apply
+  to that role.
+- **Files no board has shown yet** go by the board they were uploaded to (`asset.board_id`, sent
+  as `boardId` with an upload, a clip or a link or map preview), so the people of that board see
+  a new card's file before its document is indexed, and someone with a grant only can finish an
+  upload. The first time an index records the file on a board, the upload board is dropped: from
+  then on only the boards that show it decide.
+- **Files only boards in the trash show** get the lower of the project role and the role those
+  boards gave, as if they were not in the trash: a lower grant there still holds until the board
+  is purged, and people with grants only do not read them.
+- **Other files** (older files and cards deleted, shown by no board) go by the project role:
+  members keep them, people with grants only do not.
 - **The export logo** is the project's: any role in the project reads it, a board grant too,
   since exports of every board print it.
+- **Showing a file to others needs the right to download it.** A board cover must be a picture
+  and the export logo an image the person may download; otherwise `PATCH /boards/{id}` answers
+  400 (not a picture, not a file of the project) or 403, and so does the export settings change.
+- **Lists follow the same rule**: `POST /assets/lookup`, the largest files of Settings → Storage
+  (counted, never named, when the viewer may not open them) and the picks of a share link.
+- **Project export** (amends 0037): an owner or editor of the project exports it only while
+  their role on every board of it, the trash included, allows downloading originals (commenter
+  or more); otherwise 403 with the reason. The archive stays complete, so it cannot be given to
+  someone a board withholds files from.
 - **Where it is read.** `board_asset` keeps the files each board document shows. It is rebuilt
   with the search index (0012) from the document, which stays the source, writing only the rows
-  that change; migration 0061 fills it from the index at once and has every board indexed again
-  for the rest. One query reads a file with its boards, upload board and project role, a second
-  one the roles on those boards (`assetRoles` in `access.ts`), for one file or a lookup of many.
+  that change. One query reads a file with its boards, upload board and project role, a second
+  one the roles on those boards (`assetRoles` in `access.ts`), for one file or a list of many.
+- **Upgrade.** Migration 0061 only adds the table and columns. Documents stored before it are
+  marked (`board_doc.files_indexed` false); the index backfill of the collaboration server fills
+  their rows in batches after the start, outside the migration and without invalidating the
+  counts the index keeps. Until every document of a project is done, that project keeps the rule
+  before this decision (any role in the project reads its files), so nobody loses a file while
+  the backfill runs; a board whose indexing keeps failing keeps its project there, and is logged.
 - **Guest links** are unchanged: they already serve only the files the link shows (0013).
 
 ## Consequences
 
-- A person who can edit a board can show any file of the same project on it, and so open it, if
-  they know its id: placing a file is what sharing it means. Viewers and commenters cannot.
-- Until the backfill after the upgrade has indexed every board, a person with grants only may
-  miss pictures in notes and character references of boards not yet indexed; members are not
-  affected.
-- Files shown only in older versions of a board, or on a board in the trash, are no longer read
-  by people with grants only, unless they were uploaded to a board those people can open.
+- Known limit: a person who can edit a board can place a file of the same project on it through
+  the board document, if they know its id, and so open it and show it to that board's people.
+  The document is written over the collaboration connection; the index that records the file
+  does not know who placed it. Viewers and commenters cannot. Closing this needs the server to
+  know who placed each file (an open question for the maintainers).
+- When indexing a stored document fails, its files are recorded at its next store or by the
+  hourly backfill: until then a file newly placed from another board may not open for people
+  who see only this board, and a removed one still opens through it.
+- Files shown only in older versions of a board are opened by the project role, unless they are
+  still waiting for a first board and were uploaded to one the person can open.

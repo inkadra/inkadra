@@ -1,5 +1,7 @@
 # 0037 — Project export and import, instance backups
 
+Amended by [0148](0148-file-access-by-board.md): an export also needs a role on every board of the project, the trash included, that may download originals; otherwise it is refused (403) with the reason, and the archive stays complete.
+
 ## Context
 
 Two 1.0 criteria are "export a project and reimport it on a fresh instance gives the same

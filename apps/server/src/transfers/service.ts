@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { EXPORT_TTL_HOURS, type ProjectTransfer } from '@inkadra/shared';
+import { CAPABILITY_ROLE, EXPORT_TTL_HOURS, type ProjectTransfer } from '@inkadra/shared';
 import { and, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import { atLeast, projectRole } from '../access.ts';
+import { activeGrant, atLeast, effectiveRoles, projectRole } from '../access.ts';
 import type { Database } from '../db/client.ts';
-import { asset, notification, projectTransfer } from '../db/schema.ts';
+import { asset, board, boardGrant, notification, projectTransfer } from '../db/schema.ts';
 import type { Jobs } from '../jobs.ts';
 import type { Storage } from '../storage.ts';
 import type { StorageEnv } from '../storage-limits.ts';
@@ -63,10 +63,39 @@ export function toTransfer(row: TransferRow): ProjectTransfer {
 /** The transfer was removed while it ran. */
 class Cancelled extends Error {}
 
-/** Exporters must still be owner or editor of the project (decision 0037). */
-export async function canExport(db: Database, userId: string, projectId: string) {
+/**
+ * Why the person may not export the project, or null: exporters must still be owner or editor of
+ * the project (decision 0037) and may download the files of every board, those in the trash
+ * included, since the archive holds them all (decision 0148).
+ */
+export async function exportRefusal(
+  db: Database,
+  userId: string,
+  projectId: string,
+): Promise<string | null> {
   const role = await projectRole(db, { id: userId }, projectId);
-  return role !== null && atLeast(role, 'editor');
+  if (role === null || !atLeast(role, 'editor'))
+    return 'Only owners and editors can export a project.';
+  const [boards, grants] = await Promise.all([
+    db
+      .select({ id: board.id, parentBoardId: board.parentBoardId })
+      .from(board)
+      .where(eq(board.projectId, projectId)),
+    db
+      .select({ boardId: boardGrant.boardId, role: boardGrant.role })
+      .from(boardGrant)
+      .innerJoin(board, eq(board.id, boardGrant.boardId))
+      .where(and(eq(boardGrant.userId, userId), eq(board.projectId, projectId), activeGrant())),
+  ]);
+  const roles = effectiveRoles(boards, new Map(grants.map((g) => [g.boardId, g.role])), role);
+  for (const { role: there } of roles.values())
+    if (!there || !atLeast(there, CAPABILITY_ROLE.download))
+      return 'Your role on some boards does not allow downloading their files, which an export holds.';
+  return null;
+}
+
+export async function canExport(db: Database, userId: string, projectId: string) {
+  return (await exportRefusal(db, userId, projectId)) === null;
 }
 
 /**

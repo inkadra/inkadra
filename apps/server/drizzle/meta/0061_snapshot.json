@@ -1,5 +1,5 @@
 {
-  "id": "862a0811-be25-4af9-84f0-2705a85b1940",
+  "id": "21ad27a4-81e0-4f9f-9057-e3eacd299abc",
   "prevId": "a13f9156-1933-4a51-b69d-76a3861a84ba",
   "version": "7",
   "dialect": "postgresql",
@@ -1127,6 +1127,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "files_indexed": {
+          "name": "files_indexed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         }
       },
       "indexes": {
@@ -1142,6 +1149,22 @@
           ],
           "isUnique": false,
           "where": "\"board_doc\".\"indexed_at\" is null or \"board_doc\".\"indexed_at\" < \"board_doc\".\"updated_at\" or \"board_doc\".\"tasks\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "board_doc_files_unindexed_idx": {
+          "name": "board_doc_files_unindexed_idx",
+          "columns": [
+            {
+              "expression": "board_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "not \"board_doc\".\"files_indexed\"",
           "concurrently": false,
           "method": "btree",
           "with": {}

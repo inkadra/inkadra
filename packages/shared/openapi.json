@@ -8369,7 +8369,7 @@
             ],
             "format": "uuid",
             "example": "0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10",
-            "description": "A ready image asset of this project, PNG or JPEG (declared and read from the file) of at most EXPORT_LOGO_MAX_BYTES (512 KiB), uploaded like any other file. Null removes the logo. The previous logo asset is deleted when nothing else uses it."
+            "description": "A ready image asset of this project, PNG or JPEG (declared and read from the file) of at most EXPORT_LOGO_MAX_BYTES (512 KiB), uploaded like any other file. Null removes the logo. The previous logo asset is deleted when nothing else uses it. The caller must be allowed to download it (403 otherwise, decision 0148)."
           },
           "theme": {
             "type": "object",
@@ -20931,7 +20931,7 @@
             "bearer": []
           }
         ],
-        "summary": "Start an export of the project as an archive (owners and editors of the project, by project role: boards whose grant gives them less are included too). An export of the same project already queued or running for the caller is returned instead. Sessions and personal tokens.",
+        "summary": "Start an export of the project as an archive: owners and editors of the project whose role on every board, the trash included, may download originals (decision 0148); 403 with the reason otherwise. An export of the same project already queued or running for the caller is returned instead. Sessions and personal tokens.",
         "parameters": [
           {
             "schema": {
@@ -25059,6 +25059,7 @@
             "bearer": []
           }
         ],
+        "description": "Editors of the board. A cover (`coverAssetId`) must be a picture of the project the caller may download: 400 otherwise, 403 without the download right (decision 0148).",
         "parameters": [
           {
             "schema": {
@@ -27018,7 +27019,7 @@
             "bearer": []
           }
         ],
-        "description": "Who may open a file, here and on every route under it: the best role the caller has on the boards of its project that show it (cards, pictures in notes, a cover), not in the trash. A file no board shows yet goes by the board it was uploaded to, else by the project role; the export logo by any role in the project. Others get 404.",
+        "description": "Who may open a file, here and on every route under it (decision 0148): the best role the caller has on the boards of its project that show it (cards, pictures in notes, a cover), not in the trash. A file no board has shown yet goes by the board it was uploaded to; one only boards in the trash show, by the lower of the project role and the role there; other files by the project role; the export logo by any role in the project. Others get 404.",
         "parameters": [
           {
             "schema": {

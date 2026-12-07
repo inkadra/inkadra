@@ -1406,10 +1406,10 @@ registry.registerPath({
   tags: ['Transfers'],
   security: secured,
   summary:
-    'Start an export of the project as an archive (owners and editors of the project, by ' +
-    'project role: boards whose grant gives them less are included too). An export of the ' +
-    'same project already queued or running for the caller is returned instead. Sessions ' +
-    'and personal tokens.',
+    'Start an export of the project as an archive: owners and editors of the project whose ' +
+    'role on every board, the trash included, may download originals (decision 0148); 403 ' +
+    'with the reason otherwise. An export of the same project already queued or running for ' +
+    'the caller is returned instead. Sessions and personal tokens.',
   request: { params: idParam('projectId') },
   responses: {
     202: { description: 'Export queued', headers: transferLocation, ...json(ProjectTransfer) },
@@ -1964,6 +1964,9 @@ registry.registerPath({
   path: v1('/boards/{boardId}'),
   tags: ['Boards'],
   security: secured,
+  description:
+    'Editors of the board. A cover (`coverAssetId`) must be a picture of the project the caller ' +
+    'may download: 400 otherwise, 403 without the download right (decision 0148).',
   request: { params: idParam('boardId'), body: json(UpdateBoard) },
   responses: { 200: { description: 'Updated', ...json(Board) }, ...errors },
 });
@@ -2299,10 +2302,11 @@ registry.registerPath({
   tags: ['Assets'],
   security: secured,
   description:
-    'Who may open a file, here and on every route under it: the best role the caller has on ' +
-    'the boards of its project that show it (cards, pictures in notes, a cover), not in the ' +
-    'trash. A file no board shows yet goes by the board it was uploaded to, else by the ' +
-    'project role; the export logo by any role in the project. Others get 404.',
+    'Who may open a file, here and on every route under it (decision 0148): the best role the ' +
+    'caller has on the boards of its project that show it (cards, pictures in notes, a cover), ' +
+    'not in the trash. A file no board has shown yet goes by the board it was uploaded to; one ' +
+    'only boards in the trash show, by the lower of the project role and the role there; other ' +
+    'files by the project role; the export logo by any role in the project. Others get 404.',
   request: { params: idParam('assetId') },
   responses: { 200: { description: 'Asset', ...json(Asset) }, ...errors },
 });

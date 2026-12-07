@@ -145,7 +145,8 @@ export const UpdateExportSettings = ExportPreferences.partial()
         description:
           'A ready image asset of this project, PNG or JPEG (declared and read from the file) ' +
           'of at most EXPORT_LOGO_MAX_BYTES (512 KiB), uploaded like any other file. Null ' +
-          'removes the logo. The previous logo asset is deleted when nothing else uses it.',
+          'removes the logo. The previous logo asset is deleted when nothing else uses it. ' +
+          'The caller must be allowed to download it (403 otherwise, decision 0148).',
       }),
     theme: ProjectTheme.partial().optional().openapi({
       description: 'Fields left out keep their value.',

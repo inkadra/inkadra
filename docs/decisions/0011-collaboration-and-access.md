@@ -2,6 +2,8 @@
 
 Accepted, 2026-10.
 
+Amended by [0148](0148-file-access-by-board.md): a file is opened through the boards that show it, not by any role in the project.
+
 **Context.** Wave 2 makes Inkadra multi-user. A studio shares a whole project with its crew
 but a single board with a costume designer or a client; people join from an email or a link
 even when the instance is invite-only; the browser clipper and the mobile app need to sign

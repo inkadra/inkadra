@@ -477,6 +477,12 @@ export const boardDoc = pgTable(
     tasks: jsonb('tasks').$type<import('../board-preview.ts').OpenTask[]>(),
     /** Cards in the unsorted tray of `state`, written with the index under the same rule. */
     unsorted: jsonb('unsorted').$type<{ count: number; assetIds: string[] }>(),
+    /**
+     * board_asset holds the files of `state` (decision 0148). False only on documents stored
+     * before it existed, until the backfill indexes them; their project keeps the old file
+     * rule meanwhile.
+     */
+    filesIndexed: boolean('files_indexed').notNull().default(true),
   },
   (t) => [
     // The index backfill of every collab process looks for these at start and hourly (#814),
@@ -484,6 +490,8 @@ export const boardDoc = pgTable(
     index('board_doc_unindexed_idx')
       .on(t.boardId)
       .where(sql`${t.indexedAt} is null or ${t.indexedAt} < ${t.updatedAt} or ${t.tasks} is null`),
+    // Empty once the files of every document are in board_asset (decision 0148).
+    index('board_doc_files_unindexed_idx').on(t.boardId).where(sql`not ${t.filesIndexed}`),
   ],
 );
 

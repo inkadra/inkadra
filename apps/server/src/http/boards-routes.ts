@@ -34,6 +34,7 @@ import {
   projectGrants,
   projectRole,
   requireBoardRole,
+  requireFileToShow,
 } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import {
@@ -781,12 +782,10 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
     }
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId !== null) {
-        const [cover] = await db
-          .select({ id: asset.id })
-          .from(asset)
-          .where(and(eq(asset.id, patch.coverAssetId), eq(asset.projectId, current.projectId)));
-        if (!cover)
-          throw new HttpError('bad_request', 'The cover is not an asset of this project.');
+        // The cover is shown to everyone who sees the board: a picture they may download.
+        const cover = await requireFileToShow(db, actor, current.projectId, patch.coverAssetId);
+        if (cover.kind !== 'image')
+          throw new HttpError('bad_request', 'The cover must be a picture.');
       }
       set.coverAssetId = patch.coverAssetId;
     }

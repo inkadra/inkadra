@@ -10,6 +10,7 @@ import {
   asset,
   assetVariant,
   board,
+  boardAsset,
   boardElementIndex,
   boardGrant,
   notification,
@@ -263,7 +264,12 @@ describe.skipIf(!url)('storage limits on uploads (needs DATABASE_URL)', () => {
       boardId: rootBoardId,
       cardId: 'take-card',
     });
-    // Invited to a sub-board only, the administrator sees the file but not the card's board.
+    // Invited to a sub-board only, the administrator sees the file that board shows too
+    // (decision 0148), but not the card's board.
+    await db.insert(boardAsset).values([
+      { boardId: rootBoardId, assetId: fileId },
+      { boardId: child!.id, assetId: fileId },
+    ]);
     await db.insert(boardGrant).values({ boardId: child!.id, userId: as.admin.id, role: 'viewer' });
     const granted = (
       await call('admin', 'GET', `/api/v1/instance/members/${as.member.id}/files`)

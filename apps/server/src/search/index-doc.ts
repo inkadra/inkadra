@@ -8,7 +8,7 @@ import {
   readElement,
   roots,
 } from '@inkadra/doc-schema';
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import postgres from 'postgres';
 import * as Y from 'yjs';
@@ -295,8 +295,17 @@ export function docAssetIds(doc: Y.Doc, read = readElements(doc)): Set<string> {
   return ids;
 }
 
-/** Makes the board_asset rows of a board match `files`, writing only the rows that differ. */
-async function writeBoardAssets(tx: Tx | Database, boardId: string, files: Set<string>) {
+/**
+ * Makes the board_asset rows of a board match `files`, writing only the rows that differ. A
+ * file of the project shown for the first time leaves its upload board (asset.board_id): from
+ * now on the boards that show it decide, and once none does, the project role (decision 0148).
+ */
+async function writeBoardAssets(
+  tx: Tx | Database,
+  projectId: string,
+  boardId: string,
+  files: Set<string>,
+) {
   const kept = await tx
     .select({ assetId: boardAsset.assetId })
     .from(boardAsset)
@@ -315,6 +324,17 @@ async function writeBoardAssets(tx: Tx | Database, boardId: string, files: Set<s
       .insert(boardAsset)
       .values(added.slice(i, i + 500).map((assetId) => ({ boardId, assetId })))
       .onConflictDoNothing();
+  for (let i = 0; i < added.length; i += 500)
+    await tx
+      .update(asset)
+      .set({ boardId: null })
+      .where(
+        and(
+          inArray(asset.id, added.slice(i, i + 500)),
+          eq(asset.projectId, projectId),
+          isNotNull(asset.boardId),
+        ),
+      );
 }
 
 /** What a row says, the same however Postgres orders the keys of its jsonb data. */
@@ -405,7 +425,8 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
     const rows = await tx
       .select({ id: asset.id, filename: asset.filename })
       .from(asset)
-      .where(inArray(asset.id, fileIds));
+      // A document may name a file of another project: its name stays there.
+      .where(and(inArray(asset.id, fileIds), eq(asset.projectId, projectId)));
     for (const r of rows) names.set(r.id, r.filename);
   }
   for (const e of entries) {
@@ -465,7 +486,7 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
         },
       });
   }
-  await writeBoardAssets(tx, boardId, docAssetIds(doc, read));
+  await writeBoardAssets(tx, projectId, boardId, docAssetIds(doc, read));
   // Keep updated_at as it is: it says when the document changed, not the index.
   await tx
     .update(boardDoc)
@@ -477,6 +498,7 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
         read.map((r) => r.el),
       ),
       unsorted: unsortedInDoc(doc),
+      filesIndexed: true,
       updatedAt: sql`${boardDoc.updatedAt}`,
     })
     .where(eq(boardDoc.boardId, boardId));
@@ -485,7 +507,8 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
 
 /**
  * Indexes boards stored before the index existed, whose last indexing failed, or indexed before
- * their tasks and tray were stored with them (#803); at most
+ * their tasks and tray were stored with them (#803), or before their files were (decision
+ * 0148); at most
  * `limit` boards per call, in board order after `after`. A board that cannot be indexed is
  * listed in `failed` and skipped (#815): pass `last` as `after` to go on with the next ones.
  */
@@ -495,9 +518,9 @@ export async function backfillIndex(db: Database, limit = 200, after?: string) {
     .from(boardDoc)
     .where(
       and(
-        // The predicate of board_doc_unindexed_idx.
+        // The predicates of board_doc_unindexed_idx and board_doc_files_unindexed_idx.
         sql`(${boardDoc.indexedAt} is null or ${boardDoc.indexedAt} < ${boardDoc.updatedAt}
-          or ${boardDoc.tasks} is null)`,
+          or ${boardDoc.tasks} is null or not ${boardDoc.filesIndexed})`,
         after ? gt(boardDoc.boardId, after) : undefined,
       ),
     )
@@ -521,13 +544,17 @@ export async function backfillIndex(db: Database, limit = 200, after?: string) {
             indexedAt: boardDoc.indexedAt,
             updatedAt: boardDoc.updatedAt,
             tasks: boardDoc.tasks,
+            filesIndexed: boardDoc.filesIndexed,
           })
           .from(boardDoc)
           .where(eq(boardDoc.boardId, row.boardId))
           .for('update');
         if (
           !locked ||
-          (locked.indexedAt && locked.indexedAt >= locked.updatedAt && locked.tasks !== null)
+          (locked.indexedAt &&
+            locked.indexedAt >= locked.updatedAt &&
+            locked.tasks !== null &&
+            locked.filesIndexed)
         )
           return false;
         Y.applyUpdate(doc, locked.state);

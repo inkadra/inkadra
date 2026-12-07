@@ -1,4 +1,9 @@
-import { atLeast, type ProjectRole, PROJECT_ROLE_RANK as rank } from '@inkadra/shared';
+import {
+  atLeast,
+  CAPABILITY_ROLE,
+  type ProjectRole,
+  PROJECT_ROLE_RANK as rank,
+} from '@inkadra/shared';
 import { and, eq, gt, inArray, isNull, or, type SQLWrapper, sql } from 'drizzle-orm';
 import { visibleBoardCard } from './board-content.ts';
 import type { Database } from './db/client.ts';
@@ -272,9 +277,13 @@ export async function requireWriteAccess(
 /**
  * The role of a person on each of the given files that exists (decision 0148), null for none.
  * A file is opened through the boards of its project that show it (`board_asset`, a board
- * cover), not in the trash: the best effective role on them counts. A file no board shows
- * goes by the board it was uploaded to, else by the project role. The export logo is the
- * project's: any role in the project reads it, a board grant too. Two queries at most.
+ * cover), not in the trash: the best effective role on them counts. A file no board has shown
+ * yet goes by the board it was uploaded to. A file only boards in the trash show gets the
+ * lower of the project role and the role those boards gave, so a lower grant still holds
+ * there. Other files go by the project role. The export logo is the project's: any role in
+ * the project reads it, a board grant too; so are all the files of a project whose documents
+ * are not all in board_asset yet, after the upgrade (the rule before 0148). Two queries, a third
+ * for files only the trash shows.
  */
 export async function assetRoles(
   db: Pick<Database, 'select' | 'execute'>,
@@ -288,8 +297,10 @@ export async function assetRoles(
   const assetId = sql.raw('"asset"."id"');
   const projectId = sql.raw('"asset"."project_id"');
   const boardId = sql.raw('"asset"."board_id"');
-  const logo = sql`exists (select 1 from project_export_settings s
-    where s.project_id = ${projectId} and s.logo_asset_id = ${assetId})`;
+  const projectWide = sql`(exists (select 1 from project_export_settings s
+      where s.project_id = ${projectId} and s.logo_asset_id = ${assetId})
+    or exists (select 1 from board_doc d join board b on b.id = d.board_id
+      where not d.files_indexed and b.project_id = ${projectId}))`;
   const rows = await db
     .select({
       asset,
@@ -302,27 +313,43 @@ export async function assetRoles(
           and b.project_id = ${projectId} and b.deleted_at is null)::text[]`,
       uploadedTo: sql<string | null>`(select b.id::text from board b where b.id = ${boardId}
         and b.project_id = ${projectId} and b.deleted_at is null)`,
+      // The same boards and the upload board, in the trash.
+      trashedOn: sql<string[]>`array(
+        select ba.board_id from board_asset ba join board b on b.id = ba.board_id
+        where ba.asset_id = ${assetId} and b.project_id = ${projectId}
+          and b.deleted_at is not null
+        union
+        select b.id from board b where (b.cover_asset_id = ${assetId} or b.id = ${boardId})
+          and b.project_id = ${projectId} and b.deleted_at is not null)::text[]`,
       member: sql<ProjectRole | null>`(select m.role from project_member m
         where m.project_id = ${projectId} and m.user_id = ${actor.id} and ${live('m')})`,
-      // Only for the logo: the person's grants on the project's boards.
+      projectWide: sql<boolean>`${projectWide}`,
+      // Only for a project-wide file: the person's grants on the project's boards.
       grants: sql<ProjectRole[]>`array(select g.role from board_grant g
         join board b on b.id = g.board_id
-        where ${logo} and b.project_id = ${projectId} and b.deleted_at is null
+        where ${projectWide} and b.project_id = ${projectId} and b.deleted_at is null
           and g.user_id = ${actor.id} and ${live('g')})::text[]`,
-      logo: sql<boolean>`${logo}`,
     })
     .from(asset)
     .where(inArray(asset.id, [...ids]));
-  const boards = (r: (typeof rows)[number]) =>
-    r.logo ? [] : r.shownOn.length > 0 ? r.shownOn : r.uploadedTo ? [r.uploadedTo] : [];
-  const roles = await boardRoles(db, actor, rows.flatMap(boards));
+  const onLive = (r: (typeof rows)[number]) =>
+    r.projectWide ? [] : r.shownOn.length > 0 ? r.shownOn : r.uploadedTo ? [r.uploadedTo] : [];
+  const trashed = (r: (typeof rows)[number]) =>
+    r.projectWide || onLive(r).length > 0 ? [] : r.trashedOn;
+  const [roles, trashedRoles] = await Promise.all([
+    boardRoles(db, actor, rows.flatMap(onLive)),
+    boardRoles(db, actor, rows.flatMap(trashed), { trashed: true }),
+  ]);
   for (const r of rows) {
-    const on = boards(r);
-    const role = r.logo
-      ? best([...(r.member ? [r.member] : []), ...r.grants])
-      : on.length > 0
-        ? best(on.flatMap((id) => roles.get(id) ?? []))
-        : r.member;
+    const on = onLive(r);
+    const inTrash = trashed(r);
+    let role: ProjectRole | null;
+    if (r.projectWide) role = best([...(r.member ? [r.member] : []), ...r.grants]);
+    else if (on.length > 0) role = best(on.flatMap((id) => roles.get(id) ?? []));
+    else if (inTrash.length > 0) {
+      const there = best(inTrash.flatMap((id) => trashedRoles.get(id) ?? []));
+      role = r.member && there ? lowest([r.member, there]) : null;
+    } else role = r.member;
     out.set(r.asset.id, { asset: r.asset, role });
   }
   return out;
@@ -336,6 +363,34 @@ function best(roles: readonly ProjectRole[]): ProjectRole | null {
     if (!top || higher(role, top)) top = role;
   }
   return top;
+}
+
+/** The lowest of some roles; a role the app does not know wins, as in best. */
+function lowest(roles: readonly ProjectRole[]): ProjectRole | null {
+  let low: ProjectRole | null = null;
+  for (const role of roles) {
+    if (!(role in rank)) return role;
+    if (!low || higher(low, role)) low = role;
+  }
+  return low;
+}
+
+/**
+ * A file of `projectId` the person may download, to show it to others as a cover or the export
+ * logo: that shows it to everyone who sees the board or the project (decision 0148).
+ */
+export async function requireFileToShow(
+  db: Pick<Database, 'select' | 'execute'>,
+  actor: Pick<Actor, 'id'>,
+  projectId: string,
+  assetId: string,
+): Promise<typeof asset.$inferSelect> {
+  const found = (await assetRoles(db, actor, [assetId])).get(assetId.toLowerCase());
+  if (!found || found.asset.projectId !== projectId || found.role === null)
+    throw new HttpError('bad_request', 'The file is not an asset of this project.');
+  if (!atLeast(found.role, CAPABILITY_ROLE.download))
+    throw new HttpError('forbidden', 'Needs the right to download this file.');
+  return found.asset;
 }
 
 /**
@@ -363,9 +418,10 @@ export async function boardRoles(
   db: Pick<Database, 'execute'>,
   actor: Pick<Actor, 'id'>,
   boardIds: readonly string[],
+  opts: { trashed?: boolean } = {},
 ): Promise<Map<string, ProjectRole>> {
   const out = new Map<string, ProjectRole>();
-  for (const [boardId, c] of await boardChains(db, actor, boardIds)) {
+  for (const [boardId, c] of await boardChains(db, actor, boardIds, opts)) {
     const { role } = effectiveRole(c.chain, c.grants, c.projectRole);
     if (role) out.set(boardId, role);
   }
@@ -380,11 +436,15 @@ export interface BoardChain {
   projectRole: ProjectRole | null;
 }
 
-/** The chain of each of the given boards that is not in the trash, with the person's grants. */
+/**
+ * The chain of each of the given boards that is not in the trash, with the person's grants;
+ * `trashed`: of boards in the trash instead, as their role was there (file rule, 0148).
+ */
 export async function boardChains(
   db: Pick<Database, 'execute'>,
   actor: Pick<Actor, 'id'>,
   boardIds: readonly string[],
+  { trashed = false }: { trashed?: boolean } = {},
 ): Promise<Map<string, BoardChain>> {
   const ids = [...new Set(boardIds)];
   if (ids.length === 0) return new Map();
@@ -400,7 +460,7 @@ export async function boardChains(
       where b.id in (${sql.join(
         ids.map((id) => sql`${id}::uuid`),
         sql`, `,
-      )}) and b.deleted_at is null
+      )}) and ${sql.raw(trashed ? 'b.deleted_at is not null' : 'b.deleted_at is null')}
       union all
       select up.start, p.id, p.parent_board_id, up.project_id, up.depth + 1
       from board p join up on p.id = up.parent_board_id
