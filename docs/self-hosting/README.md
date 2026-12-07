@@ -410,6 +410,27 @@ they are never stored in the database or written to the log. Set, this bucket re
 to `backups/` of the files bucket; copies already there stay until you remove them. The key needs
 to read, write, list and delete objects under the prefix.
 
+#### Encrypted copies in the bucket
+
+By default the copy in the bucket (this one or `backups/` of the files bucket) is the same zip
+as in the backup folder, the whole database in clear, and the server warns about it at start.
+To encrypt it, make an [age](https://age-encryption.org) key pair on a machine you trust and give
+the server only the public key:
+
+```sh
+age-keygen -o inkadra-backup-key.txt   # prints "Public key: age1…"
+```
+
+```sh
+BACKUP_AGE_RECIPIENT=age1…
+```
+
+Each copy is then encrypted while it is uploaded and named `….zip.age`; the archives in the
+backup folder stay plain, and retention removes old copies whether encrypted or not. A malformed
+key stops the server at start. Keep `inkadra-backup-key.txt` **away from the server** (a password
+manager, an offline copy): without it the copies cannot be read, by anyone, and with it they can.
+Copies uploaded before you set the key stay plain until retention removes them.
+
 **A complete backup, copied to another machine, is:**
 
 1. the data: the `inkadra-data` volume or your `INKADRA_DATA` folder, which holds the nightly
@@ -474,6 +495,19 @@ name, `backup restore` looks for it in the backup folder, then downloads it from
 docker compose run --rm inkadra backup list
 docker compose run --rm inkadra backup restore inkadra-backup-20261102-030000-0193f0a4.zip
 ```
+
+An encrypted copy (`….zip.age`) needs the private key: give its file to the command only, readable
+by uid 1000, the user Inkadra runs as. The archive is decrypted while it is downloaded:
+
+```sh
+docker compose run --rm -v "$PWD/inkadra-backup-key.txt:/run/age-key.txt:ro" \
+  -e BACKUP_AGE_IDENTITY_FILE=/run/age-key.txt \
+  inkadra backup restore inkadra-backup-20261102-030000-0193f0a4.zip.age
+```
+
+To decrypt a copy by hand instead, for example one downloaded with your bucket's tools, use
+[age](https://age-encryption.org) and restore the zip it writes:
+`age -d -i inkadra-backup-key.txt -o inkadra-backup-….zip inkadra-backup-….zip.age`.
 
 An archive downloaded from the bucket goes to the backup folder first, when it has room for it,
 and is removed once the restore succeeded (the bucket keeps it). Every archive is read back whole

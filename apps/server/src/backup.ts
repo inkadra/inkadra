@@ -29,6 +29,7 @@ import {
   type InstanceBackup,
   BackupSettings as Settings,
 } from '@inkadra/shared';
+import { Decrypter, Encrypter } from 'age-encryption';
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import postgres from 'postgres';
@@ -64,6 +65,30 @@ export interface BackupRemote {
   prefix: string;
   /** `s3://bucket/prefix`, for administrators; never the keys. */
   label: string;
+  /** BACKUP_AGE_RECIPIENT: copies are encrypted to it and named `….zip.age`; none, plain. */
+  recipient?: string;
+}
+
+/** Ends the name of a copy encrypted with age in the bucket; the archive on disk stays plain. */
+export const AGE_SUFFIX = '.age';
+
+/**
+ * An age decrypter with the identities of `file` (what `age-keygen` writes: `AGE-SECRET-KEY-1…`
+ * lines, `#` comments). Errors name the file, never its content.
+ */
+async function ageDecrypter(file: string) {
+  const decrypter = new Decrypter();
+  const lines = (await readFile(file, 'utf8'))
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'));
+  try {
+    for (const line of lines) decrypter.addIdentity(line);
+  } catch {
+    throw new Error(`${file} holds something other than age identities (AGE-SECRET-KEY-1…).`);
+  }
+  if (lines.length === 0) throw new Error(`${file} holds no age identity (AGE-SECRET-KEY-1…).`);
+  return decrypter;
 }
 
 /**
@@ -89,8 +114,14 @@ export function backupRemote(config: Config): BackupRemote | null {
       }),
       prefix: config.BACKUP_S3_PREFIX,
       label,
+      recipient: config.BACKUP_AGE_RECIPIENT,
     };
-  return { storage: createStorage(config), prefix: BUCKET_PREFIX, label };
+  return {
+    storage: createStorage(config),
+    prefix: BUCKET_PREFIX,
+    label,
+    recipient: config.BACKUP_AGE_RECIPIENT,
+  };
 }
 
 /** `s3://bucket/prefix/` of `backupRemote`, without making a client. */
@@ -551,19 +582,31 @@ export async function runBackup(deps: BackupDeps, id: string): Promise<BackupRow
   }
 }
 
-/** Copies a written, verified archive to the remote bucket, if any; false when it failed. */
-async function copyToBucket(
+/**
+ * Copies a written, verified archive to the remote bucket, if any, encrypted with age as
+ * `….zip.age` when a recipient is set; false when it failed.
+ */
+export async function copyToBucket(
   deps: Pick<BackupDeps, 'remote' | 'backupDir' | 'log'>,
   id: string,
   fileName: string,
 ) {
   if (!deps.remote) return false;
   try {
-    await deps.remote.storage.writeStream(
-      `${deps.remote.prefix}${fileName}`,
-      createReadStream(join(deps.backupDir, fileName)),
-      'application/zip',
-    );
+    const { recipient, storage, prefix } = deps.remote;
+    const plain = createReadStream(join(deps.backupDir, fileName));
+    if (!recipient) await storage.writeStream(`${prefix}${fileName}`, plain, 'application/zip');
+    else {
+      const encrypter = new Encrypter();
+      encrypter.addRecipient(recipient);
+      // Streamed: the archive is never held in memory, whatever its size.
+      const encrypted = await encrypter.encrypt(Readable.toWeb(plain));
+      await storage.writeStream(
+        `${prefix}${fileName}${AGE_SUFFIX}`,
+        Readable.fromWeb(encrypted),
+        'application/octet-stream',
+      );
+    }
     return true;
   } catch (err) {
     deps.log.error(
@@ -575,14 +618,15 @@ async function copyToBucket(
 }
 
 /**
- * Removes the bucket copy of `fileName`. A failure leaves it there and says so, with its key
- * and the error message (never the request, which carries the credentials' signature).
+ * Removes the bucket copy of `fileName`, plain or encrypted (BACKUP_AGE_RECIPIENT may have
+ * changed since). A failure leaves it there and says so, with its key and the error message
+ * (never the request, which carries the credentials' signature).
  */
 async function removeBucketCopy(deps: Pick<BackupDeps, 'remote' | 'log'>, fileName: string) {
   if (!deps.remote) return;
   const key = `${deps.remote.prefix}${fileName}`;
   await deps.remote.storage
-    .remove([key])
+    .remove([key, `${key}${AGE_SUFFIX}`])
     .catch((err) =>
       deps.log.warn(
         { key, error: err instanceof Error ? err.message : String(err) },
@@ -745,10 +789,12 @@ async function adoptPreUpgradeArchives(
     const info = await stat(join(dir, fileName)).catch(() => null);
     if (!info) continue;
     // Retention removes the bucket copy only when the row says there is one.
-    const copiedToBucket = deps.remote
-      ? (await deps.remote.storage.size(`${deps.remote.prefix}${fileName}`).catch(() => null)) !==
-        null
-      : false;
+    const { remote } = deps;
+    const inBucket = async (name: string) =>
+      remote !== null &&
+      (await remote.storage.size(`${remote.prefix}${name}`).catch(() => null)) !== null;
+    const copiedToBucket =
+      (await inBucket(fileName)) || (await inBucket(`${fileName}${AGE_SUFFIX}`));
     await db.insert(instanceBackup).values({
       trigger: 'pre-upgrade',
       status: 'ready',
@@ -1998,22 +2044,38 @@ export async function restoreBackupFiles(opts: {
 /**
  * The archive a restore reads: a path, a name in the backup folder, or a name only the backup
  * bucket has, downloaded into the backup folder first (#899) when its disk has room for it.
- * `downloaded`: the copy is this restore's, to remove once it succeeded.
+ * A copy encrypted with age (`….zip.age`) is decrypted on the way with the identities of
+ * `identityFile` (BACKUP_AGE_IDENTITY_FILE). `downloaded`: the copy is this restore's, to
+ * remove once it succeeded.
  */
 export async function archiveToRestore(
   file: string,
   dir: string,
   remote: BackupRemote | null,
   log: Logger,
+  identityFile?: string,
 ) {
   const exists = async (path: string) => (await stat(path).catch(() => null)) !== null;
   // A path that is not there: the restore says so.
   if ((await exists(file)) || basename(file) !== file) return { path: file, downloaded: false };
-  const local = join(dir, file);
+  // `….zip.age` names the encrypted copy of `….zip`: the plain archive is the same one.
+  const name = file.endsWith(AGE_SUFFIX) ? file.slice(0, -AGE_SUFFIX.length) : file;
+  const local = join(dir, name);
   if ((await exists(local)) || !remote) return { path: local, downloaded: false };
-  const key = `${remote.prefix}${file}`;
-  const size = await remote.storage.size(key);
+  let key = `${remote.prefix}${name}`;
+  let size = await remote.storage.size(key);
+  const encrypted = size === null;
+  if (encrypted) {
+    key += AGE_SUFFIX;
+    size = await remote.storage.size(key);
+  }
   if (size === null) throw new Error(`${file} is neither in ${dir} nor in ${remote.label}.`);
+  if (encrypted && !identityFile)
+    throw new Error(
+      `${name}${AGE_SUFFIX} in ${remote.label} is encrypted with age: set BACKUP_AGE_IDENTITY_FILE to the file with its key.`,
+    );
+  // Read before downloading: a wrong file fails now, not after the download.
+  const decrypter = encrypted && identityFile ? await ageDecrypter(identityFile) : null;
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const free = await freeBytes(dir);
   if (free < size)
@@ -2023,10 +2085,23 @@ export async function archiveToRestore(
       ),
       { code: 'ENOSPC' },
     );
-  log.info({ from: `${remote.label}${file}`, to: local }, 'downloading the backup');
+  log.info(
+    { from: `${remote.label}${key.slice(remote.prefix.length)}`, to: local, encrypted },
+    'downloading the backup',
+  );
   const partial = `${local}.partial`;
   try {
-    await pipeline(await remote.storage.read(key), createWriteStream(partial, { mode: 0o600 }));
+    const body = await remote.storage.read(key);
+    // age checks every chunk and the end: a copy altered or cut short fails here.
+    const plain = decrypter
+      ? Readable.fromWeb(
+          await decrypter.decrypt(Readable.toWeb(body)).catch((err) => {
+            body.destroy();
+            throw err;
+          }),
+        )
+      : body;
+    await pipeline(plain, createWriteStream(partial, { mode: 0o600 }));
     await rename(partial, local);
   } finally {
     await rm(partial, { force: true });

@@ -15,6 +15,7 @@ import {
   backupBeforeMigrating,
   backupDirOf,
   backupRemote,
+  backupRemoteLabel,
   checkBackupDir,
   restoreBackup,
   restoreBackupFiles,
@@ -207,8 +208,15 @@ async function main() {
 
   // The roles that write backups (the one before an upgrade, nightly, manual) refuse to start
   // without a folder they can write to (#899).
-  if (['migrate', 'web', 'all', 'worker'].includes(command))
+  if (['migrate', 'web', 'all', 'worker'].includes(command)) {
     await checkBackupDir(backupDirOf(config));
+    const remote = backupRemoteLabel(config);
+    if (remote && !config.BACKUP_AGE_RECIPIENT)
+      log.warn(
+        { remote },
+        'backups are copied to the bucket unencrypted: set BACKUP_AGE_RECIPIENT to encrypt them',
+      );
+  }
 
   // `collab` and `all` answer as starting until their boards can open: after the collab epoch,
   // which may wait for the writes of a previous process, and the replay below.
@@ -671,14 +679,14 @@ async function backupCommand(config: Config, log: Logger, args: string[]) {
       for (const o of (await remote.storage.list(remote.prefix)).sort((a, b) =>
         a.key.localeCompare(b.key),
       ))
-        if (/\.zip$/.test(o.key))
+        if (/\.zip(\.age)?$/.test(o.key))
           process.stdout.write(`${remote.label}${o.key.slice(remote.prefix.length)}\t${o.size}\n`);
     return;
   }
   if (action === 'restore' && file && args.length === 2) {
     const tmpDir = join(config.DATA_DIR, 'tmp');
     await mkdir(tmpDir, { recursive: true });
-    const archive = await archiveToRestore(file, dir, remote, log);
+    const archive = await archiveToRestore(file, dir, remote, log, config.BACKUP_AGE_IDENTITY_FILE);
     const report = await restoreBackup({
       file: archive.path,
       databaseUrl: config.DATABASE_URL,
@@ -704,7 +712,7 @@ async function backupCommand(config: Config, log: Logger, args: string[]) {
     return;
   }
   if (action === 'restore-files' && file && args.length === 2) {
-    const archive = await archiveToRestore(file, dir, remote, log);
+    const archive = await archiveToRestore(file, dir, remote, log, config.BACKUP_AGE_IDENTITY_FILE);
     const files = await restoreBackupFiles({
       file: archive.path,
       storage: createStorage(config),

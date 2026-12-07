@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { addElement, createBoardDoc } from '@inkadra/doc-schema';
 import { InstanceBackups } from '@inkadra/shared';
+import { generateIdentity, identityToRecipient } from 'age-encryption';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import pino from 'pino';
@@ -15,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createAuth } from '../auth.ts';
 import {
+  archiveToRestore,
   BUCKET_PREFIX,
   backupCron,
   backupRemote,
@@ -1100,7 +1102,8 @@ describe.skipIf(!url || !s3Endpoint)('backups with files in S3 (needs S3_TEST_EN
       await client.end({ timeout: 1 });
     }
   });
-  it('copies archives to a bucket of their own while files stay on disk (#899)', async () => {
+  it('copies archives to a bucket of their own, encrypted, while files stay on disk (#899)', async () => {
+    const identity = await generateIdentity();
     const config = loadConfig({
       PUBLIC_URL: 'http://localhost:3000',
       DATABASE_URL: url as string,
@@ -1111,6 +1114,7 @@ describe.skipIf(!url || !s3Endpoint)('backups with files in S3 (needs S3_TEST_EN
       BACKUP_S3_SECRET_ACCESS_KEY: process.env.S3_TEST_SECRET_ACCESS_KEY,
       BACKUP_S3_PREFIX: `tests/${randomUUID()}/`,
       BACKUP_S3_FORCE_PATH_STYLE: 'true',
+      BACKUP_AGE_RECIPIENT: await identityToRecipient(identity),
     });
     const remote = backupRemote(config);
     if (!remote?.storage.list) throw new Error('no backup bucket');
@@ -1132,15 +1136,22 @@ describe.skipIf(!url || !s3Endpoint)('backups with files in S3 (needs S3_TEST_EN
       const first = await startBackup(db, 'manual', null);
       const done = await runBackup(deps, first?.id as string);
       expect(done).toMatchObject({ status: 'ready', copiedToBucket: true });
-      expect(await remote.storage.list(remote.prefix)).toEqual([
-        { key: `${remote.prefix}${done?.fileName}`, size: done?.size },
+      expect((await remote.storage.list(remote.prefix)).map((o) => o.key)).toEqual([
+        `${remote.prefix}${done?.fileName}.age`,
       ]);
-      // What a restore downloads is the archive written here.
-      const copy = await readAll(
-        await remote.storage.read(`${remote.prefix}${done?.fileName}`),
-        1024 ** 3,
+      // What a restore downloads and decrypts is the archive written here.
+      const keyFile = join(root, 'age-key.txt');
+      writeFileSync(keyFile, `${identity}\n`);
+      const restored = await archiveToRestore(
+        `${done?.fileName}.age`,
+        join(root, 'restore'),
+        remote,
+        log,
+        keyFile,
       );
-      expect(copy.length).toBe(done?.size);
+      expect(readFileSync(restored.path)).toEqual(
+        readFileSync(join(deps.backupDir, done?.fileName as string)),
+      );
 
       await db
         .insert(instanceSetting)
@@ -1149,9 +1160,9 @@ describe.skipIf(!url || !s3Endpoint)('backups with files in S3 (needs S3_TEST_EN
       const second = await startBackup(db, 'manual', null);
       const next = await runBackup(deps, second?.id as string);
       expect((await remote.storage.list(remote.prefix)).map((o) => o.key)).toEqual([
-        `${remote.prefix}${next?.fileName}`,
+        `${remote.prefix}${next?.fileName}.age`,
       ]);
-      await remote.storage.remove([`${remote.prefix}${next?.fileName}`]);
+      await remote.storage.remove([`${remote.prefix}${next?.fileName}.age`]);
     } finally {
       await db.execute(sql`truncate table instance_backup`);
       await client.end({ timeout: 1 });
