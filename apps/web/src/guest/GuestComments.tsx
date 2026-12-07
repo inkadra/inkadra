@@ -333,7 +333,6 @@ function Composer({
         value={text}
         rows={2}
         maxLength={5000}
-        // biome-ignore lint/a11y/noAutofocus: the box opens because the guest asked to write
         autoFocus={autoFocus}
         aria-invalid={error ? true : undefined}
         onChange={(e) => setText(e.target.value)}

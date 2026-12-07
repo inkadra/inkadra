@@ -752,7 +752,6 @@ export function MediaViewer({
                 <span className={`fcard__tile fbadge--${fileFamily(ready)}`} aria-hidden="true">
                   {fileBadge(ready) || <Icon name="volume" size={18} />}
                 </span>
-                {/* biome-ignore lint/a11y/useMediaCaption: people's own recordings have no captions */}
                 <audio
                   className="viewer__audio"
                   src={playback}

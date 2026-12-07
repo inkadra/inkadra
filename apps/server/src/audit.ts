@@ -226,13 +226,15 @@ export const AUDIT_CSV_COLUMNS = [
 ] as const;
 
 /**
- * One CSV cell. A value a spreadsheet would read as a formula (`=`, `+`, `-`, `@`, tab or
- * carriage return first) gets a `'` in front (CSV injection); then quoted when it has to be.
+ * One CSV cell, as `csvCell` of the web app's guest links. A value a spreadsheet would read as a
+ * formula (`=`, `+`, `-`, `@` or `|` first, even after spaces, or a tab or carriage return
+ * first) gets a `'` in front; then quoted when it has to be, also for `;`, the separator of some
+ * locales.
  */
 export function csvCell(value: string | null): string {
   let text = value ?? '';
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  if (/^\s*[=+\-@|]|^[\t\r]/.test(text)) text = `'${text}`;
+  return /[",;\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 /**

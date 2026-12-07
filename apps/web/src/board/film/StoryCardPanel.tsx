@@ -979,7 +979,6 @@ function CharacterSheet({
                     aria-label={t('story.character.relationWith', { name })}
                     placeholder={t('story.character.relationPlaceholder')}
                     defaultValue={relation.label}
-                    // biome-ignore lint/a11y/noAutofocus: shown because the person asked to edit it
                     autoFocus
                     onKeyDown={blurOnEnter}
                     onBlur={(e) => {

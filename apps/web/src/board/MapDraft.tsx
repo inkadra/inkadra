@@ -95,7 +95,6 @@ export function MapDraft({
         aria-invalid={status === 'error' || undefined}
         autoComplete="off"
         maxLength={2048}
-        // biome-ignore lint/a11y/noAutofocus: the user explicitly opened the map tool.
         autoFocus
         placeholder={t('board.map.placeholder')}
         value={value}

@@ -643,7 +643,6 @@ function InlineField({
   const save = () => onSave(clip(text.trim(), 2000));
   return (
     <Input
-      // biome-ignore lint/a11y/noAutofocus: the field opens on purpose, from a button
       autoFocus
       className="to-bring__field"
       aria-label={label}

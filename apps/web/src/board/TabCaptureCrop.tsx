@@ -68,7 +68,6 @@ export function TabCaptureCrop({
         style={{ aspectRatio: `${width} / ${height}` }}
       >
         {url && <img src={url} alt={t('frameGrab.tabCaptured')} draggable={false} />}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: moving the box is a pointer shortcut; the corners take the keys. */}
         <div
           className="viewer__tab-crop"
           style={{

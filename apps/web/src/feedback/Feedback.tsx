@@ -767,7 +767,6 @@ export function FeedbackLauncher({ linkId }: { linkId?: string }) {
 
   function partChoice(part: Part) {
     return (
-      // biome-ignore lint/a11y/noLabelWithoutControl: the Checkbox renders the native input
       <label
         className="feedback-choice"
         onClick={(e) => e.stopPropagation()}
@@ -1394,7 +1393,6 @@ export function FeedbackLauncher({ linkId }: { linkId?: string }) {
                     <b>{t('feedback.wholeScreenTitle')}</b> {t('feedback.wholeScreen')}
                   </Banner>
                 )}
-                {/* biome-ignore lint/a11y/useMediaCaption: a silent screen recording has no speech */}
                 <video
                   className="feedback-player"
                   muted

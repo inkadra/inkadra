@@ -1,6 +1,6 @@
 import { variantView } from '@inkadra/canvas-core';
 import { dark, light } from '@inkadra/ui/tokens';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, it, vi } from 'vitest';
 import {
   CATALOGUE,
   expectFixture,

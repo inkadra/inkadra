@@ -504,7 +504,6 @@ export function PlanProperties({
           />
         </div>
       )}
-      {/* biome-ignore lint/a11y/noLabelWithoutControl: the checkbox is the child. */}
       <label className="plan-props__check">
         <Checkbox checked={ed.ghosts} onChange={(e) => ed.setGhosts(e.target.checked)} />
         {t('board.plan.ghosts')}
@@ -963,7 +962,6 @@ export function PlanProperties({
           {angleField(icon)}
         </div>
         {reachRange}
-        {/* biome-ignore lint/a11y/noLabelWithoutControl: the checkbox is the child. */}
         <label className="plan-props__check">
           <Checkbox
             checked={!!icon.showLens}

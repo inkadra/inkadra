@@ -11,22 +11,12 @@ import {
   updateElements,
 } from '@inkadra/canvas-core';
 import { ASPECT_RATIOS, aspectValue, compareZ, type Element, MAX_TAGS } from '@inkadra/doc-schema';
-import {
-  Button,
-  Checkbox,
-  EmptyState,
-  Icon,
-  IconButton,
-  Input,
-  Segmented,
-  Toast,
-} from '@inkadra/ui';
+import { Button, Checkbox, EmptyState, IconButton, Input, Segmented, Toast } from '@inkadra/ui';
 import {
   type CSSProperties,
   type ReactNode,
   useCallback,
   useEffect,
-  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -309,7 +299,6 @@ function AddReferences({
       }}
     >
       <Input
-        // biome-ignore lint/a11y/noAutofocus: the field opens because the user asked for a link
         autoFocus
         value={url}
         placeholder={t('board.link.placeholder')}
@@ -431,8 +420,6 @@ function ReferenceTile({
     asset !== 'missing' &&
     isUpright(element, asset.width, asset.height);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut; the checkbox is the keyboard's way
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a pointer shortcut; the checkbox is the keyboard's way
     <div
       className="moodboard__tile"
       data-tall={tall || undefined}
@@ -900,7 +887,6 @@ export function MoodboardView({
               >
                 {name && renaming === name ? (
                   <Input
-                    // biome-ignore lint/a11y/noAutofocus: the field opens because the user asked to rename
                     autoFocus
                     defaultValue={name}
                     maxLength={60}
@@ -1129,7 +1115,6 @@ function BulkInput({
       }}
     >
       <Input
-        // biome-ignore lint/a11y/noAutofocus: the field opens because the user asked for it
         autoFocus
         value={value}
         maxLength={max}

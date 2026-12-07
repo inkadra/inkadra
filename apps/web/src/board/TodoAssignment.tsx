@@ -143,7 +143,6 @@ export function TodoAssignment({
         <div className="todo-assignment__picker ink-popover">
           <PeoplePicker
             people={people}
-            // biome-ignore lint/a11y/noAutofocus: explicitly opened by @ or the assignee chip.
             autoFocus
             onKeyDown={(event) => {
               if (event.key === 'Escape') {

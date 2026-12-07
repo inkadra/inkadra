@@ -220,7 +220,6 @@ export function PlanExport({
     }
   };
   const box = (name: keyof PlanSheetInclude) => (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the checkbox is the child.
     <label key={name} className="plan-export__check">
       <Checkbox
         checked={include[name]}

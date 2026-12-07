@@ -5173,7 +5173,6 @@ function LinkDraft({
       }}
     >
       <Input
-        // biome-ignore lint/a11y/noAutofocus: the field opens because the user picked the link tool
         autoFocus
         value={value}
         placeholder={t('board.link.placeholder')}

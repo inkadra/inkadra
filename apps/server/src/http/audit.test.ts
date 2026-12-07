@@ -22,6 +22,9 @@ it('writes CSV cells a spreadsheet never runs as formulas (#897)', () => {
   expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
   expect(csvCell('a,b')).toBe('"a,b"');
   expect(csvCell('two\nlines')).toBe('"two\nlines"');
+  expect(csvCell('|calc')).toBe("'|calc");
+  expect(csvCell('  =1+1')).toBe("'  =1+1");
+  expect(csvCell(';=1')).toBe('";=1"');
 });
 
 describe.skipIf(!url)('audit log (#806, needs DATABASE_URL)', () => {

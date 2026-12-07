@@ -15,3 +15,6 @@ function refuse(input: Parameters<typeof fetch>[0]): Promise<Response> {
 
 globalThis.fetch = refuse;
 if (typeof window !== 'undefined') window.fetch = refuse;
+
+// React's act() warns on every call unless the environment says it supports it.
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
