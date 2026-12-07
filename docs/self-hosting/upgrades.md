@@ -133,9 +133,11 @@ Nothing to do beyond the usual update: 0.14 has no database migrations.
   upgrade, and a mobile app that does not know schema 29 yet, stay read-only on boards until they
   reload or are updated ([decision 0102](../decisions/0102-min-writer-schema.md)). A board,
   backup or project archive written by 0.14 does not go back to 0.13.0.
-- **PostgreSQL 18 is no longer supported.** `deploy/compose.postgres18.yaml` is still in 0.14
-  and will be removed in a coming release. Move to 19
-  ([Upgrading to PostgreSQL 19](#upgrading-to-postgresql-19)).
+- **PostgreSQL 18 is no longer supported.** `deploy/compose.postgres18.yaml` is removed: an
+  install that still runs 18 moves to 19 before or together with this upgrade
+  ([Upgrading to PostgreSQL 19](#upgrading-to-postgresql-19)). Without it, PostgreSQL 19 stops
+  on the old volume and the instance stays down; nothing is lost
+  ([PostgreSQL 18 after 0.13](#postgresql-18-after-013)).
 
 ## Upgrading to 0.13
 
@@ -155,7 +157,7 @@ PostgreSQL 19, which stops on a volume that holds a PostgreSQL 18 (or 16) databa
 `compose.yaml` and running `docker compose up -d` leaves the instance down until the database is
 moved. Follow [Upgrading to PostgreSQL 19](#upgrading-to-postgresql-19), or add
 `deploy/compose.postgres18.yaml` to stay on 18 for one more release
-([Staying on PostgreSQL 18 for now](#staying-on-postgresql-18-for-now)).
+([PostgreSQL 18 after 0.13](#postgresql-18-after-013)).
 
 Then back up, as for any release with migrations: the first start writes
 [the backup before an upgrade](#the-backup-before-an-upgrade), and the way back is that backup,
@@ -398,15 +400,14 @@ Since 0.12, `compose.yaml` runs PostgreSQL 19 instead of 18. A PostgreSQL server
 the data folder of another major version, so an existing install has to move its database once.
 The volume stays the same: like 18, the official image of 19 keeps its data in a folder named
 after its version inside it (`/var/lib/postgresql/19/docker`). Nothing else changes: Inkadra
-runs on PostgreSQL 16 and newer, and **18 stays supported for one more release** (see
-[Staying on PostgreSQL 18](#staying-on-postgresql-18-for-now)).
+runs on PostgreSQL 16 and newer, but **18 is no longer supported since 0.14** (see
+[PostgreSQL 18 after 0.13](#postgresql-18-after-013)).
 
 Do the steps in this order. Do **not** just replace `compose.yaml` and run `docker compose up -d`:
 PostgreSQL 19 cannot use the database of 18. It does not start an empty database beside your
 data: it stops, and its log says "The volume holds a PostgreSQL 18 database, and this is
 PostgreSQL 19" with a link to this section. Nothing is lost, but the instance is down until you
-do the steps below, or [stay on 18](#staying-on-postgresql-18-for-now) for now. It takes a few
-minutes of downtime for a small instance; the dump and restore grow with the size of the
+do the steps below. It takes a few minutes of downtime for a small instance; the dump and restore grow with the size of the
 database, and you need room for the dump and for the second copy of the database. Keep the SQL
 dump private: it contains account credentials and tokens.
 
@@ -577,27 +578,30 @@ the new layout later with a dump and restore.
    docker compose up -d
    ```
 
-### Staying on PostgreSQL 18 for now
+### PostgreSQL 18 after 0.13
 
-Keep the volume you have and add `deploy/compose.postgres18.yaml` to every command (or to
-`COMPOSE_FILE` in `.env`, separated by `:`): it runs PostgreSQL 18 on the same volume, as
-`compose.yaml` did up to 0.11.
+`deploy/compose.postgres18.yaml`, which ran PostgreSQL 18 on the same volume as `compose.yaml`
+did up to 0.11, was supported up to 0.13 and is removed in 0.14. An install that still runs 18
+moves to 19 with the steps above, before or together with the upgrade to 0.14: the dump, or the
+in-place upgrade, runs on the stack as you run it today. CI keeps running the move from 18.
+
+To go back to 18 (below), take the file from 0.13:
 
 ```sh
-docker compose -f compose.yaml -f deploy/compose.postgres18.yaml up -d
+curl -fsSLo deploy/compose.postgres18.yaml \
+  https://raw.githubusercontent.com/inkadra/inkadra/v0.13.0/deploy/compose.postgres18.yaml
 ```
 
-PostgreSQL 18 stays supported, and CI keeps running the upgrade from it, up to 0.13.
-After that the file is removed: move to 19 before then. Installs on 16 (or on 18 in the old
-layout) keep
-`deploy/compose.postgres-old-layout.yaml` as they have it (see
+Installs on 16 (or on 18 in the old layout) keep `deploy/compose.postgres-old-layout.yaml` as
+they have it (see
 [Staying on PostgreSQL 16](#staying-on-postgresql-16-for-now)).
 
 ### Going back from 19
 
 Before you delete the old volume you can return to the version you came from in two ways. The
-commands are for 18; from 16, use `deploy/compose.postgres-old-layout.yaml` instead of
-`deploy/compose.postgres18.yaml`, with `POSTGRES_MAJOR` in `.env` back to the version you came
+commands are for 18, with the file of 0.13 ([PostgreSQL 18 after 0.13](#postgresql-18-after-013));
+from 16, use `deploy/compose.postgres-old-layout.yaml` instead of `deploy/compose.postgres18.yaml`,
+with `POSTGRES_MAJOR` in `.env` back to the version you came
 from (16 when it is not set).
 
 **To the database as it was before the upgrade** (after a dump and restore; whatever was
