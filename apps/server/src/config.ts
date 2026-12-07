@@ -1,3 +1,4 @@
+import { Encrypter } from 'age-encryption';
 import { z } from 'zod';
 
 const optional = z.string().min(1).optional();
@@ -288,6 +289,25 @@ const Env = z.object({
     .regex(/^[a-z]+\/([A-Za-z0-9._-]+\/)*$/, 'A folder such as backups/ or inkadra/backups/')
     .default('backups/'),
   BACKUP_S3_FORCE_PATH_STYLE: bool('false'),
+  /**
+   * An age recipient (`age1…`, from `age-keygen`): the copies in the bucket are encrypted to it
+   * and named `….zip.age`; the archives in the backup folder stay plain. Without it the copies
+   * are plain zip files, with a warning at start. Never the value in a message.
+   */
+  BACKUP_AGE_RECIPIENT: z
+    .string()
+    .trim()
+    .refine((r) => {
+      try {
+        new Encrypter().addRecipient(r);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'Not an age recipient: the public key age-keygen prints, starting with age1')
+    .optional(),
+  /** The file with the age identity (`AGE-SECRET-KEY-1…`), read only to restore an encrypted copy. */
+  BACKUP_AGE_IDENTITY_FILE: optional,
 
   /**
    * The public demo (decision 0084): "Try the demo" makes a sandbox without an account, which

@@ -57,6 +57,25 @@ describe('backup folder and bucket (#899)', () => {
       'inkadra/nightly-2/',
     );
   });
+
+  it('takes an age recipient for the bucket copies and refuses a malformed one without printing it', async () => {
+    const { generateIdentity, identityToRecipient } = await import('age-encryption');
+    const recipient = await identityToRecipient(await generateIdentity());
+    expect(
+      loadConfig({ ...base, BACKUP_AGE_RECIPIENT: ` ${recipient}\n` }).BACKUP_AGE_RECIPIENT,
+    ).toBe(recipient);
+    expect(loadConfig(base).BACKUP_AGE_RECIPIENT).toBeUndefined();
+    // A typo in the last character breaks the checksum; a private key is not a recipient.
+    const typo = `${recipient.slice(0, -1)}${recipient.endsWith('q') ? 'p' : 'q'}`;
+    for (const wrong of [typo, 'AGE-SECRET-KEY-1QQQQ', 'ssh-ed25519 AAAA'])
+      try {
+        loadConfig({ ...base, BACKUP_AGE_RECIPIENT: wrong });
+        expect.unreachable();
+      } catch (err) {
+        expect((err as Error).message).toMatch(/BACKUP_AGE_RECIPIENT: Not an age recipient/);
+        expect((err as Error).message).not.toContain(wrong);
+      }
+  });
 });
 
 describe('CSP_REPORT_URI', () => {
