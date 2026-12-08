@@ -1,4 +1,70 @@
 {
   "comment": "Changes to /api/v1 since the base release, and to what packages/* export since the parent commit, each accepted on purpose as the exact line scripts/contract-check.mjs prints, with the PR that made it and why installed clients are safe (or BREAKING). CI fails on any other line, and on an openapi line it no longer prints: remove those once a release containing them is the base.",
-  "accepted": []
+  "accepted": [
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/1: \"board_load_failed\" → \"board_index_failed\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/2: \"board_save_failed\" → \"board_load_failed\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/3: \"config_check\" → \"board_save_failed\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/4: \"disk_full\" → \"config_check\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/5: \"email_failed\" → \"disk_full\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/6: \"job_failed\" → \"email_failed\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/7: \"office_failed\" → \"job_failed\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/8: \"preview_failed\" → \"office_failed\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/9: \"server_error\" → \"preview_failed\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/10: \"service_down\" → \"server_error\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/11: \"transfer_failed\" → \"service_down\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/12: \"video_failed\" → \"transfer_failed\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    },
+    {
+      "break": "openapi: #/components/schemas/ServerProblem/properties/kind/enum/13: (absent) → \"video_failed\"",
+      "pr": 1099,
+      "why": "Additive: ServerProblem.kind gains board_index_failed (an open list: clients show a kind they do not know with the generic text); the enum is sorted, so the values after it move by one. Only the server Monitor reads it; the Android app does not."
+    }
+  ]
 }
