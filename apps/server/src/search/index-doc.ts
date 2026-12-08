@@ -17,7 +17,15 @@ import { leaveUploadBoard } from '../access.ts';
 import { docCounts, openTasks, unsortedInDoc } from '../board-preview.ts';
 import { reviveUsed } from '../classifications.ts';
 import type { Database } from '../db/client.ts';
-import { asset, board, boardAsset, boardDoc, boardElementIndex, project } from '../db/schema.ts';
+import {
+  asset,
+  board,
+  boardAsset,
+  boardAssetApproval,
+  boardDoc,
+  boardElementIndex,
+  project,
+} from '../db/schema.ts';
 import { boardProblem, recordProblem } from '../monitor/problems.ts';
 import type { MonitorStore } from '../monitor/store.ts';
 import { elementAssetIds } from '../share-links.ts';
@@ -277,38 +285,61 @@ export function entriesFor(doc: Y.Doc, read = readElements(doc)): IndexEntry[] {
   });
 }
 
+/** A file id as the index keeps it: a uuid, in lower case as Postgres writes it; else null. */
+function fileId(id: string | undefined): string | null {
+  return uuidOrNull(id)?.toLowerCase() ?? null;
+}
+
 /**
- * Every file a board document shows its people (decision 0148): what its cards show, the
- * video a still was taken from, pictures in notes and the animatic's sound. Lower case, as
- * Postgres writes uuids.
+ * The files one card shows (decision 0148): what it shows, the video a still was taken from and
+ * the pictures in a note. `map` is the card in the document, for the note's body.
+ */
+export function cardAssetIds(el: Element, map: Y.Map<unknown>): Set<string> {
+  const ids = new Set<string>();
+  const add = (id: string | undefined) => {
+    const valid = fileId(id);
+    if (valid) ids.add(valid);
+  };
+  for (const id of elementAssetIds(el)) add(id);
+  if ((el.type === 'image' || el.type === 'frame') && el.source?.kind === 'uploaded-video')
+    add(el.source.assetId);
+  const body = map.get('body');
+  if (body instanceof Y.XmlFragment) for (const id of noteImageAssetIds(body)) add(id);
+  return ids;
+}
+
+/** The animatic's sound, a file the board shows outside its cards, if any. */
+export function docLevelAssetId(doc: Y.Doc): string | null {
+  return fileId(getAnimaticAudio(doc)?.assetId);
+}
+
+/**
+ * Every file a board document shows its people (decision 0148): what its cards show (cardAssetIds)
+ * and the animatic's sound. Lower case, as Postgres writes uuids.
  */
 export function docAssetIds(doc: Y.Doc, read = readElements(doc)): Set<string> {
   const ids = new Set<string>();
-  const add = (id: string | undefined) => {
-    const valid = uuidOrNull(id);
-    if (valid) ids.add(valid.toLowerCase());
-  };
-  for (const { el, map } of read) {
-    for (const id of elementAssetIds(el)) add(id);
-    if ((el.type === 'image' || el.type === 'frame') && el.source?.kind === 'uploaded-video')
-      add(el.source.assetId);
-    const body = map.get('body');
-    if (body instanceof Y.XmlFragment) for (const id of noteImageAssetIds(body)) add(id);
-  }
-  add(getAnimaticAudio(doc)?.assetId);
+  for (const { el, map } of read) for (const id of cardAssetIds(el, map)) ids.add(id);
+  const sound = docLevelAssetId(doc);
+  if (sound) ids.add(sound);
   return ids;
 }
 
 /**
- * Makes the board_asset rows of a board match `files`, writing only the rows that differ. A
- * file of the project shown for the first time leaves its upload board (asset.board_id): from
- * now on the boards that show it decide, and once none does, the project role (decision 0148).
+ * Makes the board_asset rows of a board match `files`, writing only the rows that differ. A file
+ * newly shown is recorded only when someone who may download it placed it there (an approval,
+ * used up here), it was uploaded to this board, or every file is trusted (`trusted`: a document
+ * whose files were never indexed, decision 0150); the others stay in the document and open for
+ * nobody through this board. A file of the project shown for the first time leaves its upload
+ * board (asset.board_id): from now on the boards that show it decide, and once none does, the
+ * project role (decision 0148).
  */
 async function writeBoardAssets(
   tx: Tx | Database,
   projectId: string,
   boardId: string,
   files: Set<string>,
+  trusted: boolean,
 ) {
   const kept = await tx
     .select({ assetId: boardAsset.assetId })
@@ -316,20 +347,49 @@ async function writeBoardAssets(
     .where(eq(boardAsset.boardId, boardId));
   const had = new Set(kept.map((r) => r.assetId));
   const gone = [...had].filter((id) => !files.has(id));
-  const added = [...files].filter((id) => !had.has(id));
+  let added = [...files].filter((id) => !had.has(id));
+  if (!trusted && added.length > 0) {
+    const allowed = new Set<string>();
+    for (let i = 0; i < added.length; i += 500) {
+      const chunk = added.slice(i, i + 500);
+      const [approved, uploaded] = await Promise.all([
+        tx
+          .select({ id: boardAssetApproval.assetId })
+          .from(boardAssetApproval)
+          .where(
+            and(
+              eq(boardAssetApproval.boardId, boardId),
+              inArray(boardAssetApproval.assetId, chunk),
+            ),
+          ),
+        tx
+          .select({ id: asset.id })
+          .from(asset)
+          .where(and(inArray(asset.id, chunk), eq(asset.boardId, boardId))),
+      ]);
+      for (const r of [...approved, ...uploaded]) allowed.add(r.id);
+    }
+    added = added.filter((id) => allowed.has(id));
+  }
   for (let i = 0; i < gone.length; i += 500)
     await tx
       .delete(boardAsset)
       .where(
         and(eq(boardAsset.boardId, boardId), inArray(boardAsset.assetId, gone.slice(i, i + 500))),
       );
-  for (let i = 0; i < added.length; i += 500)
+  for (let i = 0; i < added.length; i += 500) {
+    const chunk = added.slice(i, i + 500);
     await tx
       .insert(boardAsset)
-      .values(added.slice(i, i + 500).map((assetId) => ({ boardId, assetId })))
+      .values(chunk.map((assetId) => ({ boardId, assetId })))
       .onConflictDoNothing();
-  for (let i = 0; i < added.length; i += 500)
-    await leaveUploadBoard(tx, projectId, added.slice(i, i + 500));
+    await tx
+      .delete(boardAssetApproval)
+      .where(
+        and(eq(boardAssetApproval.boardId, boardId), inArray(boardAssetApproval.assetId, chunk)),
+      );
+    await leaveUploadBoard(tx, projectId, chunk);
+  }
 }
 
 /** What a row says, the same however Postgres orders the keys of its jsonb data. */
@@ -481,7 +541,19 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
         },
       });
   }
-  await writeBoardAssets(tx, projectId, boardId, docAssetIds(doc, read));
+  // A document whose files were never indexed (stored before decision 0148, or imported) has
+  // them all recorded, as stored: nobody placed them over a connection the server watched.
+  const [stored] = await tx
+    .select({ filesIndexed: boardDoc.filesIndexed })
+    .from(boardDoc)
+    .where(eq(boardDoc.boardId, boardId));
+  await writeBoardAssets(
+    tx,
+    projectId,
+    boardId,
+    docAssetIds(doc, read),
+    stored?.filesIndexed === false,
+  );
   // Keep updated_at as it is: it says when the document changed, not the index.
   await tx
     .update(boardDoc)

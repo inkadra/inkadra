@@ -18,7 +18,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import * as Y from 'yjs';
 import type { Actor } from './access.ts';
-import { noteWriter, type PendingWriters } from './board-writers.ts';
 import type { Database } from './db/client.ts';
 import { elementMove } from './db/schema.ts';
 import { AssignmentRefusedError, validateTaskUpdate } from './tasks.ts';
@@ -60,8 +59,8 @@ export interface CardRestoreDeps {
   refusal(connection: Connection, document: Document): RestoreRefusal | null;
   /** What the board's checks say of an update before it is applied (malformed, caps), or null. */
   admit(document: Document, update: Uint8Array): 'invalid' | 'full' | null;
-  /** Who wrote under which client id (decision 0120). */
-  writersOf(document: Y.Doc): PendingWriters;
+  /** Notes who wrote under a client id (decisions 0120, 0150). */
+  noteWriter(document: Y.Doc, client: number, actorId: string, clock: number): void;
   /** The server's own address, as a paste on its boards is given it (decision 0101). */
   instance?: string;
   now?: () => number;
@@ -273,7 +272,7 @@ export function createCardRestore(deps: CardRestoreDeps) {
       const admitted = deps.admit(document, built.update);
       if (admitted) return refused(requestId, admitted);
       // Decision 0120: the restore goes on the account of the person who asked.
-      noteWriter(deps.writersOf(document), built.client, context.actor.id, built.clock);
+      deps.noteWriter(document, built.client, context.actor.id, built.clock);
       // As this connection's own edit: its onChange checks run, and every client gets it.
       Y.applyUpdate(document, built.update, { source: 'connection', connection });
       // The update goes out before the answer, which clients must still not rely on.

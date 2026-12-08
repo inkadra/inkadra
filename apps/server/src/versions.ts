@@ -426,7 +426,8 @@ export function directVersionWriter(
       }
       if (expired(expiresAt)) return { ok: false, reason: 'expired' };
 
-      const connection = await collab.hocuspocus.openDirectConnection(boardDocName(boardId));
+      // What the version brings back goes on the account of the person restoring (decision 0150).
+      const connection = await collab.openFor(boardId, userId);
       let backupId: string | undefined;
       let written = false;
       let count: number | null = null;
