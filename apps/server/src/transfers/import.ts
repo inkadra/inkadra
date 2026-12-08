@@ -453,6 +453,9 @@ export async function importProject(
             state,
             schemaVersion: CURRENT_SCHEMA_VERSION,
             size: state.byteLength,
+            // Its files were never indexed: the index records them all, as the importer owns the
+            // new project and may download every file of it (decision 0150).
+            filesIndexed: false,
           });
           elements += await writeBoardIndex(tx, id, doc);
         } finally {

@@ -19,6 +19,7 @@ import {
   asset,
   board,
   boardAsset,
+  boardAssetApproval,
   boardDoc,
   boardElementIndex,
   boardGrant,
@@ -27,6 +28,7 @@ import {
   shareLink,
   sharePick,
 } from '../db/schema.ts';
+import { approvePlacements } from '../file-placements.ts';
 import { backfillIndex, docAssetIds, writeBoardIndex } from '../search/index-doc.ts';
 import { testDeps } from '../test-deps.ts';
 import { createApp } from './app.ts';
@@ -156,6 +158,10 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
       .insert(boardDoc)
       .values({ boardId, state, schemaVersion: 2, size: state.byteLength })
       .onConflictDoUpdate({ target: boardDoc.boardId, set: { state } });
+    // Placed by the owner, who may download every file of the project (decision 0150).
+    await approvePlacements(db, boardId, [
+      { actors: [people.owner?.id as string], ids: [...docAssetIds(doc)] },
+    ]);
     await db.transaction((tx) => writeBoardIndex(tx, boardId, doc));
   }
 
@@ -359,6 +365,30 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     expect(await read('granted', 'foreign')).toBe(404);
     // Its upload board is another project's: not touched by this board's index.
     expect(await uploadBoard('foreign')).toBe(other.rootBoardId);
+  });
+
+  it('records a file newly shown only once someone who may download it placed it', async () => {
+    await file('placed', { projectId });
+    const A = boards.A as string;
+    const doc = docs.A as Y.Doc;
+    addElement(doc, image(files.placed as string));
+    const state = Y.encodeStateAsUpdate(doc);
+    await db.update(boardDoc).set({ state }).where(eq(boardDoc.boardId, A));
+    const indexA = () => db.transaction((tx) => writeBoardIndex(tx, A, doc));
+    await indexA();
+    expect(await read('granted', 'placed')).toBe(404);
+    // Someone with a grant on A only may not download it: nothing to approve (decision 0150).
+    const placed = { ids: [files.placed as string] };
+    await approvePlacements(db, A, [{ actors: [people.granted?.id as string], ...placed }]);
+    await indexA();
+    expect(await read('granted', 'placed')).toBe(404);
+    await approvePlacements(db, A, [{ actors: [people.editor?.id as string], ...placed }]);
+    await indexA();
+    expect(await download('granted', 'placed')).toBe(304);
+    // Used up once the index recorded it.
+    expect(
+      await db.select().from(boardAssetApproval).where(eq(boardAssetApproval.boardId, A)),
+    ).toEqual([]);
   });
 
   it('sets a cover or the logo only from a picture the person may download', async () => {

@@ -563,6 +563,24 @@ export const boardAsset = pgTable(
   ],
 );
 
+/**
+ * Files someone who may download them placed on a board (decision 0150): the index records a
+ * newly shown file in board_asset only when it is approved here, was uploaded to the board, or
+ * the board already showed it. A row is used up once the index records the file.
+ */
+export const boardAssetApproval = pgTable(
+  'board_asset_approval',
+  {
+    boardId: uuid('board_id')
+      .notNull()
+      .references(() => board.id, { onDelete: 'cascade' }),
+    assetId: uuid('asset_id').notNull(),
+    approvedBy: uuid('approved_by').references(() => user.id, { onDelete: 'set null' }),
+    approvedAt: timestamp('approved_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.boardId, t.assetId] })],
+);
+
 // Files ----------------------------------------------------------------------
 
 export const asset = pgTable(

@@ -4,6 +4,9 @@ Accepted, 2026-12-07. Supersedes the line of [0011](0011-collaboration-and-acces
 the files of a project readable by anyone with a role on one of its boards, and amends who may
 export a project in [0037](0037-export-import-and-backups.md).
 
+Amended by [0150](0150-files-approved-by-who-placed-them.md): a file newly shown on a board
+is recorded only once someone who may download it placed it there.
+
 ## Context
 
 Files (`asset`) belong to a project, not to a board, and the server let anyone with a role on
@@ -67,11 +70,9 @@ with grants see only the granted subtrees, and a lower grant limits what a perso
 
 ## Consequences
 
-- Known limit: a person who can edit a board can place a file of the same project on it through
-  the board document, if they know its id, and so open it and show it to that board's people.
-  The document is written over the collaboration connection; the index that records the file
-  does not know who placed it. Viewers and commenters cannot. Closing this needs the server to
-  know who placed each file (an open question for the maintainers).
+- A file newly shown by a board document is recorded only once someone who may download it
+  placed it there ([0150](0150-files-approved-by-who-placed-them.md)): an editor cannot open a
+  file of the project through a board by putting its id in the board document.
 - When indexing a stored document fails, its files are recorded at its next store or by the
   hourly backfill, and the Server page says so: until then a file newly placed from another
   board may not open for people who see only this board, and a removed one still opens through

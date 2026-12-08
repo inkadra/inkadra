@@ -86,7 +86,7 @@ function setup(
       admitted.push(update);
       return null;
     },
-    writersOf: () => new Map(),
+    noteWriter: () => {},
     timeoutMs: options.timeoutMs,
   });
   const ask = (clipboard: unknown, id = requestId, on = connection) =>

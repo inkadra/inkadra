@@ -1,5 +1,5 @@
 import { createElement, listElements, type NewElement } from '@inkadra/canvas-core';
-import { boardDocName, roots, UNSORTED } from '@inkadra/doc-schema';
+import { roots, UNSORTED } from '@inkadra/doc-schema';
 import type { Logger } from 'pino';
 import * as Y from 'yjs';
 import type { CollabServer } from './collab.ts';
@@ -139,11 +139,10 @@ export function directBoardWriter(collab: CollabServer, log?: Logger): BoardWrit
       // Superseded (F-24): a newer collab process serves the board, and this one stops. An
       // answer, not an error, so it crosses the queue: the clip's files are then discarded.
       if (collab.isSuperseded()) return { ok: false, reason: 'expired' };
-      const connection = await collab.hocuspocus
-        .openDirectConnection(boardDocName(boardId))
-        .catch((err) => {
-          throw new BoardEditNotStarted('The board document could not be opened.', { cause: err });
-        });
+      // The card's files go on the account of the person who sent it (decision 0150).
+      const connection = await collab.openFor(boardId, input.userId).catch((err) => {
+        throw new BoardEditNotStarted('The board document could not be opened.', { cause: err });
+      });
       let result: AddCardResult = { ok: false, reason: 'column' };
       try {
         await connection.transact((doc) => {

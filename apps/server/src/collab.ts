@@ -32,6 +32,12 @@ import { createCardRestore } from './card-restore.ts';
 import { fenceCollabWrite, StaleCollabEpochError } from './collab-epoch.ts';
 import type { Database } from './db/client.ts';
 import { board, boardDoc, personalToken, session, user } from './db/schema.ts';
+import {
+  approvePlacements,
+  type FilePlacements,
+  type PlacedFor,
+  watchFilePlacements,
+} from './file-placements.ts';
 import { prepareImageDrawings } from './image-drawing.ts';
 import { boardProblem, recordProblem } from './monitor/problems.ts';
 import { DocSizes, StoreRecorder } from './monitor/sampler.ts';
@@ -807,12 +813,19 @@ export function createCollabServer(deps: {
     writers.set(document, pending);
     return pending;
   };
+  /** Files each open board's writes bring, on the account of who wrote them (decision 0150). */
+  const placements = new WeakMap<Y.Doc, FilePlacements>();
+  /** A write under `client` by a person (or the server, null), for 0120 and 0150. */
+  const noteWrite = (document: Y.Doc, client: number, actorId: string | null, clock: number) => {
+    noteWriter(writersOf(document), client, actorId, clock);
+    if (actorId) placements.get(document)?.noteWriter(client, actorId);
+  };
   /** Conditional restores (decision 0142), with the checks a client's update gets here. */
   const restorer = createCardRestore({
     db,
     log,
     instance: new URL(deps.publicUrl).origin,
-    writersOf,
+    noteWriter: noteWrite,
     refusal(connection, document) {
       const ctx = connection.context as Context;
       // Handing the boards over (F-24): the client asks the next process.
@@ -1367,6 +1380,26 @@ export function createCollabServer(deps: {
         // And while it stays open (an older client's paste or edit): prepared right after. The
         // watch goes with the document when it unloads.
         preparePlanListsOnChange(document, (err) => reportBoard('board_save_failed', boardId, err));
+        // Files placed from here on are approved for whoever placed them (decision 0150). A
+        // document whose files were never indexed has them recorded first, as stored, so a file
+        // placed now is not taken for one it already showed.
+        if (row && !row.filesIndexed)
+          try {
+            await db.transaction(async (tx) => {
+              await fenceWrite(tx);
+              await writeBoardIndex(tx, boardId, document);
+            });
+          } catch (err) {
+            log.error({ err, boardId }, 'files of a board not indexed at load');
+          }
+        placements.set(
+          document,
+          watchFilePlacements(
+            document,
+            (placed) => approvePlacements(db, boardId, placed),
+            (err) => log.error({ err, boardId }, 'files placed on a board not checked'),
+          ),
+        );
         const track = trackAssignments(document);
         assignedNow.set(document, track);
         assignments.set(document, track());
@@ -1447,7 +1480,7 @@ export function createCollabServer(deps: {
       // earlier that were waiting for theirs: those must not go on this account.
       if (context.actor)
         for (const [client, clock] of newItems(document, payload))
-          noteWriter(writersOf(document), client, context.actor.id, clock);
+          noteWrite(document, client, context.actor.id, clock);
     },
 
     async onStateless({ connection, document, payload }) {
@@ -1618,7 +1651,9 @@ export function createCollabServer(deps: {
             }
           }
           // The document is safe at this point. If indexing fails, the backfill job retries it
-          // (indexed_at stays older than updated_at).
+          // (indexed_at stays older than updated_at). Files placed before it read the document
+          // are approved or refused first (decision 0150).
+          await placements.get(document)?.settle();
           try {
             await db.transaction(async (tx) => {
               await fenceCollabWrite(tx, deps.fence?.epoch);
@@ -1737,7 +1772,19 @@ export function createCollabServer(deps: {
   const boardBytes = () =>
     sizes.total([...server.hocuspocus.documents.values()].filter((d) => whoIsOn(d)));
 
+  /**
+   * A direct connection to a board whose writes go on `placedBy`'s account: the files they bring
+   * are approved for that person (decision 0150).
+   */
+  const openFor = (boardId: string, placedBy: string) =>
+    server.hocuspocus.openDirectConnection(
+      boardDocName(boardId),
+      // The context of a direct connection is only read by the file watch, not as a client's.
+      { placedBy } satisfies PlacedFor as unknown as Context,
+    );
+
   return Object.assign(server, {
+    openFor,
     recheck: rechecks.fresh,
     presence,
     boardBytes,
