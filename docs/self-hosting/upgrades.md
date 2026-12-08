@@ -122,6 +122,39 @@ to a newer server stay read-only on boards they would damage
 The sections below list what to do for each version, newest first. Read every one between
 your version and the new one. 0.6 and 0.8 need nothing beyond the usual update.
 
+## Upgrading to 0.15
+
+Back up first, as for any release with migrations: the first start writes
+[the backup before an upgrade](#the-backup-before-an-upgrade), and the way back is that backup,
+restored with 0.14.0 (see [Going back to an older version](#going-back-to-an-older-version)).
+
+- **Encrypt the backup copies in the bucket.** Without `BACKUP_AGE_RECIPIENT` the copies in the
+  bucket stay plain, as before, and the server warns at start (`backups are copied to the bucket
+  unencrypted: set BACKUP_AGE_RECIPIENT to encrypt them`). Set it to an age public key to encrypt
+  them, and keep the private key off the server ([Encrypted copies in the
+  bucket](README.md#encrypted-copies-in-the-bucket), [decision
+  0149](../decisions/0149-age-encrypted-bucket-backups.md)). A malformed key stops the server at
+  start. An encrypted copy is restored with the key file given to the restore command only, in
+  `BACKUP_AGE_IDENTITY_FILE` ([Restoring](README.md#restoring)).
+- **Two quick migrations.** 0061 adds the `board_asset` table, two columns and one partial index
+  on `board_doc`, built inside the migration that starts the server: about a quarter of a second
+  per 100,000 boards ([decision 0148](../decisions/0148-file-access-by-board.md)). 0062 adds the
+  `board_asset_approval` table ([decision 0150](../decisions/0150-files-approved-by-who-placed-them.md)).
+  Both are part of backups.
+- **Files are indexed by board after the start.** A file now opens through the boards that show
+  it. The server records the files of every board in the background, in batches; until all
+  boards of a project outside the trash are done, that project keeps the rule from before, so
+  nobody loses a file meanwhile. Nothing to run by hand. A board whose document cannot be read
+  shows no files to people who see only that board; it is tried again every hour, and
+  Settings → Server status shows "A board was not indexed" (`board_index_failed`): check the
+  server log for it.
+- **What people may notice.** People invited to some boards only no longer open the files of
+  boards they don't see, and a lower role on a board limits its files. A project export is
+  refused when a board of the project, the trash included, gives the person less than the right
+  to download. A board cover and the export logo need the right to download their file.
+- **Board documents stay at schema 29.** Browser tabs open from before the upgrade, and the
+  mobile app, keep editing boards.
+
 ## Upgrading to 0.14
 
 Nothing to do beyond the usual update: 0.14 has no database migrations.
