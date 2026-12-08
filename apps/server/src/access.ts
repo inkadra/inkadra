@@ -4,7 +4,7 @@ import {
   type ProjectRole,
   PROJECT_ROLE_RANK as rank,
 } from '@inkadra/shared';
-import { and, eq, gt, inArray, isNull, or, type SQLWrapper, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, or, type SQLWrapper, sql } from 'drizzle-orm';
 import { visibleBoardCard } from './board-content.ts';
 import type { Database } from './db/client.ts';
 import { asset, board, boardGrant, notification, projectMember, user } from './db/schema.ts';
@@ -282,8 +282,8 @@ export async function requireWriteAccess(
  * lower of the project role and the role those boards gave, so a lower grant still holds
  * there. Other files go by the project role. The export logo is the project's: any role in
  * the project reads it, a board grant too; so are all the files of a project whose documents
- * are not all in board_asset yet, after the upgrade (the rule before 0148). Two queries, a third
- * for files only the trash shows.
+ * (of boards not in the trash) are not all in board_asset yet, after the upgrade (the rule
+ * before 0148). Two queries, a third for files only the trash shows.
  */
 export async function assetRoles(
   db: Pick<Database, 'select' | 'execute'>,
@@ -300,7 +300,7 @@ export async function assetRoles(
   const projectWide = sql`(exists (select 1 from project_export_settings s
       where s.project_id = ${projectId} and s.logo_asset_id = ${assetId})
     or exists (select 1 from board_doc d join board b on b.id = d.board_id
-      where not d.files_indexed and b.project_id = ${projectId}))`;
+      where not d.files_indexed and b.project_id = ${projectId} and b.deleted_at is null))`;
   const rows = await db
     .select({
       asset,
@@ -333,7 +333,14 @@ export async function assetRoles(
     .from(asset)
     .where(inArray(asset.id, [...ids]));
   const onLive = (r: (typeof rows)[number]) =>
-    r.projectWide ? [] : r.shownOn.length > 0 ? r.shownOn : r.uploadedTo ? [r.uploadedTo] : [];
+    r.projectWide
+      ? []
+      : r.shownOn.length > 0
+        ? r.shownOn
+        : // A board in the trash that shows it restricts it before the upload board does.
+          r.uploadedTo && r.trashedOn.length === 0
+          ? [r.uploadedTo]
+          : [];
   const trashed = (r: (typeof rows)[number]) =>
     r.projectWide || onLive(r).length > 0 ? [] : r.trashedOn;
   const [roles, trashedRoles] = await Promise.all([
@@ -373,6 +380,28 @@ function lowest(roles: readonly ProjectRole[]): ProjectRole | null {
     if (!low || higher(low, role)) low = role;
   }
   return low;
+}
+
+/**
+ * A file of the project is shown somewhere now (a cover, the logo, a board's document): its
+ * upload board no longer decides who opens it (decision 0148).
+ */
+export async function leaveUploadBoard(
+  db: Pick<Database, 'update'>,
+  projectId: string,
+  assetIds: readonly string[],
+) {
+  if (assetIds.length === 0) return;
+  await db
+    .update(asset)
+    .set({ boardId: null })
+    .where(
+      and(
+        inArray(asset.id, [...assetIds]),
+        eq(asset.projectId, projectId),
+        isNotNull(asset.boardId),
+      ),
+    );
 }
 
 /**

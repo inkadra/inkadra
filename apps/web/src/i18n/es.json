@@ -6455,6 +6455,10 @@
           "title": "Un tablero no se abrió",
           "text": "Ahora mismo nadie puede abrirlo. Revisa la base de datos y el registro del servidor."
         },
+        "board_index_failed": {
+          "title": "Un tablero no se indexó",
+          "text": "La búsqueda y quién puede abrir sus archivos siguen la indexación anterior. El servidor lo vuelve a intentar cada hora; revisa el registro del servidor."
+        },
         "config_check": {
           "title": "Configuración por arreglar",
           "text": "La comprobación de abajo dice qué arreglar."

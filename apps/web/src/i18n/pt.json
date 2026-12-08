@@ -6455,6 +6455,10 @@
           "title": "Um quadro não abriu",
           "text": "Neste momento ninguém consegue abri-lo. Verifique o banco de dados e o log do servidor."
         },
+        "board_index_failed": {
+          "title": "Um quadro não foi indexado",
+          "text": "A pesquisa e quem pode abrir os seus arquivos seguem a indexação anterior. O servidor tenta de novo a cada hora; verifique o log do servidor."
+        },
         "config_check": {
           "title": "Configuração a corrigir",
           "text": "A verificação abaixo diz o que corrigir."

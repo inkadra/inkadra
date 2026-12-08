@@ -30,6 +30,7 @@ import {
   boardRoles,
   effectiveRole,
   effectiveRoles,
+  leaveUploadBoard,
   live,
   projectGrants,
   projectRole,
@@ -805,6 +806,9 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
     if (Object.keys(set).length === 0) return toBoard(current, role);
     const [row] = await db.update(board).set(set).where(eq(board.id, boardId)).returning();
     if (!row) throw new HttpError('not_found', 'Board not found.');
+    // Shown by this board now: taking the cover off later does not give it back to the board
+    // it was uploaded to (decision 0148).
+    if (patch.coverAssetId) await leaveUploadBoard(db, current.projectId, [patch.coverAssetId]);
     return toBoard(row, role);
   });
 

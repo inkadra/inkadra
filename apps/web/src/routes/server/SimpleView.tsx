@@ -491,6 +491,7 @@ const KINDS = new Set([
   'server_error',
   'board_save_failed',
   'board_load_failed',
+  'board_index_failed',
   'config_check',
 ]);
 

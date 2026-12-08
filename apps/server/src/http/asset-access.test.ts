@@ -92,6 +92,7 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
   const boards: Record<string, string> = {};
   const docs: Record<string, Y.Doc> = {};
   let projectId = '';
+  let storage: ReturnType<typeof testDeps>['storage'];
 
   const send = (method: 'PATCH' | 'POST', path: string, as: string, payload: object) =>
     app.inject({
@@ -162,6 +163,7 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     const deps = testDeps(db, log);
+    storage = deps.storage;
     // Exports are queued, never run here.
     deps.jobs.runTransfer = async () => {};
     app = await createApp({ config, db, auth: createAuth(config, db), log, ...deps });
@@ -192,7 +194,7 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
       headers: owner,
       payload: { role: 'editor' },
     });
-    for (const title of ['A', 'B', 'Trashed', 'TrashedB']) {
+    for (const title of ['A', 'B', 'Trashed', 'TrashedB', 'CoverHolder']) {
       const res = await app.inject({
         method: 'POST',
         url: `/api/v1/projects/${project.id}/boards`,
@@ -207,6 +209,11 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
       { boardId: boards.B as string, userId: people.editor?.id as string, role: 'viewer' },
       { boardId: boards.A as string, userId: people.granted?.id as string, role: 'editor' },
       { boardId: boards.TrashedB as string, userId: people.editor?.id as string, role: 'viewer' },
+      {
+        boardId: boards.CoverHolder as string,
+        userId: people.editor?.id as string,
+        role: 'viewer',
+      },
     ]);
     projectId = project.id as string;
     await file('onA', { projectId });
@@ -426,5 +433,77 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     expect(refused.statusCode).toBe(403);
     expect(refused.json().error.message).toMatch(/some boards/);
     expect((await exportAs('owner')).statusCode).toBeLessThan(300);
+  });
+
+  it('drops the upload board once a file is a cover or the logo', async () => {
+    await file('coverFromA', { projectId, boardId: boards.A });
+    const cover = (on: string, id: string | null) =>
+      send('PATCH', `/boards/${boards[on]}`, 'owner', { coverAssetId: id });
+    expect((await cover('A', files.coverFromA as string)).statusCode).toBe(200);
+    expect(await uploadBoard('coverFromA')).toBeNull();
+    expect((await cover('A', null)).statusCode).toBe(200);
+    // Shown by no board: not given back to A's people.
+    expect(await read('granted', 'coverFromA')).toBe(404);
+    expect(await download('editor', 'coverFromA')).toBe(304);
+
+    // The cover of a board in the trash where a project editor is only a viewer.
+    await file('coverOfTrashed', { projectId, boardId: boards.A });
+    expect((await cover('CoverHolder', files.coverOfTrashed as string)).statusCode).toBe(200);
+    await db
+      .update(board)
+      .set({ deletedAt: new Date() })
+      .where(eq(board.id, boards.CoverHolder as string));
+    expect(await download('editor', 'coverOfTrashed')).toBe(403);
+    // Even with an upload board left over (a file from before), the trash restricts first.
+    await db
+      .update(asset)
+      .set({ boardId: boards.A })
+      .where(eq(asset.id, files.coverOfTrashed as string));
+    expect(await download('editor', 'coverOfTrashed')).toBe(403);
+    expect(await read('granted', 'coverOfTrashed')).toBe(404);
+
+    const key = `originals/${randomUUID()}`;
+    await storage.write(
+      key,
+      Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+      ]),
+      'application/octet-stream',
+    );
+    await file('logoFromA', { projectId, boardId: boards.A, storageKey: key, size: 16 });
+    const logo = (id: string | null) =>
+      send('PATCH', `/projects/${projectId}/export-settings`, 'owner', { logoAssetId: id });
+    expect((await logo(files.logoFromA as string)).statusCode).toBe(200);
+    expect(await uploadBoard('logoFromA')).toBeNull();
+  });
+
+  it('does not keep a project on the old rule for a document that cannot be read, or in the trash', async () => {
+    // A board in the trash whose document is not indexed yet does not hold the project back.
+    await db
+      .update(boardDoc)
+      .set({ filesIndexed: false })
+      .where(eq(boardDoc.boardId, boards.Trashed as string));
+    expect(await read('granted', 'onB')).toBe(404);
+    // A live document that cannot be read counts as done, and is tried again by the hourly run.
+    const B = boards.B as string;
+    const [kept] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, B));
+    await db
+      .update(boardDoc)
+      .set({ state: Buffer.from([0xff, 0xff, 0xff, 0x7f]), filesIndexed: false })
+      .where(eq(boardDoc.boardId, B));
+    try {
+      expect(await read('granted', 'onB')).toBe(200);
+      const { failed } = await backfillIndex(db);
+      expect(failed.map((f) => f.boardId)).toContain(B);
+      const [after] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, B));
+      expect(after).toMatchObject({ filesIndexed: true, indexedAt: null });
+      expect(await read('granted', 'onB')).toBe(404);
+    } finally {
+      await db
+        .update(boardDoc)
+        .set({ state: kept?.state as Buffer })
+        .where(eq(boardDoc.boardId, B));
+      await backfillIndex(db);
+    }
   });
 });

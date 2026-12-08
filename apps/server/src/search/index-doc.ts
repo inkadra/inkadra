@@ -8,14 +8,18 @@ import {
   readElement,
   roots,
 } from '@inkadra/doc-schema';
-import { and, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
+import type { ServerRole } from '@inkadra/shared';
+import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import postgres from 'postgres';
 import * as Y from 'yjs';
+import { leaveUploadBoard } from '../access.ts';
 import { docCounts, openTasks, unsortedInDoc } from '../board-preview.ts';
 import { reviveUsed } from '../classifications.ts';
 import type { Database } from '../db/client.ts';
 import { asset, board, boardAsset, boardDoc, boardElementIndex, project } from '../db/schema.ts';
+import { boardProblem, recordProblem } from '../monitor/problems.ts';
+import type { MonitorStore } from '../monitor/store.ts';
 import { elementAssetIds } from '../share-links.ts';
 import { settledWithin } from '../shutdown.ts';
 
@@ -325,16 +329,7 @@ async function writeBoardAssets(
       .values(added.slice(i, i + 500).map((assetId) => ({ boardId, assetId })))
       .onConflictDoNothing();
   for (let i = 0; i < added.length; i += 500)
-    await tx
-      .update(asset)
-      .set({ boardId: null })
-      .where(
-        and(
-          inArray(asset.id, added.slice(i, i + 500)),
-          eq(asset.projectId, projectId),
-          isNotNull(asset.boardId),
-        ),
-      );
+    await leaveUploadBoard(tx, projectId, added.slice(i, i + 500));
 }
 
 /** What a row says, the same however Postgres orders the keys of its jsonb data. */
@@ -564,6 +559,14 @@ export async function backfillIndex(db: Database, limit = 200, after?: string) {
       if (done) indexed += 1;
     } catch (err) {
       failed.push({ boardId: row.boardId, err });
+      // A document whose files cannot be read must not keep its project on the rule before
+      // decision 0148 for good: it counts as done, its board shows no files for now, and the
+      // hourly run tries it again (indexed_at null), until it is fixed.
+      await db
+        .update(boardDoc)
+        .set({ filesIndexed: true, indexedAt: null, updatedAt: sql`${boardDoc.updatedAt}` })
+        .where(and(eq(boardDoc.boardId, row.boardId), eq(boardDoc.filesIndexed, false)))
+        .catch(() => undefined);
     } finally {
       doc.destroy();
     }
@@ -581,7 +584,12 @@ const BACKFILL_LOCK = 10895;
  * Run by the collaboration server, which writes the index: catches up at start, then every
  * hour for boards whose indexing failed.
  */
-export function startIndexBackfill(db: Database, log: Logger, everyMs = 60 * 60 * 1000) {
+export function startIndexBackfill(
+  db: Database,
+  log: Logger,
+  everyMs = 60 * 60 * 1000,
+  monitor?: { store: MonitorStore; role: ServerRole },
+) {
   let stopped = false;
   let running: Promise<void> | undefined;
   const run = async () => {
@@ -608,8 +616,20 @@ export function startIndexBackfill(db: Database, log: Logger, everyMs = 60 * 60 
       for (;;) {
         const batch = await backfillIndex(db, 200, after);
         total += batch.indexed;
-        for (const { boardId, err } of batch.failed)
+        for (const { boardId, err } of batch.failed) {
           log.error({ err, boardId }, 'board not indexed for search: retried in an hour');
+          if (monitor)
+            recordProblem(
+              monitor.store,
+              boardProblem(
+                'board_index_failed',
+                monitor.role,
+                boardId,
+                err instanceof Error ? err : new Error(String(err)),
+              ),
+              log,
+            );
+        }
         if (!batch.last || stopped) break;
         after = batch.last;
       }

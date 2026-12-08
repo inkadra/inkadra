@@ -438,7 +438,7 @@ async function main() {
     });
     const server = collab;
     if (command === 'all') workerNotices = directBoardNotifier(server);
-    const backfill = startIndexBackfill(db, log);
+    const backfill = startIndexBackfill(db, log, undefined, { store: monitor, role: command });
     closers.unshift(async () => backfill.stop());
     if (command === 'collab') {
       // In split mode the web role sends its board edits (clips, versions) through the queue.

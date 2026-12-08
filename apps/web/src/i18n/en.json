@@ -6455,6 +6455,10 @@
           "title": "A board did not open",
           "text": "People cannot open it right now. Check the database and the server log."
         },
+        "board_index_failed": {
+          "title": "A board was not indexed",
+          "text": "Search and who can open its files use what was indexed before. The server tries again every hour; check the server log."
+        },
         "config_check": {
           "title": "Configuration to fix",
           "text": "The check below says what to fix."

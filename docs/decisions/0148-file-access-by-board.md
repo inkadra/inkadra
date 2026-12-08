@@ -24,11 +24,11 @@ with grants see only the granted subtrees, and a lower grant limits what a perso
 - **Files no board has shown yet** go by the board they were uploaded to (`asset.board_id`, sent
   as `boardId` with an upload, a clip or a link or map preview), so the people of that board see
   a new card's file before its document is indexed, and someone with a grant only can finish an
-  upload. The first time an index records the file on a board, the upload board is dropped: from
-  then on only the boards that show it decide.
+  upload. The first time an index records the file on a board, or it becomes a board's cover or
+  the export logo, the upload board is dropped: from then on only the boards that show it decide.
 - **Files only boards in the trash show** get the lower of the project role and the role those
   boards gave, as if they were not in the trash: a lower grant there still holds until the board
-  is purged, and people with grants only do not read them.
+  is purged, and people with grants only do not read them. This comes before the upload board.
 - **Other files** (older files and cards deleted, shown by no board) go by the project role:
   members keep them, people with grants only do not.
 - **The export logo** is the project's: any role in the project reads it, a board grant too,
@@ -49,9 +49,20 @@ with grants see only the granted subtrees, and a lower grant limits what a perso
 - **Upgrade.** Migration 0061 only adds the table and columns. Documents stored before it are
   marked (`board_doc.files_indexed` false); the index backfill of the collaboration server fills
   their rows in batches after the start, outside the migration and without invalidating the
-  counts the index keeps. Until every document of a project is done, that project keeps the rule
-  before this decision (any role in the project reads its files), so nobody loses a file while
-  the backfill runs; a board whose indexing keeps failing keeps its project there, and is logged.
+  counts the index keeps. Until every document of a project's boards outside the trash is done,
+  that project keeps the rule before this decision (any role in the project reads its files), so
+  nobody loses a file while the backfill runs. Documents of boards in the trash do not hold a
+  project back: their files go by the project role meanwhile. A document the backfill cannot
+  read counts as done, so it never holds its project on the old rule: its board shows no files
+  until it is read (people with grants only on it do not open them), it is tried again every
+  hour, and the Server page shows it (`board_index_failed`), as it does for a failed index at a
+  store. A document that crashes the process while it is read would also crash it when the board
+  is opened; it is not handled further here.
+- **Migration lock.** 0061 adds columns without rewriting tables and builds one partial index on
+  `board_doc`, over every row at that moment, inside the migration transaction that starts the
+  server. Measured: about a quarter of a second per 100,000 boards (157 MB of documents stored
+  inline); larger documents live in TOAST and are not read by the build. Migrations here have no
+  step outside that transaction for a concurrent build.
 - **Guest links** are unchanged: they already serve only the files the link shows (0013).
 
 ## Consequences
@@ -62,7 +73,10 @@ with grants see only the granted subtrees, and a lower grant limits what a perso
   does not know who placed it. Viewers and commenters cannot. Closing this needs the server to
   know who placed each file (an open question for the maintainers).
 - When indexing a stored document fails, its files are recorded at its next store or by the
-  hourly backfill: until then a file newly placed from another board may not open for people
-  who see only this board, and a removed one still opens through it.
+  hourly backfill, and the Server page says so: until then a file newly placed from another
+  board may not open for people who see only this board, and a removed one still opens through
+  it.
+- Settings → Storage checks every file of the person (in blocks of 2,000), not only the 50
+  largest: the files it cannot name are counted and added up.
 - Files shown only in older versions of a board are opened by the project role, unless they are
   still waiting for a first board and were uploaded to one the person can open.

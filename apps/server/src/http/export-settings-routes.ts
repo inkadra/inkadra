@@ -14,7 +14,7 @@ import {
 } from '@inkadra/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { projectRole, requireFileToShow, touchesProject } from '../access.ts';
+import { leaveUploadBoard, projectRole, requireFileToShow, touchesProject } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import type { Database } from '../db/client.ts';
 import {
@@ -246,7 +246,11 @@ export function registerExportSettingsRoutes(app: FastifyInstance, deps: Deps) {
           .where(and(eq(asset.projectId, projectId), inArray(asset.id, logos)))
           .orderBy(asset.id)
           .for('share');
-      if (logoAssetId) await checkLogo(tx, deps.storage, projectId, logoAssetId);
+      if (logoAssetId) {
+        await checkLogo(tx, deps.storage, projectId, logoAssetId);
+        // The project's now: its upload board no longer decides, even once replaced (0148).
+        await leaveUploadBoard(tx, projectId, [logoAssetId]);
+      }
       const now = new Date();
       await tx
         .insert(projectExportSettings)

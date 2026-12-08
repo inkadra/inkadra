@@ -564,14 +564,16 @@ export function createCollabServer(deps: {
   const { db, auth, log, limits } = deps;
   const minWriterSchema = deps.minWriterSchema ?? MIN_WRITER_SCHEMA;
   const reportBoard = (
-    kind: 'board_save_failed' | 'board_load_failed',
+    kind: 'board_save_failed' | 'board_load_failed' | 'board_index_failed',
     boardId: string,
     err: unknown,
   ) => {
-    log.error(
-      { err, boardId },
-      kind === 'board_save_failed' ? 'board not stored' : 'board not loaded',
-    );
+    const what = {
+      board_save_failed: 'board not stored',
+      board_load_failed: 'board not loaded',
+      board_index_failed: 'board search index not updated',
+    };
+    log.error({ err, boardId }, what[kind]);
     if (deps.monitor)
       recordProblem(
         deps.monitor.store,
@@ -1631,7 +1633,8 @@ export function createCollabServer(deps: {
               supersede(err);
               return;
             }
-            log.error({ err, boardId }, 'board search index not updated');
+            // Search and file access (decision 0148) keep what was indexed before.
+            reportBoard('board_index_failed', boardId, err);
           }
           // Decision 0013: an automatic version when the last one is more than an hour old.
           try {

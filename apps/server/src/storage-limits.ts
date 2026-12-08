@@ -325,12 +325,13 @@ export async function largestFiles(
     from asset a
     where a.created_by = ${ownerId} and a.status in ('processing', 'ready', 'failed')`);
   // Named only when the viewer may open the file (decision 0148), as GET /assets/{id} says.
+  // Every file is checked, not only the 50 largest: the hidden ones are counted and added up.
   const visible = new Set<string>();
-  for (let i = 0; i < all.length; i += 500)
+  for (let i = 0; i < all.length; i += 2000)
     for (const [id, { role }] of await assetRoles(
       db,
       { id: viewerId },
-      all.slice(i, i + 500).map((f) => f.id),
+      all.slice(i, i + 2000).map((f) => f.id),
     ))
       if (role && atLeast(role, 'viewer')) visible.add(id);
   const shown = all

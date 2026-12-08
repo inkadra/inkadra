@@ -6455,6 +6455,10 @@
           "title": "Ein Board ließ sich nicht öffnen",
           "text": "Im Moment kann es niemand öffnen. Prüfe die Datenbank und das Serverprotokoll."
         },
+        "board_index_failed": {
+          "title": "Ein Board wurde nicht indiziert",
+          "text": "Die Suche und wer seine Dateien öffnen darf, folgen dem vorherigen Stand. Der Server versucht es jede Stunde erneut; prüfe das Serverprotokoll."
+        },
         "config_check": {
           "title": "Konfiguration zu beheben",
           "text": "Die Prüfung unten sagt, was zu beheben ist."
