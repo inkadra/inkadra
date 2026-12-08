@@ -804,11 +804,14 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
         set.position = generateKeyBetween(await lastChildPosition(db, patch.parentBoardId), null);
     }
     if (Object.keys(set).length === 0) return toBoard(current, role);
-    const [row] = await db.update(board).set(set).where(eq(board.id, boardId)).returning();
-    if (!row) throw new HttpError('not_found', 'Board not found.');
-    // Shown by this board now: taking the cover off later does not give it back to the board
-    // it was uploaded to (decision 0148).
-    if (patch.coverAssetId) await leaveUploadBoard(db, current.projectId, [patch.coverAssetId]);
+    const row = await db.transaction(async (tx) => {
+      const [updated] = await tx.update(board).set(set).where(eq(board.id, boardId)).returning();
+      if (!updated) throw new HttpError('not_found', 'Board not found.');
+      // Shown by this board now: taking the cover off later does not give it back to the board
+      // it was uploaded to (decision 0148). In the same transaction, so a failure leaves neither.
+      if (patch.coverAssetId) await leaveUploadBoard(tx, current.projectId, [patch.coverAssetId]);
+      return updated;
+    });
     return toBoard(row, role);
   });
 
