@@ -14,7 +14,7 @@ import {
 } from '@inkadra/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { projectRole, touchesProject } from '../access.ts';
+import { leaveUploadBoard, projectRole, requireFileToShow, touchesProject } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import type { Database } from '../db/client.ts';
 import {
@@ -221,6 +221,8 @@ export function registerExportSettingsRoutes(app: FastifyInstance, deps: Deps) {
     }
     if (!atLeast(role, 'editor')) throw new HttpError('forbidden', 'Needs the editor role.');
     const { logoAssetId, theme = {}, ...preferences } = patch;
+    // Everyone in the project reads the logo: a file the editor may download (decision 0148).
+    if (logoAssetId) await requireFileToShow(db, actor, projectId, logoAssetId);
     const dropped = await db.transaction(async (tx) => {
       // The project row serialises concurrent changes, so two editors' fields merge.
       const [locked] = await tx
@@ -244,7 +246,11 @@ export function registerExportSettingsRoutes(app: FastifyInstance, deps: Deps) {
           .where(and(eq(asset.projectId, projectId), inArray(asset.id, logos)))
           .orderBy(asset.id)
           .for('share');
-      if (logoAssetId) await checkLogo(tx, deps.storage, projectId, logoAssetId);
+      if (logoAssetId) {
+        await checkLogo(tx, deps.storage, projectId, logoAssetId);
+        // The project's now: its upload board no longer decides, even once replaced (0148).
+        await leaveUploadBoard(tx, projectId, [logoAssetId]);
+      }
       const now = new Date();
       await tx
         .insert(projectExportSettings)

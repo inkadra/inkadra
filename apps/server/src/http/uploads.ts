@@ -274,7 +274,7 @@ export function registerUploads(app: FastifyInstance, deps: Deps) {
     actor: Actor,
     assetId: string,
     size: number,
-    { filename, filetype, projectId }: UploadMetadata,
+    { filename, filetype, projectId, boardId }: UploadMetadata,
   ): Promise<boolean> {
     const mime = cleanMime(filetype, filename);
     return reserveSpace(
@@ -294,6 +294,7 @@ export function registerUploads(app: FastifyInstance, deps: Deps) {
             size,
             storageKey: originalKey(assetId),
             createdBy: actor.id,
+            boardId: boardId ?? null,
           })
           .onConflictDoNothing({ target: asset.id })
           .returning({ id: asset.id });

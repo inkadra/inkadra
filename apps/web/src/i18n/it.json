@@ -6455,6 +6455,10 @@
           "title": "Una board non si è aperta",
           "text": "Al momento nessuno può aprirla. Controlla il database e il log del server."
         },
+        "board_index_failed": {
+          "title": "Una board non è stata indicizzata",
+          "text": "La ricerca e chi può aprire i suoi file usano l’indicizzazione precedente. Il server riprova ogni ora; controlla il log del server."
+        },
         "config_check": {
           "title": "Configurazione da sistemare",
           "text": "Il controllo qui sotto dice cosa sistemare."

@@ -45,7 +45,7 @@ import { ensureFreeSpace, NotEnoughSpace } from '../media/scratch.ts';
 import { ENQUEUE_TIMEOUT_MS, within } from '../queues.ts';
 import { sha256 } from '../secrets.ts';
 import {
-  canExport,
+  exportRefusal,
   type TransferRow,
   toTransfer,
   transferFile,
@@ -101,8 +101,8 @@ export function registerTransferRoutes(app: FastifyInstance, deps: Deps) {
     const { projectId } = z.object({ projectId: Id }).parse(req.params);
     const [p] = await db.select().from(project).where(eq(project.id, projectId));
     if (!p) throw new HttpError('not_found', 'Project not found.');
-    if (!(await canExport(db, actor.id, projectId)))
-      throw new HttpError('forbidden', 'Only owners and editors can export a project.');
+    const refusal = await exportRefusal(db, actor.id, projectId);
+    if (refusal) throw new HttpError('forbidden', refusal);
     const { row, created } = await db.transaction(async (tx) => {
       // Serialize admission for every deployment, including different editors of a project.
       await tx.execute(
@@ -326,8 +326,8 @@ export function registerTransferRoutes(app: FastifyInstance, deps: Deps) {
     if (!row.projectId) throw new HttpError('not_found', 'The project no longer exists.');
     const expired = () => reply.status(410).send(plain('not_found', 'The export has expired.'));
     if (row.expiresAt && row.expiresAt < new Date()) return expired();
-    if (!(await canExport(db, actor.id, row.projectId)))
-      throw new HttpError('forbidden', 'Only owners and editors can download the export.');
+    const refusal = await exportRefusal(db, actor.id, row.projectId);
+    if (refusal) throw new HttpError('forbidden', refusal);
     const file = transferFile(dataDir, row.id);
     const info = await stat(file).catch(() => null);
     if (!info) return expired();

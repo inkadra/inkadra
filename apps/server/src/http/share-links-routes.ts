@@ -12,20 +12,12 @@ import {
 import { hashPassword } from 'better-auth/crypto';
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, min, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { type Actor, requireBoardRole } from '../access.ts';
+import { type Actor, assetRoles, atLeast, requireBoardRole } from '../access.ts';
 import { recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
-import {
-  asset,
-  assetVariant,
-  board,
-  shareGuest,
-  shareLink,
-  sharePick,
-  user,
-} from '../db/schema.ts';
+import { assetVariant, board, shareGuest, shareLink, sharePick, user } from '../db/schema.ts';
 import { hourlyRetryAfter } from '../rate-limits.ts';
 import { newSecret, sealer, sha256 } from '../secrets.ts';
 import { DocViews, resolveLink, type ShareLinkRow } from '../share-links.ts';
@@ -316,18 +308,15 @@ export function registerShareLinkRoutes(app: FastifyInstance, deps: Deps) {
         .orderBy(asc(sharePick.boardId), asc(sharePick.elementId), desc(sharePick.updatedAt)),
     ]);
     const assetIds = [...new Set(picks.flatMap((p) => (p.assetId ? [p.assetId] : [])))];
+    // Only the pictures the manager may open (decision 0148), of this project: never names or
+    // paths from corrupt or cross-project picks.
     const files = new Map(
-      assetIds.length === 0
-        ? []
-        : (
-            await db
-              .select({ id: asset.id, filename: asset.filename, status: asset.status })
-              .from(asset)
-              .where(and(inArray(asset.id, assetIds), eq(asset.projectId, row.projectId)))
-          ).map((a) => [a.id, a]),
+      [...(await assetRoles(db, actor, assetIds)).values()].flatMap(({ asset: a, role }) =>
+        a.projectId === row.projectId && role && atLeast(role, 'viewer')
+          ? [[a.id, a] as const]
+          : [],
+      ),
     );
-    // managedLink already established a board role in this project: the same project
-    // authorizes team asset reads. Never expose paths from corrupt/cross-project picks.
     const readyIds = [...files.values()].filter((a) => a.status === 'ready').map((a) => a.id);
     const variants = readyIds.length
       ? await db.select().from(assetVariant).where(inArray(assetVariant.assetId, readyIds))

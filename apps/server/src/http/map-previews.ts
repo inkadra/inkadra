@@ -181,7 +181,13 @@ export function registerMapPreviews(app: FastifyInstance, deps: Deps) {
         imageAssetId = await saveFetchedImage(
           { db, storage, config },
           { url: sourceUrl, contentType: 'image/png', body: png },
-          { projectId: input.projectId, actorId: actor.id, sourceUrl, filename: 'map.png' },
+          {
+            projectId: input.projectId,
+            actorId: actor.id,
+            sourceUrl,
+            filename: 'map.png',
+            boardId: input.boardId,
+          },
         );
       } catch (err) {
         // The card still has its place and link.

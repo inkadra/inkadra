@@ -477,6 +477,12 @@ export const boardDoc = pgTable(
     tasks: jsonb('tasks').$type<import('../board-preview.ts').OpenTask[]>(),
     /** Cards in the unsorted tray of `state`, written with the index under the same rule. */
     unsorted: jsonb('unsorted').$type<{ count: number; assetIds: string[] }>(),
+    /**
+     * board_asset holds the files of `state` (decision 0148). False only on documents stored
+     * before it existed, until the backfill indexes them; their project keeps the old file
+     * rule meanwhile.
+     */
+    filesIndexed: boolean('files_indexed').notNull().default(true),
   },
   (t) => [
     // The index backfill of every collab process looks for these at start and hourly (#814),
@@ -484,6 +490,8 @@ export const boardDoc = pgTable(
     index('board_doc_unindexed_idx')
       .on(t.boardId)
       .where(sql`${t.indexedAt} is null or ${t.indexedAt} < ${t.updatedAt} or ${t.tasks} is null`),
+    // Empty once the files of every document are in board_asset (decision 0148).
+    index('board_doc_files_unindexed_idx').on(t.boardId).where(sql`not ${t.filesIndexed}`),
   ],
 );
 
@@ -533,6 +541,25 @@ export const boardElementIndex = pgTable(
     index('board_element_index_tags_idx').using('gin', t.tags),
     // Largest files and the Server page find the cards of a file (#814).
     index('board_element_index_asset_idx').on(t.assetId).where(sql`${t.assetId} is not null`),
+  ],
+);
+
+/**
+ * The files each board document shows (decision 0148): cards, pictures in notes, the animatic's
+ * sound. Rebuilt with board_element_index from the document, which stays the source. Who may
+ * open a file follows the boards that show it. No key to `asset`: a document may name any id.
+ */
+export const boardAsset = pgTable(
+  'board_asset',
+  {
+    boardId: uuid('board_id')
+      .notNull()
+      .references(() => board.id, { onDelete: 'cascade' }),
+    assetId: uuid('asset_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.boardId, t.assetId] }),
+    index('board_asset_asset_idx').on(t.assetId),
   ],
 );
 
@@ -591,6 +618,12 @@ export const asset = pgTable(
     animated: boolean('animated').notNull().default(false),
     sourceUrl: text('source_url'),
     createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+    /**
+     * The board the file was uploaded to, whose people may open it until a board shows it
+     * (decision 0148); null for files of the project itself and older files. No key: a board
+     * that is gone simply gives nobody a role.
+     */
+    boardId: uuid('board_id'),
     /** Came with an imported project: the author's name there, display-only (decision 0037). */
     importedAuthor: text('imported_author'),
     createdAt: createdAt(),

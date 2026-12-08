@@ -94,11 +94,12 @@ export function requestProblem(
 }
 
 /**
- * A board that could not be saved or opened (collab). One problem per board and error: until it
- * is saved, its edits live only in the memory of the process.
+ * A board that could not be saved, opened or indexed (collab). One problem per board and error:
+ * until it is saved, its edits live only in the memory of the process; until it is indexed,
+ * search and file access (decision 0148) use what was indexed before.
  */
 export function boardProblem(
-  kind: 'board_save_failed' | 'board_load_failed',
+  kind: 'board_save_failed' | 'board_load_failed' | 'board_index_failed',
   role: ServerRole,
   boardId: string,
   err: Error,

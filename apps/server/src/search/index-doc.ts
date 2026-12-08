@@ -1,13 +1,26 @@
 import { linkedLocation, linkedPlan } from '@inkadra/canvas-core';
-import { CATALOG_UUID, compareZ, type Element, readElement, roots } from '@inkadra/doc-schema';
+import {
+  CATALOG_UUID,
+  compareZ,
+  type Element,
+  getAnimaticAudio,
+  noteImageAssetIds,
+  readElement,
+  roots,
+} from '@inkadra/doc-schema';
+import type { ServerRole } from '@inkadra/shared';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import postgres from 'postgres';
 import * as Y from 'yjs';
+import { leaveUploadBoard } from '../access.ts';
 import { docCounts, openTasks, unsortedInDoc } from '../board-preview.ts';
 import { reviveUsed } from '../classifications.ts';
 import type { Database } from '../db/client.ts';
-import { asset, board, boardDoc, boardElementIndex, project } from '../db/schema.ts';
+import { asset, board, boardAsset, boardDoc, boardElementIndex, project } from '../db/schema.ts';
+import { boardProblem, recordProblem } from '../monitor/problems.ts';
+import type { MonitorStore } from '../monitor/store.ts';
+import { elementAssetIds } from '../share-links.ts';
 import { settledWithin } from '../shutdown.ts';
 
 /** One row of board_element_index, before the board and project ids are added. */
@@ -264,6 +277,61 @@ export function entriesFor(doc: Y.Doc, read = readElements(doc)): IndexEntry[] {
   });
 }
 
+/**
+ * Every file a board document shows its people (decision 0148): what its cards show, the
+ * video a still was taken from, pictures in notes and the animatic's sound. Lower case, as
+ * Postgres writes uuids.
+ */
+export function docAssetIds(doc: Y.Doc, read = readElements(doc)): Set<string> {
+  const ids = new Set<string>();
+  const add = (id: string | undefined) => {
+    const valid = uuidOrNull(id);
+    if (valid) ids.add(valid.toLowerCase());
+  };
+  for (const { el, map } of read) {
+    for (const id of elementAssetIds(el)) add(id);
+    if ((el.type === 'image' || el.type === 'frame') && el.source?.kind === 'uploaded-video')
+      add(el.source.assetId);
+    const body = map.get('body');
+    if (body instanceof Y.XmlFragment) for (const id of noteImageAssetIds(body)) add(id);
+  }
+  add(getAnimaticAudio(doc)?.assetId);
+  return ids;
+}
+
+/**
+ * Makes the board_asset rows of a board match `files`, writing only the rows that differ. A
+ * file of the project shown for the first time leaves its upload board (asset.board_id): from
+ * now on the boards that show it decide, and once none does, the project role (decision 0148).
+ */
+async function writeBoardAssets(
+  tx: Tx | Database,
+  projectId: string,
+  boardId: string,
+  files: Set<string>,
+) {
+  const kept = await tx
+    .select({ assetId: boardAsset.assetId })
+    .from(boardAsset)
+    .where(eq(boardAsset.boardId, boardId));
+  const had = new Set(kept.map((r) => r.assetId));
+  const gone = [...had].filter((id) => !files.has(id));
+  const added = [...files].filter((id) => !had.has(id));
+  for (let i = 0; i < gone.length; i += 500)
+    await tx
+      .delete(boardAsset)
+      .where(
+        and(eq(boardAsset.boardId, boardId), inArray(boardAsset.assetId, gone.slice(i, i + 500))),
+      );
+  for (let i = 0; i < added.length; i += 500)
+    await tx
+      .insert(boardAsset)
+      .values(added.slice(i, i + 500).map((assetId) => ({ boardId, assetId })))
+      .onConflictDoNothing();
+  for (let i = 0; i < added.length; i += 500)
+    await leaveUploadBoard(tx, projectId, added.slice(i, i + 500));
+}
+
 /** What a row says, the same however Postgres orders the keys of its jsonb data. */
 function rowKey(r: Omit<IndexEntry, 'elementId'> & { projectId: string }): string {
   const sorted = (_key: string, value: unknown) =>
@@ -352,7 +420,8 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
     const rows = await tx
       .select({ id: asset.id, filename: asset.filename })
       .from(asset)
-      .where(inArray(asset.id, fileIds));
+      // A document may name a file of another project: its name stays there.
+      .where(and(inArray(asset.id, fileIds), eq(asset.projectId, projectId)));
     for (const r of rows) names.set(r.id, r.filename);
   }
   for (const e of entries) {
@@ -412,6 +481,7 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
         },
       });
   }
+  await writeBoardAssets(tx, projectId, boardId, docAssetIds(doc, read));
   // Keep updated_at as it is: it says when the document changed, not the index.
   await tx
     .update(boardDoc)
@@ -423,6 +493,7 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
         read.map((r) => r.el),
       ),
       unsorted: unsortedInDoc(doc),
+      filesIndexed: true,
       updatedAt: sql`${boardDoc.updatedAt}`,
     })
     .where(eq(boardDoc.boardId, boardId));
@@ -431,7 +502,8 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
 
 /**
  * Indexes boards stored before the index existed, whose last indexing failed, or indexed before
- * their tasks and tray were stored with them (#803); at most
+ * their tasks and tray were stored with them (#803), or before their files were (decision
+ * 0148); at most
  * `limit` boards per call, in board order after `after`. A board that cannot be indexed is
  * listed in `failed` and skipped (#815): pass `last` as `after` to go on with the next ones.
  */
@@ -441,9 +513,9 @@ export async function backfillIndex(db: Database, limit = 200, after?: string) {
     .from(boardDoc)
     .where(
       and(
-        // The predicate of board_doc_unindexed_idx.
+        // The predicates of board_doc_unindexed_idx and board_doc_files_unindexed_idx.
         sql`(${boardDoc.indexedAt} is null or ${boardDoc.indexedAt} < ${boardDoc.updatedAt}
-          or ${boardDoc.tasks} is null)`,
+          or ${boardDoc.tasks} is null or not ${boardDoc.filesIndexed})`,
         after ? gt(boardDoc.boardId, after) : undefined,
       ),
     )
@@ -467,13 +539,17 @@ export async function backfillIndex(db: Database, limit = 200, after?: string) {
             indexedAt: boardDoc.indexedAt,
             updatedAt: boardDoc.updatedAt,
             tasks: boardDoc.tasks,
+            filesIndexed: boardDoc.filesIndexed,
           })
           .from(boardDoc)
           .where(eq(boardDoc.boardId, row.boardId))
           .for('update');
         if (
           !locked ||
-          (locked.indexedAt && locked.indexedAt >= locked.updatedAt && locked.tasks !== null)
+          (locked.indexedAt &&
+            locked.indexedAt >= locked.updatedAt &&
+            locked.tasks !== null &&
+            locked.filesIndexed)
         )
           return false;
         Y.applyUpdate(doc, locked.state);
@@ -483,6 +559,14 @@ export async function backfillIndex(db: Database, limit = 200, after?: string) {
       if (done) indexed += 1;
     } catch (err) {
       failed.push({ boardId: row.boardId, err });
+      // A document whose files cannot be read must not keep its project on the rule before
+      // decision 0148 for good: it counts as done, its board shows no files for now, and the
+      // hourly run tries it again (indexed_at null), until it is fixed.
+      await db
+        .update(boardDoc)
+        .set({ filesIndexed: true, indexedAt: null, updatedAt: sql`${boardDoc.updatedAt}` })
+        .where(and(eq(boardDoc.boardId, row.boardId), eq(boardDoc.filesIndexed, false)))
+        .catch(() => undefined);
     } finally {
       doc.destroy();
     }
@@ -500,7 +584,12 @@ const BACKFILL_LOCK = 10895;
  * Run by the collaboration server, which writes the index: catches up at start, then every
  * hour for boards whose indexing failed.
  */
-export function startIndexBackfill(db: Database, log: Logger, everyMs = 60 * 60 * 1000) {
+export function startIndexBackfill(
+  db: Database,
+  log: Logger,
+  everyMs = 60 * 60 * 1000,
+  monitor?: { store: MonitorStore; role: ServerRole },
+) {
   let stopped = false;
   let running: Promise<void> | undefined;
   const run = async () => {
@@ -527,8 +616,20 @@ export function startIndexBackfill(db: Database, log: Logger, everyMs = 60 * 60 
       for (;;) {
         const batch = await backfillIndex(db, 200, after);
         total += batch.indexed;
-        for (const { boardId, err } of batch.failed)
+        for (const { boardId, err } of batch.failed) {
           log.error({ err, boardId }, 'board not indexed for search: retried in an hour');
+          if (monitor)
+            recordProblem(
+              monitor.store,
+              boardProblem(
+                'board_index_failed',
+                monitor.role,
+                boardId,
+                err instanceof Error ? err : new Error(String(err)),
+              ),
+              log,
+            );
+        }
         if (!batch.last || stopped) break;
         after = batch.last;
       }

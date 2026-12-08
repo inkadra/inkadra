@@ -19,7 +19,7 @@ wherever the number alone is ambiguous. A new decision takes the next free numbe
 | [0008](0008-licences-per-component.md)               | Licence per component (AGPL, MPL-2.0) and DCO                                          |
 | [0009](0009-files-and-media.md)                      | Files: tus uploads, immutable storage, worker thumbnails                               |
 | [0010](0010-images-and-releases.md)                  | How images are built, checked and released                                             |
-| [0011](0011-collaboration-and-access.md)             | Roles per board, invitations, app tokens, presence                                     |
+| [0011](0011-collaboration-and-access.md)             | Roles per board, invitations, app tokens, presence (file access superseded by 0148)    |
 | [0012](0012-storyboards-and-search.md)               | Shot lists in the board document, a search index                                       |
 | [0013](0013-review-and-sharing.md)                   | Comments, approvals, guest links and versions                                          |
 | [0014](0014-server-side-board-edits.md)              | Clips: cards the server adds where the board is live                                   |
@@ -160,4 +160,5 @@ and accepted records are not renumbered.
 | [0145](0145-crew-link-follows-moved-character.md) | The data move of a card (0141) also turns the crew row that plays a moved character card to the other board, its revision raised; a row already playing it there refuses the move (409); a new link to a card whose data left is refused (capability `element-data-move-crew`); extends 0141 and 0091 |
 | [0146](0146-gifs-in-view-play-on-large-boards.md) | On a board of more than 60 cards, the moving pictures in view and at least 120 px wide on screen play, the largest and most central first, 8 at most; hovered and selected ones play anyway; reduced motion keeps posters |
 | [0147](0147-frame-marks-as-ymaps.md) | Each mark of a frame drawing is a Y.Map in the frame's `strokes` and `shapes` arrays (schema 29, minimum writer 29): a move sets its fields in place and composes with an erase; the server converts older plain marks once, in place |
+| [0148](0148-file-access-by-board.md) | The role on a file is the best one on the live boards of its project that show it (`board_asset`, rebuilt with the search index), else on the board it was uploaded to until a board shows it, else the lower of project and trash-board roles, else the project role; covers and the logo need the download right; a project export needs it on every board; supersedes the file line of 0011, amends 0037 |
 | [0149](0149-age-encrypted-bucket-backups.md) | Backup copies in a bucket are encrypted with age to `BACKUP_AGE_RECIPIENT` as `….zip.age`, streamed with typage; the archive on disk stays plain; without a key copies stay plain with a warning at start; `backup restore` decrypts with `BACKUP_AGE_IDENTITY_FILE` |

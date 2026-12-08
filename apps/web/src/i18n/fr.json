@@ -6455,6 +6455,10 @@
           "title": "Un tableau ne s’est pas ouvert",
           "text": "Personne ne peut l’ouvrir pour le moment. Vérifiez la base de données et le journal du serveur."
         },
+        "board_index_failed": {
+          "title": "Un tableau n’a pas été indexé",
+          "text": "La recherche et l’accès à ses fichiers suivent l’indexation précédente. Le serveur réessaie toutes les heures ; vérifiez le journal du serveur."
+        },
         "config_check": {
           "title": "Configuration à corriger",
           "text": "Le contrôle ci-dessous dit quoi corriger."

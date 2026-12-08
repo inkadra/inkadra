@@ -170,7 +170,7 @@
             "type": "string",
             "format": "uuid",
             "example": "0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10",
-            "description": "Board the file goes to. People who can edit that board but are not editors of the whole project (board grants) must send it."
+            "description": "Board the file goes to. People who can edit that board but are not editors of the whole project (board grants) must send it. Until a board shows the file, the people of this board may open it; without it, the project members."
           },
           "filename": {
             "type": "string",
@@ -6964,6 +6964,7 @@
               "server_error",
               "board_save_failed",
               "board_load_failed",
+              "board_index_failed",
               "config_check"
             ],
             "description": "Open list: clients show a kind they do not know with the generic text. `config_check`: a failing diagnostic check (`checkId`), gone once it passes; it cannot be marked seen."
@@ -8369,7 +8370,7 @@
             ],
             "format": "uuid",
             "example": "0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10",
-            "description": "A ready image asset of this project, PNG or JPEG (declared and read from the file) of at most EXPORT_LOGO_MAX_BYTES (512 KiB), uploaded like any other file. Null removes the logo. The previous logo asset is deleted when nothing else uses it."
+            "description": "A ready image asset of this project, PNG or JPEG (declared and read from the file) of at most EXPORT_LOGO_MAX_BYTES (512 KiB), uploaded like any other file. Null removes the logo. The previous logo asset is deleted when nothing else uses it. The caller must be allowed to download it (403 otherwise, decision 0148)."
           },
           "theme": {
             "type": "object",
@@ -20931,7 +20932,7 @@
             "bearer": []
           }
         ],
-        "summary": "Start an export of the project as an archive (owners and editors of the project, by project role: boards whose grant gives them less are included too). An export of the same project already queued or running for the caller is returned instead. Sessions and personal tokens.",
+        "summary": "Start an export of the project as an archive: owners and editors of the project whose role on every board, the trash included, may download originals (decision 0148); 403 with the reason otherwise. An export of the same project already queued or running for the caller is returned instead. Sessions and personal tokens.",
         "parameters": [
           {
             "schema": {
@@ -25059,6 +25060,7 @@
             "bearer": []
           }
         ],
+        "description": "Editors of the board. A cover (`coverAssetId`) must be a picture of the project the caller may download: 400 otherwise, 403 without the download right (decision 0148).",
         "parameters": [
           {
             "schema": {
@@ -27018,6 +27020,7 @@
             "bearer": []
           }
         ],
+        "description": "Who may open a file, here and on every route under it (decision 0148): the best role the caller has on the boards of its project that show it (cards, pictures in notes, a cover), not in the trash. A file no board has shown yet goes by the board it was uploaded to; one only boards in the trash show, by the lower of the project role and the role there; other files by the project role; the export logo by any role in the project. Others get 404.",
         "parameters": [
           {
             "schema": {
@@ -27108,7 +27111,7 @@
           }
         ],
         "summary": "The metadata of many assets at once, as `GET /assets/{assetId}` answers each.",
-        "description": "For a client opening a board with many files: one request instead of one per file. Each id is answered with the same rule as `GET /assets/{assetId}` (a role on the project or a grant on one of its boards); ids that do not exist or that the caller cannot read are left out, never an error. One exception: the files of a project where the caller holds a role this server does not recognise (written outside the app) are left out, although the single route may answer some of them. Files still being processed are polled with `GET /assets/{assetId}` as before. Servers that answer advertise `asset-lookup` on `GET /instance/version`; an older server answers 404 `not_found`. At most 120 requests a minute per account.",
+        "description": "For a client opening a board with many files: one request instead of one per file. Each id is answered with the same rule as `GET /assets/{assetId}` (a role on a board that shows the file); ids that do not exist or that the caller cannot read are left out, never an error. Files still being processed are polled with `GET /assets/{assetId}` as before. Servers that answer advertise `asset-lookup` on `GET /instance/version`; an older server answers 404 `not_found`. At most 120 requests a minute per account.",
         "requestBody": {
           "required": true,
           "content": {

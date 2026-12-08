@@ -12,6 +12,7 @@ import {
   assetRendition,
   assetVariant,
   board,
+  boardAsset,
   boardGrant,
   projectMember,
   user,
@@ -135,6 +136,7 @@ describe.skipIf(!url)('POST /assets/lookup (needs DATABASE_URL)', () => {
       ).json().id as string;
     const shared = await child('Shared');
     const trashed = await child('Trashed');
+    const unshared = await child('Unshared');
     await db.insert(boardGrant).values([
       { boardId: shared, userId: people.granted?.id as string, role: 'viewer' },
       { boardId: trashed, userId: people.trashedGrant?.id as string, role: 'editor' },
@@ -190,6 +192,15 @@ describe.skipIf(!url)('POST /assets/lookup (needs DATABASE_URL)', () => {
     ]);
     ids.processing = await file(project.id, { status: 'processing' });
     ids.otherProject = await file(other.id, { createdBy: people.outsider?.id ?? null });
+    ids.unshared = await file(project.id);
+    // Files are opened through the boards that show them (decision 0148).
+    await db.insert(boardAsset).values([
+      ...[ids.image, ids.video, ids.processing].map((id) => ({
+        boardId: shared,
+        assetId: id as string,
+      })),
+      { boardId: unshared, assetId: ids.unshared },
+    ]);
   });
 
   afterAll(async () => {
@@ -220,12 +231,12 @@ describe.skipIf(!url)('POST /assets/lookup (needs DATABASE_URL)', () => {
         .filter((name) => byId.has(ids[name] as string))
         .sort();
     }
-    const inProject = ['image', 'processing', 'video'];
-    // A grant on one board reads every file of the project, as the single route does.
+    const inProject = ['image', 'processing', 'unshared', 'video'];
+    // A grant on one board reads the files that board shows, as the single route does.
     expect(seen).toEqual({
       owner: inProject,
       member: inProject,
-      granted: inProject,
+      granted: ['image', 'processing', 'video'],
       trashedGrant: [],
       expiredMember: [],
       oddRole: [],
@@ -268,7 +279,7 @@ describe.skipIf(!url)('POST /assets/lookup (needs DATABASE_URL)', () => {
       const one = select.mock.calls.length;
       select.mockClear();
       const many = await lookup('owner', Object.values(ids));
-      expect(many.json().items).toHaveLength(3);
+      expect(many.json().items).toHaveLength(4);
       expect(select.mock.calls.length).toBe(one);
       select.mockClear();
       await lookup('owner', [ids.missing]);

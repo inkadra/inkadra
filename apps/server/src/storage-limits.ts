@@ -1,6 +1,6 @@
 import type { MyStorage, StorageFiles, StorageFull, UpdateStorageLimits } from '@inkadra/shared';
 import { eq, type SQL, sql } from 'drizzle-orm';
-import { boardRoles, live } from './access.ts';
+import { assetRoles, atLeast, boardRoles } from './access.ts';
 import type { Config } from './config.ts';
 import type { Database } from './db/client.ts';
 import { instanceSetting, user } from './db/schema.ts';
@@ -319,37 +319,58 @@ export async function largestFiles(
   ownerId: string,
   viewerId: string,
 ): Promise<StorageFiles> {
-  const visible = sql`(exists(select 1 from project_member m
-      where m.project_id = a.project_id and m.user_id = ${viewerId} and ${live('m')})
-    or exists(select 1 from board_grant g join board b on b.id = g.board_id
-      where b.project_id = a.project_id and b.deleted_at is null and g.user_id = ${viewerId}
-        and ${live('g')}))`;
-  const files = sql`select a.id, a.filename, a.mime, a.project_id, a.created_at,
-      ${visible} as visible,
-      a.size + coalesce((select sum(v.bytes) from asset_variant v where v.asset_id = a.id), 0)
+  const all = await db.execute<{ id: string; bytes: string }>(sql`select a.id,
+      (a.size + coalesce((select sum(v.bytes) from asset_variant v where v.asset_id = a.id), 0))::text
         as bytes
     from asset a
-    where a.created_by = ${ownerId} and a.status in ('processing', 'ready', 'failed')`;
-  const rows = [
-    ...(await db.execute<{
-      id: string;
-      filename: string;
-      mime: string;
-      project_id: string;
-      project_name: string;
-      project_color: NonNullable<StorageFiles['items'][number]['projectColor']>;
-      created_at: Date | string;
-      bytes: string;
-      thumbnail: boolean;
-    }>(sql`select f.id, f.filename, f.mime, f.project_id, p.name as project_name,
-      p.icon_color as project_color, f.created_at, f.bytes::text as bytes,
-      exists(select 1 from asset_variant v where v.asset_id = f.id and v.size = '256')
-        as thumbnail
-    from (${files}) f join project p on p.id = f.project_id
-    where f.visible order by f.bytes desc, f.id limit 50`)),
-  ];
-  const [hidden] = await db.execute<{ n: string; bytes: string }>(sql`select count(*)::text as n,
-      coalesce(sum(f.bytes), 0)::text as bytes from (${files}) f where not f.visible`);
+    where a.created_by = ${ownerId} and a.status in ('processing', 'ready', 'failed')`);
+  // Named only when the viewer may open the file (decision 0148), as GET /assets/{id} says.
+  // Every file is checked, not only the 50 largest: the hidden ones are counted and added up.
+  const visible = new Set<string>();
+  for (let i = 0; i < all.length; i += 2000)
+    for (const [id, { role }] of await assetRoles(
+      db,
+      { id: viewerId },
+      all.slice(i, i + 2000).map((f) => f.id),
+    ))
+      if (role && atLeast(role, 'viewer')) visible.add(id);
+  const shown = all
+    .filter((f) => visible.has(f.id))
+    .sort((a, b) => Number(b.bytes) - Number(a.bytes) || (a.id < b.id ? -1 : 1))
+    .slice(0, 50);
+  const hiddenFiles = all.filter((f) => !visible.has(f.id));
+  const hidden = {
+    n: hiddenFiles.length,
+    bytes: hiddenFiles.reduce((sum, f) => sum + Number(f.bytes), 0),
+  };
+  const details =
+    shown.length === 0
+      ? []
+      : [
+          ...(await db.execute<{
+            id: string;
+            filename: string;
+            mime: string;
+            project_id: string;
+            project_name: string;
+            project_color: NonNullable<StorageFiles['items'][number]['projectColor']>;
+            created_at: Date | string;
+            thumbnail: boolean;
+          }>(sql`select a.id, a.filename, a.mime, a.project_id, p.name as project_name,
+              p.icon_color as project_color, a.created_at,
+              exists(select 1 from asset_variant v where v.asset_id = a.id and v.size = '256')
+                as thumbnail
+            from asset a join project p on p.id = a.project_id
+            where a.id in (${sql.join(
+              shown.map((f) => sql`${f.id}::uuid`),
+              sql`, `,
+            )})`)),
+        ];
+  const byId = new Map(details.map((d) => [d.id, d]));
+  const rows = shown.flatMap((f) => {
+    const d = byId.get(f.id);
+    return d ? [{ ...d, bytes: f.bytes }] : [];
+  });
   const used = await usedBytes(db, { userId: ownerId });
   // The cards showing each file, most recently changed first; only boards the viewer opens.
   const cards =
@@ -387,8 +408,8 @@ export async function largestFiles(
       ...cardOf.get(r.id),
       projectColor: r.project_color,
     })),
-    hiddenCount: Number(hidden?.n ?? 0),
-    hiddenBytes: Number(hidden?.bytes ?? 0),
+    hiddenCount: hidden.n,
+    hiddenBytes: hidden.bytes,
     totalBytes: total(used),
   };
 }

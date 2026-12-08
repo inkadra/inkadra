@@ -30,10 +30,12 @@ import {
   boardRoles,
   effectiveRole,
   effectiveRoles,
+  leaveUploadBoard,
   live,
   projectGrants,
   projectRole,
   requireBoardRole,
+  requireFileToShow,
 } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import {
@@ -781,12 +783,10 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
     }
     if (patch.coverAssetId !== undefined) {
       if (patch.coverAssetId !== null) {
-        const [cover] = await db
-          .select({ id: asset.id })
-          .from(asset)
-          .where(and(eq(asset.id, patch.coverAssetId), eq(asset.projectId, current.projectId)));
-        if (!cover)
-          throw new HttpError('bad_request', 'The cover is not an asset of this project.');
+        // The cover is shown to everyone who sees the board: a picture they may download.
+        const cover = await requireFileToShow(db, actor, current.projectId, patch.coverAssetId);
+        if (cover.kind !== 'image')
+          throw new HttpError('bad_request', 'The cover must be a picture.');
       }
       set.coverAssetId = patch.coverAssetId;
     }
@@ -804,8 +804,14 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
         set.position = generateKeyBetween(await lastChildPosition(db, patch.parentBoardId), null);
     }
     if (Object.keys(set).length === 0) return toBoard(current, role);
-    const [row] = await db.update(board).set(set).where(eq(board.id, boardId)).returning();
-    if (!row) throw new HttpError('not_found', 'Board not found.');
+    const row = await db.transaction(async (tx) => {
+      const [updated] = await tx.update(board).set(set).where(eq(board.id, boardId)).returning();
+      if (!updated) throw new HttpError('not_found', 'Board not found.');
+      // Shown by this board now: taking the cover off later does not give it back to the board
+      // it was uploaded to (decision 0148). In the same transaction, so a failure leaves neither.
+      if (patch.coverAssetId) await leaveUploadBoard(tx, current.projectId, [patch.coverAssetId]);
+      return updated;
+    });
     return toBoard(row, role);
   });
 
