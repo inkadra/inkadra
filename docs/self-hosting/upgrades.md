@@ -131,10 +131,10 @@ restored with 0.14.0 (see [Going back to an older version](#going-back-to-an-old
 - **Encrypt the backup copies in the bucket.** Without `BACKUP_AGE_RECIPIENT` the copies in the
   bucket stay plain, as before, and the server warns at start (`backups are copied to the bucket
   unencrypted: set BACKUP_AGE_RECIPIENT to encrypt them`). Set it to an age public key to encrypt
-  them, and keep the private key off the server ([Encrypted copies in the
-  bucket](README.md#encrypted-copies-in-the-bucket), [decision
-  0149](../decisions/0149-age-encrypted-bucket-backups.md)). A malformed key stops the server at
-  start. An encrypted copy is restored with the key file given to the restore command only, in
+  them, and keep the private key off the server
+  ([Encrypted copies in the bucket](README.md#encrypted-copies-in-the-bucket),
+  [decision 0149](../decisions/0149-age-encrypted-bucket-backups.md)). A malformed key stops the
+  server at start. An encrypted copy is restored with the key file given to the restore command only, in
   `BACKUP_AGE_IDENTITY_FILE` ([Restoring](README.md#restoring)).
 - **Two quick migrations.** 0061 adds the `board_asset` table, two columns and one partial index
   on `board_doc`, built inside the migration that starts the server: about a quarter of a second
