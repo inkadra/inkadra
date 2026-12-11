@@ -22,7 +22,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1185.0",
     "@expo-google-fonts/inter": "0.4.2",
     "@fastify/multipart": "^10.1.9",
-    "@fastify/proxy-addr": "^5.1.3",
+    "@fastify/proxy-addr": "^6.0.0",
     "@fastify/static": "^11.0.0",
     "@hocuspocus/provider": "^4.9.0",
     "@hocuspocus/server": "^4.9.0",
