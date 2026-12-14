@@ -110,6 +110,46 @@ export function canRenameBoard(board: Pick<Board, 'myRole'> | undefined): boolea
   return board?.myRole === 'owner' || board?.myRole === 'editor';
 }
 
+export function canDeleteBoard(
+  board: Pick<Board, 'myRole' | 'parentBoardId'> | undefined,
+): boolean {
+  return !!board && board.parentBoardId !== null && canRenameBoard(board);
+}
+
+/** Ids of every board nested below `boardId` in the project list. */
+export function descendantIds(
+  items: readonly Board[] | null | undefined,
+  boardId: string,
+): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const b of items ?? []) {
+    if (b.parentBoardId)
+      children.set(b.parentBoardId, [...(children.get(b.parentBoardId) ?? []), b.id]);
+  }
+  const found = new Set<string>();
+  const stack = [...(children.get(boardId) ?? [])];
+  while (stack.length > 0) {
+    const id = stack.pop() as string;
+    if (found.has(id)) continue;
+    found.add(id);
+    stack.push(...(children.get(id) ?? []));
+  }
+  return found;
+}
+
+export async function deleteBoard(projectId: string, boardId: string): Promise<void> {
+  await api.delete(`/boards/${boardId}`);
+  const current = cache.get(projectId)?.items;
+  if (!current) return;
+  const removed = descendantIds(current, boardId);
+  removed.add(boardId);
+  cache.set(projectId, {
+    items: current.filter((b) => !removed.has(b.id)),
+    error: false,
+  });
+  emit();
+}
+
 export async function renameBoard(projectId: string, boardId: string, title: string) {
   const board = await api.patch<Board>(`/boards/${boardId}`, { title });
   const current = cache.get(projectId)?.items ?? [];

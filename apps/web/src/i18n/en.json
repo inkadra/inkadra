@@ -3829,6 +3829,20 @@
     "confirm": "Delete for good",
     "error": "The project could not be deleted. Try again."
   },
+  "boardDelete": {
+    "action": "Delete board…",
+    "options": "Board options: {{name}}",
+    "title": "Delete “{{name}}”?",
+    "body": "This board will be removed from the project.",
+    "bodyWithChildren_one": "This board and its sub-board will be removed from the project.",
+    "bodyWithChildren_other": "This board and its {{count}} sub-boards will be removed from the project.",
+    "productionNote": "Shooting days and crew stay in the trash; adding Production again brings them back.",
+    "cardHint": "Or remove only the card from this canvas to keep the board in the sidebar.",
+    "cardOnly": "Remove card only",
+    "confirm": "Delete board",
+    "deleted": "Deleted “{{name}}”",
+    "error": "The board could not be deleted. Try again."
+  },
   "groups": {
     "new": "New group",
     "rename": "Rename",

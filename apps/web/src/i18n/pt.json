@@ -3829,6 +3829,20 @@
     "confirm": "Excluir definitivamente",
     "error": "Não foi possível excluir o projeto. Tente novamente."
   },
+  "boardDelete": {
+    "action": "Excluir quadro…",
+    "options": "Opções do quadro: {{name}}",
+    "title": "Excluir “{{name}}”?",
+    "body": "Este quadro será removido do projeto.",
+    "bodyWithChildren_one": "Este quadro e seu subquadro serão removidos do projeto.",
+    "bodyWithChildren_other": "Este quadro e seus {{count}} subquadros serão removidos do projeto.",
+    "productionNote": "Os dias de filmagem e a equipe ficam na lixeira; adicionar Produção novamente os traz de volta.",
+    "cardHint": "Ou remova apenas o card deste canvas para manter o quadro na barra lateral.",
+    "cardOnly": "Remover só o card",
+    "confirm": "Excluir quadro",
+    "deleted": "“{{name}}” excluído",
+    "error": "Não foi possível excluir o quadro. Tente novamente."
+  },
   "groups": {
     "new": "Novo grupo",
     "rename": "Renomear",

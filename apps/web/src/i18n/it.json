@@ -3829,6 +3829,20 @@
     "confirm": "Elimina definitivamente",
     "error": "Non è stato possibile eliminare il progetto. Riprova."
   },
+  "boardDelete": {
+    "action": "Elimina board…",
+    "options": "Opzioni board: {{name}}",
+    "title": "Eliminare «{{name}}»?",
+    "body": "Questa board verrà rimossa dal progetto.",
+    "bodyWithChildren_one": "Questa board e la sua sotto-board verranno rimosse dal progetto.",
+    "bodyWithChildren_other": "Questa board e le sue {{count}} sotto-board verranno rimosse dal progetto.",
+    "productionNote": "Le giornate di ripresa e la troupe restano nel cestino; riaggiungendo Produzione tornano.",
+    "cardHint": "Oppure rimuovi solo la card da questo canvas per tenere la board nella barra laterale.",
+    "cardOnly": "Rimuovi solo la card",
+    "confirm": "Elimina board",
+    "deleted": "Board «{{name}}» eliminata",
+    "error": "Non è stato possibile eliminare la board. Riprova."
+  },
   "groups": {
     "new": "Nuovo gruppo",
     "rename": "Rinomina",

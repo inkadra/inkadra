@@ -6,7 +6,12 @@ import { expect, it, vi } from 'vitest';
 import { api } from '../lib/api.ts';
 import {
   BOARDS_STALE_MS,
+  boardsWith,
+  canDeleteBoard,
   childBoards,
+  deleteBoard,
+  descendantIds,
+  loadBoards,
   refreshSharedBoards,
   useProjectBoards,
   useSharedBoards,
@@ -62,6 +67,36 @@ it('reads the boards shared with you again when asked, as when one of them went 
     expect(get).toHaveBeenLastCalledWith('/shared-boards');
   } finally {
     await act(async () => root.unmount());
+    vi.restoreAllMocks();
+  }
+});
+
+it('allows editors and owners to delete sub-boards, never the root board', () => {
+  expect(canDeleteBoard(undefined)).toBe(false);
+  expect(canDeleteBoard({ parentBoardId: null, myRole: 'owner' })).toBe(false);
+  expect(canDeleteBoard({ parentBoardId: 'root', myRole: 'viewer' })).toBe(false);
+  expect(canDeleteBoard({ parentBoardId: 'root', myRole: 'commenter' })).toBe(false);
+  expect(canDeleteBoard({ parentBoardId: 'root', myRole: 'editor' })).toBe(true);
+  expect(canDeleteBoard({ parentBoardId: 'root', myRole: 'owner' })).toBe(true);
+});
+
+it('removes the board and its descendants from the project cache on delete', async () => {
+  const items = [
+    board('root', null),
+    board('a', 'root'),
+    board('a1', 'a'),
+    board('a2', 'a1'),
+    board('b', 'root'),
+  ];
+  expect([...descendantIds(items, 'a')].sort()).toEqual(['a1', 'a2']);
+  vi.spyOn(api, 'get').mockResolvedValueOnce({ items });
+  const del = vi.spyOn(api, 'delete').mockResolvedValueOnce(undefined);
+  try {
+    expect((await loadBoards('p-del'))?.map((b) => b.id)).toEqual(['root', 'a', 'a1', 'a2', 'b']);
+    await deleteBoard('p-del', 'a');
+    expect(del).toHaveBeenCalledWith('/boards/a');
+    expect(boardsWith('root')?.map((b) => b.id)).toEqual(['root', 'b']);
+  } finally {
     vi.restoreAllMocks();
   }
 });
