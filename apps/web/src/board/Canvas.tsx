@@ -125,8 +125,10 @@ import { ArrowLayer, ArrowStyleButtons, onArrowStyleButton } from './arrows.tsx'
 import { getCachedAsset, useAnimatedAssets } from './assets.ts';
 import { BOARD_CARD_SIZE, showsPreview } from './BoardCardPreview.tsx';
 import {
+  canDeleteBoard,
   canRenameBoard,
   createBoard,
+  descendantIds,
   productionOf,
   refreshBoards,
   setBoardCover,
@@ -176,6 +178,7 @@ import {
   LARGE_BOARD,
   PlayingContext,
 } from './context.ts';
+import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { isDoubleTap, stayedStill, type Tap } from './double-tap.ts';
 import { EmptyBoardStart } from './EmptyBoardStart.tsx';
 import { easeCards } from './ease-cards.ts';
@@ -609,6 +612,11 @@ export function Canvas({
   const [tagging, setTagging] = useState<{ x: number; y: number; ids: string[] } | null>(null);
   /** The board whose icon and colour are being picked from a board card (#322). */
   const [iconBoard, setIconBoard] = useState<Board | null>(null);
+  /** A single board card being deleted: ask whether to delete the board too or only the card. */
+  const [deletingBoardCard, setDeletingBoardCard] = useState<{
+    cardId: string;
+    board: Board;
+  } | null>(null);
   /** The plan whose scenes are being picked from its card menu, and where. */
   const [scenePicker, setScenePicker] = useState<{ id: string; x: number; y: number } | null>(null);
   const boardAspect = useBoardAspect(doc);
@@ -1811,21 +1819,40 @@ export function Canvas({
     [readOnly, userId, doc, store, select, projectId, boardId, place, addMap],
   );
 
+  const deleteCards = useCallback(
+    (ids: ReadonlySet<string>) => {
+      if (readOnly || ids.size === 0) return;
+      const count = ids.size;
+      store.undo.stopCapturing();
+      const stayed = deleteElements(doc, ids, LOCAL);
+      store.undo.stopCapturing();
+      // A set plan whose setup keeps a list this client may not write: nothing was deleted at all
+      // (canvas-core), the selection stays, and the toast says why.
+      if (stayed.length) {
+        notify(t('board.planBaseKept'));
+        return;
+      }
+      setSelection(EMPTY_SET);
+      setToast({ text: t('board.deleted', { count }), undo: true });
+    },
+    [readOnly, store, doc, t, notify],
+  );
+
   const removeSelection = useCallback(() => {
     if (readOnly || selection.size === 0) return;
-    const count = selection.size;
-    store.undo.stopCapturing();
-    const stayed = deleteElements(doc, selection, LOCAL);
-    store.undo.stopCapturing();
-    // A set plan whose setup keeps a list this client may not write: nothing was deleted at all
-    // (canvas-core), the selection stays, and the toast says why.
-    if (stayed.length) {
-      notify(t('board.planBaseKept'));
-      return;
+    if (selection.size === 1) {
+      const [id] = selection;
+      const el = id ? snap.byId.get(id) : undefined;
+      if (el?.type === 'board' && !el.locked) {
+        const target = boards?.find((b) => b.id === el.boardId);
+        if (target && canDeleteBoard(target)) {
+          setDeletingBoardCard({ cardId: el.id, board: target });
+          return;
+        }
+      }
     }
-    setSelection(EMPTY_SET);
-    setToast({ text: t('board.deleted', { count }), undo: true });
-  }, [readOnly, selection, store, doc, t, notify]);
+    deleteCards(selection);
+  }, [readOnly, selection, snap.byId, boards, deleteCards]);
 
   const duplicate = useCallback(() => {
     if (readOnly || selection.size === 0) return;
@@ -4701,6 +4728,28 @@ export function Canvas({
             }}
             board={{ save: (icon) => setBoardIcon(projectId, iconBoard.id, icon) }}
             onClose={() => setIconBoard(null)}
+          />
+        )}
+        {deletingBoardCard && (
+          <DeleteBoardDialog
+            projectId={projectId}
+            board={deletingBoardCard.board}
+            subBoards={descendantIds(boards, deletingBoardCard.board.id).size}
+            onClose={() => setDeletingBoardCard(null)}
+            onRemoveCardOnly={() => {
+              const { cardId } = deletingBoardCard;
+              setDeletingBoardCard(null);
+              deleteCards(new Set([cardId]));
+            }}
+            onDeleted={() => {
+              const { cardId, board } = deletingBoardCard;
+              setDeletingBoardCard(null);
+              store.undo.stopCapturing();
+              deleteElements(doc, [cardId], LOCAL);
+              store.undo.stopCapturing();
+              setSelection(EMPTY_SET);
+              setToast({ text: t('boardDelete.deleted', { name: board.title }), undo: false });
+            }}
           />
         )}
         {tagging && (

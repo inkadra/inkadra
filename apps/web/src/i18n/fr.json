@@ -3829,6 +3829,20 @@
     "confirm": "Supprimer définitivement",
     "error": "Impossible de supprimer le projet. Réessayez."
   },
+  "boardDelete": {
+    "action": "Supprimer le tableau…",
+    "options": "Options du tableau : {{name}}",
+    "title": "Supprimer « {{name}} » ?",
+    "body": "Ce tableau sera retiré du projet.",
+    "bodyWithChildren_one": "Ce tableau et son sous-tableau seront retirés du projet.",
+    "bodyWithChildren_other": "Ce tableau et ses {{count}} sous-tableaux seront retirés du projet.",
+    "productionNote": "Les jours de tournage et l’équipe restent dans la corbeille ; ajouter Production à nouveau les ramène.",
+    "cardHint": "Ou retirez uniquement la carte de ce canevas pour garder le tableau dans la barre latérale.",
+    "cardOnly": "Retirer seulement la carte",
+    "confirm": "Supprimer le tableau",
+    "deleted": "« {{name}} » supprimé",
+    "error": "Impossible de supprimer le tableau. Réessayez."
+  },
   "groups": {
     "new": "Nouveau groupe",
     "rename": "Renommer",

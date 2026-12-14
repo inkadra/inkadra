@@ -3829,6 +3829,20 @@
     "confirm": "Eliminar definitivamente",
     "error": "No se pudo eliminar el proyecto. Inténtalo de nuevo."
   },
+  "boardDelete": {
+    "action": "Eliminar tablero…",
+    "options": "Opciones del tablero: {{name}}",
+    "title": "¿Eliminar «{{name}}»?",
+    "body": "Este tablero se eliminará del proyecto.",
+    "bodyWithChildren_one": "Este tablero y su subtablero se eliminarán del proyecto.",
+    "bodyWithChildren_other": "Este tablero y sus {{count}} subtableros se eliminarán del proyecto.",
+    "productionNote": "Los días de rodaje y el equipo quedan en la papelera; volver a añadir Producción los trae de vuelta.",
+    "cardHint": "O elimina solo la tarjeta de este lienzo para mantener el tablero en la barra lateral.",
+    "cardOnly": "Eliminar solo la tarjeta",
+    "confirm": "Eliminar tablero",
+    "deleted": "Tablero «{{name}}» eliminado",
+    "error": "No se pudo eliminar el tablero. Inténtalo de nuevo."
+  },
   "groups": {
     "new": "Nuevo grupo",
     "rename": "Cambiar nombre",

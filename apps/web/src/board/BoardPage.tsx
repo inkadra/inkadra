@@ -57,8 +57,10 @@ import { BOARD_CARD_SIZE } from './BoardCardPreview.tsx';
 import { useBoardPreview } from './board-previews.ts';
 import {
   boardPath,
+  canDeleteBoard,
   canRenameBoard,
   createBoard,
+  descendantIds,
   fetchBoard,
   productionOf,
   refreshBoards,
@@ -73,6 +75,7 @@ import { CommentsButton, useCardLabel } from './CommentsPanel.tsx';
 import { saveLastStoryboard } from './canvas-prefs.ts';
 import { ContextMenu, type MenuItem } from './chrome.tsx';
 import { type BoardConnection, useBoardConnection } from './connection.ts';
+import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { DeniedState, GoneState } from './DeniedState.tsx';
 import type { ExportWhat } from './export/engine.ts';
 import type { ExportSource } from './export/settings.ts';
@@ -475,6 +478,7 @@ function BoardScreen({
   const [headerMenu, setHeaderMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [iconBoard, setIconBoard] = useState<Board | null>(null);
+  const [deletingBoard, setDeletingBoard] = useState(false);
   const reportingOn = !!useFeedbackStatus()?.enabled;
   const isPhone = useIsPhone();
   const tabsId = useId();
@@ -885,6 +889,8 @@ function BoardScreen({
   const currentBoard = boards?.find((b) => b.id === boardId);
   const iconTarget =
     editable && boardId !== rootBoardId && canRenameBoard(currentBoard) ? currentBoard : undefined;
+  const deleteTarget =
+    editable && boardId !== rootBoardId && canDeleteBoard(currentBoard) ? currentBoard : undefined;
   const canPresent = tabs.includes('storyboard');
   const importable = kind === 'storyboard' && !preview;
 
@@ -1104,6 +1110,17 @@ function BoardScreen({
                                 },
                               ]
                             : []),
+                          ...(deleteTarget
+                            ? [
+                                { divider: true as const },
+                                {
+                                  label: t('boardDelete.action'),
+                                  icon: 'trash' as const,
+                                  danger: true,
+                                  action: () => setDeletingBoard(true),
+                                },
+                              ]
+                            : []),
                           ...(reportingOn
                             ? [
                                 { divider: true as const },
@@ -1199,6 +1216,7 @@ function BoardScreen({
       canRenameCurrent,
       renaming,
       iconTarget,
+      deleteTarget,
       importable,
       openScriptImport,
       restoreFromFile,
@@ -1548,6 +1566,23 @@ function BoardScreen({
           }}
           board={{ save: (icon) => setBoardIcon(projectId, iconBoard.id, icon) }}
           onClose={() => setIconBoard(null)}
+        />
+      )}
+      {deletingBoard && deleteTarget && (
+        <DeleteBoardDialog
+          projectId={projectId}
+          board={deleteTarget}
+          subBoards={descendantIds(boards, deleteTarget.id).size}
+          onClose={() => setDeletingBoard(false)}
+          onDeleted={() => {
+            setDeletingBoard(false);
+            navigate(
+              deleteTarget.parentBoardId
+                ? boardPath(projectId, deleteTarget.parentBoardId, rootBoardId)
+                : `/p/${projectId}`,
+              { replace: true },
+            );
+          }}
         />
       )}
       {importingScript && editable && !preview && (

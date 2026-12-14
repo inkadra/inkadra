@@ -3829,6 +3829,20 @@
     "confirm": "Endgültig löschen",
     "error": "Das Projekt konnte nicht gelöscht werden. Versuch es noch mal."
   },
+  "boardDelete": {
+    "action": "Board löschen…",
+    "options": "Board-Optionen: {{name}}",
+    "title": "„{{name}}“ löschen?",
+    "body": "Dieses Board wird aus dem Projekt entfernt.",
+    "bodyWithChildren_one": "Dieses Board und sein Unterboard werden aus dem Projekt entfernt.",
+    "bodyWithChildren_other": "Dieses Board und seine {{count}} Unterboards werden aus dem Projekt entfernt.",
+    "productionNote": "Drehtage und Team bleiben im Papierkorb; wenn Produktion wieder hinzugefügt wird, kommen sie zurück.",
+    "cardHint": "Oder entferne nur die Karte von dieser Fläche, um das Board in der Seitenleiste zu behalten.",
+    "cardOnly": "Nur Karte entfernen",
+    "confirm": "Board löschen",
+    "deleted": "„{{name}}“ gelöscht",
+    "error": "Das Board konnte nicht gelöscht werden. Versuch es noch mal."
+  },
   "groups": {
     "new": "Neue Gruppe",
     "rename": "Umbenennen",

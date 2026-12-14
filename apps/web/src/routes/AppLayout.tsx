@@ -43,7 +43,15 @@ import {
   useOutlet,
   useSearchParams,
 } from 'react-router';
-import { childBoards, useProjectBoards, useSharedBoards } from '../board/boards.ts';
+import {
+  boardPath,
+  canDeleteBoard,
+  childBoards,
+  descendantIds,
+  useProjectBoards,
+  useSharedBoards,
+} from '../board/boards.ts';
+import { DeleteBoardDialog } from '../board/DeleteBoardDialog.tsx';
 import { useBoardCounts } from '../board/live-counts.ts';
 import { isMac } from '../board/shortcuts.ts';
 import { beginViewSwitch, type ViewSwitchMotion } from '../board/view-switch.ts';
@@ -83,7 +91,7 @@ import { useInstanceSetup } from './InstanceSetup.tsx';
 import { MobileNavigation } from './MobileNavigation.tsx';
 import { NewBoardDialog } from './NewBoardDialog.tsx';
 import { NewProjectDialog } from './NewProjectDialog.tsx';
-import { ProjectNavItem } from './ProjectAppearance.tsx';
+import { ProjectNavItem, useMenu } from './ProjectAppearance.tsx';
 import { GroupSaveError, SidebarGroup, useDropTarget } from './ProjectGroups.tsx';
 import { ImportProjectDialog } from './ProjectTransfer.tsx';
 import {
@@ -1077,9 +1085,44 @@ function ProjectBoards({
   onNewBoard: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { items } = useProjectBoards(projectId);
+  const [menuBoard, setMenuBoard] = useState<Board | null>(null);
+  const [deleting, setDeleting] = useState<Board | null>(null);
+  const {
+    open,
+    close,
+    isOpen,
+    layer: menuLayer,
+  } = useMenu(
+    menuBoard ? t('boardDelete.options', { name: menuBoard.title }) : '',
+    menuBoard
+      ? [
+          {
+            label: t('boardDelete.action'),
+            icon: 'trash',
+            danger: true,
+            action: () => setDeleting(menuBoard),
+          },
+        ]
+      : [],
+  );
   const listed = childBoards(items, rootBoardId).length > 0;
   if (!items || (!listed && !onNewBoard)) return null;
+  const openMenu = (
+    board: Board,
+    anchor: HTMLElement,
+    focus: HTMLElement | null,
+    x?: number,
+    y?: number,
+  ) => {
+    if (isOpen && menuBoard?.id === board.id && x === undefined) {
+      close();
+      return;
+    }
+    setMenuBoard(board);
+    open(anchor, focus, x, y);
+  };
   return (
     <div className="ink-sidebar__collapsible">
       <div className="ink-sidebar__label">{t('nav.boards')}</div>
@@ -1093,6 +1136,8 @@ function ProjectBoards({
           depth={1}
           go={go}
           counts={counts}
+          menuBoardId={isOpen ? menuBoard?.id : undefined}
+          onOpenMenu={openMenu}
         />
       ) : (
         <NavItem
@@ -1100,6 +1145,24 @@ function ProjectBoards({
           label={t('home.newBoard.action')}
           className="ink-nav project-boards__new"
           onClick={onNewBoard}
+        />
+      )}
+      {menuLayer}
+      {deleting && (
+        <DeleteBoardDialog
+          projectId={projectId}
+          board={deleting}
+          subBoards={descendantIds(items, deleting.id).size}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            const removed = descendantIds(items, deleting.id);
+            removed.add(deleting.id);
+            const fallback = deleting.parentBoardId
+              ? boardPath(projectId, deleting.parentBoardId, rootBoardId)
+              : `/p/${projectId}`;
+            setDeleting(null);
+            if (activeId && removed.has(activeId)) navigate(fallback, { replace: true });
+          }}
         />
       )}
     </div>
@@ -1119,6 +1182,8 @@ function BoardTree({
   depth,
   go,
   counts,
+  menuBoardId,
+  onOpenMenu,
 }: {
   projectId: string;
   rootBoardId: string;
@@ -1128,6 +1193,14 @@ function BoardTree({
   depth: number;
   go: (to: string) => (e: MouseEvent) => void;
   counts: Map<string, BoardCount>;
+  menuBoardId: string | undefined;
+  onOpenMenu: (
+    board: Board,
+    anchor: HTMLElement,
+    focus: HTMLElement | null,
+    x?: number,
+    y?: number,
+  ) => void;
 }) {
   const { t } = useTranslation();
   const { items } = useProjectBoards(projectId);
@@ -1139,20 +1212,48 @@ function BoardTree({
         const size = counts.get(b.id)?.elementCount || undefined;
         const views = boardViews(b, counts.get(b.id));
         const open = b.id === activeId;
+        const deletable = canDeleteBoard(b);
+        const nav = (
+          <NavItem
+            icon={kindIcon(b.kind)}
+            contentKind={b.kind}
+            label={b.title}
+            count={size}
+            title={size ? `${b.title} · ${t('nav.items', { count: size })}` : undefined}
+            href={`/p/${projectId}/b/${b.id}`}
+            // With its views listed, the row of the open view is the current one.
+            active={open && views.length < 2}
+            onClick={go(`/p/${projectId}/b/${b.id}`)}
+            onContextMenu={
+              deletable
+                ? (e) => {
+                    e.preventDefault();
+                    onOpenMenu(b, e.currentTarget, e.currentTarget, e.clientX, e.clientY);
+                  }
+                : undefined
+            }
+            style={{ paddingLeft: 8 + depth * 14 }}
+          />
+        );
         return (
           <div key={b.id}>
-            <NavItem
-              icon={kindIcon(b.kind)}
-              contentKind={b.kind}
-              label={b.title}
-              count={size}
-              title={size ? `${b.title} · ${t('nav.items', { count: size })}` : undefined}
-              href={`/p/${projectId}/b/${b.id}`}
-              // With its views listed, the row of the open view is the current one.
-              active={open && views.length < 2}
-              onClick={go(`/p/${projectId}/b/${b.id}`)}
-              style={{ paddingLeft: 8 + depth * 14 }}
-            />
+            {deletable ? (
+              <div className="project-navigation">
+                {nav}
+                <button
+                  type="button"
+                  className="project-navigation__options"
+                  aria-label={t('boardDelete.options', { name: b.title })}
+                  aria-haspopup="menu"
+                  aria-expanded={menuBoardId === b.id}
+                  onClick={(e) => onOpenMenu(b, e.currentTarget, e.currentTarget)}
+                >
+                  <Icon name="more" size={16} />
+                </button>
+              </div>
+            ) : (
+              nav
+            )}
             {views.length > 1 && (
               <BoardViewRows
                 projectId={projectId}
@@ -1174,6 +1275,8 @@ function BoardTree({
               depth={depth + 1}
               go={go}
               counts={counts}
+              menuBoardId={menuBoardId}
+              onOpenMenu={onOpenMenu}
             />
           </div>
         );
