@@ -155,9 +155,12 @@ test('plans frames of two storyboards and a scene without frames on the Producti
   const card = page.locator(`[data-el="production-${production.id}"]`);
   await card.click();
   await page.keyboard.press('Delete');
+  const binned = page.waitForResponse(
+    (r) => r.request().method() === 'DELETE' && r.url().endsWith(`/boards/${production.id}`),
+  );
+  await page.getByRole('button', { name: 'Elimina board', exact: true }).click();
+  expect((await binned).ok()).toBe(true);
   await expect(card).toHaveCount(0);
-  const binned = await page.request.delete(`/api/v1/boards/${production.id}`, { headers });
-  expect(binned.ok()).toBe(true);
   await page.reload();
   await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
   await expect(card).toHaveCount(0);
