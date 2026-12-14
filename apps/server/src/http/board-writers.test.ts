@@ -332,7 +332,7 @@ describe.skipIf(!url)('board writers (needs DATABASE_URL)', () => {
   });
 
   it('answers when a clock reached the server, about to the minute', async () => {
-    const t0 = new Date('2026-11-12T10:00:00Z');
+    const t0 = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 10 * 60_000);
     const at = (seconds: number) => new Date(t0.getTime() + seconds * 1000);
     const a = connect('editor', 5001);
     await a.synced;
@@ -372,7 +372,7 @@ describe.skipIf(!url)('board writers (needs DATABASE_URL)', () => {
   it('keeps at most 32 marks, dropping the oldest', async () => {
     const a = connect('editor', 6001);
     await a.synced;
-    const t0 = Date.parse('2026-11-12T10:00:00Z');
+    const t0 = Math.floor(Date.now() / 60_000) * 60_000 - 60 * 60_000;
     for (let i = 0; i < 34; i++) {
       addElement(a.doc, note(`cap000${String(i).padStart(2, '0')}`));
       await arrived(`cap000${String(i).padStart(2, '0')}`);

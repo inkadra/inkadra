@@ -47,6 +47,9 @@ LABEL org.opencontainers.image.title="Inkadra" \
 # Debian main; NVENC uses the driver the NVIDIA Container Toolkit mounts from the host.
 # Optional Office worker image; the standard image does not include LibreOffice.
 ARG OFFICE=false
+# Bumped daily in CI so the cached runtime layer picks up Debian security updates without
+# invalidating the pnpm dependency layers above.
+ARG APT_CACHE_DATE=static
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends tini \
