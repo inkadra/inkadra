@@ -13,7 +13,7 @@
   "devDependencies": {
     "@inkadra/shared": "workspace:*",
     "@inkadra/ui": "workspace:*",
-    "@types/chrome": "^0.3.9",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^7.0.2",
