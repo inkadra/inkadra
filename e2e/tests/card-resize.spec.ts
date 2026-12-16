@@ -114,4 +114,108 @@ for (const theme of shots ? (['light', 'dark'] as const) : (['light'] as const))
       await page.evaluate(() => (window as unknown as { resizeLoops: string[] }).resizeLoops),
     ).toEqual([]);
   });
+
+  test(`resizes a group of selected cards together ${theme}`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const cookie = await signIn(baseURL!, account);
+    await page.context().addCookies(
+      cookie.split('; ').map((pair) => {
+        const index = pair.indexOf('=');
+        return { name: pair.slice(0, index), value: pair.slice(index + 1), url: baseURL! };
+      }),
+    );
+    await page.addInitScript((value) => {
+      localStorage.setItem('inkadra.theme', value);
+      const loops: string[] = [];
+      Object.assign(window, { resizeLoops: loops });
+      window.addEventListener('error', (e) => {
+        if (String(e.message).includes('ResizeObserver')) loops.push(e.message);
+      });
+    }, theme);
+    await page.goto('/');
+    const created = await page.request.post('/api/v1/projects', {
+      headers: { origin: baseURL! },
+      data: { name: `Gruppo ${theme}`, type: 'short_film' },
+    });
+    expect(created.ok()).toBe(true);
+    const project = await created.json();
+    const doc = createBoardDoc(project.rootBoardId);
+    const cards = [
+      createElement(
+        doc,
+        'color',
+        { x: 160, y: 140 },
+        { hex: '#3B82F6', w: 180, h: 120 },
+        { userId: null },
+      ),
+      createElement(
+        doc,
+        'color',
+        { x: 360, y: 140 },
+        { hex: '#F59E0B', w: 180, h: 120 },
+        { userId: null },
+      ),
+      createElement(
+        doc,
+        'color',
+        { x: 160, y: 280 },
+        { hex: '#10B981', w: 180, h: 120 },
+        { userId: null },
+      ),
+      createElement(
+        doc,
+        'color',
+        { x: 360, y: 280 },
+        { hex: '#EC4899', w: 180, h: 120 },
+        { userId: null },
+      ),
+    ];
+    await pushBoardDoc(baseURL!, cookie, project.rootBoardId, doc);
+    const readSaved = async () => {
+      const board = await readBoard(baseURL!, cookie, project.rootBoardId);
+      const map = roots(board).elements;
+      return cards.map((c) => readElement(map.get(c.id)!)!);
+    };
+
+    await page.goto(`/p/${project.id}/b/${project.rootBoardId}?view=canvas`);
+    await page.locator(`.card[data-el="${cards[0]!.id}"]`).click();
+    for (const c of cards.slice(1)) {
+      await page.locator(`.card[data-el="${c.id}"]`).click({ modifiers: ['Shift'] });
+    }
+
+    const groupBox = page.locator('.canvas__resize-handles[data-resize-group]');
+    await expect(groupBox).toBeVisible();
+    await expect(page.locator('[data-resize-el]')).toHaveCount(0);
+    if (shots) await page.screenshot({ path: `${shots}/group-resize-${theme}-selected.png` });
+
+    const handle = groupBox.locator('[data-handle="se"]');
+    const h = (await handle.boundingBox())!;
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2 + 180, h.y + h.height / 2 + 120, { steps: 15 });
+    if (shots) await page.screenshot({ path: `${shots}/group-resize-${theme}-held.png` });
+    await page.mouse.up();
+    if (shots) await page.screenshot({ path: `${shots}/group-resize-${theme}-after.png` });
+
+    await expect.poll(async () => Math.round((await readSaved())[0]!.w)).toBeGreaterThan(240);
+    const grown = await readSaved();
+    // Top-left anchor stays put while every card and gap scales uniformly.
+    expect(Math.round(grown[0]!.x)).toBe(160);
+    expect(Math.round(grown[0]!.y)).toBe(140);
+    for (const el of grown) {
+      expect(el.w).toBeCloseTo(grown[0]!.w, 0);
+      expect(el.h).toBeCloseTo(grown[0]!.h!, 0);
+    }
+    expect(grown[1]!.x - (grown[0]!.x + grown[0]!.w)).toBeGreaterThan(24);
+
+    // One undo reverts all four cards together.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect
+      .poll(async () => (await readSaved()).map((el) => Math.round(el.w)))
+      .toEqual([180, 180, 180, 180]);
+
+    expect(
+      await page.evaluate(() => (window as unknown as { resizeLoops: string[] }).resizeLoops),
+    ).toEqual([]);
+  });
 }

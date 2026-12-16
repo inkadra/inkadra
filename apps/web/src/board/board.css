@@ -227,6 +227,10 @@
   pointer-events: none;
   z-index: 6;
 }
+.canvas__resize-handles--group {
+  border-radius: var(--ink-radius-md);
+  box-shadow: 0 0 0 calc(1px / var(--zoom, 1)) var(--ink-accent-primary);
+}
 @media (width < 768px) {
   .canvas__resize-handles {
     --handle-hit: 44px;

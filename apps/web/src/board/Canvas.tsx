@@ -30,6 +30,7 @@ import {
   freeSpot,
   freeSpots,
   GRID,
+  type GroupResizeItem,
   type Guide,
   gestureArea,
   gridAround,
@@ -60,6 +61,7 @@ import {
   rectFromPoints,
   refreshArrows,
   resizeFromCorner,
+  resizeGroup,
   scenesOf,
   screenToWorld,
   sectionMembers,
@@ -409,6 +411,13 @@ type Gesture =
       rect: Rect;
       options: ResizeOptions;
     }
+  | {
+      kind: 'resizeGroup';
+      corner: ResizeCorner;
+      start: Point;
+      bounds: Rect;
+      items: GroupResizeItem[];
+    }
   | { kind: 'arrow'; start: Point; fromId: string | null };
 
 /** Two fingers on the canvas: where they and the view were when this pair began. */
@@ -432,7 +441,7 @@ interface Overlay {
     | { kind: 'frameNote'; id: string; note: 'locked' | number }
     | { kind: 'column'; id: string; index: number; line: Rect }
     | { kind: 'unsorted' };
-  resize?: Rect & { id: string };
+  resize?: ReadonlyMap<string, Rect>;
   arrow?: { a: Point; b: Point };
 }
 
@@ -2358,6 +2367,41 @@ export function Canvas({
     if (touches.current.has(e.pointerId) || touchesOutside.current.has(e.pointerId)) touchUp(e);
   }
 
+  function cardResizeOptions(el: Element, rect: Rect): ResizeOptions {
+    const card = rootRef.current?.querySelector<HTMLElement>(
+      `.card[data-el="${CSS.escape(el.id)}"]`,
+    );
+    const mediaHeight = card?.querySelector<HTMLElement>(
+      '.card__media, .card__frame, .fcard__preview',
+    )?.offsetHeight;
+    const media = el.type === 'file' ? getCachedAsset(el.assetId) : null;
+    const video = media && media !== 'missing' && media.kind === 'video';
+    // The smallest each type stays with its name and controls (#27): a file, map, board or
+    // location card never shorter than its player, preview and footer.
+    const min = minCardSize(el.type);
+    const fixedContent = card && el.type !== 'table' && !growsWithText(el);
+    // Images keep the ratio of their picture and plans of their drawing; the header stays.
+    const ratio = el.type === 'image' || el.type === 'frame' || el.type === 'plan' || video;
+    return {
+      minWidth: min.w,
+      minHeight:
+        fixedContent && !ratio && !resizesWidthOnly(el)
+          ? Math.max(min.h, naturalHeight(card, min.w))
+          : min.h,
+      ...(ratio
+        ? {
+            aspectRatio:
+              el.type === 'frame'
+                ? frameRatio(el.aspect, boardAspect)
+                : video && media.width && media.height
+                  ? media.width / media.height
+                  : rect.w / (mediaHeight || rect.h),
+            fixedHeight: mediaHeight ? Math.max(0, rect.h - mediaHeight) : 0,
+          }
+        : { widthOnly: resizesWidthOnly(el) }),
+    };
+  }
+
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     // Side-panel fields save on blur, and this press can close or switch the panel: unmounted
     // before the browser moves the focus, they would lose what was typed.
@@ -2400,6 +2444,28 @@ export function Canvas({
         start: !fromId && magnetRef.current !== e.altKey ? snapPoint(start, GRID) : start,
         fromId,
       };
+      rootRef.current?.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+
+    const groupHandle = target.closest<HTMLElement>('[data-resize-group] [data-handle]')?.dataset
+      .handle;
+    if (
+      !readOnly &&
+      (groupHandle === 'nw' || groupHandle === 'ne' || groupHandle === 'sw' || groupHandle === 'se')
+    ) {
+      if (editing) setEditing(null);
+      if (appearance) setAppearance(null);
+      if (cropping) setCropping(null);
+      const items: GroupResizeItem[] = resizableSelection.map((item) => {
+        const rect = liveRect(item);
+        return { id: item.id, rect, options: cardResizeOptions(item, rect) };
+      });
+      const bounds = boundsOf(items.map((item) => item.rect));
+      if (!bounds) return;
+      store.undo.stopCapturing();
+      gesture.current = { kind: 'resizeGroup', corner: groupHandle, start: p, bounds, items };
       rootRef.current?.setPointerCapture(e.pointerId);
       e.preventDefault();
       return;
@@ -2459,38 +2525,7 @@ export function Canvas({
     if (handle === 'nw' || handle === 'ne' || handle === 'sw' || handle === 'se') {
       if (el.locked || el.parent !== null) return;
       const rect = liveRect(el);
-      const card = rootRef.current?.querySelector<HTMLElement>(
-        `.card[data-el="${CSS.escape(id)}"]`,
-      );
-      const mediaHeight = card?.querySelector<HTMLElement>(
-        '.card__media, .card__frame, .fcard__preview',
-      )?.offsetHeight;
-      const media = el.type === 'file' ? getCachedAsset(el.assetId) : null;
-      const video = media && media !== 'missing' && media.kind === 'video';
-      // The smallest each type stays with its name and controls (#27): a file, map, board or
-      // location card never shorter than its player, preview and footer.
-      const min = minCardSize(el.type);
-      const fixedContent = card && el.type !== 'table' && !growsWithText(el);
-      // Images keep the ratio of their picture and plans of their drawing; the header stays.
-      const ratio = el.type === 'image' || el.type === 'frame' || el.type === 'plan' || video;
-      const options: ResizeOptions = {
-        minWidth: min.w,
-        minHeight:
-          fixedContent && !ratio && !resizesWidthOnly(el)
-            ? Math.max(min.h, naturalHeight(card, min.w))
-            : min.h,
-        ...(ratio
-          ? {
-              aspectRatio:
-                el.type === 'frame'
-                  ? frameRatio(el.aspect, boardAspect)
-                  : video && media.width && media.height
-                    ? media.width / media.height
-                    : rect.w / (mediaHeight || rect.h),
-              fixedHeight: mediaHeight ? Math.max(0, rect.h - mediaHeight) : 0,
-            }
-          : { widthOnly: resizesWidthOnly(el) }),
-      };
+      const options = cardResizeOptions(el, rect);
       store.undo.stopCapturing();
       gesture.current = { kind: 'resize', id, corner: handle, start: p, rect, options };
       rootRef.current?.setPointerCapture(e.pointerId);
@@ -2569,7 +2604,21 @@ export function Canvas({
       // Laid out now, before the card's size observer runs: left pending, this render would run
       // inside the observer's callback, with the height it reports, and resize the card there
       // ("ResizeObserver loop completed with undelivered notifications", inkadra-feedback#23).
-      flushSync(() => setOverlay({ resize: { id: g.id, ...rect } }));
+      flushSync(() => setOverlay({ resize: new Map([[g.id, rect]]) }));
+      return;
+    }
+    if (g.kind === 'resizeGroup') {
+      const rects = resizeGroup(
+        g.bounds,
+        g.items,
+        g.corner,
+        {
+          x: (p.x - g.start.x) / v.zoom,
+          y: (p.y - g.start.y) / v.zoom,
+        },
+        { grid: magnetRef.current !== e.altKey ? GRID : null },
+      );
+      flushSync(() => setOverlay({ resize: rects }));
       return;
     }
     // Move
@@ -2695,7 +2744,8 @@ export function Canvas({
       holding.current = false;
       settle();
     }
-    if (!g || (e.type === 'pointercancel' && g.kind === 'resize')) return;
+    if (!g || (e.type === 'pointercancel' && (g.kind === 'resize' || g.kind === 'resizeGroup')))
+      return;
     if (g.kind === 'arrow') {
       const pointer = toWorld(e.clientX, e.clientY);
       const end = magnetRef.current !== e.altKey ? snapPoint(pointer, GRID) : pointer;
@@ -2728,9 +2778,10 @@ export function Canvas({
       return;
     }
     if (g.kind === 'resize' && o.resize) {
+      const rect = o.resize.get(g.id);
       const current = store.getSnapshot().byId.get(g.id);
-      if (!current || current.locked || readOnly || current.parent !== null) return;
-      const { x, y, w, h } = o.resize;
+      if (!rect || !current || current.locked || readOnly || current.parent !== null) return;
+      const { x, y, w, h } = rect;
       doc.transact(() => {
         const widthOnly = resizesWidthOnly(current);
         updateElement(
@@ -2749,6 +2800,52 @@ export function Canvas({
             if (widthOnly) return { x, y, w, h: store.heightOf(current) };
             const text = growsWithText(current) ? store.contentHeightOf(current) : 0;
             return { x, y, w, h: Math.max(h, text) };
+          },
+          LOCAL,
+        );
+      }, LOCAL);
+      store.undo.stopCapturing();
+      return;
+    }
+    if (g.kind === 'resizeGroup' && o.resize) {
+      if (readOnly) return;
+      const byId = store.getSnapshot().byId;
+      const changes: Array<{
+        id: string;
+        patch: { x: number; y: number; w: number; h?: number | undefined };
+      }> = [];
+      const applied = new Map<string, { el: Element; rect: Rect; widthOnly: boolean }>();
+      for (const [id, rect] of o.resize) {
+        const current = byId.get(id);
+        if (!current || current.locked || current.parent !== null) continue;
+        const widthOnly = resizesWidthOnly(current);
+        changes.push({
+          id,
+          patch: widthOnly
+            ? {
+                x: rect.x,
+                y: rect.y,
+                w: rect.w,
+                ...(isContainer(current) ? { h: undefined } : {}),
+              }
+            : { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
+        });
+        applied.set(id, { el: current, rect, widthOnly });
+      }
+      if (changes.length === 0) return;
+      doc.transact(() => {
+        updateElements(doc, changes, LOCAL);
+        refreshArrows(
+          doc,
+          arrowsOf(),
+          [...applied.keys()],
+          (id) => {
+            const entry = applied.get(id);
+            if (!entry) return cardRect(id);
+            const { el, rect, widthOnly } = entry;
+            if (widthOnly) return { x: rect.x, y: rect.y, w: rect.w, h: store.heightOf(el) };
+            const text = growsWithText(el) ? store.contentHeightOf(el) : 0;
+            return { x: rect.x, y: rect.y, w: rect.w, h: Math.max(rect.h, text) };
           },
           LOCAL,
         );
@@ -2834,6 +2931,7 @@ export function Canvas({
       (e.target as HTMLElement);
     if (target.closest('[data-play-link]')) return;
     const targetId = canvasElementId(target);
+    if (target.closest('[data-resize-group]')) return;
     if (!targetId) {
       if (target.closest('[data-chrome]')) return;
       // The pointer handler fits on a double tap; a mouse on a phone-sized window does the same.
@@ -3527,17 +3625,35 @@ export function Canvas({
     playedRef.current = playing ?? EMPTY_SET;
   }, [playing]);
 
+  /**
+   * Where a card is drawn now: the rect being dragged, whose height, for a card that sets only its
+   * width, is the one its content takes at that width (a character's portrait grows at 260 px).
+   */
+  const shownRect = useCallback(
+    (el: Element): Rect => {
+      const r = overlay.resize?.get(el.id);
+      if (!r) return liveRect(el);
+      if (growsWithText(el)) return { ...r, h: Math.max(r.h, store.contentHeightOf(el)) };
+      return resizesWidthOnly(el) ? { ...r, h: liveRect(el).h } : r;
+    },
+    [overlay.resize, liveRect, store],
+  );
+
   const arrows = useMemo(
     () => snap.canvas.filter((e): e is ArrowElement => e.type === 'arrow'),
     [snap],
   );
-  // Where each arrow is drawn now, following the cards being dragged.
+  // Where each arrow is drawn now, following the cards being dragged or resized.
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
   const arrowEndsById = useMemo(() => {
     const out = new Map<string, ArrowGeometry>();
     if (arrows.length === 0) return out;
-    const { moving, offset } = overlay;
+    const { moving, offset, resize } = overlay;
     const shifted = (id: string) => {
+      if (resize?.has(id)) {
+        const el = snap.byId.get(id);
+        if (el) return shownRect(el);
+      }
       const r = cardRect(id);
       return r && offset && moving?.has(id) ? { ...r, x: r.x + offset.dx, y: r.y + offset.dy } : r;
     };
@@ -3553,25 +3669,23 @@ export function Canvas({
       );
     }
     return out;
-  }, [arrows, overlay, cardRect, sizeVersion]);
-
-  /**
-   * Where a card is drawn now: the rect being dragged, whose height, for a card that sets only its
-   * width, is the one its content takes at that width (a character's portrait grows at 260 px).
-   */
-  const shownRect = useCallback(
-    (el: Element): Rect => {
-      const r = overlay.resize;
-      if (r?.id !== el.id) return liveRect(el);
-      if (growsWithText(el)) return { ...r, h: Math.max(r.h, store.contentHeightOf(el)) };
-      return resizesWidthOnly(el) ? { ...r, h: liveRect(el).h } : r;
-    },
-    [overlay.resize, liveRect, store],
-  );
+  }, [arrows, overlay, cardRect, snap.byId, shownRect, sizeVersion]);
 
   const selectedEls = useMemo(
     () => [...selection].map((id) => snap.byId.get(id)).filter((e): e is Element => !!e),
     [selection, snap],
+  );
+  const resizableSelection = useMemo(
+    () =>
+      selectedEls.filter(
+        (el) =>
+          el.id !== cropping &&
+          el.id !== editedPlan?.id &&
+          !el.locked &&
+          el.parent === null &&
+          el.type !== 'arrow',
+      ),
+    [selectedEls, cropping, editedPlan?.id],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
   const selectionBox = useMemo(() => {
@@ -4376,7 +4490,7 @@ export function Canvas({
                 element={el}
                 selected={selection.has(el.id)}
                 offset={overlay.moving?.has(el.id) ? overlay.offset : undefined}
-                resize={overlay.resize?.id === el.id ? overlay.resize : undefined}
+                resize={overlay.resize?.get(el.id)}
                 childrenOf={isContainer(el) ? snap.columns.get(el.id) : undefined}
                 selection={isContainer(el) ? selection : undefined}
                 draggingIds={isContainer(el) ? draggingNested : undefined}
@@ -4387,27 +4501,33 @@ export function Canvas({
           </PlayingContext.Provider>
           {!readOnly &&
             !overlay.offset &&
-            visible
-              .filter(
-                (el) =>
-                  selection.has(el.id) &&
-                  el.id !== cropping &&
-                  el.id !== editedPlan?.id &&
-                  !el.locked &&
-                  el.parent === null &&
-                  el.type !== 'arrow',
-              )
-              .map((el) => {
-                return (
-                  <ResizeHandles
-                    key={el.id}
-                    id={el.id}
-                    rect={shownRect(el)}
-                    zoom={viewport.zoom}
-                    resizing={overlay.resize?.id === el.id}
-                  />
-                );
-              })}
+            (resizableSelection.length > 1
+              ? (() => {
+                  const groupBounds = boundsOf(resizableSelection.map(shownRect));
+                  return groupBounds ? (
+                    <ResizeHandles
+                      group
+                      rect={groupBounds}
+                      zoom={viewport.zoom}
+                      resizing={(overlay.resize?.size ?? 0) > 0}
+                    />
+                  ) : null;
+                })()
+              : resizableSelection.length === 1 &&
+                  visible.some((v) => v.id === resizableSelection[0]!.id)
+                ? (() => {
+                    const el = resizableSelection[0]!;
+                    return (
+                      <ResizeHandles
+                        key={el.id}
+                        id={el.id}
+                        rect={shownRect(el)}
+                        zoom={viewport.zoom}
+                        resizing={overlay.resize?.has(el.id) ?? false}
+                      />
+                    );
+                  })()
+                : null)}
           <PresenceLayer peers={peers} zoom={viewport.zoom} rectOf={peerRect} />
           {overlay.ghost && (
             <div

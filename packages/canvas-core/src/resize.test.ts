@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 import { describe, expect, it } from 'vitest';
-import { minCardSize, type ResizeCorner, resizeFromCorner } from './resize.ts';
+import { boundsOf } from './geometry.ts';
+import {
+  type GroupResizeItem,
+  minCardSize,
+  minGroupScale,
+  type ResizeCorner,
+  resizeFromCorner,
+  resizeGroup,
+} from './resize.ts';
 import { snapResize } from './snap.ts';
 
 const rect = { x: 100, y: 200, w: 240, h: 180 };
@@ -137,5 +145,103 @@ describe('minimum size by card type (#27)', () => {
     );
     expect(next.w).toBe(160);
     expect(next.h).toBe(180);
+  });
+});
+
+describe('group resize', () => {
+  const grid: GroupResizeItem[] = [
+    { id: 'a', rect: { x: 100, y: 100, w: 200, h: 120 }, options: { aspectRatio: 5 / 3 } },
+    { id: 'b', rect: { x: 320, y: 100, w: 200, h: 120 }, options: { aspectRatio: 5 / 3 } },
+    { id: 'c', rect: { x: 100, y: 240, w: 200, h: 120 }, options: { aspectRatio: 5 / 3 } },
+    { id: 'd', rect: { x: 320, y: 240, w: 200, h: 120 }, options: { aspectRatio: 5 / 3 } },
+  ];
+  const groupBounds = boundsOf(grid.map((item) => item.rect))!;
+
+  for (const corner of corners) {
+    it(`scales every card and gap uniformly from ${corner} keeping the opposite corner fixed`, () => {
+      const delta = {
+        x: corner.endsWith('w') ? -210 : 210,
+        y: corner.startsWith('n') ? -130 : 130,
+      };
+      const out = resizeGroup(groupBounds, grid, corner, delta);
+      const nextBounds = boundsOf([...out.values()])!;
+      expect(nextBounds.w).toBeCloseTo(groupBounds.w * 1.5);
+      expect(nextBounds.h).toBeCloseTo(groupBounds.h * 1.5);
+      expect(opposite(nextBounds, corner).x).toBeCloseTo(opposite(groupBounds, corner).x);
+      expect(opposite(nextBounds, corner).y).toBeCloseTo(opposite(groupBounds, corner).y);
+      const a = out.get('a')!;
+      const b = out.get('b')!;
+      expect(a.w).toBeCloseTo(300);
+      expect(a.h).toBeCloseTo(180);
+      // The 20px gap between a and b scales by 1.5x to 30px.
+      expect(b.x - (a.x + a.w)).toBeCloseTo(30);
+    });
+
+    it(`stops shrinking from ${corner} when the tightest card hits its minimum`, () => {
+      const mixed: GroupResizeItem[] = [
+        {
+          id: 'img',
+          rect: { x: 0, y: 0, w: 200, h: 120 },
+          options: { minWidth: 80, aspectRatio: 5 / 3 },
+        },
+        {
+          id: 'note',
+          rect: { x: 220, y: 0, w: 240, h: 120 },
+          options: { minWidth: 160, minHeight: 40 },
+        },
+      ];
+      const b = boundsOf(mixed.map((item) => item.rect))!;
+      const out = resizeGroup(b, mixed, corner, {
+        x: corner.endsWith('w') ? 2000 : -2000,
+        y: corner.startsWith('n') ? 2000 : -2000,
+      });
+      expect(out.get('note')!.w).toBeCloseTo(160);
+      expect(out.get('img')!.w).toBeCloseTo(200 * (160 / 240));
+      const nextB = boundsOf([...out.values()])!;
+      expect(opposite(nextB, corner).x).toBeCloseTo(opposite(b, corner).x);
+      expect(opposite(nextB, corner).y).toBeCloseTo(opposite(b, corner).y);
+    });
+  }
+
+  it('preserves caption fixedHeight and widthOnly height while scaling positions', () => {
+    const items: GroupResizeItem[] = [
+      {
+        id: 'captioned',
+        rect: { x: 0, y: 0, w: 200, h: 230 },
+        options: { aspectRatio: 1, fixedHeight: 30, minWidth: 80 },
+      },
+      {
+        id: 'link',
+        rect: { x: 0, y: 250, w: 200, h: 70 },
+        options: { widthOnly: true, minWidth: 160 },
+      },
+    ];
+    const b = boundsOf(items.map((item) => item.rect))!;
+    const out = resizeGroup(b, items, 'se', { x: 200, y: 320 });
+    expect(out.get('captioned')!.w).toBeCloseTo(400);
+    expect(out.get('captioned')!.h).toBeCloseTo(430);
+    expect(out.get('link')!.w).toBeCloseTo(400);
+    expect(out.get('link')!.h).toBe(70);
+    expect(out.get('link')!.y).toBeCloseTo(500);
+  });
+
+  it('snaps the dragged group edge to the grid while keeping minimum size', () => {
+    const out = resizeGroup(groupBounds, grid, 'se', { x: 33, y: 20 }, { grid: 20 });
+    const nextBounds = boundsOf([...out.values()])!;
+    expect((nextBounds.x + nextBounds.w) % 20).toBeCloseTo(0);
+    const clamped = resizeGroup(groupBounds, grid, 'nw', { x: 2000, y: 2000 }, { grid: 20 });
+    expect(clamped.get('a')!.w).toBeGreaterThanOrEqual(80);
+  });
+
+  it('never jumps larger when a card is already narrower than its minimum', () => {
+    const items: GroupResizeItem[] = [
+      { id: 'narrow', rect: { x: 0, y: 0, w: 120, h: 80 }, options: { minWidth: 160 } },
+      { id: 'normal', rect: { x: 140, y: 0, w: 240, h: 80 }, options: { minWidth: 160 } },
+    ];
+    expect(minGroupScale(items)).toBe(1);
+    const b = boundsOf(items.map((item) => item.rect))!;
+    const out = resizeGroup(b, items, 'se', { x: 0, y: 0 });
+    expect(out.get('narrow')).toEqual(items[0]!.rect);
+    expect(out.get('normal')).toEqual(items[1]!.rect);
   });
 });

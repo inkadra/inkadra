@@ -40,3 +40,16 @@ it('follows the card radius at 100 % and keeps the curve around the corner at an
   // Zoomed in, the radius grows past the run: an arc centred on the corner's diagonal.
   expect(cornerPath(48, 15, 15, 12)).toBe('M6.5 23.88L6.5 23.88A48 48 0 0 1 23.88 6.5L23.88 6.5');
 });
+
+it('marks a group resize box without claiming a single card identity', () => {
+  const host = document.createElement('div');
+  host.innerHTML = renderToStaticMarkup(
+    <ResizeHandles group rect={{ x: 0, y: 0, w: 600, h: 400 }} zoom={1} />,
+  );
+  const box = host.querySelector<HTMLElement>('[data-resize-group]');
+  expect(box).not.toBeNull();
+  expect(box?.dataset.resizeEl).toBeUndefined();
+  const handles = host.querySelectorAll<HTMLElement>('[data-handle]');
+  expect(handles).toHaveLength(4);
+  for (const handle of handles) expect(canvasElementId(handle)).toBeUndefined();
+});

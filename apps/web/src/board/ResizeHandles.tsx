@@ -67,11 +67,13 @@ export function HandleCurve({ corner, d }: { corner: Corner; d: string }) {
 
 export function ResizeHandles({
   id,
+  group = false,
   rect,
   zoom,
   resizing = false,
 }: {
-  id: string;
+  id?: string;
+  group?: boolean;
   rect: Rect;
   zoom: number;
   resizing?: boolean;
@@ -86,8 +88,9 @@ export function ResizeHandles({
   );
   return (
     <div
-      className={`canvas__resize-handles${resizing ? ' is-resizing' : ''}`}
-      data-resize-el={id}
+      className={`canvas__resize-handles${group ? ' canvas__resize-handles--group' : ''}${resizing ? ' is-resizing' : ''}`}
+      data-resize-el={group ? undefined : id}
+      data-resize-group={group ? '' : undefined}
       style={{
         left: rect.x,
         top: rect.y,
