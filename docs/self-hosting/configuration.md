@@ -34,7 +34,7 @@ the settings in another file, set `INKADRA_ENV_FILE` (see [Compose only](#compos
 `INSTANCE_NAME` and `REGISTRATION` are installation defaults; saved administrator choices
 in Settings override them.
 
-`TZ` sets the container time zone used for scheduled backups (UTC unless configured). The image bundles Node 26.13; the host does not need Node.
+`TZ` sets the container time zone used for scheduled backups (UTC unless configured). The image bundles Node 26.15; the host does not need Node.
 
 | Variable                                                 | Default              | Meaning                                                                                                                                                                               |
 | -------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
