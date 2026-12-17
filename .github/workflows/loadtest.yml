@@ -4,7 +4,8 @@ name: Load test
 # cursors, a reconnect burst), against the image of this commit, with Postgres and Valkey, in
 # `all` and in split mode (web + collab + worker). Too slow for every pull
 # request: nightly on main, on demand, and on pull requests that change the load test itself.
-# A red night opens an issue, like a red main in ci.yml. See docs/self-hosting/capacity.md.
+# A red night, retried once by main-retry.yml, opens an issue and a green one closes it, like a
+# red main in ci.yml. See docs/self-hosting/capacity.md.
 on:
   schedule:
     - cron: "47 3 * * *"
@@ -115,7 +116,7 @@ jobs:
 
   red-night:
     name: Report a red night
-    if: failure() && github.event_name == 'schedule'
+    if: failure() && github.run_attempt > 1 && github.event_name == 'schedule'
     needs: loadtest
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -131,3 +132,23 @@ jobs:
           number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
           else gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
+
+  green-night:
+    name: Close the red-night report
+    if: success() && github.event_name == 'schedule'
+    needs: loadtest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="The nightly load test is red"
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --author app/github-actions \
+            --search "\"$title\" in:title" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          [ -n "$number" ] || exit 0
+          gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Green again at $GITHUB_SHA: $RUN"

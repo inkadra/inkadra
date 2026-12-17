@@ -1,12 +1,13 @@
 name: Retry a red main
 
-# A red first attempt of CI on main (a push or the nightly run) runs its failed jobs once more
-# before ci.yml reports it: a flaky test or a stuck package mirror should not open an issue.
-# It checks out nothing and runs no code from the run it retries. A job timeout ends a run as
-# cancelled, so a cancelled first attempt is retried too, including one cancelled by hand.
+# A red first attempt of CI or of the load test on main (a push or the nightly run) runs its
+# failed jobs once more before ci.yml or loadtest.yml reports it: a flaky test or a stuck package
+# mirror should not open an issue. It checks out nothing and runs no code from the run it retries.
+# A job timeout ends a run as cancelled, so a cancelled first attempt is retried too, including
+# one cancelled by hand.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] reads only the run id; no checkout, no artifacts
-    workflows: [CI]
+    workflows: [CI, Load test]
     types: [completed]
     branches: [main]
 
