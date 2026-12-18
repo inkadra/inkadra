@@ -335,8 +335,7 @@ export interface SaveVersion {
 }
 
 export type SaveVersionResult =
-  | { ok: true; versionId: string }
-  | { ok: false; reason: 'limit' | 'expired' | 'too_large' };
+  { ok: true; versionId: string } | { ok: false; reason: 'limit' | 'expired' | 'too_large' };
 
 export interface RestoreVersion {
   boardId: string;

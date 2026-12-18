@@ -1046,13 +1046,7 @@ function ArrangeButton({
 }
 
 export type SheetSlot =
-  | 'comment'
-  | 'duplicate'
-  | 'lock'
-  | 'guest'
-  | 'unsorted'
-  | 'storyboard'
-  | 'delete';
+  'comment' | 'duplicate' | 'lock' | 'guest' | 'unsorted' | 'storyboard' | 'delete';
 
 export type MenuItem =
   | {

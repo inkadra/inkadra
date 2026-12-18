@@ -56,14 +56,7 @@ import type { KitScope } from './project-kit.ts';
 
 export type DragKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'zone' | 'measure' | 'scale';
 export type Tool =
-  | 'select'
-  | 'pencil'
-  | 'text'
-  | 'icons'
-  | 'move'
-  | 'walls'
-  | 'openings'
-  | DragKind;
+  'select' | 'pencil' | 'text' | 'icons' | 'move' | 'walls' | 'openings' | DragKind;
 /** A wall or an opening, picked or being edited (decision 0110). */
 export interface WallRef {
   kind: 'walls' | 'openings';

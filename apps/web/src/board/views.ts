@@ -12,13 +12,7 @@ import { boardPath } from './boards.ts';
 
 /** The ways of looking at a board; `?view=` holds every one but the default. */
 export type BoardView =
-  | 'storyboard'
-  | 'shotlist'
-  | 'schedule'
-  | 'troupe'
-  | 'review'
-  | 'moodboard'
-  | 'canvas';
+  'storyboard' | 'shotlist' | 'schedule' | 'troupe' | 'review' | 'moodboard' | 'canvas';
 
 export const VIEWS: Array<{ view: BoardView; icon: IconName }> = [
   { view: 'storyboard', icon: 'storyboard' },

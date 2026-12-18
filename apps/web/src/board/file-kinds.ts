@@ -10,16 +10,7 @@ export { formatBytes } from '@inkadra/shared';
  * the palette tokens (see `.fbadge--*` in board.css).
  */
 export type FileFamily =
-  | 'doc'
-  | 'text'
-  | 'video'
-  | 'audio'
-  | 'image'
-  | 'design'
-  | 'map'
-  | '3d'
-  | 'font'
-  | 'generic';
+  'doc' | 'text' | 'video' | 'audio' | 'image' | 'design' | 'map' | '3d' | 'font' | 'generic';
 
 const BY_EXTENSION: Record<string, FileFamily> = {};
 const families: Array<[FileFamily, string]> = [
