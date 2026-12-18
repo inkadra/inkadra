@@ -1129,8 +1129,7 @@ export function restoreElements(
 }
 
 type Write =
-  | { id: string; stored: Y.Map<unknown> }
-  | { element: Element; body: Y.XmlFragment | null };
+  { id: string; stored: Y.Map<unknown> } | { element: Element; body: Y.XmlFragment | null };
 
 type CopyFields = {
   id: string;

@@ -14,9 +14,7 @@ import { type ProjectOverview, projectOverviews } from './projects-overview.ts';
 
 /** Loaded items, or what the section shows instead: never placeholder content. */
 export type Loadable<T> =
-  | { state: 'loading' }
-  | { state: 'error' }
-  | { state: 'ready'; items: T[] };
+  { state: 'loading' } | { state: 'error' } | { state: 'ready'; items: T[] };
 
 export const RECENT_BOARDS = 4;
 export const ACTIVITY_ITEMS = 5;

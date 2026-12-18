@@ -62,8 +62,7 @@ export interface LinkContents {
 }
 
 export type ResolvedLink =
-  | { status: Exclude<ShareLinkStatus, 'active'> }
-  | ({ status: 'active' } & LinkContents);
+  { status: Exclude<ShareLinkStatus, 'active'> } | ({ status: 'active' } & LinkContents);
 
 /**
  * Whether a link works now and which boards its guests can open (fail-closed): the board of

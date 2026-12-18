@@ -72,13 +72,7 @@ export function mergeVersions(
 
 export type VersionAction = 'read' | 'preview' | 'save' | 'rename' | 'delete' | 'restore';
 export type VersionErrorKey =
-  | 'rateLimited'
-  | 'forbidden'
-  | 'notFound'
-  | 'limit'
-  | 'tooNew'
-  | 'unconfirmed'
-  | 'generic';
+  'rateLimited' | 'forbidden' | 'notFound' | 'limit' | 'tooNew' | 'unconfirmed' | 'generic';
 
 /** Which message explains a failed version request; legacy 409s without a reason differ by action. */
 export function versionError(err: unknown, action: VersionAction): VersionErrorKey {
