@@ -19,6 +19,7 @@ const ctx: CardContext = {
   measure: (value, size) => [...value].length * size * 0.5,
   colors: light,
   noteBlocks: () => [],
+  notePicture: () => null,
   image: (id) => (id ? { key: id, info: { width: 3, height: 2 } } : null),
   fileName: () => '',
   boardTitle: () => '',

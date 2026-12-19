@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -349,6 +350,23 @@ test('the full-screen note on a phone: bar, / menu, mentions, pictures and typin
   await expect(desktop).not.toHaveClass(/note-sidesheet--phone/);
   await expect(page.getByRole('toolbar', { name: 'Formattazione della nota' })).toHaveCount(0);
   await shots(page, 'note-desktop', [1280]);
+
+  // The picture is in the preview and in the PDF, whole.
+  await desktop.getByRole('button', { name: 'Chiudi', exact: true }).click();
+  await page.getByRole('button', { name: 'Menu della board' }).click();
+  await page.getByRole('menuitem', { name: 'Esporta…' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Esporta/ });
+  await dialog.getByRole('checkbox', { name: /Copertina/ }).uncheck();
+  await expect(dialog.getByText('1 pagina')).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.locator('.export__notice')).toHaveCount(0);
+  await shots(page, 'note-export', [1280]);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.getByRole('button', { name: 'Esporta', exact: true }).click(),
+  ]);
+  const pdf = await readFile(await download.path());
+  expect(pdf.toString('latin1').match(/\/Subtype \/Image/g)).toHaveLength(1);
+  if (shotsDir) await download.saveAs(join(shotsDir, 'note.pdf'));
   await context.close();
 });
 

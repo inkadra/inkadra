@@ -194,6 +194,8 @@ describe('which files a selection has', () => {
   const team = { audience: 'team', hideGuestHidden: false } as const;
   const client = { audience: 'client', hideGuestHidden: true } as const;
 
+  const noPictures = () => [];
+
   beforeEach(() => {
     assets.clear();
     for (const id of ['x', 'y']) assets.set(id, asset(id));
@@ -208,11 +210,25 @@ describe('which files a selection has', () => {
       card('d', 'note'),
       card('e', 'file', { assetId: 'late' }),
     );
-    const plan = await planOriginals(board, new Set(['a', 'b', 'c', 'd', 'e']), team);
+    const plan = await planOriginals(board, new Set(['a', 'b', 'c', 'd', 'e']), team, noPictures);
     expect(plan.files.map((f) => f.assetId)).toEqual(['x', 'y']);
     expect(plan.files[0]).toMatchObject({ name: 'x.cr3', size: 100, width: 6000 });
     expect(plan.files[0]?.url).toBe('/api/v1/assets/x/file?download=1');
     expect(plan.cards.map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    expect(plan.noFile).toBe(2);
+  });
+
+  it('has the pictures in the text of a note, and counts a note without any', async () => {
+    const board = source(card('a', 'note'), card('b', 'note'), card('c', 'note'));
+    const pictures: Record<string, string[]> = { a: ['x', 'gone', 'y'], b: ['late'] };
+    const plan = await planOriginals(
+      board,
+      new Set(['a', 'b', 'c']),
+      team,
+      (id) => pictures[id] ?? [],
+    );
+    expect(plan.files.map((f) => f.assetId)).toEqual(['x', 'y']);
+    expect(plan.cards.map((c) => [c.id, c.file.assetId])).toEqual([['a', 'x']]);
     expect(plan.noFile).toBe(2);
   });
 
@@ -231,10 +247,10 @@ describe('which files a selection has', () => {
     );
     const board = source(...listElements(doc));
     const ids = new Set([a.id, b.id]);
-    const forClient = await planOriginals(board, ids, client);
+    const forClient = await planOriginals(board, ids, client, noPictures);
     expect(forClient.files.map((f) => f.assetId)).toEqual(['x']);
     expect(forClient.noFile).toBe(0);
-    const forTeam = await planOriginals(board, ids, team);
+    const forTeam = await planOriginals(board, ids, team, noPictures);
     expect(forTeam.files.map((f) => f.assetId)).toEqual(['x', 'y']);
   });
 });

@@ -1,3 +1,4 @@
+import { noteImageAssetIds } from '@inkadra/doc-schema';
 import { useEffect, useReducer } from 'react';
 import * as Y from 'yjs';
 
@@ -20,4 +21,16 @@ export function plainText(node: Y.XmlElement | Y.XmlFragment | Y.XmlText): strin
     .toArray()
     .map((c) => plainText(c as Y.XmlElement | Y.XmlText))
     .join(node instanceof Y.XmlElement && node.nodeName === 'paragraph' ? '' : '\n');
+}
+
+/** The number of an ordered list's first item, as the editor and the card show it. */
+export function listStart(list: Y.XmlElement): number {
+  const start = Number(list.getAttribute('start') ?? 1);
+  return Number.isInteger(start) ? start : 1;
+}
+
+/** The pictures in a note's text. */
+export function notePictureIds(card: Y.Map<unknown> | undefined): string[] {
+  const body = card?.get('body');
+  return body instanceof Y.XmlFragment ? noteImageAssetIds(body) : [];
 }

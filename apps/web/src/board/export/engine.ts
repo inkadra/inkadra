@@ -28,6 +28,7 @@ import {
 import { loadCrew } from '../film/day-calls.ts';
 import { getFrameStatus, isApproved } from '../film/film-status.ts';
 import { croppedRotatedSize } from '../image-crop.ts';
+import { notePictureIds } from '../note-text.ts';
 import { kitList, powerLines } from '../plan/kit.ts';
 import { planCardWords } from '../plan/PlanCard.tsx';
 import { roomSizeText } from '../plan/PlanDrawing.tsx';
@@ -195,6 +196,8 @@ export interface BuiltPages {
   missing: string[];
   /** Pictures that have no thumbnail yet: they print as an empty box. */
   notReady: number;
+  /** Pictures that are gone or could not be loaded: they print as an empty box too. */
+  unavailable: number;
   /** Scene sheets: how many pages they fill. */
   sheets: number;
 }
@@ -276,6 +279,8 @@ export async function buildPages(
   const tracks = new Map<string, AssetTrack>();
   const exportSizes = new Map<string, { width: number; height: number }>();
   const notReady = new Set<string>();
+  const unavailable = new Set<string>();
+  const fileWidths = new Map<string, number>();
   // Loads pictures into `images`: from the dialog's cache for the preview, else afresh.
   const load = async (ids: Iterable<string>) => {
     const todo = [...ids].filter((id) => !images.has(id));
@@ -287,6 +292,8 @@ export async function buildPages(
       async (id) => {
         const meta = await assetMeta(id);
         if (meta) names.set(id, meta.filename);
+        else unavailable.add(id);
+        if (meta?.width) fileWidths.set(id, meta.width);
         if (meta?.track) tracks.set(id, meta.track);
         // A GPX file's preview is the map under its route.
         if (meta?.kind === 'image' || (meta?.track && meta.variants.length > 0)) {
@@ -294,7 +301,8 @@ export async function buildPages(
             ? await env.cache.image(meta, pixels, signal)
             : await loadAssetImage(meta, pixels, mode, signal);
           if (img) images.set(id, img);
-          else notReady.add(id);
+          else if (meta.status === 'pending' || meta.status === 'processing') notReady.add(id);
+          else unavailable.add(id);
           const variant = variantFor(meta, EXPORT_PIXELS);
           if (variant) exportSizes.set(id, variant);
         }
@@ -339,6 +347,10 @@ export async function buildPages(
       const img = images.get(assetId);
       return { key: assetId, info: img ?? { width: 4, height: 3 } };
     },
+    notePicture: (assetId) => {
+      const img = assetId && images.get(assetId);
+      return img ? { key: assetId, info: img, width: fileWidths.get(assetId) ?? img.width } : null;
+    },
     fileName: (assetId) => names.get(assetId) ?? t('export.file'),
     track: (assetId) => tracks.get(assetId) ?? null,
     boardTitle: (boardId) => env.boards?.find((b) => b.id === boardId)?.title ?? t('export.board'),
@@ -371,7 +383,12 @@ export async function buildPages(
         .filter(Boolean)
         .join(' · ');
     },
-    words: { board: t('export.board'), file: t('export.file'), plan: t('board.plan.name') },
+    words: {
+      board: t('export.board'),
+      file: t('export.file'),
+      plan: t('board.plan.name'),
+      pictureMissing: t('board.note.pictureMissing'),
+    },
     roomSize: (length, scale, overall) => roomSizeText(length, scale, overall, t, env.language),
     language: env.language,
     // A plan's card in a board export writes what the board's card writes (decision 0119).
@@ -465,12 +482,14 @@ export async function buildPages(
       byId: snapshot.byId,
       canvas: snapshot.canvas,
       columns: snapshot.columns,
-      heightOf: (el) => store.heightOf(el),
+      // The canvas measures only the notes it has drawn: one off screen could be cut short.
+      heightOf: (el) =>
+        Math.max(store.heightOf(el), el.type === 'note' ? (cardHeight(el, el.w, ctx) ?? 0) : 0),
       nestedHeight: (el, w) => cardHeight(el, w, ctx),
     };
     // Pictures first: their proportions set the height of cards stacked in columns.
     const first = collectBoard(source, scope, filter);
-    await load(assetIdsOf(first.items.flatMap(flatten)));
+    await load(assetIdsOf(first.items.flatMap(flatten), store));
     const { items, region } = collectBoard(source, scope, filter);
     for (const item of items.flatMap(flatten)) shownIds.add(item.id);
     const count = items
@@ -483,8 +502,8 @@ export async function buildPages(
     const ids = req.what === 'selection' ? env.selection : null;
     if (asImage && ids && (ids.size === 1 || manyMode(image) === 'each')) {
       bare = true;
+      await load(assetIdsOf(selectedCards(source, ids, filter).flatMap(flatten), store));
       const cards = selectedCards(source, ids, filter);
-      await load(assetIdsOf(cards.flatMap(flatten)));
       for (const card of cards) for (const el of flatten(card)) shownIds.add(el.id);
       content = cards.map((card) =>
         cardPage(card, ctx, image.band, req.format === 'jpeg', exportSizes),
@@ -756,6 +775,7 @@ export async function buildPages(
     fonts,
     missing: missingGlyphs(pages, fonts.covers),
     notReady: notReady.size,
+    unavailable: unavailable.size,
     sheets: sheetCount,
   };
 }
@@ -850,13 +870,14 @@ export function flatten(p: { el: Element; children?: unknown[] }): Element[] {
   return [p.el, ...kids.flatMap(flatten)];
 }
 
-function assetIdsOf(elements: readonly Element[]): Set<string> {
+function assetIdsOf(elements: readonly Element[], store: BoardStore): Set<string> {
   const ids = new Set<string>();
   for (const el of elements) {
     if (el.type === 'image' || el.type === 'file' || el.type === 'frame') {
       if (el.assetId) ids.add(el.assetId);
     }
     if ((el.type === 'link' || el.type === 'map') && el.imageAssetId) ids.add(el.imageAssetId);
+    if (el.type === 'note') for (const id of notePictureIds(store.map(el.id))) ids.add(id);
   }
   return ids;
 }

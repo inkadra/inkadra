@@ -4653,6 +4653,8 @@
     "emptyTeam": "No hay nada que exportar. Cambia el contenido o la selección.",
     "notReady_one": "{{count}} imagen aún no está lista (se está subiendo): se exportará como un recuadro vacío.",
     "notReady_other": "{{count}} imágenes aún no están listas (se están subiendo): se exportarán como recuadros vacíos.",
+    "unavailable_one": "{{count}} imagen no está disponible: en su lugar se exportará un recuadro.",
+    "unavailable_other": "{{count}} imágenes no están disponibles: en su lugar se exportarán recuadros.",
     "band": "Color de las bandas",
     "bandBlack": "Negro",
     "bandWhite": "Blanco",
