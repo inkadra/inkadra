@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InkadraApi } from './api.ts';
 import type { ClipperError } from './errors.ts';
 
@@ -31,6 +31,11 @@ async function failure(promise: Promise<unknown>): Promise<ClipperError> {
   }
   throw new Error('Expected a failure');
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('InkadraApi', () => {
   it('sends JSON clips with the bearer token to /api/v1/clip', async () => {
@@ -160,5 +165,80 @@ describe('InkadraApi', () => {
   it('reports a server that does not answer JSON', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response('<html>', { status: 200 }));
     expect((await failure(client(fetchImpl).instance())).kind).toBe('invalid_server');
+  });
+
+  it('does not call a clip unsaved when the connection drops before the answer', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const api = client(fetchImpl);
+    expect((await failure(api.clip({ boardId: BOARD, text: 'x' }))).kind).toBe('clip_unconfirmed');
+    expect((await failure(api.clipFile({ boardId: BOARD }, new Blob(['x']), 'x'))).kind).toBe(
+      'clip_unconfirmed',
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('still says offline when the browser had no network to send the clip with', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    expect((await failure(client(fetchImpl).clip({ boardId: BOARD, text: 'x' }))).kind).toBe(
+      'offline',
+    );
+  });
+
+  it.each([
+    ['a page instead of JSON', () => new Response('<html>', { status: 200 })],
+    ['an empty body', () => new Response(null, { status: 201 })],
+    ['null', () => new Response('null', { status: 201 })],
+    ['no card', () => new Response(JSON.stringify({ boardId: BOARD }), { status: 201 })],
+    [
+      'another board',
+      () => new Response(JSON.stringify({ boardId: 'other', elementId: 'e' }), { status: 201 }),
+    ],
+    [
+      'a body cut off',
+      () =>
+        new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network')) }), {
+          status: 201,
+        }),
+    ],
+  ])('does not take %s as the confirmation of a clip', async (_what, answer) => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => answer());
+    expect((await failure(client(fetchImpl).clip({ boardId: BOARD, text: 'x' }))).kind).toBe(
+      'clip_unconfirmed',
+    );
+  });
+
+  it('gives every request a deadline, longer for a large file', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ items: [], boardId: BOARD, elementId: 'e' })),
+    );
+    const api = client(fetchImpl);
+    await api.instance();
+    await api.projects();
+    await api.projectBoards('p');
+    await api.sharedBoards();
+    await api.columns(BOARD);
+    await api.search('x');
+    for (const [, init] of fetchImpl.mock.calls) expect(init?.signal).toBeInstanceOf(AbortSignal);
+    await api.clipFile({ boardId: BOARD }, new Blob(['x']), 'x');
+    const small = timeout.mock.calls.at(-1)![0];
+    await api.clipFile({ boardId: BOARD }, new Blob([new Uint8Array(8 * 1024 * 1024)]), 'x');
+    expect(small).toBeGreaterThan(65_000);
+    expect(timeout.mock.calls.at(-1)![0]).toBeGreaterThan(small + 60_000);
+  });
+
+  it('reports a read whose body stalls past the deadline as offline', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          new ReadableStream({ start: (c) => c.error(new DOMException('', 'TimeoutError')) }),
+        ),
+    );
+    expect((await failure(client(fetchImpl).columns(BOARD))).kind).toBe('offline');
   });
 });

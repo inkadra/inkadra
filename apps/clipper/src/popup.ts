@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 import { parseTags, readTabImages, readTabSelection, webUrl } from './clip.ts';
 import { ColumnPicker } from './columns.ts';
-import { ClipperError, serializeError } from './errors.ts';
+import { type ErrorKind, serializeError } from './errors.ts';
 import { errorText, localize, plural, t } from './i18n.ts';
 import { type BoardOption, type SavedImages, send } from './messages.ts';
 import { imageLabel, type PageImageOption } from './page-images.ts';
+import { imagesSummary } from './saved-images.ts';
 import { type BoardRef, boardLabel } from './storage.ts';
 import { applyTokens } from './theme.ts';
 
@@ -96,14 +97,14 @@ function showResult(
   result.hidden = false;
 }
 
+function reconnectAction(kind: ErrorKind | undefined) {
+  return kind === 'unauthorized' || kind === 'not_connected'
+    ? { label: t('action_reconnect'), run: openOptions }
+    : undefined;
+}
+
 function showError(err: unknown) {
-  const { kind } = serializeError(err);
-  const reconnect = kind === 'unauthorized' || kind === 'not_connected';
-  showResult(
-    'error',
-    errorText(err),
-    reconnect ? { label: t('action_reconnect'), run: openOptions } : undefined,
-  );
+  showResult('error', errorText(err), reconnectAction(serializeError(err).kind));
 }
 
 function matches(board: BoardOption, query: string): boolean {
@@ -290,32 +291,25 @@ function renderImages() {
 }
 
 function showSavedImages(outcome: SavedImages, total: number) {
-  for (const url of outcome.saved) picked.delete(url);
+  const summary = imagesSummary(outcome, total);
+  for (const url of summary.deselect) picked.delete(url);
   renderImages();
-  const first = outcome.failed[0]?.error;
-  if (outcome.saved.length === 0 && first) {
-    showError(new ClipperError(first.kind, first.message, first));
+  if (!summary.saved) {
+    showResult('error', summary.problem ?? '', reconnectAction(outcome.failed[0]?.error.kind));
     return;
   }
-  const board = boardLabel(outcome.board);
-  const open = {
-    label: t('toast_open_board'),
-    run: () => {
-      void chrome.tabs.create({ url: outcome.boardUrl });
-      window.close();
-    },
-  };
-  if (!first) {
-    tags.value = '';
-    showResult('ok', plural('images_saved', outcome.saved.length, [board]), open);
-    return;
-  }
-  const unread = outcome.failed.every((f) => f.error.kind === 'bad_request');
+  if (!summary.problem) tags.value = '';
   showResult(
     'ok',
-    plural('images_saved_partial', outcome.saved.length, [String(total), board]),
-    open,
-    unread ? plural('images_failed', outcome.failed.length) : errorText(first),
+    summary.saved,
+    {
+      label: t('toast_open_board'),
+      run: () => {
+        void chrome.tabs.create({ url: outcome.boardUrl });
+        window.close();
+      },
+    },
+    summary.problem,
   );
 }
 
@@ -443,7 +437,9 @@ async function start() {
     const fresh = await send('status', {});
     if (selected === initialSelection) {
       selected = fresh.lastBoard;
-      if (selected) void columns.select(selected.id).catch(showError);
+      // The same board keeps the column the person may have chosen meanwhile.
+      if (selected && selected.id !== initialSelection?.id)
+        void columns.select(selected.id).catch(showError);
       updateSelection();
     }
   } catch (err) {

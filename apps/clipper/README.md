@@ -18,7 +18,7 @@ What it does:
   without duplicates, SVG icons and pictures under 100 px on a side) so you can save several at
   once, also on sites where right-click doesn't reach the image. Each becomes its own image card
   on the chosen board and column, with the same tags; they are read and uploaded one at a time
-  like a right-clicked image. Pictures that fail stay selected to try again. CSS background images
+  like a right-clicked image. Pictures that fail stay selected to try again, except one that may already be on the board. CSS background images
   are not listed; pages that refuse scripts show none.
 - Right-click menus work on an image, a selection (a note with the quote and its page), a
   link or the page itself. When connected with recent boards, each has one "Save … to…" item
@@ -117,9 +117,18 @@ Search hides board and card hits whose `myRole` is below editor, while missing r
 servers before API 0.5.0 remain visible. Page saves send the tab title (up to 500 characters);
 a context-menu link to another page does not inherit the source tab's unrelated title.
 
-Clip errors preserve `details.reason`. `outcome_unknown` and every HTTP 500 (including
-missing, malformed or unknown reasons) ask to check the board before trying again, per
-ADR 0017. There are no automatic clip retries. HTTP 413 reports the upload limit from
+Clip errors preserve `details.reason`. `outcome_unknown`, every HTTP 5xx (including
+missing, malformed or unknown reasons), a connection lost while sending, a timeout and an answer
+that does not confirm the card on the chosen board ask to check the board before trying again,
+per ADR 0017; only a browser with no network at all reports itself offline. There are no
+automatic clip retries. Saving several pictures stops at the first one in doubt: that one is
+deselected, so that saving again cannot duplicate it, and those never sent stay selected.
+Nothing waits forever: reads stop after 15 seconds, each way of reading a picture after 60, and
+a clip after two minutes plus the time its file takes at 32 KB/s.
+
+Known limit: when a reused keep-alive connection drops before any answer, Chromium's network
+stack may send the same POST again on its own, below the extension. If the server had already
+written the card, it appears twice; only an idempotency key in the API could prevent it. HTTP 413 reports the upload limit from
 `Instance.limits` cached at connection time when positive, otherwise a generic size error;
 HTTP 429 asks to wait a minute. The popup and the menu toasts use the same messages.
 

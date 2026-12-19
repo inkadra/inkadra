@@ -371,5 +371,23 @@
         "example": "3"
       }
     }
+  },
+  "images_unconfirmed_one": {
+    "message": "$COUNT$ immagine potrebbe essere già nella board e non è più selezionata: controlla la board prima di salvarla di nuovo.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "images_unconfirmed_other": {
+    "message": "$COUNT$ immagini potrebbero essere già nella board e non sono più selezionate: controlla la board prima di salvarle di nuovo.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
   }
 }

@@ -371,5 +371,23 @@
         "example": "3"
       }
     }
+  },
+  "images_unconfirmed_one": {
+    "message": "$COUNT$ image est peut-être déjà dans le tableau et n’est plus sélectionnée : vérifiez le tableau avant de l’enregistrer à nouveau.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "images_unconfirmed_other": {
+    "message": "$COUNT$ images sont peut-être déjà dans le tableau et ne sont plus sélectionnées : vérifiez le tableau avant de les enregistrer à nouveau.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
   }
 }

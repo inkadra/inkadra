@@ -29,6 +29,8 @@ export interface ClipDeps {
   uploadMaxBytes: number;
 }
 
+/** For each way to read an image; after it the next one is tried. */
+const READ_IMAGE_TIMEOUT_MS = 60_000;
 const MAX_TEXT = 20_000;
 const MAX_NOTE = 2_000;
 const MAX_TAGS = 20;
@@ -128,12 +130,20 @@ function base(target: ClipTarget) {
 
 async function fetchImage(fetchers: ImageFetcher[], srcUrl: string): Promise<Blob | null> {
   for (const fetcher of fetchers) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const blob = await fetcher(srcUrl);
+      const blob = await Promise.race([
+        fetcher(srcUrl),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), READ_IMAGE_TIMEOUT_MS);
+        }),
+      ]);
       if (blob && blob.size > 0) return blob;
     } catch (err) {
       if (err instanceof ClipperError) throw err;
       // Try the next way.
+    } finally {
+      clearTimeout(timer);
     }
   }
   return null;

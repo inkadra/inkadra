@@ -68,6 +68,7 @@ function pageImageFetcher(tabId: number, frameId: number, maxBytes: number): Ima
   return async (srcUrl) => {
     const [injection] = await chrome.scripting.executeScript({
       target: { tabId, frameIds: [frameId] },
+      injectImmediately: true, // A page that never finishes loading must not hold the save.
       func: readImageInPage,
       args: [srcUrl, maxBytes],
     });
@@ -106,7 +107,8 @@ async function clipTo(
         { boardId: board.id, columnId: options.columnId, note: options.note, tags: options.tags },
         content,
       );
-      await rememberBoard(board);
+      // The card is on the board: a full browser storage must not turn it into a failure.
+      await rememberBoard(board).catch(console.warn);
       return {
         board,
         boardUrl: boardUrl(connection.serverUrl, board),
@@ -131,6 +133,7 @@ async function toast(tab: chrome.tabs.Tab | undefined, message: PageToast): Prom
     try {
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
+        injectImmediately: true,
         func: showToastInPage,
         args: [message],
       });
@@ -151,6 +154,7 @@ async function largestImage(tabId: number, frameId: number, srcUrl: string): Pro
   try {
     const [injection] = await chrome.scripting.executeScript({
       target: { tabId, frameIds: [frameId] },
+      injectImmediately: true,
       func: collectImagesInPage,
     });
     const page = injection?.result;
@@ -270,6 +274,7 @@ const STOP_ALL = new Set<ErrorKind>([
   'not_found',
   'offline',
   'rate_limited',
+  'clip_unconfirmed',
 ]);
 
 const handlers: Handlers = {
@@ -322,7 +327,13 @@ const handlers: Handlers = {
         out.failed.push({ srcUrl, error });
         // The rest would fail the same way: report them without asking the server again.
         if (STOP_ALL.has(error.kind)) {
-          for (const rest of srcUrls.slice(index + 1)) out.failed.push({ srcUrl: rest, error });
+          // Only this picture is in doubt: the rest were never sent and can be tried again.
+          const restError =
+            error.kind === 'clip_unconfirmed'
+              ? serializeError(new ClipperError('server', 'Not sent.'))
+              : error;
+          for (const rest of srcUrls.slice(index + 1))
+            out.failed.push({ srcUrl: rest, error: restError });
           break;
         }
       }
