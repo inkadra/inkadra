@@ -30,7 +30,7 @@ import {
   BackupSettings as Settings,
 } from '@inkadra/shared';
 import { Decrypter, Encrypter } from 'age-encryption';
-import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, not, or, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import postgres from 'postgres';
 import { recordAudit } from './audit.ts';
@@ -65,6 +65,8 @@ export interface BackupRemote {
   prefix: string;
   /** `s3://bucket/prefix`, for administrators; never the keys. */
   label: string;
+  /** Tells one bucket folder from another: host, bucket and prefix, never the keys. */
+  destination: string;
   /** BACKUP_AGE_RECIPIENT: copies are encrypted to it and named `….zip.age`; none, plain. */
   recipient?: string;
 }
@@ -114,15 +116,20 @@ export function backupRemote(config: Config): BackupRemote | null {
       }),
       prefix: config.BACKUP_S3_PREFIX,
       label,
+      destination: destinationOf(config.BACKUP_S3_ENDPOINT, label),
       recipient: config.BACKUP_AGE_RECIPIENT,
     };
   return {
     storage: createStorage(config),
     prefix: BUCKET_PREFIX,
     label,
+    destination: destinationOf(config.S3_ENDPOINT, label),
     recipient: config.BACKUP_AGE_RECIPIENT,
   };
 }
+
+const destinationOf = (endpoint: string | undefined, label: string) =>
+  `${endpoint ? new URL(endpoint).host : 'aws'} ${label}`;
 
 /** `s3://bucket/prefix/` of `backupRemote`, without making a client. */
 export function backupRemoteLabel(
@@ -551,9 +558,28 @@ export async function runBackup(deps: BackupDeps, id: string): Promise<BackupRow
       // No row will ever point to this archive: retention would never remove it.
       log.warn({ backup: id, fileName }, 'backup written after it was marked over: removed');
       await rm(join(dir, fileName), { force: true });
-      if (copied) await removeBucketCopy(deps, fileName);
-    } else log.info({ backup: id, fileName, size: result.size }, 'backup written');
-    await applyBackupRetention(deps);
+      if (copied && deps.remote) {
+        const { destination } = deps.remote;
+        if (!(await removeBucketCopy(deps, fileName, destination))) {
+          await rememberCopy(db, id, destination);
+          await db
+            .update(instanceBackup)
+            .set({ fileName, removedAt: new Date() })
+            .where(eq(instanceBackup.id, id));
+        }
+      }
+    } else {
+      log.info({ backup: id, fileName, size: result.size }, 'backup written');
+      // Not recorded, the copy is looked for before it is removed: no reason to fail the backup.
+      if (copied && deps.remote)
+        await rememberCopy(db, id, deps.remote.destination).catch((err) =>
+          log.warn({ err, backup: id }, 'bucket of the backup copy not recorded'),
+        );
+    }
+    // The backup is written and listed: a failure from here on is not a failed backup.
+    await applyBackupRetention(deps).catch((err) =>
+      log.error({ err, backup: id }, 'old backups not removed, tried again after the next one'),
+    );
     return row ?? null;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
@@ -618,21 +644,91 @@ export async function copyToBucket(
 }
 
 /**
+ * `failure` of a backup retention removed here whose copy in the bucket is still there, or may
+ * be (decision 0151). The backup itself stays `ready`: it did not fail.
+ */
+export const COPY_NOT_REMOVED = 'copy_not_removed';
+
+/**
+ * Where the copy of a backup went, kept as `instance_setting` `backup-copy:<id>` until the copy
+ * is gone (decision 0151). A backup without one was copied by a version that kept none.
+ */
+const copyKey = (id: string) => `backup-copy:${id}`;
+const COPY_KEY = sql`'backup-copy:' || ${instanceBackup.id}`;
+
+const rememberCopy = (db: Pick<Database, 'insert'>, id: string, destination: string | null) =>
+  db
+    .insert(instanceSetting)
+    .values({ key: copyKey(id), value: { destination } })
+    .onConflictDoNothing();
+
+/**
  * Removes the bucket copy of `fileName`, plain or encrypted (BACKUP_AGE_RECIPIENT may have
- * changed since). A failure leaves it there and says so, with its key and the error message
+ * changed since), and says whether it is gone. Only from the bucket it went to: with another
+ * one configured, or none, it stays. When `destination` is not known (null) the copy must be
+ * found in the bucket first. A copy that stays is logged with its key and the error message
  * (never the request, which carries the credentials' signature).
  */
-async function removeBucketCopy(deps: Pick<BackupDeps, 'remote' | 'log'>, fileName: string) {
-  if (!deps.remote) return;
-  const key = `${deps.remote.prefix}${fileName}`;
-  await deps.remote.storage
-    .remove([key, `${key}${AGE_SUFFIX}`])
-    .catch((err) =>
-      deps.log.warn(
-        { key, error: err instanceof Error ? err.message : String(err) },
-        'backup copy in the bucket not removed',
-      ),
+async function removeBucketCopy(
+  deps: Pick<BackupDeps, 'remote' | 'log'>,
+  fileName: string,
+  destination: string | null,
+): Promise<boolean> {
+  const { remote, log } = deps;
+  const key = `${remote?.prefix ?? ''}${fileName}`;
+  try {
+    if (!remote || (destination !== null && destination !== remote.destination))
+      throw new Error(`it is in another bucket: ${destination ?? 'unknown'}`);
+    const keys = [key, `${key}${AGE_SUFFIX}`];
+    if (destination === null) {
+      const sizes = await Promise.all(keys.map((k) => remote.storage.size(k)));
+      if (sizes.every((size) => size === null))
+        throw new Error(`not found in ${remote.label}: it may be in an earlier bucket`);
+    }
+    await remote.storage.remove(keys);
+    return true;
+  } catch (err) {
+    log.warn(
+      { key, error: err instanceof Error ? err.message : String(err) },
+      'backup copy in the bucket not removed',
     );
+    return false;
+  }
+}
+
+/** The bucket a `backup-copy:<id>` record names; null when not known. */
+const destinationIn = (copy: Record<string, unknown> | undefined) =>
+  typeof copy?.destination === 'string' ? copy.destination : null;
+
+/**
+ * Tries again the copies an earlier retention could not remove, in the bucket each went to.
+ * Those of another bucket wait, without a line in the log each night.
+ */
+async function retryBucketCopies(deps: Pick<BackupDeps, 'db' | 'remote' | 'log'>) {
+  const { db, remote } = deps;
+  if (!remote) return;
+  const pending = await db
+    .select({
+      id: instanceBackup.id,
+      fileName: instanceBackup.fileName,
+      copy: instanceSetting.value,
+    })
+    .from(instanceBackup)
+    .innerJoin(instanceSetting, eq(instanceSetting.key, COPY_KEY))
+    .where(isNotNull(instanceBackup.removedAt));
+  for (const { id, fileName, copy } of pending) {
+    const destination = destinationIn(copy);
+    if (!fileName || (destination !== null && destination !== remote.destination)) continue;
+    if (!(await removeBucketCopy(deps, fileName, destination))) continue;
+    await db.transaction(async (tx) => {
+      await tx.delete(instanceSetting).where(eq(instanceSetting.key, copyKey(id)));
+      await tx
+        .update(instanceBackup)
+        .set({ failure: null })
+        .where(and(eq(instanceBackup.id, id), eq(instanceBackup.failure, COPY_NOT_REMOVED)));
+    });
+    deps.log.info({ backup: id, fileName }, 'backup copy in the bucket removed on a new try');
+  }
 }
 
 /** Backups taken before an upgrade (#805) kept, apart from the nightly `retention`. */
@@ -640,7 +736,9 @@ export const PRE_UPGRADE_KEEP = 2;
 
 /**
  * Keeps the newest `retention` successful backups, and the newest `PRE_UPGRADE_KEEP` taken
- * before an upgrade; removes older archives and old rows.
+ * before an upgrade; removes older archives and old rows. An archive that cannot be removed stays
+ * listed and is tried again next time; a copy that stays in the bucket is marked
+ * `COPY_NOT_REMOVED` and tried again in the bucket it went to.
  */
 export async function applyBackupRetention(
   deps: Pick<BackupDeps, 'db' | 'remote' | 'backupDir' | 'log'>,
@@ -656,35 +754,52 @@ export async function applyBackupRetention(
     ...kept.filter((r) => r.trigger !== 'pre-upgrade').slice(retention),
     ...kept.filter((r) => r.trigger === 'pre-upgrade').slice(PRE_UPGRADE_KEEP),
   ];
+  await retryBucketCopies(deps);
+  let removed = 0;
   for (const row of old) {
+    let destination: string | null = null;
+    let copyLeft = false;
     if (row.fileName) {
-      await rm(join(deps.backupDir, row.fileName), { force: true });
-      // shortcut: the copy is removed from the bucket configured now; after BACKUP_S3_* changed,
-      // copies in the earlier bucket stay there (documented).
-      if (row.copiedToBucket) await removeBucketCopy(deps, row.fileName);
+      try {
+        await rm(join(deps.backupDir, row.fileName), { force: true });
+      } catch (err) {
+        deps.log.error({ err, fileName: row.fileName }, 'old backup not removed, still listed');
+        continue;
+      }
+      if (row.copiedToBucket) {
+        const [record] = await db
+          .select({ copy: instanceSetting.value })
+          .from(instanceSetting)
+          .where(eq(instanceSetting.key, copyKey(row.id)));
+        destination = destinationIn(record?.copy);
+        copyLeft = !(await removeBucketCopy(deps, row.fileName, destination));
+      }
     }
+    await db.transaction(async (tx) => {
+      if (copyLeft) await rememberCopy(tx, row.id, destination);
+      else await tx.delete(instanceSetting).where(eq(instanceSetting.key, copyKey(row.id)));
+      await tx
+        .update(instanceBackup)
+        .set({ removedAt: new Date(), ...(copyLeft ? { failure: COPY_NOT_REMOVED } : {}) })
+        .where(eq(instanceBackup.id, row.id));
+    });
+    removed += 1;
   }
-  if (old.length)
-    await db
-      .update(instanceBackup)
-      .set({ removedAt: new Date() })
-      .where(
-        inArray(
-          instanceBackup.id,
-          old.map((r) => r.id),
-        ),
-      );
   await reapStaleBackups(db);
   // Rows of archives still kept stay, however old: without them nothing would remove the file.
+  // So do those with a copy still in a bucket.
+  const copyRecorded = sql`exists (
+    select 1 from ${instanceSetting} where ${instanceSetting.key} = ${COPY_KEY})`;
   await db
     .delete(instanceBackup)
     .where(
       and(
         lt(instanceBackup.startedAt, new Date(Date.now() - 180 * 86400 * 1000)),
         or(ne(instanceBackup.status, 'ready'), isNotNull(instanceBackup.removedAt)),
+        not(copyRecorded),
       ),
     );
-  return { removed: old.length };
+  return { removed };
 }
 
 // Before an upgrade ------------------------------------------------------------
@@ -770,7 +885,7 @@ const PRE_UPGRADE_VERIFY_MS = 5 * 60 * 1000;
 async function adoptPreUpgradeArchives(
   db: Database,
   dir: string,
-  deps: Pick<BackupDeps, 'remote'>,
+  { remote, log }: Pick<BackupDeps, 'remote' | 'log'>,
 ) {
   const names = (await readdir(dir).catch(() => [] as string[])).filter(
     (n) => n.startsWith(PRE_UPGRADE) && n.endsWith('.zip'),
@@ -789,10 +904,12 @@ async function adoptPreUpgradeArchives(
     const info = await stat(join(dir, fileName)).catch(() => null);
     if (!info) continue;
     // Retention removes the bucket copy only when the row says there is one.
-    const { remote } = deps;
     const inBucket = async (name: string) =>
       remote !== null &&
-      (await remote.storage.size(`${remote.prefix}${name}`).catch(() => null)) !== null;
+      (await remote.storage.size(`${remote.prefix}${name}`).catch((err) => {
+        log.warn({ err, fileName: name }, 'bucket not asked for the copy: retention will not know');
+        return null;
+      })) !== null;
     const copiedToBucket =
       (await inBucket(fileName)) || (await inBucket(`${fileName}${AGE_SUFFIX}`));
     await db.insert(instanceBackup).values({
@@ -893,7 +1010,7 @@ export function backupBeforeMigrating(deps: Omit<BackupDeps, 'db'>, opts: { skip
     // One archive per schema state: the new one replaces older copies of the same state.
     for (const old of same) {
       await rm(join(dir, old), { force: true }).catch(() => {});
-      await removeBucketCopy(deps, old);
+      if (deps.remote) await removeBucketCopy(deps, old, deps.remote.destination);
     }
     const copied = await copyToBucket(deps, id, fileName);
     const file = join(dir, fileName);
@@ -921,6 +1038,7 @@ export function backupBeforeMigrating(deps: Omit<BackupDeps, 'db'>, opts: { skip
           unverifiedFiles: verified.unverified,
           verifyComplete: verified.complete,
         });
+        if (copied && deps.remote) await rememberCopy(db, id, deps.remote.destination);
         await recordAudit(db, {
           action: 'backup.started',
           targetType: 'backup',

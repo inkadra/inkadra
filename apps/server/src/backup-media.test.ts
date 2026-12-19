@@ -173,6 +173,7 @@ describe('downloading an archive to restore (#899)', () => {
     storage,
     prefix: 'backups/',
     label: 's3://archives/backups/',
+    destination: 'archives',
   });
 
   it('downloads into the backup folder when there is room, and refuses when there is not', async () => {
@@ -221,7 +222,13 @@ describe('copies encrypted with age (BACKUP_AGE_RECIPIENT)', () => {
         await bucket.writeStream(key, body, contentType);
       },
     };
-    const remote = { storage, prefix: 'backups/', label: 's3://archives/backups/', recipient };
+    const remote = {
+      storage,
+      prefix: 'backups/',
+      label: 's3://archives/backups/',
+      destination: 'archives',
+      recipient,
+    };
     expect(await copyToBucket({ remote, backupDir, log }, 'id', name)).toBe(true);
 
     expect(written).toEqual([

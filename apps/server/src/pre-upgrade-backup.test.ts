@@ -211,12 +211,17 @@ describe.skipIf(!url)('backup before migrations (#805, needs DATABASE_URL)', () 
         .fn()
         .mockRejectedValueOnce(new Error('denied'))
         .mockRejectedValueOnce('timeout');
-      const refusing = { ...d.storage, remove };
+      const refusing = { ...d.storage, remove, size: async () => 1 };
       const warn = vi.fn();
       await applyBackupRetention({
         ...d,
         db,
-        remote: { storage: refusing, prefix: 'backups/', label: 's3://bucket/backups' },
+        remote: {
+          storage: refusing,
+          prefix: 'backups/',
+          label: 's3://bucket/backups',
+          destination: 'bucket',
+        },
         log: { ...log, warn } as unknown as typeof log,
       });
       expect(remove).toHaveBeenCalledTimes(2);
@@ -277,7 +282,10 @@ describe.skipIf(!url)('backup before migrations (#805, needs DATABASE_URL)', () 
     await runMigrations(fresh, older);
     const { older: broken } = migrationsUpTo(Number.POSITIVE_INFINITY, true);
     const base = deps(fresh);
-    const d = { ...base, remote: { storage: base.storage, prefix: 'backups/', label: 'test' } };
+    const d = {
+      ...base,
+      remote: { storage: base.storage, prefix: 'backups/', label: 'test', destination: 'test' },
+    };
     const step = { beforeMigrating: backupBeforeMigrating(d) };
     // A restart loop: each start fails on the migration itself, never on a second backup.
     for (let i = 0; i < 3; i++)

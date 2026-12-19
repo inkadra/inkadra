@@ -70,6 +70,16 @@ it('shows the last result, the schedule and the history', async () => {
   expect(host.querySelector('a[download]')).toBeNull();
 });
 
+it('says when the copy of a removed backup is still in the bucket', async () => {
+  vi.mocked(api.get).mockResolvedValue(
+    overview([backup({ fileName: null, copiedToBucket: true, failure: 'copy_not_removed' })]),
+  );
+  await act(async () => root.render(<BackupSettings />));
+  expect(host.textContent).toContain('backups.status.removed');
+  expect(host.textContent).toContain('backups.copyNotRemoved');
+  expect(host.textContent).not.toContain('backups.failure');
+});
+
 it('saves the time and retention as they change', async () => {
   vi.mocked(api.get).mockResolvedValue(overview([]));
   vi.mocked(api.patch).mockResolvedValue({});

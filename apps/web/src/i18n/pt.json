@@ -4504,6 +4504,7 @@
       "corrupt": "O arquivo relido não corresponde ao que foi gravado, por isso não foi mantido. Verifique o volume de dados."
     },
     "notInBucket": "Mantido só no servidor: a cópia para o bucket falhou.",
+    "copyNotRemoved": "A cópia pode ainda estar no bucket. O Inkadra tenta de novo após o próximo backup, só no mesmo bucket. Se mudou de bucket, remova-a lá manualmente.",
     "verified": "verificado",
     "missingFiles_one": "Falta {{count}} arquivo listado no armazenamento: uma restauração não o teria.",
     "missingFiles_other": "Faltam {{count}} arquivos listados no armazenamento: uma restauração não os teria.",

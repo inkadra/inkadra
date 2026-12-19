@@ -4504,6 +4504,7 @@
       "corrupt": "L’archive relue ne correspond pas à ce qui a été écrit : elle n’a pas été gardée. Vérifiez le volume de données."
     },
     "notInBucket": "Conservée uniquement sur le serveur : la copie dans le bucket a échoué.",
+    "copyNotRemoved": "Sa copie est peut-être encore dans le bucket. Inkadra réessaiera après la prochaine sauvegarde, uniquement dans le même bucket. Si vous avez changé de bucket, supprimez-la vous-même.",
     "verified": "vérifiée",
     "missingFiles_one": "{{count}} fichier listé manque dans le stockage : une restauration ne l’aurait pas.",
     "missingFiles_other": "{{count}} fichiers listés manquent dans le stockage : une restauration ne les aurait pas.",

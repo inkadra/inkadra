@@ -405,10 +405,12 @@ BACKUP_S3_FORCE_PATH_STYLE=false            # true for self-hosted stores
 
 Each archive is uploaded once it was written and verified in the backup folder; the history
 says _copied to the bucket_, or that the copy failed (the local archive is kept either way).
-Retention removes old archives from the bucket too. The keys are read from the environment only:
-they are never stored in the database or written to the log. Set, this bucket replaces the copy
-to `backups/` of the files bucket; copies already there stay until you remove them. The key needs
-to read, write, list and delete objects under the prefix.
+Retention removes old archives from the bucket too, only from the bucket each one went to. When a
+copy cannot be removed, the history says so and Inkadra tries again after the next backup. The keys
+are read from the environment only: they are never stored in the database or written to the log.
+Set, this bucket replaces the copy to `backups/` of the files bucket; copies in an earlier bucket
+stay until you remove them there, or set it again. The key needs to read, write, list and delete
+objects under the prefix.
 
 #### Encrypted copies in the bucket
 

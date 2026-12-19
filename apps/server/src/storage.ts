@@ -394,12 +394,18 @@ function s3Storage(config: Config): Storage {
         Array.from({ length: Math.min(ABORT_CONCURRENCY, originals.length) }, worker),
       );
       for (let i = 0; i < all.length; i += 1000) {
-        await client.send(
+        const { Errors } = await client.send(
           new DeleteObjectsCommand({
             Bucket: bucket,
             Delete: { Objects: all.slice(i, i + 1000).map((Key) => ({ Key })), Quiet: true },
           }),
         );
+        // A key the bucket refuses to delete is told in an answer that is still 200.
+        const refused = (Errors ?? []).filter((e) => e.Code !== 'NoSuchKey');
+        if (refused.length)
+          throw new Error(
+            `${refused.length} files not removed from the bucket, the first ${refused[0]?.Key}: ${refused[0]?.Code}`,
+          );
       }
     },
   };
