@@ -52,3 +52,35 @@ it('leaves the focus where the person put it, outside the board (#951)', async (
     search.remove();
   }
 });
+
+it('says what a download did and leaves the edits there until discarded', async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const download = vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(true);
+  download.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('Unreadable'));
+  const kept = { restore: vi.fn(), download, discard: vi.fn(async () => {}) };
+  const button = (label: string) =>
+    [...host.querySelectorAll('button')].find((b) => b.textContent === label);
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <GoneState reason="deleted" kept={kept} />
+        </MemoryRouter>,
+      ),
+    );
+    for (const said of ['keptDownloaded', 'keptDownloadedReadOnly', 'keptDownloadFailed']) {
+      await act(async () => button('board.contextual.keptDownload')?.click());
+      expect(host.querySelector('[role="status"]')?.textContent).toBe(`board.contextual.${said}`);
+    }
+    expect(kept.discard).not.toHaveBeenCalled();
+    await act(async () => button('board.contextual.keptDiscard')?.click());
+    expect(kept.discard).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(host.querySelector('.board-state'));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

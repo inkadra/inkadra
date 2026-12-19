@@ -582,6 +582,21 @@ function BoardScreen({
     },
     [t],
   );
+  const kept = conn?.kept;
+  const downloadChanges = useCallback(() => {
+    void kept?.download().then(
+      (restorable) =>
+        setRestoreToast({
+          text: t(
+            restorable
+              ? 'board.contextual.keptDownloaded'
+              : 'board.contextual.keptDownloadedReadOnly',
+          ),
+          ok: restorable,
+        }),
+      () => setRestoreToast({ text: t('board.contextual.keptDownloadFailed'), ok: false }),
+    );
+  }, [kept, t]);
   const merge = conn?.merge;
   // A picker made when asked: no file input stays on the page beside the board's own.
   const restoreFromFile = useCallback(() => {
@@ -1408,7 +1423,7 @@ function BoardScreen({
               <Button onClick={() => setConflict(null)}>{t('project.cancel')}</Button>
             ) : (
               <>
-                <Button icon="download" onClick={() => void conn.kept?.download().catch(() => {})}>
+                <Button icon="download" onClick={downloadChanges}>
                   {t('board.contextual.keptDownload')}
                 </Button>
                 <Button
@@ -1462,7 +1477,7 @@ function BoardScreen({
                     {t('board.contextual.keptRestore')}
                   </Button>
                 )}
-                <Button icon="download" onClick={() => void conn.kept?.download().catch(() => {})}>
+                <Button icon="download" onClick={downloadChanges}>
                   {t('board.contextual.keptDownload')}
                 </Button>
                 <Button onClick={() => void conn.kept?.discard().catch(() => {})}>

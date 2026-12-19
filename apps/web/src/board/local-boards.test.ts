@@ -3,17 +3,21 @@ import 'fake-indexeddb/auto';
 import { createElement, deleteElements } from '@inkadra/canvas-core';
 import { CURRENT_SCHEMA_VERSION, createBoardDoc } from '@inkadra/doc-schema';
 import { expect, it, vi } from 'vitest';
+import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { installWebLocks } from '../test/web-locks.ts';
 import {
   discardKept,
+  downloadKept,
   dropLocalBoard,
   hasKept,
   KEPT_FILE_MAX_BYTES,
   keepAside,
   keptBoards,
   keptFile,
+  keptFileMaxSize,
   keptFileUpdate,
+  keptUpdate,
   localBoardName,
   openLocalBoard,
   RestoreError,
@@ -25,10 +29,17 @@ import {
 } from './local-boards.ts';
 
 installWebLocks();
+// The browser never says whether a download was saved: this one is always cancelled.
+vi.mock('./export/engine.ts', () => ({ downloadBlob: () => {} }));
 
 /** The copies on the device of one board (#791), as two tabs or two views have them open. */
 const turn = () => new Promise((resolve) => setTimeout(resolve, 30));
 const titleOf = (doc: Y.Doc) => doc.getMap('meta').get('title');
+async function keptDoc(userId: string, boardId: string) {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, await keptUpdate(userId, boardId));
+  return doc;
+}
 async function stored(name: string, boardId = 'board') {
   const doc = new Y.Doc();
   const copy = await openLocalBoard(name, boardId, doc, () => {});
@@ -171,6 +182,37 @@ it('stops counting edits set aside once discarded', async () => {
   expect(await hasKept('discarder', 'board')).toBe(false);
   expect(await keptBoards('discarder')).toEqual([]);
   expect(await unsavedLocalBoards('discarder')).toEqual([]);
+});
+
+it('keeps edits set aside after a download nobody confirmed, until discarded', async () => {
+  for (const board of ['one', 'two']) {
+    const doc = new Y.Doc();
+    doc.getMap('meta').set('title', board);
+    await keepAside('cancels', board, doc);
+    await downloadKept('cancels', board);
+  }
+  // The app starts again.
+  await sweepLocalBoards();
+  expect((await keptBoards('cancels')).sort()).toEqual(['one', 'two']);
+  expect(await hasKept('cancels', 'one')).toBe(true);
+  expect(titleOf(await keptDoc('cancels', 'one'))).toBe('one');
+  await discardKept('cancels', 'one');
+  await sweepLocalBoards();
+  expect(await keptBoards('cancels')).toEqual(['two']);
+  // Discarded in another tab: no empty file is handed over as the changes.
+  await expect(downloadKept('cancels', 'one')).rejects.toThrow();
+});
+
+it('keeps edits an earlier version marked as downloaded', async () => {
+  const doc = new Y.Doc();
+  doc.getMap('meta').set('title', 'Maybe never saved');
+  await keepAside('upgraded', 'board', doc);
+  const copy = new IndexeddbPersistence('inkadra-kept:upgraded:board', new Y.Doc());
+  await copy.set('unsaved', 0);
+  await copy.destroy();
+  await sweepLocalBoards();
+  expect(await hasKept('upgraded', 'board')).toBe(true);
+  expect(await unsavedLocalBoards('upgraded')).toEqual(['board']);
 });
 
 it('keeps the copy, still unsaved, when its edits could not be set aside', async () => {
@@ -343,6 +385,44 @@ it('refuses a file larger than a board can be, before decoding it (#898)', () =>
   const file = { format: 'inkadra-kept-changes', version: 1, boardId: 'board', update };
   expect(refusal(() => keptFileUpdate(JSON.stringify(file), 'board'))).toBe('tooBig');
 });
+
+it('reads a file exactly at the limit, whatever its base64 padding', () => {
+  const refused = (bytes: number) => {
+    const update = Buffer.alloc(bytes).toString('base64');
+    const file = { format: 'inkadra-kept-changes', version: 1, boardId: 'board', update };
+    return refusal(() => keptFileUpdate(JSON.stringify(file), 'board'));
+  };
+  // Zeros are an empty update: only the size can refuse them. 64 MiB ends in `==`.
+  expect(KEPT_FILE_MAX_BYTES % 3).toBe(1);
+  expect(refused(KEPT_FILE_MAX_BYTES - 1)).toBeUndefined();
+  expect(refused(KEPT_FILE_MAX_BYTES - 2)).toBeUndefined();
+  expect(refused(KEPT_FILE_MAX_BYTES)).toBeUndefined();
+  expect(refused(KEPT_FILE_MAX_BYTES + 1)).toBe('tooBig');
+  expect(refused(KEPT_FILE_MAX_BYTES + 2)).toBe('tooBig');
+}, 60_000);
+
+it('says when a file is too big to be restored, and keeps the edits', async () => {
+  // A server may take boards larger than a file can bring back (BOARD_MAX_STATE_BYTES).
+  const doc = new Y.Doc();
+  doc.getMap('meta').set('title', 'x'.repeat(KEPT_FILE_MAX_BYTES));
+  await keepAside('large', 'update', doc);
+  const large = await keptFile('large', 'update');
+  expect(large.restorable).toBe(false);
+  const text = await large.blob.text();
+  expect(refusal(() => keptFileUpdate(text, 'update'))).toBe('tooBig');
+  expect(await hasKept('large', 'update')).toBe(true);
+  await discardKept('large', 'update');
+  // An update within the limit whose readable part, six bytes per character, is not.
+  const wordy = new Y.Doc();
+  wordy.getMap('meta').set('title', '\u0001'.repeat(keptFileMaxSize() / 6));
+  await keepAside('large', 'content', wordy);
+  expect((await keptFile('large', 'content')).restorable).toBe(false);
+  await discardKept('large', 'content');
+  const small = new Y.Doc();
+  small.getMap('meta').set('title', 'Small');
+  await keepAside('large', 'small', small);
+  expect((await keptFile('large', 'small')).restorable).toBe(true);
+}, 60_000);
 
 it('does not merge edits set aside under an older schema, and restores them as new cards (#898)', () => {
   const old = createBoardDoc('board');

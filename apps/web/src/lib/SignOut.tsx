@@ -9,7 +9,8 @@ import { signOut } from './sign-out.ts';
  * Signing out deletes the person's board copies on this device (#791). When some hold edits
  * the server does not have yet (made offline, or set aside because the server would not take
  * them), it asks first: staying signed in keeps them, and opening those boards online sends
- * what was made offline. What was set aside can only be downloaded, here or on its board.
+ * what was made offline. What was set aside can be downloaded, here or on its board; it stays on
+ * the device until the person confirms, as the browser never says whether a file was saved.
  * When the copies cannot be listed, it signs out and leaves them on the device.
  * `start` signs out, or asks; `dialog` must be rendered.
  */
@@ -22,6 +23,7 @@ export function useSignOut(
   const [unsaved, setUnsaved] = useState(0);
   const [kept, setKept] = useState<string[]>([]);
   const [downloading, setDownloading] = useState(false);
+  const [result, setResult] = useState<{ files: number; readOnly: number; failed: number }>();
   // Without the id the copies stay: named after the person, the next account does not open them.
   const leave = (clear = true) => void signOut(clear ? userId : undefined).catch(onFailed);
   const count = (id: string) =>
@@ -43,18 +45,27 @@ export function useSignOut(
   const download = async () => {
     if (!userId) return;
     setDownloading(true);
-    try {
-      for (const board of kept) await downloadKept(userId, board).catch(() => {});
-      await count(userId).catch(() => {});
-    } finally {
-      setDownloading(false);
-    }
+    setResult(undefined);
+    const done = { files: 0, readOnly: 0, failed: 0 };
+    for (const board of kept)
+      await downloadKept(userId, board).then(
+        (restorable) => {
+          done.files++;
+          if (!restorable) done.readOnly++;
+        },
+        () => {
+          done.failed++;
+        },
+      );
+    setResult(done);
+    setDownloading(false);
   };
   // Mounted only while it asks: a closed dialog's text would sit in every page.
   const asking = unsaved > 0 || kept.length > 0;
   const stay = () => {
     setUnsaved(0);
     setKept([]);
+    setResult(undefined);
   };
   const dialog = asking && (
     <Dialog open={asking} title={t('auth.signOutUnsaved.title')} onClose={stay}>
@@ -67,11 +78,25 @@ export function useSignOut(
               {t('auth.signOutUnsaved.download')}
             </Button>
           </p>
+          {result && (
+            <div role="status">
+              {result.files > 0 && (
+                <p>{t('auth.signOutUnsaved.downloaded', { count: result.files })}</p>
+              )}
+              {result.readOnly > 0 && (
+                <p>{t('auth.signOutUnsaved.readOnly', { count: result.readOnly })}</p>
+              )}
+              {result.failed > 0 && (
+                <p>{t('auth.signOutUnsaved.failed', { count: result.failed })}</p>
+              )}
+            </div>
+          )}
         </>
       )}
       <DialogActions>
         <Button
           variant="danger"
+          disabled={downloading}
           onClick={() => {
             stay();
             leave();

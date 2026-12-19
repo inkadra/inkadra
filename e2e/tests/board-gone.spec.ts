@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // #951: a board deleted while it is open, with its project or on its own (to the trash), says so
 // at once instead of staying "Synced" until the next access check, and stops taking edits.
+import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 import { signIn } from './perf/seed.ts';
 
@@ -38,11 +39,15 @@ async function addNote(page: Page, text: string) {
 
 const sidebar = (page: Page) => page.locator('.ink-shell > .ink-sidebar');
 
-test('a board whose project is deleted says so, keeps unsaved edits and leads back to Projects', async ({
-  page,
-  baseURL,
-}) => {
-  const base = baseURL as string;
+/** How many copies of changes set aside are on the device. */
+const keptCopies = (page: Page) =>
+  page.evaluate(
+    async () =>
+      (await indexedDB.databases()).filter((db) => db.name?.startsWith('inkadra-kept:')).length,
+  );
+
+/** Deletes the project of an open board that has one note the server never confirmed. */
+async function loseBoard(page: Page, base: string) {
   // The socket goes through a route, so an edit can stay unconfirmed when the project goes.
   let hold = false;
   await page.routeWebSocket(/\/collab/, (ws) => {
@@ -65,8 +70,15 @@ test('a board whose project is deleted says so, keeps unsaved edits and leads ba
     headers: { origin: base },
   });
   expect(deleted.status()).toBe(204);
+  return { project, status, state: page.locator('.board-state') };
+}
 
-  const state = page.locator('.board-state');
+test('a board whose project is deleted says so, keeps unsaved edits and leads back to Projects', async ({
+  page,
+  baseURL,
+}) => {
+  const base = baseURL as string;
+  const { project, status, state } = await loseBoard(page, base);
   await expect(state.getByText('Questa board è stata eliminata')).toBeVisible(AT_ONCE);
   await expect(state).toContainText('La board o il suo progetto è stato eliminato');
   await expect(state).toContainText('restano su questo dispositivo');
@@ -82,8 +94,37 @@ test('a board whose project is deleted says so, keeps unsaved edits and leads ba
 
   const download = page.waitForEvent('download');
   await state.getByRole('button', { name: 'Scarica le modifiche' }).click();
-  await download;
+  // The browser never tells the page that the person cancelled: the changes stay.
+  await (await download).cancel();
+  await expect(state.getByRole('status')).toContainText('Controlla che il file sia stato salvato');
+  // Also when the app starts again, which sweeps the copies nothing is unsaved in.
+  await page.goto('/projects');
+  await expect.poll(() => keptCopies(page)).toBe(1);
+  await page.reload();
+  await page.getByRole('button', { name: 'Esci' }).click();
+  const asks = page.getByRole('dialog');
+  const again = page.waitForEvent('download');
+  await asks.getByRole('button', { name: 'Scarica le modifiche' }).click();
+  const file = JSON.parse(await readFile(await (await again).path(), 'utf8'));
+  expect(JSON.stringify(file.content)).toContain('Not confirmed');
+  await expect(asks.getByRole('status')).toContainText('1 file inviato ai download');
+  expect(await keptCopies(page)).toBe(1);
+  // Signing out, confirmed, leaves nothing of this person on the device.
+  await asks.getByRole('button', { name: 'Esci ed elimina' }).click();
+  await expect(page.getByLabel('Email')).toBeVisible();
+  expect(await keptCopies(page)).toBe(0);
+});
+
+test('changes to a deleted board can be discarded where they are offered', async ({
+  page,
+  baseURL,
+}) => {
+  const base = baseURL as string;
+  const { state } = await loseBoard(page, base);
+  await state.getByRole('button', { name: 'Scarta' }).click();
   await expect(state.getByRole('button', { name: 'Scarica le modifiche' })).toHaveCount(0);
+  await expect(state).toBeFocused();
+  expect(await keptCopies(page)).toBe(0);
   await state.getByRole('button', { name: 'Torna ai progetti' }).click();
   await expect(page).toHaveURL(/\/projects$/);
 });

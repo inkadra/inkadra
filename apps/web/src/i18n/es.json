@@ -37,6 +37,12 @@
       "kept_other": "{{count}} tableros tienen cambios que el servidor no aceptó (límite de tamaño, sin acceso o en la papelera). Abrirlos no los guarda y al cerrar sesión se eliminan: descárgalos para conservar una copia.",
       "confirm": "Cerrar sesión y eliminar",
       "download": "Descargar los cambios",
+      "downloaded_one": "{{count}} archivo enviado a tus descargas. Comprueba que se haya guardado antes de cerrar sesión: al cerrarla, los cambios se eliminan de este dispositivo.",
+      "downloaded_other": "{{count}} archivos enviados a tus descargas. Comprueba que se hayan guardado todos antes de cerrar sesión: al cerrarla, los cambios se eliminan de este dispositivo.",
+      "readOnly_one": "{{count}} archivo es demasiado grande para restaurar los cambios: solo sirve para consultarlos.",
+      "readOnly_other": "{{count}} archivos son demasiado grandes para restaurar los cambios: solo sirven para consultarlos.",
+      "failed_one": "No se pudieron descargar los cambios de {{count}} tablero.",
+      "failed_other": "No se pudieron descargar los cambios de {{count}} tableros.",
       "stay": "Mantener la sesión"
     },
     "errors": {
@@ -1967,6 +1973,9 @@
       "kept": "Los cambios de este tablero que el servidor no aceptó se conservan en este dispositivo. No están en el tablero: restáuralos cuando el tablero pueda aceptarlos, descárgalos para conservar una copia, o descártalos.",
       "keptRefused": "Tus últimos cambios no se guardaron: el servidor no los aceptó. Se conservan en este dispositivo y el tablero se ha vuelto a cargar. Restáuralos, descárgalos para guardar una copia o descártalos.",
       "keptDownload": "Descargar los cambios",
+      "keptDownloaded": "Comprueba que el archivo se guardó: los cambios siguen aquí hasta que los restaures o descartes.",
+      "keptDownloadedReadOnly": "Archivo demasiado grande para restaurar, solo de consulta. Los cambios siguen en este dispositivo.",
+      "keptDownloadFailed": "No se pudieron descargar los cambios. Recarga la página e inténtalo de nuevo.",
       "keptDiscard": "Descartar",
       "keptRestore": "Restaurar en el tablero",
       "keptRestored": "Los cambios vuelven a estar en el tablero y guardados.",
@@ -1975,7 +1984,7 @@
       "keptRestoreTooNew": "Estos cambios se hicieron con una versión más reciente de Inkadra: actualiza la app para restaurarlos.",
       "keptRestoreInvalid": "Este archivo no es un conjunto de cambios descargado de Inkadra.",
       "keptRestoreOtherBoard": "Este archivo contiene cambios de otro tablero: abre ese tablero para restaurarlos.",
-      "keptRestoreTooBig": "Este archivo es demasiado grande para contener los cambios de un tablero.",
+      "keptRestoreTooBig": "Archivo demasiado grande para restaurar. Restaura los cambios en el dispositivo donde los hiciste.",
       "keptConflict": "No restaurados: el tablero cambió desde que estos cambios se apartaron, y unirlos perdería algunos o sobrescribiría cambios más recientes. No se cambió nada en el tablero.",
       "keptConflictOlder": "Se hicieron con una versión anterior de Inkadra: unirlos podría sobrescribir cambios más recientes.",
       "keptConflictDeleted_one": "{{count}} tarjeta que cambiaste se eliminó del tablero mientras tanto.",
@@ -5881,7 +5890,7 @@
           },
           "4": {
             "title": "Desde un archivo descargado",
-            "text": "¿Descargaste los cambios? En el menú del tablero, Restaurar cambios desde un archivo… los devuelve al mismo tablero."
+            "text": "¿Descargaste los cambios? En el menú del tablero, Restaurar cambios desde un archivo… los devuelve al mismo tablero. Descargarlos no los quita de este dispositivo."
           }
         },
         "where": "Abre las versiones (el reloj arriba a la derecha del tablero) y vuelve a iniciar el recorrido desde ahí."

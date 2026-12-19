@@ -42,7 +42,7 @@ export function DeniedState() {
 /**
  * The board was deleted, with its project or on its own, or moved to the trash while it was open
  * (#951). Edits it held that the server had not confirmed were set aside (`kept`): they can be
- * downloaded here, or restored once the board is back from the trash.
+ * downloaded or discarded here, or restored once the board is back from the trash.
  */
 export function GoneState({
   reason,
@@ -56,6 +56,9 @@ export function GoneState({
   const title = t(reason === 'trash' ? 'board.gone.trashTitle' : 'board.gone.deletedTitle');
   // The board under the focus is gone: the focus comes here, where the way back is.
   const box = useRef<HTMLElement>(null);
+  const [downloaded, setDownloaded] = useState<
+    'keptDownloaded' | 'keptDownloadedReadOnly' | 'keptDownloadFailed' | null
+  >(null);
   useEffect(() => {
     // Only the focus the board had: one in the sidebar or a dialog stays where it is.
     const active = document.activeElement;
@@ -72,15 +75,38 @@ export function GoneState({
               {t('board.gone.back')}
             </Button>
             {kept && (
-              <Button icon="download" onClick={() => void kept.download().catch(() => {})}>
-                {t('board.contextual.keptDownload')}
-              </Button>
+              <>
+                <Button
+                  icon="download"
+                  onClick={() =>
+                    void kept.download().then(
+                      (restorable) =>
+                        setDownloaded(restorable ? 'keptDownloaded' : 'keptDownloadedReadOnly'),
+                      () => setDownloaded('keptDownloadFailed'),
+                    )
+                  }
+                >
+                  {t('board.contextual.keptDownload')}
+                </Button>
+                <Button
+                  onClick={() =>
+                    void kept
+                      .discard()
+                      // The button goes with what it discarded: the focus stays here.
+                      .then(() => box.current?.focus())
+                      .catch(() => {})
+                  }
+                >
+                  {t('board.contextual.keptDiscard')}
+                </Button>
+              </>
             )}
           </>
         }
       >
         <p>{t(reason === 'trash' ? 'board.gone.trashBody' : 'board.gone.deletedBody')}</p>
         {kept && <p>{t('board.gone.kept')}</p>}
+        {kept && downloaded && <p role="status">{t(`board.contextual.${downloaded}`)}</p>}
       </EmptyState>
     </section>
   );

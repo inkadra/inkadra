@@ -37,6 +37,12 @@
       "kept_other": "{{count}} quadros têm alterações que o servidor não aceitou (limite de tamanho, sem acesso ou na lixeira). Abri-los não as salva e, ao sair, elas são descartadas: baixe-as para guardar uma cópia.",
       "confirm": "Sair e descartar",
       "download": "Baixar as alterações",
+      "downloaded_one": "{{count}} arquivo enviado para os downloads. Confira se ele foi salvo antes de sair: ao sair, as alterações são excluídas deste dispositivo.",
+      "downloaded_other": "{{count}} arquivos enviados para os downloads. Confira se todos foram salvos antes de sair: ao sair, as alterações são excluídas deste dispositivo.",
+      "readOnly_one": "{{count}} arquivo é grande demais para restaurar as alterações: serve só para consulta.",
+      "readOnly_other": "{{count}} arquivos são grandes demais para restaurar as alterações: servem só para consulta.",
+      "failed_one": "Não foi possível baixar as alterações de {{count}} quadro.",
+      "failed_other": "Não foi possível baixar as alterações de {{count}} quadros.",
       "stay": "Continuar conectado"
     },
     "errors": {
@@ -1967,6 +1973,9 @@
       "kept": "As alterações a este quadro que o servidor não aceitou ficam neste dispositivo. Não estão no quadro: restaure-as quando o quadro puder aceitá-las, baixe-as para guardar uma cópia ou descarte-as.",
       "keptRefused": "Suas últimas alterações não foram salvas: o servidor não as aceitou. Elas ficam neste dispositivo e o quadro foi recarregado. Restaure-as, baixe-as para guardar uma cópia ou descarte-as.",
       "keptDownload": "Baixar as alterações",
+      "keptDownloaded": "Confira se o arquivo foi salvo: as alterações ficam aqui até você restaurá-las ou descartá-las.",
+      "keptDownloadedReadOnly": "Arquivo grande demais para restaurar, só para consulta. As alterações ficam neste dispositivo.",
+      "keptDownloadFailed": "Não foi possível baixar as alterações. Recarregue a página e tente de novo.",
       "keptDiscard": "Descartar",
       "keptRestore": "Restaurar no quadro",
       "keptRestored": "As alterações voltaram ao quadro e estão salvas.",
@@ -1975,7 +1984,7 @@
       "keptRestoreTooNew": "Estas alterações foram feitas com uma versão mais recente do Inkadra: atualize o app para restaurá-las.",
       "keptRestoreInvalid": "Este arquivo não é um conjunto de alterações baixado do Inkadra.",
       "keptRestoreOtherBoard": "Este arquivo contém alterações de outro quadro: abra esse quadro para restaurá-las.",
-      "keptRestoreTooBig": "Este arquivo é grande demais para conter as alterações de um quadro.",
+      "keptRestoreTooBig": "Arquivo grande demais para restaurar. Restaure as alterações no dispositivo onde você as fez.",
       "keptConflict": "Não restauradas: o quadro mudou desde que estas alterações foram deixadas de lado, e uni-las faria perder algumas ou sobrescreveria alterações mais recentes. Nada foi alterado no quadro.",
       "keptConflictOlder": "Foram feitas com uma versão anterior do Inkadra: uni-las poderia sobrescrever alterações mais recentes.",
       "keptConflictDeleted_one": "{{count}} card que você alterou foi excluído do quadro nesse meio tempo.",
@@ -5881,7 +5890,7 @@
           },
           "4": {
             "title": "De um arquivo baixado",
-            "text": "Você baixou as alterações? No menu do quadro, Restaurar alterações de um arquivo… as traz de volta ao mesmo quadro."
+            "text": "Você baixou as alterações? No menu do quadro, Restaurar alterações de um arquivo… as traz de volta ao mesmo quadro. Baixá-las não as remove deste dispositivo."
           }
         },
         "where": "Abra as versões (o relógio no canto superior direito do quadro) e inicie o tour de novo a partir de lá."
