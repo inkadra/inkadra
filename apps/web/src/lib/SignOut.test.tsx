@@ -19,9 +19,9 @@ const { t } = vi.hoisted(() => ({
     values ? `${key} ${JSON.stringify(values)}` : key,
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
-const saved = vi.hoisted(() => [] as string[]);
+const save = vi.hoisted(() => vi.fn((_blob: Blob, _name: string) => {}));
 vi.mock('../board/export/engine.ts', () => ({
-  downloadBlob: (_blob: Blob, name: string) => saved.push(name),
+  downloadBlob: save,
 }));
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 afterEach(() => vi.restoreAllMocks());
@@ -75,28 +75,42 @@ it('signs out at once when nothing is unsaved', async () => {
   await act(async () => root.unmount());
 });
 
-it('downloads edits set aside, which then no longer hold the sign-out back (#791)', async () => {
-  const doc = new Y.Doc();
-  doc.getMap('meta').set('title', 'Refused at the size limit');
-  await keepAside('leaver', 'full', doc);
+it('keeps edits set aside after their download, until signing out is confirmed', async () => {
+  await clearLocalBoards('leaver');
+  for (const board of ['first', 'second']) {
+    const doc = new Y.Doc();
+    doc.getMap('meta').set('title', 'Refused at the size limit');
+    await keepAside('leaver', board, doc);
+  }
   const signOut = vi.spyOn(authApi, 'signOut').mockResolvedValue(null);
   vi.spyOn(window.location, 'reload').mockImplementation(() => {});
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   await act(async () => root.render(<Probe />));
   await act(async () => start());
   await settle();
-  expect(document.body.textContent).toContain('auth.signOutUnsaved.kept {"count":1}');
-  // Opening the board would not save them: the offline-edits text is not shown for it.
+  expect(document.body.textContent).toContain('auth.signOutUnsaved.kept {"count":2}');
+  // Opening the boards would not save them: the offline-edits text is not shown for them.
   expect(document.body.textContent).not.toContain('auth.signOutUnsaved.body');
+  // One file is handed to the browser, the other one fails: both are said.
+  save.mockImplementationOnce(() => {
+    throw new Error('Blocked');
+  });
   await act(async () => button('auth.signOutUnsaved.download')?.click());
   await settle();
-  expect(saved).toEqual(['inkadra-kept-changes-full.json']);
-  // Downloaded: nothing else unsaved, so the question closes and signing out goes at once.
-  expect(document.body.textContent).not.toContain('auth.signOutUnsaved.title');
-  expect(await unsavedLocalBoards('leaver')).toEqual([]);
-  await act(async () => start());
+  expect(save.mock.calls.map(([, name]) => name).sort()).toEqual([
+    'inkadra-kept-changes-first.json',
+    'inkadra-kept-changes-second.json',
+  ]);
+  const said = document.querySelector('[role="status"]')?.textContent;
+  expect(said).toContain('auth.signOutUnsaved.downloaded {"count":1}');
+  expect(said).toContain('auth.signOutUnsaved.failed {"count":1}');
+  // Nobody said the files were saved: the question stays, and so do the edits.
+  expect((await unsavedLocalBoards('leaver')).sort()).toEqual(['first', 'second']);
+  expect(signOut).not.toHaveBeenCalled();
+  await act(async () => button('auth.signOutUnsaved.confirm')?.click());
   await settle();
   expect(signOut).toHaveBeenCalledOnce();
+  expect(await unsavedLocalBoards('leaver')).toEqual([]);
   await act(async () => root.unmount());
 });
 

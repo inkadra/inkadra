@@ -37,6 +37,12 @@
       "kept_other": "{{count}} board hanno modifiche che il server non ha accettato (limite di dimensione, nessun accesso o nel cestino). Aprirle non le salva e uscendo vengono eliminate: scaricale per tenerne una copia.",
       "confirm": "Esci ed elimina",
       "download": "Scarica le modifiche",
+      "downloaded_one": "{{count}} file inviato ai download. Controlla che sia stato salvato prima di uscire: uscendo le modifiche vengono eliminate da questo dispositivo.",
+      "downloaded_other": "{{count}} file inviati ai download. Controlla che siano stati salvati tutti prima di uscire: uscendo le modifiche vengono eliminate da questo dispositivo.",
+      "readOnly_one": "{{count}} file è troppo grande per ripristinare le modifiche: serve solo a consultarle.",
+      "readOnly_other": "{{count}} file sono troppo grandi per ripristinare le modifiche: servono solo a consultarle.",
+      "failed_one": "Non è stato possibile scaricare le modifiche di {{count}} board.",
+      "failed_other": "Non è stato possibile scaricare le modifiche di {{count}} board.",
       "stay": "Resta connesso"
     },
     "errors": {
@@ -1967,6 +1973,9 @@
       "kept": "Le modifiche a questa board che il server non ha accettato restano su questo dispositivo. Non sono nella board: ripristinale quando la board può accettarle, scaricale per tenerne una copia, oppure scartale.",
       "keptRefused": "Le ultime modifiche non sono state salvate: il server non le ha accettate. Restano su questo dispositivo e la board è stata ricaricata. Ripristinale, scaricale per tenerne una copia, oppure scartale.",
       "keptDownload": "Scarica le modifiche",
+      "keptDownloaded": "Controlla che il file sia stato salvato: le modifiche restano qui finché non le ripristini o le scarti.",
+      "keptDownloadedReadOnly": "File troppo grande per il ripristino, solo da consultare. Le modifiche restano su questo dispositivo.",
+      "keptDownloadFailed": "Non è stato possibile scaricare le modifiche. Ricarica la pagina e riprova.",
       "keptDiscard": "Scarta",
       "keptRestore": "Ripristina nella board",
       "keptRestored": "Le modifiche sono di nuovo nella board e sono salvate.",
@@ -1975,7 +1984,7 @@
       "keptRestoreTooNew": "Queste modifiche sono state fatte con una versione più recente di Inkadra: aggiorna l’app per ripristinarle.",
       "keptRestoreInvalid": "Questo file non è un insieme di modifiche scaricato da Inkadra.",
       "keptRestoreOtherBoard": "Questo file contiene modifiche a un’altra board: apri quella board per ripristinarle.",
-      "keptRestoreTooBig": "Questo file è troppo grande per contenere le modifiche di una board.",
+      "keptRestoreTooBig": "File troppo grande per il ripristino. Ripristina le modifiche dal dispositivo su cui le hai fatte.",
       "keptConflict": "Non ripristinate: la board è cambiata da quando queste modifiche sono state messe da parte, e unirle ne perderebbe alcune o sovrascriverebbe modifiche più recenti. Nella board non è cambiato nulla.",
       "keptConflictOlder": "Sono state fatte con una versione precedente di Inkadra: unirle potrebbe sovrascrivere modifiche più recenti.",
       "keptConflictDeleted_one": "{{count}} card che hai modificato è stata eliminata nella board nel frattempo.",
@@ -5883,7 +5892,7 @@
           },
           "4": {
             "title": "Da un file scaricato",
-            "text": "Hai scaricato le modifiche? Nel menu della board, Ripristina modifiche da file… le riporta nella stessa board."
+            "text": "Hai scaricato le modifiche? Nel menu della board, Ripristina modifiche da file… le riporta nella stessa board. Scaricarle non le toglie da questo dispositivo."
           }
         },
         "where": "Apri le versioni (l’orologio in alto a destra della board) e riprova il giro da lì."

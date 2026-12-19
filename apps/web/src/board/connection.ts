@@ -116,7 +116,8 @@ export interface KeptChanges {
    * stay (`RestoreError`). With `asNew`, the cards `conflict.cards` names come back as new ones.
    */
   restore(asNew?: string[]): Promise<void>;
-  download(): Promise<void>;
+  /** They stay on the device. Resolves to whether the file can be restored from. */
+  download(): Promise<boolean>;
   discard(): Promise<void>;
 }
 
@@ -782,7 +783,7 @@ export function useBoardConnection(
         await discardKept(userId, boardId);
         settled();
       },
-      download: () => downloadKept(userId, boardId).then(settled),
+      download: () => downloadKept(userId, boardId),
       discard: () => discardKept(userId, boardId).then(settled),
     };
   }, [keptBoard, boardId, userId]);

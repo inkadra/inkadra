@@ -37,6 +37,12 @@
       "kept_other": "{{count}} Boards haben Änderungen, die der Server nicht angenommen hat (Größenbegrenzung, kein Zugriff oder im Papierkorb). Beim Öffnen werden sie nicht gespeichert, und beim Abmelden werden sie gelöscht: Lade sie herunter, um eine Kopie zu behalten.",
       "confirm": "Abmelden und löschen",
       "download": "Änderungen herunterladen",
+      "downloaded_one": "{{count}} Datei an deine Downloads gesendet. Prüfe vor dem Abmelden, ob sie gespeichert wurde: Beim Abmelden werden die Änderungen von diesem Gerät gelöscht.",
+      "downloaded_other": "{{count}} Dateien an deine Downloads gesendet. Prüfe vor dem Abmelden, ob alle gespeichert wurden: Beim Abmelden werden die Änderungen von diesem Gerät gelöscht.",
+      "readOnly_one": "{{count}} Datei ist zu groß, um die Änderungen daraus wiederherzustellen: Sie dient nur zum Nachlesen.",
+      "readOnly_other": "{{count}} Dateien sind zu groß, um die Änderungen daraus wiederherzustellen: Sie dienen nur zum Nachlesen.",
+      "failed_one": "Die Änderungen von {{count}} Board konnten nicht heruntergeladen werden.",
+      "failed_other": "Die Änderungen von {{count}} Boards konnten nicht heruntergeladen werden.",
       "stay": "Angemeldet bleiben"
     },
     "errors": {
@@ -1967,6 +1973,9 @@
       "kept": "Änderungen an diesem Board, die der Server nicht angenommen hat, bleiben auf diesem Gerät. Sie sind nicht im Board: Stelle sie wieder her, sobald das Board sie annehmen kann, lade sie herunter, um eine Kopie zu behalten, oder verwirf sie.",
       "keptRefused": "Deine letzten Änderungen wurden nicht gespeichert: Der Server hat sie nicht angenommen. Sie bleiben auf diesem Gerät, und das Board wurde neu geladen. Stelle sie wieder her, lade sie als Kopie herunter oder verwirf sie.",
       "keptDownload": "Änderungen herunterladen",
+      "keptDownloaded": "Prüfe, ob die Datei gespeichert wurde: Die Änderungen bleiben hier, bis du sie wiederherstellst oder verwirfst.",
+      "keptDownloadedReadOnly": "Datei zu groß zum Wiederherstellen, nur zum Nachlesen. Die Änderungen bleiben auf diesem Gerät.",
+      "keptDownloadFailed": "Die Änderungen konnten nicht heruntergeladen werden. Lade die Seite neu und versuche es noch einmal.",
       "keptDiscard": "Verwerfen",
       "keptRestore": "Im Board wiederherstellen",
       "keptRestored": "Die Änderungen sind wieder im Board und gespeichert.",
@@ -1975,7 +1984,7 @@
       "keptRestoreTooNew": "Diese Änderungen wurden mit einer neueren Version von Inkadra gemacht: Aktualisiere die App, um sie wiederherzustellen.",
       "keptRestoreInvalid": "Diese Datei enthält keine aus Inkadra heruntergeladenen Änderungen.",
       "keptRestoreOtherBoard": "Diese Datei enthält Änderungen an einem anderen Board: Öffne dieses Board, um sie wiederherzustellen.",
-      "keptRestoreTooBig": "Diese Datei ist zu groß für die Änderungen eines Boards.",
+      "keptRestoreTooBig": "Datei zu groß zum Wiederherstellen. Stelle die Änderungen auf dem Gerät wieder her, auf dem sie entstanden.",
       "keptConflict": "Nicht wiederhergestellt: Das Board hat sich geändert, seit diese Änderungen beiseitegelegt wurden, und beim Zusammenführen gingen einige verloren oder neuere Änderungen würden überschrieben. Am Board wurde nichts geändert.",
       "keptConflictOlder": "Sie wurden mit einer älteren Version von Inkadra gemacht; beim Zusammenführen könnten neuere Änderungen überschrieben werden.",
       "keptConflictDeleted_one": "{{count}} Karte, die du geändert hast, wurde inzwischen im Board gelöscht.",
@@ -5883,7 +5892,7 @@
           },
           "4": {
             "title": "Aus einer heruntergeladenen Datei",
-            "text": "Änderungen heruntergeladen? Im Board-Menü holt „Änderungen aus Datei wiederherstellen…“ sie in dasselbe Board zurück."
+            "text": "Änderungen heruntergeladen? Im Board-Menü holt „Änderungen aus Datei wiederherstellen…“ sie in dasselbe Board zurück. Das Herunterladen entfernt sie nicht von diesem Gerät."
           }
         },
         "where": "Öffne die Versionen (die Uhr oben rechts im Board) und starte die Tour dort erneut."

@@ -37,6 +37,12 @@
       "kept_other": "{{count}} tableaux ont des modifications que le serveur n’a pas acceptées (taille maximale, aucun accès ou dans la corbeille). Les ouvrir ne les enregistre pas, et la déconnexion les supprime : téléchargez-les pour en garder une copie.",
       "confirm": "Se déconnecter et supprimer",
       "download": "Télécharger les modifications",
+      "downloaded_one": "{{count}} fichier envoyé vers vos téléchargements. Vérifiez qu’il a été enregistré avant de vous déconnecter : la déconnexion supprime les modifications de cet appareil.",
+      "downloaded_other": "{{count}} fichiers envoyés vers vos téléchargements. Vérifiez qu’ils ont tous été enregistrés avant de vous déconnecter : la déconnexion supprime les modifications de cet appareil.",
+      "readOnly_one": "{{count}} fichier est trop volumineux pour restaurer les modifications : il sert seulement à les consulter.",
+      "readOnly_other": "{{count}} fichiers sont trop volumineux pour restaurer les modifications : ils servent seulement à les consulter.",
+      "failed_one": "Impossible de télécharger les modifications de {{count}} tableau.",
+      "failed_other": "Impossible de télécharger les modifications de {{count}} tableaux.",
       "stay": "Rester connecté"
     },
     "errors": {
@@ -1967,6 +1973,9 @@
       "kept": "Les modifications de ce tableau que le serveur n’a pas acceptées sont conservées sur cet appareil. Elles ne sont pas dans le tableau : restaurez-les quand le tableau peut les accepter, téléchargez-les pour en garder une copie, ou supprimez-les.",
       "keptRefused": "Vos dernières modifications n’ont pas été enregistrées : le serveur ne les a pas acceptées. Elles restent sur cet appareil et le tableau a été rechargé. Restaurez-les, téléchargez-les pour en garder une copie, ou supprimez-les.",
       "keptDownload": "Télécharger les modifications",
+      "keptDownloaded": "Vérifiez que le fichier est enregistré : les modifications restent ici jusqu’à restauration ou suppression.",
+      "keptDownloadedReadOnly": "Fichier trop volumineux pour restaurer, à consulter seulement. Les modifications restent sur cet appareil.",
+      "keptDownloadFailed": "Impossible de télécharger les modifications. Rechargez la page et réessayez.",
       "keptDiscard": "Supprimer",
       "keptRestore": "Restaurer dans le tableau",
       "keptRestored": "Les modifications sont de nouveau dans le tableau et enregistrées.",
@@ -1975,7 +1984,7 @@
       "keptRestoreTooNew": "Ces modifications ont été faites avec une version plus récente d’Inkadra : mettez l’app à jour pour les restaurer.",
       "keptRestoreInvalid": "Ce fichier n’est pas un ensemble de modifications téléchargé depuis Inkadra.",
       "keptRestoreOtherBoard": "Ce fichier contient des modifications d’un autre tableau : ouvrez ce tableau pour les restaurer.",
-      "keptRestoreTooBig": "Ce fichier est trop volumineux pour contenir les modifications d’un tableau.",
+      "keptRestoreTooBig": "Fichier trop volumineux. Restaurez les modifications depuis l’appareil où vous les avez faites.",
       "keptConflict": "Non restaurées : le tableau a changé depuis que ces modifications ont été mises de côté, et les fusionner en perdrait certaines ou écraserait des modifications plus récentes. Rien n’a été changé dans le tableau.",
       "keptConflictOlder": "Elles ont été faites avec une version antérieure d’Inkadra : les fusionner pourrait écraser des modifications plus récentes.",
       "keptConflictDeleted_one": "{{count}} carte que vous avez modifiée a été supprimée du tableau entre-temps.",
@@ -5883,7 +5892,7 @@
           },
           "4": {
             "title": "Depuis un fichier téléchargé",
-            "text": "Vous avez téléchargé les modifications ? Dans le menu du tableau, Restaurer des modifications depuis un fichier… les ramène dans le même tableau."
+            "text": "Vous avez téléchargé les modifications ? Dans le menu du tableau, Restaurer des modifications depuis un fichier… les ramène dans le même tableau. Les télécharger ne les retire pas de cet appareil."
           }
         },
         "where": "Ouvrez les versions (l’horloge en haut à droite du tableau) et relancez la visite de là."

@@ -21,6 +21,7 @@ import * as Y from 'yjs';
  * Web Lock on a copy while it has it open; copies with nothing unsaved are deleted later, under
  * the exclusive lock, when nobody has them open (`sweepLocalBoards`: at start and when the
  * session ends). Without Web Locks nothing is swept: the copies stay until sign-out.
+ * Edits set aside are never swept: they go when restored, discarded or at sign-out.
  * Only an explicit loss of access and signing out delete a copy at once; a context that still
  * has it open then lets it go and keeps editing in memory (`onLost`).
  */
@@ -133,6 +134,13 @@ async function storedNames(prefix: string): Promise<string[]> {
   const stored = (await indexedDB.databases?.().catch(() => [])) ?? [];
   return stored.flatMap((db) => (db.name?.startsWith(prefix) ? [db.name] : []));
 }
+
+/**
+ * Whether a copy set aside holds edits. Earlier versions wrote 0 once its file was handed to the
+ * browser, which never says whether it was saved: those still count. One never flagged was not
+ * stored whole, and the board's own copy still has its edits.
+ */
+const isKept = (flag: unknown) => flag === 1 || flag === 0;
 
 /** Which updates of the board are edits made here, for the `unsaved` flag (#791). */
 export interface Edits {
@@ -296,21 +304,21 @@ export async function keepAside(userId: string, boardId: string, doc: Y.Doc): Pr
 }
 
 /**
- * The boards of the person with edits set aside on this device, not downloaded yet. A copy whose
- * flag cannot be read counts: it may not be downloaded yet, so signing out asks first.
+ * The boards of the person with edits set aside on this device, downloaded or not. A copy whose
+ * flag cannot be read counts: it may hold edits, so signing out asks first.
  */
 export async function keptBoards(userId: string): Promise<string[]> {
   const boards: string[] = [];
   for (const name of await storedNames(`${KEPT_PREFIX}${userId}:`))
-    if ((await readUnsaved(name).catch(() => 1)) === 1)
+    if (isKept(await readUnsaved(name).catch(() => 1)))
       boards.push(name.slice(KEPT_PREFIX.length + userId.length + 1));
   return boards;
 }
 
-/** Whether edits of this board are set aside on this device, not downloaded yet. */
+/** Whether edits of this board are set aside on this device, downloaded or not. */
 export async function hasKept(userId: string, boardId: string): Promise<boolean> {
   if (typeof indexedDB === 'undefined') return false;
-  return (await readUnsaved(keptName(userId, boardId)).catch(() => undefined)) === 1;
+  return isKept(await readUnsaved(keptName(userId, boardId)).catch(() => undefined));
 }
 
 const base64 = (bytes: Uint8Array) => {
@@ -574,7 +582,7 @@ export async function keptUpdate(userId: string, boardId: string): Promise<Uint8
 /**
  * The largest set of edits a file may bring back (#898): the server's default limit of a
  * board's state (BOARD_MAX_STATE_BYTES). shortcut: an instance with a higher limit cannot
- * restore a larger file this way; the client would need the limit from the server.
+ * restore a larger file this way (`keptFile` says so); the copy on the device still can be.
  */
 export const KEPT_FILE_MAX_BYTES = 64 * 1024 * 1024;
 
@@ -589,6 +597,10 @@ const fromBase64 = (text: string): Uint8Array => {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 };
+
+/** The bytes a base64 text decodes to, without its padding. */
+const base64Size = (text: string) =>
+  (text.length / 4) * 3 - (text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0);
 
 /**
  * The edits in a file `keptFile` made, ready to merge into the board (#898). The file comes from
@@ -606,7 +618,7 @@ export function keptFileUpdate(text: string, boardId: string): Uint8Array {
     throw new RestoreError('invalid');
   if (typeof file.version !== 'number' || file.version > 1) throw new RestoreError('tooNew');
   if (file.boardId !== boardId) throw new RestoreError('otherBoard');
-  if ((file.update.length / 4) * 3 > KEPT_FILE_MAX_BYTES) throw new RestoreError('tooBig');
+  if (base64Size(file.update) > KEPT_FILE_MAX_BYTES) throw new RestoreError('tooBig');
   let bytes: Uint8Array;
   try {
     bytes = fromBase64(file.update);
@@ -619,39 +631,50 @@ export function keptFileUpdate(text: string, boardId: string): Uint8Array {
 /**
  * The edits set aside for a board, as a JSON file: the board as this device had it (`content`,
  * readable) and the same document as a Yjs update (`update`, base64), which restores it exactly.
+ * `restorable`: within the limits `keptFileUpdate` reads; a larger one can only be consulted.
  */
 export async function keptFile(
   userId: string,
   boardId: string,
-): Promise<{ blob: Blob; name: string }> {
+): Promise<{ blob: Blob; name: string; restorable: boolean }> {
   const doc = await readKept(userId, boardId);
   const { meta, elements } = roots(doc);
+  const update = Y.encodeStateAsUpdate(doc);
   const file = {
     format: 'inkadra-kept-changes',
     version: 1,
     boardId,
     schemaVersion: getSchemaVersion(doc),
     content: { meta: meta.toJSON(), elements: elements.toJSON() },
-    update: base64(Y.encodeStateAsUpdate(doc)),
+    update: base64(update),
   };
   doc.destroy();
+  const json = (indent?: number) =>
+    new Blob([JSON.stringify(file, null, indent)], { type: 'application/json' });
+  let blob = json(2);
+  // Long drawings, a number per line: the indentation alone can take it over the limit.
+  if (blob.size > keptFileMaxSize()) blob = json();
   return {
-    blob: new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }),
+    blob,
     name: `inkadra-kept-changes-${boardId}.json`,
+    restorable: update.length <= KEPT_FILE_MAX_BYTES && blob.size <= keptFileMaxSize(),
   };
 }
 
 /**
- * Downloads the edits set aside for a board (`keptFile`, saved with the export's own download):
- * they then no longer count as only on this device, and the next sweep deletes them.
+ * Downloads the edits set aside for a board (`keptFile`, saved with the export's own download).
+ * They stay on the device: the browser never says whether the file was saved, or the person
+ * cancelled it. Returns whether the file can be restored from.
  */
-export async function downloadKept(userId: string, boardId: string): Promise<void> {
-  const [{ blob, name }, { downloadBlob }] = await Promise.all([
+export async function downloadKept(userId: string, boardId: string): Promise<boolean> {
+  // Discarded or restored in another tab: an empty file would pass for the changes.
+  if (!(await hasKept(userId, boardId))) throw new Error('Nothing set aside for this board.');
+  const [{ blob, name, restorable }, { downloadBlob }] = await Promise.all([
     keptFile(userId, boardId),
     import('./export/engine.ts'),
   ]);
   downloadBlob(blob, name);
-  await writeUnsaved(keptName(userId, boardId), 0);
+  return restorable;
 }
 
 /** The person discarded the edits set aside for a board. */
@@ -673,9 +696,9 @@ export async function unsavedLocalBoards(userId: string): Promise<string[]> {
 }
 
 /**
- * Deletes the copies nobody has open and nothing unsaved is in: the server has all they hold,
- * or the person downloaded the edits set aside. Copies of any account: they hold nothing that
- * is not on the server or downloaded, and keep the device lean.
+ * Deletes the copies nobody has open and nothing unsaved is in: the server has all they hold.
+ * Copies of any account: they hold nothing that is not on the server, and keep the device lean.
+ * Edits set aside stay, downloaded or not; only what is left of a failed `keepAside` goes.
  */
 export async function sweepLocalBoards(): Promise<void> {
   const locks = lockManager();
@@ -684,7 +707,8 @@ export async function sweepLocalBoards(): Promise<void> {
     await locks
       .request(lockName(name), { mode: 'exclusive', ifAvailable: true }, async (lock) => {
         if (!lock || deleting.has(name)) return;
-        if ((await readUnsaved(name)) !== 1) await deleteCopy(name);
+        const flag = await readUnsaved(name);
+        if (name.startsWith(KEPT_PREFIX) ? !isKept(flag) : flag !== 1) await deleteCopy(name);
       })
       .catch(() => {});
   }
