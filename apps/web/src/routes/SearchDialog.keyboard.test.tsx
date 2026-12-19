@@ -173,3 +173,59 @@ it.each([
   await act(async () => host.querySelector<HTMLElement>('[role="option"]')?.click());
   expect(host.querySelector('#where')?.textContent).toBe(`/p/p1/b/b1?view=${view}`);
 });
+
+const note = () => host.querySelector('.search__list > [role="status"]')?.textContent;
+/** Answers `/search` by its text: a list of results, or an error for anything else. */
+const answer = (items: Record<string, SearchHit[]>) =>
+  vi.mocked(api.get).mockImplementation((path: string) => {
+    if (!path.startsWith('/search')) return Promise.resolve(DEFAULT_CLASSIFICATIONS);
+    const found = items[new URLSearchParams(path.split('?')[1]).get('q') ?? ''];
+    return found ? Promise.resolve({ items: found }) : Promise.reject(new Error('offline'));
+  });
+
+it('drops the results of the text before when the new search fails, and keeps the actions', async () => {
+  answer({ news: [hit] });
+  const create = vi.fn();
+  await render([{ id: 'new', label: 'newsletter', run: create }]);
+  await type('news');
+  expect(host.textContent).toContain('Newsroom');
+  await type('newsl');
+  await key('ArrowDown');
+  await key('Enter');
+  expect(create).toHaveBeenCalledOnce();
+  expect(host.textContent).not.toContain('Newsroom');
+  expect(note()).toBe('search.error');
+});
+
+it('shows the error alone after a search that found nothing', async () => {
+  answer({ zzz: [] });
+  await render([]);
+  await type('zzz');
+  expect(note()).toBe('search.none');
+  await type('zzzz');
+  expect(note()).toBe('search.error');
+});
+
+it('never opens a result of the text before while the new search runs', async () => {
+  let reply: (value: unknown) => void = () => {};
+  answer({ news: [hit] });
+  const create = vi.fn();
+  await render([{ id: 'new', label: 'newsletter', run: create }]);
+  await type('news');
+  vi.mocked(api.get).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        reply = resolve as typeof reply;
+      }),
+  );
+  await type('newsl');
+  // The earlier result stays in sight, but the keys go past it to the action.
+  expect(host.textContent).toContain('Newsroom');
+  await key('ArrowDown');
+  await key('ArrowUp');
+  expect(input()?.getAttribute('aria-activedescendant')).toBe('search-option-1');
+  expect(note()).toBe('search.loading');
+  await act(async () => reply({ items: [hit] }));
+  expect(input()?.getAttribute('aria-activedescendant')).toBe('search-option-0');
+  expect(note()).toBe('');
+});

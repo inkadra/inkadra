@@ -152,6 +152,7 @@ export function GuestReview({
           boardAspect={aspect}
           strokes={picture?.strokes as never}
           shapes={picture?.shapes as never}
+          referenceOpacity={picture?.referenceOpacity as never}
           pixels={720}
         />
       </div>

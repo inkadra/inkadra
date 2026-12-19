@@ -194,7 +194,9 @@ it('applies bulk actions only to visible rows, prunes selection on filter change
 
   // Filter to show only ready status (frame 1B)
   await act(async () => openFilters(host));
-  const filterSelect = host.querySelector<HTMLButtonElement>('.ink-select[aria-label="Status"]');
+  const filterSelect = host.querySelector<HTMLButtonElement>(
+    '.ink-select[aria-label="Production status"]',
+  );
   expect(filterSelect).not.toBeNull();
   await act(async () => {
     if (filterSelect) {
@@ -409,7 +411,9 @@ it('counts and filters a shot approved in review as approved in the Kanban only'
     [...host.querySelectorAll('.shots__footer-dot-item')].map((d) => d.textContent?.trim());
   const filterTo = async (value: string) => {
     await act(async () => openFilters(host));
-    const filter = host.querySelector<HTMLButtonElement>('.ink-select[aria-label="Status"]');
+    const filter = host.querySelector<HTMLButtonElement>(
+      '.filter-bar__layer .ink-select[aria-label*="tatus"]',
+    );
     await act(async () => {
       if (filter) chooseSelect(filter, value);
     });
@@ -470,4 +474,111 @@ it('lists a shot under each of its setups but counts it once', async () => {
   expect(host.querySelectorAll('tr.shots__scene')).toHaveLength(2);
   // …but one shot in the totals and one box to select.
   expect(host.querySelector('.shots__footer')?.textContent).toMatch(/\b1 shot(?!s)/);
+});
+
+/** Picks `value` in the filter whose name starts with `name`. */
+async function filterBy(host: HTMLElement, name: string, value: string) {
+  await act(async () => openFilters(host));
+  const filter = host.querySelector<HTMLButtonElement>(
+    `.filter-bar__layer .ink-select[aria-label^="${name}"]`,
+  );
+  await act(async () => {
+    if (!filter) throw new Error(`no filter ${name}`);
+    chooseSelect(filter, value);
+  });
+}
+const showView = (host: HTMLElement, name: string) =>
+  act(async () =>
+    [...host.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find((tab) => tab.textContent === name)
+      ?.click(),
+  );
+
+it('names each filter it removes, and keeps the focus in the bar', async () => {
+  const { doc, store } = board();
+  const o = { userId: null };
+  const scene = addScene(doc, { number: '2', title: 'Bar' }, o);
+  const frame = { label: '2A', location: 'Porto', cast: ['Anna'], status: 'shot' as const };
+  addFrame(doc, scene.id, null, frame, o);
+  const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
+  await filterBy(host, 'Scene', scene.id);
+  await filterBy(host, 'Location', 'Porto');
+  await filterBy(host, 'Cast', 'Anna');
+  await filterBy(host, 'Production status', 'shot');
+  const chips = () => [...host.querySelectorAll<HTMLButtonElement>('.shots__chip-remove')];
+  expect(chips().map((b) => b.getAttribute('aria-label'))).toEqual([
+    'Remove filter Scene: 2. Bar',
+    'Remove filter Location: Porto',
+    'Remove filter Cast: Anna',
+    'Remove filter Production status: Shot',
+  ]);
+  const remove = (i: number) => act(async () => chips()[i]?.click());
+  const focused = () => document.activeElement?.getAttribute('aria-label');
+  // The next chip, then the one before when the last goes, then the Filters button.
+  await remove(0);
+  expect(focused()).toBe('Remove filter Location: Porto');
+  await remove(2);
+  expect(focused()).toBe('Remove filter Cast: Anna');
+  await remove(1);
+  await remove(0);
+  expect(chips()).toHaveLength(0);
+  expect(document.activeElement).toBe(host.querySelector('.filter-bar__button'));
+  // Clear filters goes away with the chips too.
+  await filterBy(host, 'Cast', 'Anna');
+  await act(async () => host.querySelector<HTMLButtonElement>('.filter-bar__link')?.click());
+  expect(document.activeElement).toBe(host.querySelector('.filter-bar__button'));
+});
+
+it('says which status the filter follows when a shot is both shot and approved', async () => {
+  const { doc, store } = board();
+  const o = { userId: null };
+  const scene = addScene(doc, { number: '1', title: 'Bar' }, o);
+  const client = addFrame(doc, scene.id, null, { label: '1A', status: 'shot' }, o);
+  resetReviews({ reviews: new Map([[client.id, { status: 'approved' } as never]]) });
+  disposals.push(() => resetReviews());
+  const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
+  const chip = () => host.querySelector('.shots__chip')?.textContent;
+  const total = () => host.querySelector('.shots__footer b')?.textContent;
+
+  await filterBy(host, 'Production status', 'shot');
+  expect(chip()).toBe('Production status: Shot');
+  expect(total()).toBe('1 of 1 shot');
+  expect(host.querySelector('.shots__footer-dots')?.textContent).toContain('Production status');
+  // Same filter, other criterion: the approval comes first in the Kanban, and the chip says so.
+  await showView(host, 'Kanban');
+  expect(chip()).toBe('Status with client approvals: Shot');
+  expect(total()).toBe('0 of 1 shot');
+  await filterBy(host, 'Status with client approvals', 'approved');
+  expect(total()).toBe('1 of 1 shot');
+  expect(host.querySelector('.kanban__card')?.textContent).toContain('Production status: Shot');
+  await showView(host, 'Table');
+  expect(chip()).toBe('Production status: Approved');
+  expect(total()).toBe('0 of 1 shot');
+});
+
+it('shows in the table that a shot marked approved is approved, next to its status', async () => {
+  const { doc, store } = board();
+  const o = { userId: null };
+  const scene = addScene(doc, { number: '1', title: 'Bar' }, o);
+  addFrame(doc, scene.id, null, { label: '1A', status: 'shot', approved: true }, o);
+  addFrame(doc, scene.id, null, { label: '1B', status: 'shot' }, o);
+  const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
+  expect([...host.querySelectorAll('td .film-chip')].map((c) => c.textContent)).toEqual([
+    'Approved',
+  ]);
+});
+
+it('counts ready shots apart from the ones to shoot, like the Kanban columns', async () => {
+  const { doc, store } = board();
+  const o = { userId: null };
+  const scene = addScene(doc, { number: '1', title: 'Bar' }, o);
+  addFrame(doc, scene.id, null, { label: '1A', status: 'ready' }, o);
+  addFrame(doc, scene.id, null, { label: '1B', status: 'todo' }, o);
+  const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
+  const texts = (selector: string) =>
+    [...host.querySelectorAll(selector)].map((d) => d.textContent?.trim());
+  expect(texts('.shots__group-pill')).toEqual(['1 to shoot', '1 ready']);
+  await showView(host, 'Kanban');
+  expect(texts('.kanban__cnt')).toEqual(['1', '1', '0', '0', '0']);
+  expect(texts('.shots__footer-dot-item')).toEqual(['1 to shoot', '1 ready']);
 });

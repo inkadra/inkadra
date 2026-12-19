@@ -55,6 +55,7 @@ import { FramePicture } from './FramePicture.tsx';
 import { FrameVisibilityButton } from './FrameVisibilityButton.tsx';
 import { blurOnEnter, ShotField, StatusChip, StatusSelect, usePresetText } from './fields.tsx';
 import {
+  countStatuses,
   getFrameStatus,
   isApproved,
   type KanbanColumnKey,
@@ -73,6 +74,36 @@ interface ShotGroup {
   title: string;
   scene?: ReturnType<typeof useStoryboard>['groups'][number]['scene'];
   frames: FrameElement[];
+}
+
+/** A filter that is on, with a button that names what it removes. */
+function FilterChip({
+  name,
+  value,
+  showName = false,
+  onRemove,
+}: {
+  name: string;
+  value: string;
+  /** Shows the filter's name too, when the value alone does not say what it filters. */
+  showName?: boolean;
+  /** With the button pressed, which is about to go away. */
+  onRemove: (button: HTMLElement) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <span className="shots__chip">
+      {showName ? `${name}: ${value}` : value || name}
+      <button
+        type="button"
+        className="shots__chip-remove"
+        aria-label={t('film.list.removeFilter', { filter: value ? `${name}: ${value}` : name })}
+        onClick={(e) => onRemove(e.currentTarget)}
+      >
+        <Icon name="close" size={12} />
+      </button>
+    </span>
+  );
 }
 
 /** The shot list: the same frames as the storyboard, as a table or kanban. */
@@ -462,17 +493,14 @@ export function ShotList({
     });
   };
 
-  const statusCounts = useMemo(() => {
-    const counts = { shot: 0, todo: 0, retake: 0, approved: 0 };
-    for (const f of allFilteredFrames) {
-      const s = statusOf(f);
-      if (s === 'shot') counts.shot++;
-      else if (s === 'retake') counts.retake++;
-      else if (s === 'approved') counts.approved++;
-      else counts.todo++;
-    }
-    return counts;
-  }, [allFilteredFrames, statusOf]);
+  const statusCounts = useMemo(
+    () => countStatuses(allFilteredFrames.map(statusOf)),
+    [allFilteredFrames, statusOf],
+  );
+  // Which status the filter and the totals follow: it changes with the layout (statusOf).
+  const statusName = t(
+    mode === 'kanban' ? 'film.list.statusApprovals' : 'film.list.statusProduction',
+  );
 
   const hasActiveFilters = Boolean(status || selectedScene || selectedLocation || selectedCast);
 
@@ -525,6 +553,17 @@ export function ShotList({
     setSelectedLocation('');
     setSelectedCast('');
   };
+  // The chip goes away with the focus in it: the next one takes it, else the Filters button.
+  const removeFilter = (chip: HTMLElement, clear: () => void) => {
+    const root = containerRef.current;
+    const chips = [...(root?.querySelectorAll<HTMLElement>('.shots__chip-remove') ?? [])];
+    const at = chips.indexOf(chip);
+    const next = chips[at + 1] ?? chips[at - 1];
+    (next ?? root?.querySelector<HTMLElement>('.filter-bar__button'))?.focus();
+    clear();
+  };
+  const sceneOption = (s: (typeof scenes)[number]) =>
+    `${s.number ? `${s.number}. ` : ''}${s.title || slugline(s)}`;
   const shownSummary = t('film.list.shownShots', {
     shown: allFilteredFrames.length,
     count: frames.length,
@@ -542,8 +581,7 @@ export function ShotList({
           <option value="">{t('film.list.allScenes')}</option>
           {scenes.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.number ? `${s.number}. ` : ''}
-              {s.title || slugline(s)}
+              {sceneOption(s)}
             </option>
           ))}
         </Select>
@@ -583,10 +621,10 @@ export function ShotList({
         </FilterField>
       )}
 
-      <FilterField label={t('film.frame.status')} set={!!status}>
+      <FilterField label={statusName} set={!!status}>
         <Select
           value={status}
-          aria-label={t('film.frame.status')}
+          aria-label={statusName}
           onChange={(e) => setStatus(e as ShotDisplayStatus | '')}
         >
           <option value="">{t('film.list.allStatuses')}</option>
@@ -692,14 +730,6 @@ export function ShotList({
   );
 
   const groupHeading = (g: ShotGroup, isCollapsed: boolean) => {
-    const grpCounts = { shot: 0, todo: 0, retake: 0, approved: 0 };
-    for (const f of g.frames) {
-      const s = getFrameStatus(f);
-      if (s === 'shot') grpCounts.shot++;
-      else if (s === 'retake') grpCounts.retake++;
-      else if (s === 'approved') grpCounts.approved++;
-      else grpCounts.todo++;
-    }
     return (
       <>
         <button
@@ -723,26 +753,11 @@ export function ShotList({
         )}
         <span className="shots__scene-meta">{t('film.total', { count: g.frames.length })}</span>
         <span className="shots__group-pills">
-          {grpCounts.shot > 0 && (
-            <span className="shots__group-pill shots__group-pill--shot">
-              {grpCounts.shot} {t('film.status.shot').toLowerCase()}
+          {countStatuses(g.frames.map(getFrameStatus)).map(({ key, count }) => (
+            <span key={key} className={`shots__group-pill shots__group-pill--${key}`}>
+              {count} {t(`film.status.${key}`).toLowerCase()}
             </span>
-          )}
-          {grpCounts.todo > 0 && (
-            <span className="shots__group-pill shots__group-pill--todo">
-              {grpCounts.todo} {t('film.status.todo').toLowerCase()}
-            </span>
-          )}
-          {grpCounts.retake > 0 && (
-            <span className="shots__group-pill shots__group-pill--retake">
-              {grpCounts.retake} {t('film.status.retake').toLowerCase()}
-            </span>
-          )}
-          {grpCounts.approved > 0 && (
-            <span className="shots__group-pill shots__group-pill--approved">
-              {grpCounts.approved} {t('film.status.approved').toLowerCase()}
-            </span>
-          )}
+          ))}
         </span>
       </>
     );
@@ -832,7 +847,10 @@ export function ShotList({
                         <span className="shot-card__text">
                           <span className="shot-card__head">
                             <b className="shot-card__label">{label}</b>
-                            <StatusChip status={getFrameStatus(f)} />
+                            <span className="shot-card__status">
+                              <StatusChip status={getFrameStatus(f)} />
+                              {f.approved && <StatusChip status={f.status} />}
+                            </span>
                           </span>
                           {meta.length > 0 && (
                             <span className="shot-card__meta">{meta.join(' · ')}</span>
@@ -925,60 +943,42 @@ export function ShotList({
       </div>
 
       {hasActiveFilters && (
-        <FilterChips className="shots__chips" summary={shownSummary} onClear={clearFilters}>
+        <FilterChips
+          className="shots__chips"
+          summary={shownSummary}
+          onClear={() => {
+            containerRef.current?.querySelector<HTMLElement>('.filter-bar__button')?.focus();
+            clearFilters();
+          }}
+        >
           {selectedScene && (
-            <span className="shots__chip">
-              {selectedSceneObj
-                ? `${selectedSceneObj.number}. ${selectedSceneObj.title || slugline(selectedSceneObj)}`
-                : t('film.list.groupScene')}
-              <button
-                type="button"
-                className="shots__chip-remove"
-                aria-label={t('film.list.removeFilter')}
-                onClick={() => setSelectedScene('')}
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </span>
+            <FilterChip
+              name={t('film.list.groupScene')}
+              value={selectedSceneObj ? sceneOption(selectedSceneObj) : ''}
+              onRemove={(chip) => removeFilter(chip, () => setSelectedScene(''))}
+            />
           )}
           {selectedLocation && (
-            <span className="shots__chip">
-              {selectedLocation}
-              <button
-                type="button"
-                className="shots__chip-remove"
-                aria-label={t('film.list.removeFilter')}
-                onClick={() => setSelectedLocation('')}
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </span>
+            <FilterChip
+              name={t('film.list.groupLocation')}
+              value={selectedLocation}
+              onRemove={(chip) => removeFilter(chip, () => setSelectedLocation(''))}
+            />
           )}
           {selectedCast && (
-            <span className="shots__chip">
-              {selectedCast}
-              <button
-                type="button"
-                className="shots__chip-remove"
-                aria-label={t('film.list.removeFilter')}
-                onClick={() => setSelectedCast('')}
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </span>
+            <FilterChip
+              name={t('film.frame.cast')}
+              value={selectedCast}
+              onRemove={(chip) => removeFilter(chip, () => setSelectedCast(''))}
+            />
           )}
           {status && (
-            <span className="shots__chip">
-              {t(`film.status.${status}`)}
-              <button
-                type="button"
-                className="shots__chip-remove"
-                aria-label={t('film.list.removeFilter')}
-                onClick={() => setStatus('')}
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </span>
+            <FilterChip
+              name={statusName}
+              value={t(`film.status.${status}`)}
+              showName
+              onRemove={(chip) => removeFilter(chip, () => setStatus(''))}
+            />
           )}
         </FilterChips>
       )}
@@ -1190,6 +1190,7 @@ export function ShotList({
                                 label={t('film.frame.status')}
                                 onCommit={(s) => set(f.id, { status: s })}
                               />
+                              {f.approved && <StatusChip status="approved" />}
                             </td>
                           </tr>
                         );
@@ -1297,30 +1298,13 @@ export function ShotList({
           </b>
         </span>
         <span className="shots__footer-dots">
-          {statusCounts.shot > 0 && (
-            <span className="shots__footer-dot-item">
-              <span className="shots__footer-dot shots__footer-dot--shot" />
-              {statusCounts.shot} {t('film.status.shot').toLowerCase()}
+          {statusCounts.length > 0 && <span>{statusName}</span>}
+          {statusCounts.map(({ key, count }) => (
+            <span key={key} className="shots__footer-dot-item">
+              <span className={`shots__footer-dot shots__footer-dot--${key}`} />
+              {count} {t(`film.status.${key}`).toLowerCase()}
             </span>
-          )}
-          {statusCounts.todo > 0 && (
-            <span className="shots__footer-dot-item">
-              <span className="shots__footer-dot shots__footer-dot--todo" />
-              {statusCounts.todo} {t('film.status.todo').toLowerCase()}
-            </span>
-          )}
-          {statusCounts.retake > 0 && (
-            <span className="shots__footer-dot-item">
-              <span className="shots__footer-dot shots__footer-dot--retake" />
-              {statusCounts.retake} {t('film.status.retake').toLowerCase()}
-            </span>
-          )}
-          {statusCounts.approved > 0 && (
-            <span className="shots__footer-dot-item">
-              <span className="shots__footer-dot shots__footer-dot--approved" />
-              {statusCounts.approved} {t('film.status.approved').toLowerCase()}
-            </span>
-          )}
+          ))}
         </span>
       </footer>
 

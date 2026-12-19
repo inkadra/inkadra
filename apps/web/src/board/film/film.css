@@ -1485,6 +1485,11 @@ html[data-view-direction]::view-transition-new(board-view) {
   color: var(--ink-text-muted);
 }
 
+.shots__group-pill--ready {
+  background: var(--ink-tag-teal-bg);
+  color: var(--ink-text-primary);
+}
+
 .shots__group-pill--retake {
   background: var(--ink-status-warn);
   color: var(--ink-on-accent);
@@ -1607,6 +1612,10 @@ html[data-view-direction]::view-transition-new(board-view) {
 
 .shots__footer-dot--todo {
   background: var(--ink-text-muted);
+}
+
+.shots__footer-dot--ready {
+  background: var(--ink-tag-blue);
 }
 
 .shots__footer-dot--retake {

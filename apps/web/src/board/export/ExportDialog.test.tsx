@@ -177,6 +177,22 @@ describe('ExportDialog options', () => {
     expect(host.querySelector<HTMLButtonElement>('.export__submit')?.disabled).toBe(false);
   });
 
+  it('exports with the approvals as they are now, and says when they could not load', async () => {
+    getMock.mockResolvedValue({ ...freshSettings, approvedOnly: true });
+    exportFileMock.mockReset().mockResolvedValue({ blob: new Blob(), name: 'a.pdf' });
+    await renderStoryboard();
+    const alerts = () =>
+      [...host.querySelectorAll('[role="alert"]')].map((el) => el.textContent).join();
+    await act(async () => setReviews({ reviewsStatus: 'error' }));
+    expect(alerts()).toContain('Non riesco a caricare lo stato di revisione.');
+    // The client approves while the dialog is open.
+    const reviews = new Map([['f1', { status: 'approved' } as never]]);
+    await act(async () => setReviews({ reviews, reviewsStatus: 'ready' }));
+    expect(alerts()).not.toContain('Non riesco a caricare lo stato di revisione.');
+    await act(async () => host.querySelector<HTMLButtonElement>('.export__submit')?.click());
+    expect(exportFileMock.mock.calls[0]?.[1].reviews).toBe(reviews);
+  });
+
   it('hides "Ricordato per questo progetto" from readers who cannot edit, and keeps the canvas scope', async () => {
     getMock.mockResolvedValue({ ...freshSettings, canEdit: false });
 
