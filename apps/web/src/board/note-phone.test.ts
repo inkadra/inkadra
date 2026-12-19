@@ -58,6 +58,9 @@ describe('the phone note (#110)', () => {
     picture.setAttribute('assetId', 'asset-1');
     only.insert(0, [new Y.XmlElement('paragraph'), picture]);
     expect(isEmpty(only)).toBe(false);
-    expect(noteBlocks(only)).toEqual([{ kind: 'p', text: '' }]);
+    expect(noteBlocks(only)).toEqual([
+      { kind: 'p', text: '' },
+      { kind: 'image', assetId: 'asset-1' },
+    ]);
   });
 });

@@ -22,17 +22,27 @@ export type { Palette } from '@inkadra/print';
 export { framedPlanOps, planOps, transformOps } from '@inkadra/print';
 
 /** A block of a note's rich text, flattened for print. */
-export interface NoteBlock {
-  kind: 'p' | 'h1' | 'h2' | 'h3' | 'li' | 'quote' | 'code';
-  text: string;
-  /** For list items: done or not in a task list, undefined in a bullet list. */
-  checked?: boolean;
-}
+export type NoteBlock = {
+  /** How many lists and quotes it is inside; left out, none. */
+  depth?: number;
+} & (
+  | {
+      kind: 'p' | 'h1' | 'h2' | 'h3' | 'li' | 'quote' | 'code';
+      text: string;
+      /** First line of an item of a task list: done or not. */
+      checked?: boolean;
+      /** First line of an item of another list: its bullet or number. */
+      marker?: string;
+    }
+  | { kind: 'image'; assetId: string | null }
+);
 
 /** What a board export's drawing reads; a plan's drawing reads only its `PlanDrawContext` part. */
 export interface CardContext extends PlanDrawContext {
   noteBlocks(id: string): NoteBlock[];
   image(assetId: string | undefined): { key: string; info: ImageInfo } | null;
+  /** A picture in a note and the width of its file; null when there is nothing to draw. */
+  notePicture(assetId: string | null): { key: string; info: ImageInfo; width: number } | null;
   fileName(assetId: string): string;
   /** The route of a GPX file, drawn over its map. */
   track?(assetId: string): AssetTrack | null;
@@ -48,7 +58,7 @@ export interface CardContext extends PlanDrawContext {
   /** Actor or INT./EXT. and the scene count of a character or location, on one line. */
   storyMeta(card: Extract<Element, { type: 'character' | 'location' }>): string;
   /** `plan`: the name of a set plan, when no `planCard` gives its card's words. */
-  words: { board: string; file: string; plan?: string };
+  words: { board: string; file: string; plan?: string; pictureMissing?: string };
   /**
    * The words of a plan's card as the board shows them under its drawing (decision 0119): its
    * name, its scenes ("Scene 2") and its counts ("3 setups", "2 cameras").
@@ -70,6 +80,13 @@ const BODY: Omit<TextStyle, 'color'> = { size: 13, weight: 400, leading: 19.5 };
 const SMALL: Omit<TextStyle, 'color'> = { size: 11, weight: 400, leading: 16 };
 const TITLE: Omit<TextStyle, 'color'> = { size: 13, weight: 500, leading: 19.5 };
 
+/** What each list or quote around a block of a note takes from its width. */
+const INDENT = 16;
+/** Above and below a picture in a note, as on the board. */
+const PICTURE_GAP = 8;
+/** Around the words that stand for a missing picture, as on the board. */
+const MISSING_PAD = 16;
+
 function noteStyle(kind: NoteBlock['kind']): Omit<TextStyle, 'color'> {
   if (kind === 'h1') return { size: 20, weight: 600, leading: 26 };
   if (kind === 'h2') return { size: 17, weight: 600, leading: 23 };
@@ -85,9 +102,8 @@ export function cardHeight(el: Element, w: number, ctx: CardContext): number | n
     lineHeight({ ...style, color: '' });
   switch (el.type) {
     case 'note': {
-      const blocks = ctx.noteBlocks(el.id);
-      const body = blocks.reduce((sum, b) => sum + lines(b.text || ' ', noteStyle(b.kind)), 0);
-      return Math.max(44, body + 20);
+      const note = drawNote(ctx.noteBlocks(el.id), { x: 0, top: 0, w: inner }, ctx);
+      return Math.max(44, note.bottom + 20);
     }
     case 'todo':
       return 20 + (el.title ? lineHeight({ ...TITLE, color: '' }) + 4 : 0) + el.items.length * 24;
@@ -214,6 +230,82 @@ const TINTS = {
   green: 'tag-green-bg',
 } as const;
 
+/** The text and pictures of a note from `top` down, and where they end: its height too. */
+function drawNote(
+  blocks: readonly NoteBlock[],
+  box: { x: number; top: number; w: number },
+  ctx: CardContext,
+): { ops: Op[]; bottom: number } {
+  const c = ctx.colors;
+  const ops: Op[] = [];
+  let top = box.top;
+  for (const block of blocks) {
+    const indent = (block.depth ?? 0) * INDENT;
+    const x = box.x + indent;
+    const w = Math.max(INDENT, box.w - indent);
+    if (block.kind === 'image') {
+      const img = ctx.notePicture(block.assetId);
+      top += PICTURE_GAP;
+      if (img) {
+        const width = Math.min(w, img.width);
+        const pic = { x, y: top, w: width, h: (width * img.info.height) / img.info.width };
+        ops.push(picture(img.key, pic, 'cover', c));
+        top += pic.h + PICTURE_GAP;
+      } else {
+        const words = textBlock(
+          wrapText(
+            ctx.words.pictureMissing ?? '',
+            Math.max(INDENT, w - MISSING_PAD * 2),
+            SMALL.size,
+            SMALL.weight,
+            ctx.measure,
+          ),
+          x + MISSING_PAD,
+          top + MISSING_PAD,
+          { ...SMALL, color: c['text-secondary'] },
+        );
+        const h = words.bottom + MISSING_PAD - top;
+        ops.push({ kind: 'rect', x, y: top, w, h, radius: 8, fill: c['surface-2'] }, ...words.ops);
+        top += h + PICTURE_GAP;
+      }
+      continue;
+    }
+    const style = noteStyle(block.kind);
+    if (block.checked !== undefined) ops.push(...checkbox(x - INDENT, top + 4.5, block.checked, c));
+    else if (block.marker)
+      ops.push({
+        kind: 'text',
+        // A number ends before the text, like the board's; a long one starts further left.
+        x:
+          block.marker === '•'
+            ? x - INDENT
+            : Math.min(x - INDENT, x - 4 - ctx.measure(block.marker, 13, 400)),
+        y: top + 14,
+        text: block.marker,
+        size: 13,
+        weight: 400,
+        color: c['text-secondary'],
+      });
+    if (block.kind === 'quote')
+      ops.push({
+        kind: 'line',
+        x1: x - INDENT + 2,
+        y1: top + 2,
+        x2: x - INDENT + 2,
+        y2: top + 17,
+        color: c['border-strong'],
+        width: 2,
+      });
+    const out = textBlock(wrapText(block.text, w, style.size, style.weight, ctx.measure), x, top, {
+      ...style,
+      color: block.checked || block.kind === 'quote' ? c['text-secondary'] : c['text-primary'],
+    });
+    ops.push(...out.ops);
+    top = out.bottom;
+  }
+  return { ops, bottom: top };
+}
+
 /** What is inside a card, without its box. */
 export function body(p: Placed, ctx: CardContext): Op[] {
   const { el } = p;
@@ -233,49 +325,8 @@ export function body(p: Placed, ctx: CardContext): Op[] {
       color,
     });
   switch (el.type) {
-    case 'note': {
-      const ops: Op[] = [];
-      let top = p.y + 10;
-      for (const block of ctx.noteBlocks(el.id)) {
-        const style = noteStyle(block.kind);
-        const indent = block.kind === 'li' || block.kind === 'quote' ? 16 : 0;
-        if (block.kind === 'li') {
-          if (block.checked === undefined) {
-            ops.push({
-              kind: 'text',
-              x,
-              y: top + 14,
-              text: '•',
-              size: 13,
-              weight: 400,
-              color: c['text-secondary'],
-            });
-          } else {
-            ops.push(...checkbox(x, top + 4.5, block.checked, c));
-          }
-        }
-        if (block.kind === 'quote') {
-          ops.push({
-            kind: 'line',
-            x1: x + 2,
-            y1: top + 2,
-            x2: x + 2,
-            y2: top + 17,
-            color: c['border-strong'],
-            width: 2,
-          });
-        }
-        const lines = wrapText(block.text, inner - indent, style.size, style.weight, m);
-        const done = block.checked === true;
-        const out = textBlock(lines.length ? lines : [''], x + indent, top, {
-          ...style,
-          color: done || block.kind === 'quote' ? c['text-secondary'] : c['text-primary'],
-        });
-        ops.push(...out.ops);
-        top = out.bottom;
-      }
-      return ops;
-    }
+    case 'note':
+      return drawNote(ctx.noteBlocks(el.id), { x, top: p.y + 10, w: inner }, ctx).ops;
     case 'image': {
       const img = ctx.image(el.assetId);
       const captionLines = el.caption

@@ -34,10 +34,11 @@ export interface OriginalsPlan {
 /** Holders of other cards: only what is inside them counts. */
 const CONTAINERS: ReadonlySet<Element['type']> = new Set(['arrow', 'column', 'scene']);
 
-function assetIdOf(el: Element): string | null {
-  return el.type === 'image' || el.type === 'file' || el.type === 'frame'
-    ? (el.assetId ?? null)
-    : null;
+function assetIdsOf(el: Element, notePictures: (noteId: string) => string[]): string[] {
+  if (el.type === 'note') return notePictures(el.id);
+  return (el.type === 'image' || el.type === 'file' || el.type === 'frame') && el.assetId
+    ? [el.assetId]
+    : [];
 }
 
 function originalFile(asset: Asset): OriginalFile {
@@ -56,14 +57,16 @@ export async function planOriginals(
   source: BoardSource,
   selection: ReadonlySet<string>,
   filter: { audience: Audience; hideGuestHidden: boolean },
+  /** The pictures in the text of a note, which its card does not hold. */
+  notePictures: (noteId: string) => string[],
 ): Promise<OriginalsPlan> {
   const cards = selectedCards(source, selection, filter).map((card) => ({
     id: card.el.id,
-    elements: flatten(card).filter((el) => !CONTAINERS.has(el.type)),
+    elements: flatten(card)
+      .filter((el) => !CONTAINERS.has(el.type))
+      .map((el) => assetIdsOf(el, notePictures)),
   }));
-  const ids = new Set(
-    cards.flatMap((card) => card.elements.map(assetIdOf).filter((id) => id !== null)),
-  );
+  const ids = new Set(cards.flatMap((card) => card.elements.flat()));
   const assets = new Map<string, Asset>();
   await pool([...ids], IMAGE_CONCURRENCY, async (id) => {
     const asset = await assetMeta(id);
@@ -74,15 +77,14 @@ export async function planOriginals(
   const plan: OriginalsPlan = { files: [], cards: [], noFile: 0 };
   for (const card of cards) {
     let first: OriginalFile | null = null;
-    for (const el of card.elements) {
-      const asset = assets.get(assetIdOf(el) ?? '');
-      if (!asset) {
-        plan.noFile += 1;
-        continue;
+    for (const ids of card.elements) {
+      const found = ids.flatMap((id) => assets.get(id) ?? []);
+      if (found.length === 0) plan.noFile += 1;
+      for (const asset of found) {
+        const file = files.get(asset.id) ?? originalFile(asset);
+        files.set(asset.id, file);
+        first ??= file;
       }
-      const file = files.get(asset.id) ?? originalFile(asset);
-      files.set(asset.id, file);
-      first ??= file;
     }
     if (first) plan.cards.push({ id: card.id, file: first });
   }

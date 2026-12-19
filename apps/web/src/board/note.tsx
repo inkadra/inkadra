@@ -11,7 +11,7 @@ import * as Y from 'yjs';
 import { isFeedbackKey } from '../feedback/state.ts';
 import { NoteAppearance, NoteInk, noteColor, TaskItem, TaskList } from './note-format.ts';
 import { NoteImageNode, NoteMention, NotePicture } from './note-nodes.tsx';
-import { plainText, useFragment } from './note-text.ts';
+import { listStart, plainText, useFragment } from './note-text.ts';
 
 /**
  * Notes keep their rich text in a Y.XmlFragment (the ProseMirror document, as y-prosemirror
@@ -100,6 +100,7 @@ function renderNode(node: unknown, key: number): ReactNode {
   return (
     <Tag
       key={key}
+      {...(tag === 'ol' ? { start: listStart(node) } : {})}
       style={style}
       data-type={
         node.nodeName === 'taskList' || node.nodeName === 'taskItem' ? node.nodeName : undefined
