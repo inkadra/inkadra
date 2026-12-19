@@ -14,7 +14,7 @@ export async function signUpViaInvite(
   base: string,
   adminCookie: string,
   projectId: string,
-  role: 'reader' | 'commenter' | 'editor',
+  role: 'viewer' | 'commenter' | 'editor',
   person: Person,
 ): Promise<string> {
   const json = { 'content-type': 'application/json', origin: base };

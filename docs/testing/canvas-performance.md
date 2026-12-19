@@ -12,10 +12,11 @@ measurements, each on a board seeded through the API and the collaboration serve
 | Dense       | the same 1000 cards, 8 of them storyboard frames drawn with 300 to 600 pencil strokes each (about 3600 strokes, fixed seed) | 3 peers moving their cursors every 50 ms | 4000 · 60 · 120 ms                           |
 
 Each opens the board four times (the first, cold, is recorded but not judged; the best of the
-other three is), then times frames while panning over the whole board, zooming, and panning at
-100 %. Frames are drawn on the CPU (no GPU on a runner), so the bars catch regressions, not the
-60 fps of a real browser. The gate also records the same series with the floating glass's blur
-on, not judged. The comments in the spec say where its bars come from.
+other three is, and their median is recorded), then times frames while panning over the whole
+board, zooming, and panning at 100 %. Frames are drawn on the CPU (no GPU on a runner), so the bars
+catch regressions, not the 60 fps of a real browser. The gate also records the same series with the
+floating glass's blur on, not judged. The job summary shows the best and the median warm open and
+the cold one for both measurements. The comments in the spec say where its bars come from.
 
 The dense measurement times four rounds of that series on the same page and board, the peers
 joining and leaving between them: without peers, with three, without, with three. The peers join

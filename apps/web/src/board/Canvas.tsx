@@ -3848,18 +3848,18 @@ export function Canvas({
     const single = selectedEls.length === 1 ? selectedEls[0] : undefined;
     // A character's selection bar leaves these to the "more" menu.
     const inMoreMenu = single?.type === 'character';
+    // The frames that can take the picture: without one, the menu doesn't offer the move.
+    const frames = [...snap.byId.values()].filter((e) => e.type === 'frame' && !e.locked);
     if (single?.type === 'image' && menu.frames && !readOnly && !single.locked) {
-      return [...snap.byId.values()]
-        .filter((e) => e.type === 'frame' && !e.locked)
-        .map((frame) => ({
-          label: labels.get(frame.id) || t('board.types.frame'),
-          action: () => {
-            const moved = moveImageToFrame(store, single.id, frame.id);
-            if (!moved) return;
-            select([frame.id]);
-            frameInserted(frame.id, moved);
-          },
-        }));
+      return frames.map((frame) => ({
+        label: labels.get(frame.id) || t('board.types.frame'),
+        action: () => {
+          const moved = moveImageToFrame(store, single.id, frame.id);
+          if (!moved) return;
+          select([frame.id]);
+          frameInserted(frame.id, moved);
+        },
+      }));
     }
     // A to-do list gathers costumes, props or equipment for a scene (#323, decision 0058).
     const listable = single?.type === 'todo' && !readOnly && !single.locked ? single : undefined;
@@ -4046,11 +4046,15 @@ export function Canvas({
           ...(single?.type === 'image' && !readOnly && !single.locked
             ? [
                 ...paletteItem(single),
-                {
-                  sheet: 'storyboard' as const,
-                  label: t('film.frame.moveImage'),
-                  action: () => setMenu({ ...menu, frames: true }),
-                },
+                ...(single.assetId && frames.length > 0
+                  ? [
+                      {
+                        sheet: 'storyboard' as const,
+                        label: t('film.frame.moveImage'),
+                        action: () => setMenu({ ...menu, frames: true }),
+                      },
+                    ]
+                  : []),
               ]
             : []),
           ...(single?.type === 'image' &&
