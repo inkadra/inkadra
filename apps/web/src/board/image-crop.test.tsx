@@ -342,6 +342,7 @@ describe('CroppedImage component & BoardStore integration', () => {
       measure: (text, size) => text.length * size * 0.5,
       colors,
       noteBlocks: () => [],
+      notePicture: () => null,
       image: () => ({ key: 'asset-exp', info: { width: 1200, height: 800 } }),
       fileName: () => 'file.png',
       language: 'en',

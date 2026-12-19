@@ -78,3 +78,16 @@ it('persists task checkbox changes through the editor document', () => {
     editor.destroy();
   }
 });
+
+it('numbers an ordered list from its start, as the editor and the export do', () => {
+  const body = new Y.Doc().getXmlFragment('body');
+  const list = new Y.XmlElement('orderedList');
+  list.setAttribute('start', 5 as unknown as string);
+  const item = new Y.XmlElement('listItem');
+  item.insert(0, [new Y.XmlText('Five')]);
+  list.insert(0, [item]);
+  body.insert(0, [list]);
+  expect(renderToStaticMarkup(createElement(NoteBody, { fragment: body }))).toContain(
+    '<ol start="5">',
+  );
+});

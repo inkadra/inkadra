@@ -4655,6 +4655,8 @@
     "emptyTeam": "Es gibt nichts zu exportieren. Ändere den Inhalt oder die Auswahl.",
     "notReady_one": "{{count}} Bild ist noch nicht fertig (wird hochgeladen): Es wird als leeres Feld exportiert.",
     "notReady_other": "{{count}} Bilder sind noch nicht fertig (werden hochgeladen): Sie werden als leere Felder exportiert.",
+    "unavailable_one": "{{count}} Bild ist nicht verfügbar: An seiner Stelle wird ein Feld exportiert.",
+    "unavailable_other": "{{count}} Bilder sind nicht verfügbar: An ihrer Stelle werden Felder exportiert.",
     "band": "Balkenfarbe",
     "bandBlack": "Schwarz",
     "bandWhite": "Weiß",

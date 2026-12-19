@@ -4655,6 +4655,8 @@
     "emptyTeam": "Il n’y a rien à exporter. Modifiez le contenu ou la sélection.",
     "notReady_one": "{{count}} image n’est pas encore prête (envoi en cours) : elle sera exportée comme un cadre vide.",
     "notReady_other": "{{count}} images ne sont pas encore prêtes (envoi en cours) : elles seront exportées comme des cadres vides.",
+    "unavailable_one": "{{count}} image n’est pas disponible : un cadre sera exporté à sa place.",
+    "unavailable_other": "{{count}} images ne sont pas disponibles : des cadres seront exportés à leur place.",
     "band": "Couleur des bandes",
     "bandBlack": "Noir",
     "bandWhite": "Blanc",

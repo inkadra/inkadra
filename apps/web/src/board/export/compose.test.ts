@@ -19,6 +19,7 @@ const ctx: CardContext = {
   measure: (text, size) => [...text].length * size * 0.5,
   colors: light,
   noteBlocks: () => [],
+  notePicture: () => null,
   image: () => null,
   fileName: () => 'file.pdf',
   boardTitle: () => 'Board',

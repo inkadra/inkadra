@@ -4655,6 +4655,8 @@
     "emptyTeam": "There is nothing to export. Change the content or the selection.",
     "notReady_one": "{{count}} picture is not ready yet (still uploading): it will export as an empty box.",
     "notReady_other": "{{count}} pictures are not ready yet (still uploading): they will export as empty boxes.",
+    "unavailable_one": "{{count}} picture is not available: a box will be exported in its place.",
+    "unavailable_other": "{{count}} pictures are not available: boxes will be exported in their place.",
     "band": "Band color",
     "bandBlack": "Black",
     "bandWhite": "White",

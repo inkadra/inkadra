@@ -45,12 +45,14 @@ import { swatchColors } from '../colors.ts';
 import { formatBytes } from '../file-kinds.ts';
 import { sceneIdsOf } from '../film/needed.ts';
 import { loadBoardDays } from '../film/production-days.ts';
+import { notePictureIds } from '../note-text.ts';
 import { getReviews, useReviews } from '../review-store.ts';
 import type { BoardStore } from '../store.ts';
 import { headingFamily, loadHeadingFont } from '../theme.ts';
 import { ExportCache } from './cache.ts';
 import { calendarDate } from './calendar-date.ts';
 import type {
+  BuiltPages,
   ExportEnv,
   ExportFormat,
   ExportProgress,
@@ -172,7 +174,6 @@ export function ExportDialog(props: ExportDialogProps) {
   const [imageState, setImageState] = useState<ImagePreviewState>({
     status: 'loading',
     count: 0,
-    notReady: 0,
   });
   // Never remembered: nobody exports GPS positions by accident (decision 0072).
   const [size, setSize] = useState<'preview' | 'file'>('preview');
@@ -224,7 +225,7 @@ export function ExportDialog(props: ExportDialogProps) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
-  const [missing, setMissing] = useState<string[]>([]);
+  const [gaps, setGaps] = useState<Gaps>({ missing: [], notReady: 0, unavailable: 0 });
   // Pictures of the preview live as long as the dialog; an export in flight stops with it.
   const [cache] = useState(() => new ExportCache());
   const running = useRef<AbortController | null>(null);
@@ -266,6 +267,7 @@ export function ExportDialog(props: ExportDialogProps) {
           },
           selection,
           { audience, hideGuestHidden: hideGuestHidden || audience === 'client' },
+          (noteId) => notePictureIds(store.map(noteId)),
         );
       })
       .catch((): OriginalsPlan => ({ files: [], cards: [], noFile: selection.size }))
@@ -326,6 +328,8 @@ export function ExportDialog(props: ExportDialogProps) {
 
   const board = req.what === 'board' || req.what === 'selection' || req.what === 'visible';
   const asImage = req.format !== 'pdf';
+  // A PDF's preview loads every picture of a board, but only the first pages of other documents.
+  const countsPictures = asImage ? !fileMode : board;
   const client = req.audience === 'client';
   const several = req.what === 'selection' && props.selection.size > 1;
   const single = req.what === 'selection' && props.selection.size === 1;
@@ -391,7 +395,7 @@ export function ExportDialog(props: ExportDialogProps) {
     } catch (err) {
       if (!controller.signal.aborted) {
         if (err instanceof Error && err.name === 'EmptyExportError')
-          setImageState({ status: 'empty', count: 0, notReady: 0 });
+          setImageState({ status: 'empty', count: 0 });
         else setFailed(true);
       }
     } finally {
@@ -962,7 +966,7 @@ export function ExportDialog(props: ExportDialogProps) {
                 env={envRef}
                 state={imageState}
                 onState={setImageState}
-                onMissing={setMissing}
+                onGaps={setGaps}
               />
             ) : (
               <Preview
@@ -970,7 +974,7 @@ export function ExportDialog(props: ExportDialogProps) {
                 ready={settingsLoaded}
                 env={envRef}
                 count={sheets && isPhone ? 3 : 1}
-                onMissing={setMissing}
+                onGaps={setGaps}
                 onPages={(pages, sheetPages) => {
                   setPageCount(pages);
                   setSheetCount(sheetPages);
@@ -982,9 +986,9 @@ export function ExportDialog(props: ExportDialogProps) {
                 {t('export.failed')}
               </p>
             )}
-            {missing.length > 0 && (
+            {gaps.missing.length > 0 && (
               <p className="export__notice" role="note">
-                {t('export.missingGlyphs', { chars: missing.join(' ') })}
+                {t('export.missingGlyphs', { chars: gaps.missing.join(' ') })}
               </p>
             )}
             {failedFiles && (
@@ -995,9 +999,14 @@ export function ExportDialog(props: ExportDialogProps) {
                 })}
               </p>
             )}
-            {asImage && !fileMode && imageState.notReady > 0 && (
+            {countsPictures && gaps.notReady > 0 && (
               <p className="export__notice" role="note">
-                {t('export.notReady', { count: imageState.notReady })}
+                {t('export.notReady', { count: gaps.notReady })}
+              </p>
+            )}
+            {countsPictures && gaps.unavailable > 0 && (
+              <p className="export__notice" role="note">
+                {t('export.unavailable', { count: gaps.unavailable })}
               </p>
             )}
             {busy && (
@@ -1085,7 +1094,7 @@ function Preview({
   ready,
   env,
   count,
-  onMissing,
+  onGaps,
   onPages,
 }: {
   req: ExportRequest;
@@ -1093,7 +1102,7 @@ function Preview({
   env: { current: ExportEnv };
   /** Pages drawn side by side: the scene sheets on a phone show their first three. */
   count: number;
-  onMissing: (chars: string[]) => void;
+  onGaps: (gaps: Gaps) => void;
   onPages: (pages: number, sheets: number) => void;
 }) {
   const { t } = useTranslation();
@@ -1150,7 +1159,7 @@ function Preview({
         }
         setState({ status: 'ready', pages: built.pages.length, sheets: built.sheets });
         pagesRef.current(built.pages.length, built.sheets);
-        onMissing(built.missing);
+        onGaps(built);
       } catch {
         if (!cancelled()) setState((s) => ({ ...s, status: 'error' }));
       }
@@ -1159,7 +1168,7 @@ function Preview({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [req, ready, env, count, onMissing, approvals]);
+  }, [req, ready, env, count, onGaps, approvals]);
   return (
     <figure className="export__preview" data-tour="export-preview">
       <div className="export__paper" data-status={state.status}>
@@ -1385,10 +1394,12 @@ function pixelLabel(
   });
 }
 
+/** What the preview found it cannot draw. */
+type Gaps = Pick<BuiltPages, 'missing' | 'notReady' | 'unavailable'>;
+
 interface ImagePreviewState {
   status: 'loading' | 'ready' | 'error' | 'empty';
   count: number;
-  notReady: number;
 }
 
 /** Stage when nothing has measured it yet (tests, the first frame). */
@@ -1409,7 +1420,7 @@ function ImagePreview({
   env,
   state,
   onState,
-  onMissing,
+  onGaps,
 }: {
   req: ExportRequest;
   image: ImageOptions;
@@ -1422,7 +1433,7 @@ function ImagePreview({
   env: { current: ExportEnv };
   state: ImagePreviewState;
   onState: Dispatch<SetStateAction<ImagePreviewState>>;
-  onMissing: (chars: string[]) => void;
+  onGaps: (gaps: Gaps) => void;
 }) {
   const { t, i18n } = useTranslation();
   const approvals = useReviews((s) => (req.approvedOnly ? s.reviews : null));
@@ -1480,11 +1491,11 @@ function ImagePreview({
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        onMissing(built.missing);
+        onGaps(built);
         const count = built.pages.length;
         if (count === 0) {
           setContent(null);
-          onState({ status: 'empty', count: 0, notReady: 0 });
+          onState({ status: 'empty', count: 0 });
           return;
         }
         if (index >= count) {
@@ -1503,7 +1514,7 @@ function ImagePreview({
           reduced: out.reduced,
           draw: (ctx, s) => drawPage(ctx, page, s, built.images, 0, built.fonts.headingFamily),
         });
-        onState({ status: 'ready', count, notReady: built.notReady });
+        onState({ status: 'ready', count });
       } catch {
         if (!controller.signal.aborted) onState((s) => ({ ...s, status: 'error' }));
       }
@@ -1512,21 +1523,7 @@ function ImagePreview({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [
-    req,
-    aspect,
-    fit,
-    many,
-    band,
-    files,
-    index,
-    ready,
-    env,
-    onMissing,
-    onState,
-    onIndex,
-    approvals,
-  ]);
+  }, [req, aspect, fit, many, band, files, index, ready, env, onGaps, onState, onIndex, approvals]);
 
   const social = aspect === 'original' ? null : ASPECT_PIXELS[aspect];
   const ratio = social

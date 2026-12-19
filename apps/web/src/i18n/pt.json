@@ -4655,6 +4655,8 @@
     "emptyTeam": "Não há nada para exportar. Mude o conteúdo ou a seleção.",
     "notReady_one": "{{count}} imagem ainda não está pronta (enviando): será exportada como uma caixa vazia.",
     "notReady_other": "{{count}} imagens ainda não estão prontas (enviando): serão exportadas como caixas vazias.",
+    "unavailable_one": "{{count}} imagem não está disponível: uma caixa será exportada em seu lugar.",
+    "unavailable_other": "{{count}} imagens não estão disponíveis: caixas serão exportadas em seu lugar.",
     "band": "Cor das faixas",
     "bandBlack": "Preto",
     "bandWhite": "Branco",
