@@ -371,5 +371,23 @@
         "example": "3"
       }
     }
+  },
+  "images_unconfirmed_one": {
+    "message": "$COUNT$ imagem talvez já esteja no quadro e não está mais selecionada: verifique o quadro antes de salvá-la de novo.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "images_unconfirmed_other": {
+    "message": "$COUNT$ imagens talvez já estejam no quadro e não estão mais selecionadas: verifique o quadro antes de salvá-las de novo.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
   }
 }

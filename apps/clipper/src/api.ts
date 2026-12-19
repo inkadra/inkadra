@@ -41,6 +41,13 @@ const STATUS_KINDS: Record<number, ErrorKind> = {
   429: 'rate_limited',
 };
 
+/** Reads, sign-in and the like: long enough for a slow server, never a wait without an end. */
+const REQUEST_TIMEOUT_MS = 15_000;
+/** A clip: the server may read the page or the image and wait for the board before it answers. */
+const CLIP_TIMEOUT_MS = 120_000;
+/** Slowest upload waited for. shortcut: fetch shows no progress, so a slower one is cut off. */
+const MIN_UPLOAD_BYTES_PER_MS = 32;
+
 /** Client for the few endpoints the clipper uses. Every failure becomes a ClipperError. */
 export class InkadraApi {
   readonly baseUrl: string;
@@ -117,7 +124,7 @@ export class InkadraApi {
   }
 
   clip(body: ClipRequest): Promise<ClipResult> {
-    return this.sendClip({ json: body });
+    return this.sendClip(body.boardId, { json: body });
   }
 
   clipFile(fields: ClipFileFields, file: Blob, filename: string): Promise<ClipResult> {
@@ -126,20 +133,39 @@ export class InkadraApi {
       for (const item of [value ?? []].flat()) form.append(key, item);
     // The file goes last so a streaming parser has the fields before the bytes.
     form.append('file', file, filename);
-    return this.sendClip({ form });
+    return this.sendClip(fields.boardId, { form }, file.size);
   }
 
   /**
-   * A server error on a clip does not mean the card is missing: the server may have written it
-   * and failed to say so. Retried blindly, it would be saved twice.
+   * Only the card's own confirmation is a success, and only an answer that refuses the clip is a
+   * plain failure. A server error, a lost connection, a timeout or an unreadable answer do not
+   * mean the card is missing: retried blindly, it would be saved twice.
    */
-  private async sendClip(options: { json?: ClipRequest; form?: FormData }): Promise<ClipResult> {
+  private async sendClip(
+    boardId: string,
+    options: { json?: ClipRequest; form?: FormData },
+    uploadBytes = 0,
+  ): Promise<ClipResult> {
+    // Without any network the clip cannot have left the browser.
+    const noNetwork = navigator.onLine === false;
     try {
-      return await this.request<ClipResult>('POST', '/clip', options);
+      const result = await this.request<ClipResult | null>('POST', '/clip', {
+        ...options,
+        signal: AbortSignal.timeout(
+          CLIP_TIMEOUT_MS + Math.ceil(uploadBytes / MIN_UPLOAD_BYTES_PER_MS),
+        ),
+      });
+      if (!result?.elementId || result.boardId !== boardId)
+        throw new ClipperError('invalid_server', 'The answer does not confirm the clip.');
+      return result;
     } catch (err) {
       if (
         err instanceof ClipperError &&
-        (err.kind === 'server' || err.reason === 'outcome_unknown' || err.status === 500)
+        (err.kind === 'server' ||
+          err.kind === 'invalid_server' ||
+          (err.kind === 'offline' && !noNetwork) ||
+          err.reason === 'outcome_unknown' ||
+          err.status === 500)
       )
         throw new ClipperError('clip_unconfirmed', err.message, err);
       throw err;
@@ -171,10 +197,11 @@ export class InkadraApi {
         headers,
         body,
         credentials: 'omit',
-        signal: options.signal,
+        signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (err) {
-      // fetch only rejects when no answer arrived: no network, DNS, TLS or a refused connection.
+      // fetch only rejects when no answer arrived: no network, DNS, TLS, a refused or lost
+      // connection, or the deadline above.
       throw new ClipperError('offline', err instanceof Error ? err.message : undefined);
     }
 
@@ -182,7 +209,9 @@ export class InkadraApi {
       if (res.status === 204) return undefined as T;
       try {
         return (await res.json()) as T;
-      } catch {
+      } catch (err) {
+        if (!(err instanceof SyntaxError))
+          throw new ClipperError('offline', 'The answer was cut off.');
         throw new ClipperError('invalid_server', 'The answer is not JSON.');
       }
     }

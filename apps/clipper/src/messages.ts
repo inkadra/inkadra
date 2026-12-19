@@ -121,10 +121,15 @@ export async function send<K extends MessageType>(
   type: K,
   request: MessageMap[K]['request'],
 ): Promise<MessageMap[K]['response']> {
-  const reply = (await chrome.runtime.sendMessage({ ...request, type })) as
+  const reply = (await chrome.runtime.sendMessage({ ...request, type }).catch(() => undefined)) as
     | Reply<MessageMap[K]['response']>
     | undefined;
-  if (!reply) throw new ClipperError('server', 'No answer from the extension.');
+  // The worker stopped halfway (update, crash): a save it had started may have reached the board.
+  if (!reply)
+    throw new ClipperError(
+      type === 'save-page' || type === 'save-images' ? 'clip_unconfirmed' : 'server',
+      'No answer from the extension.',
+    );
   if (!reply.ok) throw new ClipperError(reply.error.kind, reply.error.message, reply.error);
   return reply.data;
 }

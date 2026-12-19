@@ -67,7 +67,13 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.resetModules();
   chromeMock = mockChrome();
-  fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => response(201, result));
+  fetchMock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+    // Like the server, name the board the card went to.
+    const body = init?.body;
+    const boardId =
+      body instanceof FormData ? body.get('boardId') : body && JSON.parse(String(body)).boardId;
+    return response(201, { ...result, boardId: boardId ?? result.boardId });
+  });
   vi.stubGlobal('chrome', chromeMock);
   vi.stubGlobal('fetch', fetchMock);
   await import('./background.ts');
@@ -136,6 +142,14 @@ describe('background clip entry points', () => {
       JSON.parse(String(fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')?.[1]?.body)),
     ).toMatchObject({
       title: 'Tab title',
+    });
+  });
+
+  it('keeps a confirmed save a success when the browser cannot store the recent board', async () => {
+    chromeMock.storage.local.set.mockRejectedValue(new Error('Quota exceeded'));
+    expect(await send({ type: 'save-page', board, url: 'https://a.example' })).toMatchObject({
+      ok: true,
+      data: { elementId: 'e' },
     });
   });
 
@@ -420,5 +434,30 @@ describe('save-images', () => {
       },
     });
     expect(posts()).toHaveLength(1);
+  });
+
+  it.each([
+    ['a lost answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a server error', async () => response(502, {})],
+  ])('stops after %s, and tells that picture from the ones never sent', async (_case, answer) => {
+    let sent = 0;
+    fetchMock.mockImplementation(async (_url, init) => {
+      if (init?.method !== 'POST') return response(404, {});
+      sent += 1;
+      return sent === 1 ? response(201, result) : answer();
+    });
+    const urls = [1, 2, 3, 4].map((n) => `https://a.example/${n}.jpg`);
+    expect(await send(request(urls))).toMatchObject({
+      ok: true,
+      data: {
+        saved: [urls[0]],
+        failed: [
+          { srcUrl: urls[1], error: { kind: 'clip_unconfirmed' } },
+          { srcUrl: urls[2], error: { kind: 'server' } },
+          { srcUrl: urls[3], error: { kind: 'server' } },
+        ],
+      },
+    });
+    expect(posts()).toHaveLength(2);
   });
 });

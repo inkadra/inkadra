@@ -154,6 +154,26 @@ describe('saveClip', () => {
     });
   });
 
+  it('moves on from a fetcher that never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const { api, deps: d } = deps({
+        imageFetchers: [() => new Promise(() => {}), async () => png()],
+      });
+      const saved = saveClip(
+        d,
+        { boardId: BOARD },
+        { kind: 'image', srcUrl: 'https://cdn.example/a.png' },
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(api.clipFile).toHaveBeenCalledTimes(1);
+      await saved;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('stops on images larger than the server accepts', async () => {
     const { api, deps: d } = deps({ imageFetchers: [async () => png()], uploadMaxBytes: 5 });
     await expect(

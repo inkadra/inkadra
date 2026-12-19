@@ -18,7 +18,7 @@ export type ErrorKind =
   | 'no_board'
   | 'bad_request'
   | 'server'
-  /** A clip the server failed to confirm: the card may be on the board all the same. */
+  /** A clip nobody confirmed (server error, lost connection, timeout): the card may be on the board all the same. */
   | 'clip_unconfirmed';
 
 export class ClipperError extends Error {
