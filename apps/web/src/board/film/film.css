@@ -1469,6 +1469,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 
 .shots__group-pill {
   display: inline-block;
+  white-space: nowrap;
   font-size: 10px;
   font-weight: 500;
   border-radius: var(--ink-radius-full);
@@ -1480,9 +1481,15 @@ html[data-view-direction]::view-transition-new(board-view) {
   color: var(--ink-on-accent);
 }
 
+.shots__group-pill--draft,
 .shots__group-pill--todo {
   background: var(--ink-surface-3);
   color: var(--ink-text-muted);
+}
+
+.shots__group-pill--ready {
+  background: var(--ink-tag-teal-bg);
+  color: var(--ink-text-primary);
 }
 
 .shots__group-pill--retake {
@@ -1523,9 +1530,13 @@ html[data-view-direction]::view-transition-new(board-view) {
   background: var(--ink-accent-soft-bg);
 }
 
+/* The bar of the selected shots stands on the footer, however many lines that takes. */
+.shots > .story__main {
+  position: relative;
+}
 .shots__bulk-toolbar {
   position: absolute;
-  bottom: 50px;
+  bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -1539,6 +1550,11 @@ html[data-view-direction]::view-transition-new(board-view) {
   font-size: 12px;
   z-index: 10;
   white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .shots__bulk-toolbar {
+    bottom: 50px;
+  }
 }
 
 .shots__bulk-toolbar .ink-select {
@@ -1568,12 +1584,15 @@ html[data-view-direction]::view-transition-new(board-view) {
   border-color: var(--ink-danger-border);
 }
 
+/* Totals wrap as whole phrases ("6 da girare"), never a word per line. */
 .shots__footer {
-  height: 38px;
+  min-height: 38px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 20px;
-  padding: 0 16px;
+  gap: 2px 20px;
+  padding: 6px 16px;
+  white-space: nowrap;
   border-top: 1px solid var(--ink-border-subtle);
   background: var(--ink-bg-app);
   font-size: 12px;
@@ -1584,8 +1603,9 @@ html[data-view-direction]::view-transition-new(board-view) {
 .shots__footer-dots {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 2px 14px;
 }
 
 .shots__footer-dot-item {
@@ -1605,8 +1625,13 @@ html[data-view-direction]::view-transition-new(board-view) {
   background: var(--ink-status-ok);
 }
 
+.shots__footer-dot--draft,
 .shots__footer-dot--todo {
   background: var(--ink-text-muted);
+}
+
+.shots__footer-dot--ready {
+  background: var(--ink-tag-blue);
 }
 
 .shots__footer-dot--retake {

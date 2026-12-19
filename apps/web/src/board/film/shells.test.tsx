@@ -364,3 +364,22 @@ it('stays on the day it opened on, on a phone, as the hours pass', async () => {
     vi.useRealTimers();
   }
 });
+
+it('shows the shapes drawn on a shot, as the storyboard does', async () => {
+  const { doc, store } = board();
+  const shape = {
+    id: 'shapeAAAAAAA',
+    kind: 'rect' as const,
+    x0: 100,
+    y0: 100,
+    x1: 400,
+    y1: 300,
+    color: '#FF0000',
+    width: 4,
+  };
+  createElement(doc, 'frame', { x: 0, y: 0 }, { label: '5D', shapes: [shape] }, { userId: null });
+  const host = await mount(<ClientReviewView store={store} />);
+  // The frame of the list and the one on the stage.
+  expect(host.querySelectorAll('.frame-pic__ink > *')).toHaveLength(2);
+  expect(host.querySelector('.frame-pic__empty')).toBeNull();
+});

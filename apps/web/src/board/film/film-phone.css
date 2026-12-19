@@ -139,6 +139,7 @@
   margin-left: 8px;
 }
 .shot-cards__scene .shots__group-pills {
+  flex-wrap: wrap;
   margin-left: 8px;
 }
 .shot-cards__list {
@@ -204,6 +205,10 @@
   justify-content: space-between;
   gap: 8px;
 }
+.shot-card__status {
+  display: flex;
+  gap: 4px;
+}
 .shot-card__label {
   font-size: 15px;
 }
@@ -259,20 +264,12 @@
     width: 100%;
     border-left: 0;
   }
-  /* Totals wrap as whole phrases ("6 da girare"), never a word per line. */
   .shots .shots__footer {
-    height: auto;
-    min-height: 38px;
-    flex-wrap: wrap;
     gap: 2px 12px;
     padding: 6px 12px;
   }
-  .shots .shots__footer > span,
-  .shots .shots__footer-dot-item {
-    white-space: nowrap;
-  }
   .shots .shots__footer-dots {
-    gap: 12px;
+    gap: 2px 12px;
   }
   .shots .shots__bulk-toolbar {
     left: 12px;

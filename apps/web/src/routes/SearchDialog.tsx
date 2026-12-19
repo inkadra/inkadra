@@ -83,16 +83,23 @@ export function SearchDialog({
   const [availableTags, setAvailableTags] = useState<TagCount[]>([]);
   const [pickedTag, setPickedTag] = useState<string | null>(null);
   const [input, setInput] = useState('');
-  const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
   // -1 means nothing is selected: Enter then does nothing until a row is picked.
   const [active, setActive] = useState(-1);
   const seq = useRef(0);
+  const shownHits = useRef(0);
   const contextual = useContextActions();
   // Tags filter the server search only; actions match the remaining words.
   const actionQuery = input.replace(/(^|\s)#\S*/g, ' ');
   const shownActions = rankActions([...actions, ...contextual], actionQuery);
+  const query = useMemo(() => parseQuery(input, pickedTag), [input, pickedTag]);
+  // With the query they answer: the results of the text before stay in sight until the new ones
+  // arrive, but the keys skip them and a click does nothing, so none is ever opened.
+  const [found, setFound] = useState<{ for: typeof query; hits: SearchHit[] } | null>(null);
+  const hits = found?.hits;
   const hitCount = hits?.length ?? 0;
+  const firstRow = found && found.for !== query ? hitCount : 0;
+  shownHits.current = hitCount;
   const resultCount = hitCount + shownActions.length;
   function runAction(action: PaletteAction | undefined) {
     if (!action) return;
@@ -164,16 +171,13 @@ export function SearchDialog({
     setActive(-1);
   }
 
-  const query = useMemo(() => parseQuery(input, pickedTag), [input, pickedTag]);
-
   useEffect(() => {
     const n = ++seq.current;
     if (!query.q && !query.tag) {
-      setHits(null);
+      setFound(null);
       setState('idle');
       return;
     }
-    // Earlier results stay listed until the new ones arrive.
     setState('loading');
     const timer = setTimeout(() => {
       const params = new URLSearchParams({ ...query, limit: '30' });
@@ -181,11 +185,18 @@ export function SearchDialog({
         .get<SearchResult>(`/search?${params}`)
         .then((r) => {
           if (n !== seq.current) return;
-          setHits(r.items);
+          setFound({ for: query, hits: r.items });
           setActive(r.items.length > 0 ? 0 : -1);
           setState('idle');
         })
-        .catch(() => n === seq.current && setState('error'));
+        .catch(() => {
+          if (n !== seq.current) return;
+          // An action already picked stays picked: it moves up by the results taken away.
+          const gone = shownHits.current;
+          setActive((a) => Math.max(-1, a - gone));
+          setFound(null);
+          setState('error');
+        });
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [query]);
@@ -214,6 +225,12 @@ export function SearchDialog({
     navigate(`${path}?${new URLSearchParams({ el: hit.elementId ?? '' })}`);
   }
 
+  let note = '';
+  if (showingSuggestions) note = suggestions.length === 0 ? t('search.noTags') : '';
+  else if (state !== 'idle') note = t(`search.${state}`);
+  else if (!hits) note = t('search.hint');
+  else if (resultCount === 0) note = t('search.none', { q: input.trim() });
+
   return (
     <div className="search__backdrop" onPointerDown={onClose}>
       <dialog
@@ -237,7 +254,8 @@ export function SearchDialog({
             aria-expanded={true}
             aria-autocomplete="list"
             aria-activedescendant={
-              active >= 0 && (showingSuggestions ? suggestions.length : resultCount) > active
+              active >= (showingSuggestions ? 0 : firstRow) &&
+              (showingSuggestions ? suggestions.length : resultCount) > active
                 ? `search-option-${active}`
                 : undefined
             }
@@ -280,10 +298,12 @@ export function SearchDialog({
                 return;
               }
               const count = resultCount;
-              if (e.key === 'ArrowDown') setActive((a) => Math.max(0, Math.min(count - 1, a + 1)));
-              else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
+              if (count === firstRow && e.key !== 'Enter') return;
+              if (e.key === 'ArrowDown')
+                setActive((a) => Math.max(firstRow, Math.min(count - 1, a + 1)));
+              else if (e.key === 'ArrowUp') setActive((a) => Math.max(firstRow, a - 1));
               else if (e.key === 'Enter') {
-                if (active < 0) return;
+                if (active < firstRow) return;
                 if (active < hitCount) open(hits?.[active]);
                 else runAction(shownActions[active - hitCount]);
               } else return;
@@ -326,10 +346,11 @@ export function SearchDialog({
                     key={`${hit.kind}-${hit.boardId}-${hit.elementId ?? hit.projectId}`}
                     type="button"
                     role="option"
-                    aria-selected={i === active}
+                    aria-selected={i === active && i >= firstRow}
+                    aria-disabled={i < firstRow || undefined}
                     className="search__item"
-                    onMouseEnter={() => setActive(i)}
-                    onClick={() => open(hit)}
+                    onMouseEnter={() => i >= firstRow && setActive(i)}
+                    onClick={() => i >= firstRow && open(hit)}
                   >
                     <Icon
                       name={iconOf(hit)}
@@ -383,22 +404,7 @@ export function SearchDialog({
           </div>
           {/* Below the rows: a note that comes and goes while the search runs never moves the
               actions already listed under the pointer. */}
-          {showingSuggestions && suggestions.length === 0 && (
-            <p className="ink-muted search__note">{t('search.noTags')}</p>
-          )}
-          {!showingSuggestions && (
-            <>
-              {!hits && state !== 'error' && (
-                <p className="ink-muted search__note">
-                  {state === 'loading' ? t('search.loading') : t('search.hint')}
-                </p>
-              )}
-              {state === 'error' && <p className="ink-muted search__note">{t('search.error')}</p>}
-              {hits?.length === 0 && shownActions.length === 0 && state !== 'loading' && (
-                <p className="ink-muted search__note">{t('search.none', { q: input.trim() })}</p>
-              )}
-            </>
-          )}
+          <div role="status">{note && <p className="ink-muted search__note">{note}</p>}</div>
         </div>
       </dialog>
     </div>

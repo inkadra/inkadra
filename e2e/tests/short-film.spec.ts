@@ -516,7 +516,7 @@ test('a short film is prepared from the moodboard to the shot list', async ({
     const filters = page.locator('.story__bar').getByRole('button', { name: /^Filtri/ });
     await filters.click();
     const panel = page.getByRole('dialog', { name: 'Filtri' });
-    const byStatus = panel.getByLabel('Stato', { exact: true });
+    const byStatus = panel.getByLabel('Stato di produzione', { exact: true });
     await chooseSelect(byStatus, 'todo');
     await expect(rows).toHaveCount(7);
     await expect(filters).toHaveAccessibleName('Filtri, 1 attivo');
