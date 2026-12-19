@@ -371,5 +371,23 @@
         "example": "3"
       }
     }
+  },
+  "images_unconfirmed_one": {
+    "message": "$COUNT$ imagen podría estar ya en el tablero y ha dejado de estar seleccionada: revisa el tablero antes de volver a guardarla.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "images_unconfirmed_other": {
+    "message": "$COUNT$ imágenes podrían estar ya en el tablero y han dejado de estar seleccionadas: revisa el tablero antes de volver a guardarlas.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
   }
 }

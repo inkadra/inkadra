@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClipperError } from './errors.ts';
-import { createRouter, type Handlers, type Reply } from './messages.ts';
+import { createRouter, type Handlers, type Reply, send } from './messages.ts';
 
 const EXT = 'abcdefghijklmnopabcdefghijklmnop';
 const board = { id: 'b1', projectId: 'p1', title: 'Moodboard', projectName: 'Film' };
@@ -123,5 +123,22 @@ describe('message router', () => {
     expect(other).toEqual({ async: false, reply: undefined });
     expect(page).toEqual({ async: false, reply: undefined });
     expect(h.status).not.toHaveBeenCalled();
+  });
+});
+
+describe('send', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['the worker stops before answering', async () => Promise.reject(new Error('channel closed'))],
+    ['nobody answers', async () => undefined],
+  ])('leaves a save unconfirmed when %s', async (_case, sendMessage) => {
+    vi.stubGlobal('chrome', { runtime: { sendMessage } });
+    const images = { board, tabId: 1, srcUrls: ['https://a.example/1.jpg'] };
+    await expect(send('save-page', { board, url: 'https://a.example' })).rejects.toMatchObject({
+      kind: 'clip_unconfirmed',
+    });
+    await expect(send('save-images', images)).rejects.toMatchObject({ kind: 'clip_unconfirmed' });
+    await expect(send('boards', {})).rejects.toMatchObject({ kind: 'server' });
   });
 });
