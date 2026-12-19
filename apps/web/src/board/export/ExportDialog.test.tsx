@@ -225,6 +225,62 @@ describe('ExportDialog options', () => {
     expect(host.querySelector<HTMLButtonElement>('.export__submit')?.disabled).toBe(false);
   });
 
+  it('exports with the approvals as they are now, and says when they could not load', async () => {
+    getMock.mockResolvedValue({ ...freshSettings, approvedOnly: true });
+    exportFileMock.mockReset().mockResolvedValue({ blob: new Blob(), name: 'a.pdf' });
+    await renderStoryboard();
+    const alerts = () =>
+      [...host.querySelectorAll('[role="alert"]')].map((el) => el.textContent).join();
+    await act(async () => setReviews({ reviewsStatus: 'error' }));
+    expect(alerts()).toContain('Non riesco a caricare lo stato di revisione.');
+    // The client approves while the dialog is open.
+    const reviews = new Map([['f1', { status: 'approved' } as never]]);
+    await act(async () => setReviews({ reviews, reviewsStatus: 'ready' }));
+    expect(alerts()).not.toContain('Non riesco a caricare lo stato di revisione.');
+    await act(async () => host.querySelector<HTMLButtonElement>('.export__submit')?.click());
+    expect(exportFileMock.mock.calls[0]?.[1].reviews).toBe(reviews);
+  });
+
+  it.each(['pdf', 'png'] as const)(
+    'redraws a %s preview, and what it leaves out, when an approval arrives',
+    async (format) => {
+      vi.stubGlobal('fetch', vi.fn());
+      Object.defineProperty(document, 'fonts', {
+        configurable: true,
+        value: { load: async () => [] },
+      });
+      getMock.mockResolvedValue({ ...freshSettings, approvedOnly: true });
+      // The approved shot brings a picture that cannot be loaded.
+      buildPagesMock.mockReset().mockImplementation(async (_req, env) => ({
+        pages: [],
+        images: new Map(),
+        fonts: {},
+        missing: env.reviews.size ? ['☃'] : [],
+        notReady: 0,
+        unavailable: env.reviews.size,
+        sheets: 0,
+      }));
+      await renderStoryboard();
+      await vi.waitFor(() => expect(buildPagesMock).toHaveBeenCalled());
+      if (format === 'png') {
+        buildPagesMock.mockClear();
+        await act(async () => host.querySelector<HTMLInputElement>('input[value="png"]')?.click());
+        await vi.waitFor(() => expect(buildPagesMock).toHaveBeenCalled());
+      }
+      const notices = () =>
+        [...host.querySelectorAll('.export__notice')].map((el) => el.textContent).join();
+      expect(notices()).toBe('');
+      const reviews = new Map([['f1', { status: 'approved' } as never]]);
+      await act(async () => setReviews({ reviews, reviewsStatus: 'ready' }));
+      await vi.waitFor(() => expect(notices()).toContain('☃'));
+      // A PDF of frames is drawn only in part here, so only a picture counts them all.
+      expect(notices().includes('export.unavailable')).toBe(format === 'png');
+      expect(buildPagesMock.mock.lastCall?.[1].reviews).toBe(reviews);
+      Reflect.deleteProperty(document, 'fonts');
+      vi.unstubAllGlobals();
+    },
+  );
+
   it('hides "Ricordato per questo progetto" from readers who cannot edit, and keeps the canvas scope', async () => {
     getMock.mockResolvedValue({ ...freshSettings, canEdit: false });
 

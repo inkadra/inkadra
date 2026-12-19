@@ -46,7 +46,7 @@ import { formatBytes } from '../file-kinds.ts';
 import { sceneIdsOf } from '../film/needed.ts';
 import { loadBoardDays } from '../film/production-days.ts';
 import { notePictureIds } from '../note-text.ts';
-import { getReviews } from '../review-store.ts';
+import { getReviews, useReviews } from '../review-store.ts';
 import type { BoardStore } from '../store.ts';
 import { headingFamily, loadHeadingFont } from '../theme.ts';
 import { ExportCache } from './cache.ts';
@@ -282,6 +282,9 @@ export function ExportDialog(props: ExportDialogProps) {
   const fileBytes = plan?.files.reduce((sum, file) => sum + file.size, 0) ?? 0;
   const tooBig = fileCount > 1 && fileBytes > ORIGINALS_ZIP_MAX_BYTES;
 
+  // Followed while the dialog is open: "approved frames only" must not miss an approval.
+  const reviews = useReviews((s) => s.reviews);
+  const reviewsFailed = useReviews((s) => s.reviewsStatus === 'error');
   const env: ExportEnv = {
     store,
     selection,
@@ -293,7 +296,7 @@ export function ExportDialog(props: ExportDialogProps) {
     timeZone: props.timeZone,
     across: props.across,
     threads: getReviews().threads,
-    reviews: getReviews().reviews,
+    reviews,
     t,
     language: i18n.language,
     cache,
@@ -662,9 +665,16 @@ export function ExportDialog(props: ExportDialogProps) {
     />
   );
   const approvedField = framesOf(req.what) && offers('exports', 'approvedOnly') && (
-    <Check checked={req.approvedOnly} onChange={(v) => set('approvedOnly', v)}>
-      {t('export.approvedOnly')}
-    </Check>
+    <>
+      <Check checked={req.approvedOnly} onChange={(v) => set('approvedOnly', v)}>
+        {t('export.approvedOnly')}
+      </Check>
+      {req.approvedOnly && reviewsFailed && (
+        <p className="export__hint export__hint--error" role="alert">
+          {t('review.loadError')}
+        </p>
+      )}
+    </>
   );
   const hideField = (
     <Check
@@ -1096,6 +1106,7 @@ function Preview({
   onPages: (pages: number, sheets: number) => void;
 }) {
   const { t } = useTranslation();
+  const approvals = useReviews((s) => (req.approvedOnly ? s.reviews : null));
   const canvases = useRef<Array<HTMLCanvasElement | null>>([]);
   const [state, setState] = useState<{
     status: 'loading' | 'ready' | 'error';
@@ -1109,6 +1120,7 @@ function Preview({
   // Stable for the effect: the dialog passes a new function each render.
   const pagesRef = useRef(onPages);
   pagesRef.current = onPages;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: approvals redraw what env reads.
   useEffect(() => {
     if (!ready) return;
     // A newer preview stops the older one; pictures already decoded stay in the dialog's cache.
@@ -1156,7 +1168,7 @@ function Preview({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [req, ready, env, count, onGaps]);
+  }, [req, ready, env, count, onGaps, approvals]);
   return (
     <figure className="export__preview" data-tour="export-preview">
       <div className="export__paper" data-status={state.status}>
@@ -1424,6 +1436,7 @@ function ImagePreview({
   onGaps: (gaps: Gaps) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const approvals = useReviews((s) => (req.approvedOnly ? s.reviews : null));
   const hintId = useId();
   const stageRef = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -1453,6 +1466,7 @@ function ImagePreview({
   // A new colour only repaints what is there: no "loading" while the picker is dragged.
   const paintedBand = useRef(band);
   // The focus point is left out on purpose: dragging it must not rebuild the picture.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: approvals redraw what env reads.
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
@@ -1509,7 +1523,7 @@ function ImagePreview({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [req, aspect, fit, many, band, files, index, ready, env, onGaps, onState, onIndex]);
+  }, [req, aspect, fit, many, band, files, index, ready, env, onGaps, onState, onIndex, approvals]);
 
   const social = aspect === 'original' ? null : ASPECT_PIXELS[aspect];
   const ratio = social

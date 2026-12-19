@@ -9,7 +9,7 @@ import { CardReview } from '../CardReview.tsx';
 import { useReviews } from '../review-store.ts';
 import { type BoardStore, LOCAL } from '../store.ts';
 import { FramePicture } from './FramePicture.tsx';
-import { usePresetText } from './fields.tsx';
+import { StatusChip, usePresetText } from './fields.tsx';
 import { getFrameKanbanColumn, type KanbanColumnKey } from './film-status.ts';
 
 const FRAME_MIME = 'application/x-inkadra-frame';
@@ -262,6 +262,11 @@ export function ShotlistKanban({
                         <CardReview elementId={f.id} withPins={false} />
                       </div>
                     </div>
+                    {col.key === 'approved' && (
+                      <p className="kanban__locked">
+                        {t('film.list.statusProduction')}: <StatusChip status={f.status} />
+                      </p>
+                    )}
                     {locked && (
                       <p className="kanban__locked" id={`${lockedId}-${f.id}`}>
                         {t('film.list.approvedLocked', { status: t('review.status.approved') })}

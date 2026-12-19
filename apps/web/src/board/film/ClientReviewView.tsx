@@ -198,6 +198,8 @@ export function ClientReviewView({
                   aspect={frame.aspect}
                   boardAspect={aspect}
                   strokes={frame.strokes}
+                  shapes={frame.shapes}
+                  referenceOpacity={frame.referenceOpacity}
                   pixels={360}
                 />
               )}
@@ -239,6 +241,8 @@ export function ClientReviewView({
                     aspect={frame.aspect}
                     boardAspect={aspect}
                     strokes={frame.strokes}
+                    shapes={frame.shapes}
+                    referenceOpacity={frame.referenceOpacity}
                     pixels={960}
                   />
                   <Button

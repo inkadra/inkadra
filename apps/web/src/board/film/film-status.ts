@@ -40,6 +40,15 @@ export function getFrameKanbanColumn(
   return 'todo';
 }
 
+/** How many shots each status has, for the totals, without the empty ones. */
+export function countStatuses(
+  statuses: readonly ShotDisplayStatus[],
+): Array<{ key: ShotDisplayStatus; count: number }> {
+  return (['shot', 'draft', 'todo', 'ready', 'retake', 'approved'] as const)
+    .map((key) => ({ key, count: statuses.filter((s) => s === key).length }))
+    .filter(({ count }) => count > 0);
+}
+
 /**
  * Whether a frame counts as approved for the "approved frames only" export (#380): approved in
  * review (decision 0013, as the team sees it) or marked approved in the shot list.
