@@ -1469,6 +1469,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 
 .shots__group-pill {
   display: inline-block;
+  white-space: nowrap;
   font-size: 10px;
   font-weight: 500;
   border-radius: var(--ink-radius-full);

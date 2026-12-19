@@ -139,6 +139,7 @@
   margin-left: 8px;
 }
 .shot-cards__scene .shots__group-pills {
+  flex-wrap: wrap;
   margin-left: 8px;
 }
 .shot-cards__list {
