@@ -18,6 +18,7 @@ import { createAuth } from '../auth.ts';
 import {
   archiveToRestore,
   type BackupRemote,
+  type BackupRow,
   BUCKET_PREFIX,
   backupCron,
   backupRemote,
@@ -60,8 +61,11 @@ const url = process.env.DATABASE_URL;
 async function smallInstance(name: string) {
   const databaseUrl = await freshDatabase(url as string, name);
   await runMigrations(databaseUrl, migrations);
-  const client = postgres(databaseUrl, { max: 2, onnotice: () => {} });
-  const db = drizzle(client, { schema, casing: 'snake_case' });
+  const connect = () => {
+    const client = postgres(databaseUrl, { max: 2, onnotice: () => {} });
+    return { client, db: drizzle(client, { schema, casing: 'snake_case' }) };
+  };
+  let { client, db } = connect();
   await client`insert into project (name, position) values ('Last Train', 'a0')`;
   await db.insert(instanceSetting).values({ key: 'backup', value: { retention: 1 } });
   const root = tempDir(`${name}-`);
@@ -69,9 +73,15 @@ async function smallInstance(name: string) {
   const log = pino({ level: 'silent' });
   const backupDir = join(root, 'backups');
   return {
-    client,
+    get db() {
+      return db;
+    },
+    restart: async () => {
+      await client.end({ timeout: 1 });
+      ({ client, db } = connect());
+    },
+    close: () => client.end({ timeout: 1 }),
     databaseUrl,
-    db,
     root,
     storage,
     log,
@@ -88,6 +98,106 @@ async function smallInstance(name: string) {
     read: async (id: string) =>
       (await db.select().from(instanceBackup).where(eq(instanceBackup.id, id)))[0],
   };
+}
+
+/** Restores `fileName` on a server that has only the bucket, into an empty database. */
+async function restoresFrom(
+  at: Awaited<ReturnType<typeof smallInstance>>,
+  remote: BackupRemote,
+  fileName: string,
+  database: string,
+) {
+  const archive = await archiveToRestore(
+    fileName,
+    join(tempDir('other-server-'), 'backups'),
+    remote,
+    at.log,
+  );
+  expect(archive.downloaded).toBe(true);
+  const target = await freshDatabase(url as string, database);
+  await restoreBackup({
+    file: archive.path,
+    databaseUrl: target,
+    migrationsFolder: migrations,
+    storage: at.storage,
+    tmpDir: join(at.root, 'tmp'),
+    log: at.log,
+  });
+  const restored = postgres(target, { max: 1, onnotice: () => {} });
+  try {
+    expect([...(await restored`select name from project`)]).toEqual([{ name: 'Last Train' }]);
+  } finally {
+    await restored.end({ timeout: 1 });
+  }
+}
+
+/** `remote` with every upload failing, as when its quota is full: deletions still work. */
+const noUploads = (remote: BackupRemote): BackupRemote => ({
+  ...remote,
+  storage: {
+    ...remote.storage,
+    writeStream: async (_key, body) => {
+      body.destroy();
+      throw new Error('507 Insufficient Storage');
+    },
+  },
+});
+
+/**
+ * The last copy in a bucket outlives its retention while no newer one lands there, whatever
+ * happens meanwhile, and goes with the next upload.
+ */
+async function lastCopyKept(name: string, first: BackupRemote, second: BackupRemote) {
+  const at = await smallInstance(name);
+  const inBucket = (remote: BackupRemote, row: { fileName: string | null }) =>
+    remote.storage.size(`${remote.prefix}${row.fileName}`);
+  const local = async () => (await readdir(at.backupDir)).filter((n) => n.endsWith('.zip'));
+  const keptOnPurpose = async (row: BackupRow) => {
+    const now = await at.read(row.id);
+    expect(now?.removedAt).not.toBeNull();
+    expect(now?.failure).toBeNull();
+  };
+  try {
+    const last = await at.run(first);
+    // Uploads fail night after night: the archives here rotate as ever, the copy stays.
+    for (let night = 0; night < 3; night += 1) {
+      const row = await at.run(noUploads(first));
+      expect(row.copiedToBucket).toBe(false);
+      expect(await local()).toEqual([row.fileName]);
+      expect(await inBucket(first, last)).toBe(last.size);
+      await keptOnPurpose(last);
+    }
+    // Its row stays too, however old: without it nothing would remove the copy later.
+    await at.db
+      .update(instanceBackup)
+      .set({ startedAt: new Date(Date.now() - 200 * 86_400_000) })
+      .where(eq(instanceBackup.id, last.id));
+    // After a restart (nothing in memory) with no bucket, then with another one that works.
+    await at.restart();
+    await at.run(null);
+    const other = await at.run(second);
+    expect(await inBucket(second, other)).toBe(other.size);
+    expect(await inBucket(first, last)).toBe(last.size);
+    await keptOnPurpose(last);
+    // Back to the first, still failing: a newer copy elsewhere does not stand in for it.
+    await at.run(noUploads(first));
+    expect(await inBucket(first, last)).toBe(last.size);
+    await keptOnPurpose(last);
+    await restoresFrom(at, first, last.fileName as string, `${name}_restore`);
+
+    // A new upload lands: back to the normal rotation there, and only there.
+    const next = await at.run(first);
+    expect(await inBucket(first, last)).toBeNull();
+    expect(await inBucket(first, next)).toBe(next.size);
+    expect(await inBucket(second, other)).toBe(other.size);
+    await keptOnPurpose(other);
+    const again = await at.run(first);
+    expect(await inBucket(first, next)).toBeNull();
+    await first.storage.remove([`${first.prefix}${again.fileName}`]);
+    await second.storage.remove([`${second.prefix}${other.fileName}`]);
+  } finally {
+    await at.close();
+  }
 }
 
 /**
@@ -119,7 +229,8 @@ async function backupChain(name: string, first: BackupRemote, second: BackupRemo
       failure: COPY_NOT_REMOVED,
     });
 
-    // Another bucket now: nothing is asked of it about copies it never had.
+    // Another bucket now: nothing is asked of it about copies it never had. The newest copy in
+    // the first is the last one there: kept on purpose, so no failure.
     const asked: string[] = [];
     const watched = {
       ...second.storage,
@@ -130,12 +241,12 @@ async function backupChain(name: string, first: BackupRemote, second: BackupRemo
     };
     const three = await at.run({ ...second, storage: watched });
     expect(asked).toEqual([]);
-    for (const row of [one, two]) {
-      expect(await at.read(row.id)).toMatchObject({ failure: COPY_NOT_REMOVED });
-      expect(await inBucket(first, row)).toBe(row.size);
-    }
+    for (const row of [one, two]) expect(await inBucket(first, row)).toBe(row.size);
+    expect(await at.read(one.id)).toMatchObject({ failure: COPY_NOT_REMOVED });
+    expect((await at.read(two.id))?.removedAt).not.toBeNull();
+    expect((await at.read(two.id))?.failure).toBeNull();
 
-    // Back to the first bucket, which answers again: its copies go, the other's is left and said.
+    // Back to the first bucket, which answers again: its older copies go, the other's last stays.
     const four = await at.run(first);
     for (const row of [one, two]) {
       expect(await inBucket(first, row)).toBeNull();
@@ -144,35 +255,14 @@ async function backupChain(name: string, first: BackupRemote, second: BackupRemo
       expect(gone?.removedAt).not.toBeNull();
     }
     expect(await inBucket(second, three)).toBe(three.size);
-    expect(await at.read(three.id)).toMatchObject({ failure: COPY_NOT_REMOVED });
+    expect((await at.read(three.id))?.failure).toBeNull();
 
     // The copy that was kept restores on a server that has only the bucket.
-    const archive = await archiveToRestore(
-      four.fileName as string,
-      join(at.root, 'other-server'),
-      first,
-      at.log,
-    );
-    expect(archive.downloaded).toBe(true);
-    const target = await freshDatabase(url as string, `${name}_restore`);
-    await restoreBackup({
-      file: archive.path,
-      databaseUrl: target,
-      migrationsFolder: migrations,
-      storage: at.storage,
-      tmpDir: join(at.root, 'tmp'),
-      log: at.log,
-    });
-    const restored = postgres(target, { max: 1, onnotice: () => {} });
-    try {
-      expect([...(await restored`select name from project`)]).toEqual([{ name: 'Last Train' }]);
-    } finally {
-      await restored.end({ timeout: 1 });
-    }
+    await restoresFrom(at, first, four.fileName as string, `${name}_restore`);
     await first.storage.remove([`${first.prefix}${four.fileName}`]);
     await second.storage.remove([`${second.prefix}${three.fileName}`]);
   } finally {
-    await at.client.end({ timeout: 1 });
+    await at.close();
   }
 }
 
@@ -207,6 +297,31 @@ describe('backup folder (#899)', () => {
       /backup folder .*taken.* cannot be written.*BACKUP_DIR/,
     );
   });
+});
+
+it('tells destinations apart by endpoint, bucket and prefix, without the keys', () => {
+  const destination = (env: Record<string, string>) =>
+    backupRemote(
+      loadConfig({
+        PUBLIC_URL: 'http://localhost:3000',
+        DATABASE_URL: 'postgres://unused',
+        AUTH_SECRET: 'test-secret-test-secret-test-secret-0123',
+        BACKUP_S3_ENDPOINT: 'https://one.example.com',
+        BACKUP_S3_BUCKET: 'archives',
+        BACKUP_S3_ACCESS_KEY_ID: 'key-id',
+        BACKUP_S3_SECRET_ACCESS_KEY: 'key-secret',
+        ...env,
+      }),
+    )?.destination;
+  const base = destination({});
+  expect(base).toBe('one.example.com s3://archives/backups/');
+  expect(destination({ BACKUP_S3_ACCESS_KEY_ID: 'rotated' })).toBe(base);
+  for (const other of [
+    { BACKUP_S3_ENDPOINT: 'https://two.example.com' },
+    { BACKUP_S3_BUCKET: 'others' },
+    { BACKUP_S3_PREFIX: 'elsewhere/' },
+  ] as Array<Record<string, string>>)
+    expect(destination(other)).not.toBe(base);
 });
 
 describe('backup schedule', () => {
@@ -1085,6 +1200,51 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
     await backupChain('chain', bucket('first'), bucket('second'));
   }, 60_000);
 
+  it('keeps the last copy in a bucket until a newer one lands there', async () => {
+    const bucket = (name: string): BackupRemote => ({
+      storage: localStorage(join(tempDir('bucket-'), name)),
+      prefix: BUCKET_PREFIX,
+      label: name,
+      destination: name,
+    });
+    await lastCopyKept('last_copy', bucket('first'), bucket('second'));
+  }, 60_000);
+
+  it('keeps the last copy of an earlier version too, once found in the bucket', async () => {
+    const at = await smallInstance('last_legacy');
+    try {
+      const storage = localStorage(join(tempDir('bucket-'), 'files'));
+      const remote = { storage, prefix: BUCKET_PREFIX, label: 'test', destination: 'test' };
+      const days = [1, 2, 3];
+      await at.db.insert(instanceBackup).values(
+        days.map((day) => ({
+          trigger: 'scheduled' as const,
+          status: 'ready' as const,
+          fileName: `day-${day}.zip`,
+          copiedToBucket: true,
+          startedAt: new Date(Date.now() - day * 86_400_000),
+        })),
+      );
+      const key = (day: number) => `${BUCKET_PREFIX}day-${day}.zip`;
+      for (const day of days)
+        await storage.write(key(day), Buffer.from('x'.repeat(day)), 'application/zip');
+      const sizes = () => Promise.all(days.map((day) => storage.size(key(day))));
+      // The bucket cannot even say what it has: nothing goes.
+      const silent = { ...storage, size: () => Promise.reject(new Error('timeout')) };
+      await at.run(noUploads({ ...remote, storage: silent }));
+      expect(await sizes()).toEqual([1, 2, 3]);
+      await at.run(noUploads(remote));
+      expect(await sizes()).toEqual([1, null, null]);
+      expect(
+        (await at.db.select().from(instanceBackup)).map((r) => r.failure).filter(Boolean),
+      ).toEqual([]);
+      await at.run(remote);
+      expect(await sizes()).toEqual([null, null, null]);
+    } finally {
+      await at.close();
+    }
+  });
+
   it('removes a copy of unknown bucket only where it finds it', async () => {
     const at = await smallInstance('unknown_bucket');
     try {
@@ -1093,13 +1253,13 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
       const old = await at.db
         .insert(instanceBackup)
         .values(
-          ['here', 'elsewhere'].map((name) => ({
+          ['here', 'elsewhere', 'elsewhere-older'].map((name, i) => ({
             trigger: 'scheduled' as const,
             status: 'ready' as const,
             fileName: `${name}.zip`,
             copiedToBucket: true,
             // Old enough for its row to go, if its copy were not left.
-            startedAt: new Date(Date.now() - (name === 'here' ? 1 : 200) * 86_400_000),
+            startedAt: new Date(Date.now() - (name === 'here' ? 1 : 200 + i) * 86_400_000),
           })),
         )
         .returning();
@@ -1107,9 +1267,11 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
       await at.run({ storage, prefix: BUCKET_PREFIX, label: 'test', destination: 'test' });
       expect(await storage.size(`${BUCKET_PREFIX}here.zip.age`)).toBeNull();
       expect(await at.read(old[0]?.id as string)).toMatchObject({ failure: null });
-      expect(await at.read(old[1]?.id as string)).toMatchObject({ failure: COPY_NOT_REMOVED });
+      // The newest of those not found may be the last one in an earlier bucket: kept.
+      expect(await at.read(old[1]?.id as string)).toMatchObject({ failure: null });
+      expect(await at.read(old[2]?.id as string)).toMatchObject({ failure: COPY_NOT_REMOVED });
     } finally {
-      await at.client.end({ timeout: 1 });
+      await at.close();
     }
   });
 
@@ -1149,7 +1311,7 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
       expect(await storage.size(key)).toBeNull();
       expect(await at.read(id)).toMatchObject({ status: 'failed', failure: 'interrupted' });
     } finally {
-      await at.client.end({ timeout: 1 });
+      await at.close();
     }
   });
 
@@ -1173,7 +1335,7 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
       expect((await at.read(first.id))?.removedAt).not.toBeNull();
       expect(existsSync(join(at.backupDir, first.fileName as string))).toBe(false);
     } finally {
-      await at.client.end({ timeout: 1 });
+      await at.close();
     }
   });
 
@@ -1329,22 +1491,26 @@ describe.skipIf(!url || !s3Endpoint)('backups with files in S3 (needs S3_TEST_EN
       await client.end({ timeout: 1 });
     }
   });
+  const remote = () =>
+    backupRemote(
+      loadConfig({
+        PUBLIC_URL: 'http://localhost:3000',
+        DATABASE_URL: url as string,
+        AUTH_SECRET: 'test-secret-test-secret-test-secret-0123',
+        BACKUP_S3_ENDPOINT: s3Endpoint,
+        BACKUP_S3_BUCKET: process.env.S3_TEST_BUCKET ?? 'inkadra',
+        BACKUP_S3_ACCESS_KEY_ID: process.env.S3_TEST_ACCESS_KEY_ID,
+        BACKUP_S3_SECRET_ACCESS_KEY: process.env.S3_TEST_SECRET_ACCESS_KEY,
+        BACKUP_S3_PREFIX: `tests/${randomUUID()}/`,
+        BACKUP_S3_FORCE_PATH_STYLE: 'true',
+      }),
+    ) as BackupRemote;
   it('copies, retains, retries and restores over a change of destination', async () => {
-    const remote = () =>
-      backupRemote(
-        loadConfig({
-          PUBLIC_URL: 'http://localhost:3000',
-          DATABASE_URL: url as string,
-          AUTH_SECRET: 'test-secret-test-secret-test-secret-0123',
-          BACKUP_S3_ENDPOINT: s3Endpoint,
-          BACKUP_S3_BUCKET: process.env.S3_TEST_BUCKET ?? 'inkadra',
-          BACKUP_S3_ACCESS_KEY_ID: process.env.S3_TEST_ACCESS_KEY_ID,
-          BACKUP_S3_SECRET_ACCESS_KEY: process.env.S3_TEST_SECRET_ACCESS_KEY,
-          BACKUP_S3_PREFIX: `tests/${randomUUID()}/`,
-          BACKUP_S3_FORCE_PATH_STYLE: 'true',
-        }),
-      ) as BackupRemote;
     await backupChain('chain_s3', remote(), remote());
+  }, 60_000);
+
+  it('keeps the last copy in a destination until a newer one lands there', async () => {
+    await lastCopyKept('last_copy_s3', remote(), remote());
   }, 60_000);
 
   it('copies archives to a bucket of their own, encrypted, while files stay on disk (#899)', async () => {
