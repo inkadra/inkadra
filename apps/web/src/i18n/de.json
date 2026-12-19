@@ -4513,6 +4513,7 @@
       "corrupt": "Das Archiv ließ sich nicht so zurücklesen, wie es geschrieben wurde, und wurde nicht behalten. Prüfe das Datenvolume."
     },
     "notInBucket": "Nur auf dem Server gespeichert: Die Kopie in den Bucket ist fehlgeschlagen.",
+    "copyNotRemoved": "Die Kopie liegt möglicherweise noch im Bucket. Inkadra versucht es nach dem nächsten Backup erneut, nur im selben Bucket. Wenn du den Bucket gewechselt hast, entferne sie dort selbst.",
     "verified": "geprüft",
     "missingFiles_one": "{{count}} aufgeführte Datei fehlt im Speicher: Eine Wiederherstellung hätte sie nicht.",
     "missingFiles_other": "{{count}} aufgeführte Dateien fehlen im Speicher: Eine Wiederherstellung hätte sie nicht.",

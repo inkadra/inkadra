@@ -4513,6 +4513,7 @@
       "corrupt": "El archivo no se pudo releer tal como se escribió, así que no se conservó. Revisa el volumen de datos."
     },
     "notInBucket": "Conservada solo en el servidor: falló la copia al bucket.",
+    "copyNotRemoved": "Su copia puede seguir en el bucket. Inkadra lo intentará de nuevo tras la próxima copia de seguridad, solo en el mismo bucket. Si has cambiado de bucket, elimínala allí a mano.",
     "verified": "verificada",
     "missingFiles_one": "Falta {{count}} archivo de la lista en el almacenamiento: una restauración no lo tendría.",
     "missingFiles_other": "Faltan {{count}} archivos de la lista en el almacenamiento: una restauración no los tendría.",

@@ -75,7 +75,7 @@ describe.skipIf(!url)('team comments, reviews and notifications', () => {
   });
   const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
   const auth = createAuth(config, db);
-  const deps = testDeps(db, log);
+  let deps: ReturnType<typeof testDeps>;
   const collab = createCollabServer({ db, auth, log, publicUrl: config.PUBLIC_URL });
   const boardReader = directBoardReader(collab, db);
   const notices = { notify: vi.fn(), recheckAccess: vi.fn() };
@@ -178,6 +178,7 @@ describe.skipIf(!url)('team comments, reviews and notifications', () => {
   }
 
   beforeAll(async () => {
+    deps = testDeps(db, log);
     await runMigrations(
       config.DATABASE_URL,
       fileURLToPath(new URL('../../drizzle', import.meta.url)),

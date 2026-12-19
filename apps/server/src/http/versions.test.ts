@@ -65,7 +65,7 @@ describe.skipIf(!url)('board versions (needs DATABASE_URL)', () => {
   const log = pino({ level: 'silent' });
   const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
   const auth = createAuth(config, db);
-  const deps = testDeps(db, log);
+  let deps: ReturnType<typeof testDeps>;
   /** The collaboration server's clock, moved by the cadence tests. */
   let clock: Date | null = null;
   const collab = createCollabServer({
@@ -250,6 +250,7 @@ describe.skipIf(!url)('board versions (needs DATABASE_URL)', () => {
   }
 
   beforeAll(async () => {
+    deps = testDeps(db, log);
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     app = await createApp({

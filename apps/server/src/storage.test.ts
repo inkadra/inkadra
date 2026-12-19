@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs, { readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { ListMultipartUploadsCommand, S3Client } from '@aws-sdk/client-s3';
@@ -147,6 +149,39 @@ it('throws when the bucket refuses the abort, so the record is retried', async (
   await expect(
     abortUpload({ remove: () => Promise.reject(new Error('503')) }, 'originals/a'),
   ).rejects.toThrow('503');
+});
+
+it('throws when the bucket refuses to delete a key in an answer that is otherwise 200', async () => {
+  const server = createServer((req, res) => {
+    req.resume();
+    res.setHeader('content-type', 'application/xml');
+    res.end(
+      '<DeleteResult><Error><Key>backups/a.zip</Key><Code>AccessDenied</Code>' +
+        '<Message>Object is locked</Message></Error></DeleteResult>',
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const storage = createStorage(
+      loadConfig({
+        PUBLIC_URL: 'http://localhost:3000',
+        DATABASE_URL: 'postgres://unused',
+        AUTH_SECRET: 'test-secret-test-secret-test-secret-0123',
+        STORAGE_DRIVER: 's3',
+        S3_ENDPOINT: `http://127.0.0.1:${port}`,
+        S3_BUCKET: 'inkadra',
+        S3_ACCESS_KEY_ID: 'key',
+        S3_SECRET_ACCESS_KEY: 'secret',
+        S3_FORCE_PATH_STYLE: 'true',
+      }),
+    );
+    await expect(storage.remove(['backups/a.zip'])).rejects.toThrow(
+      /backups\/a\.zip.*AccessDenied/,
+    );
+  } finally {
+    server.close();
+  }
 });
 
 it('removes only the keys it is given; Office derivatives are listed for Office assets only', async () => {

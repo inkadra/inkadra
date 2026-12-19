@@ -4513,6 +4513,7 @@
       "corrupt": "L’archivio riletto non corrisponde a quanto scritto, quindi non è stato conservato. Controlla il volume dei dati."
     },
     "notInBucket": "Conservato solo sul server: la copia nel bucket non è riuscita.",
+    "copyNotRemoved": "La sua copia potrebbe essere ancora nel bucket. Inkadra riprova dopo il prossimo backup, solo nello stesso bucket. Se hai cambiato bucket, rimuovila lì a mano.",
     "verified": "verificato",
     "missingFiles_one": "Manca {{count}} file elencato nello spazio di archiviazione: un ripristino ne sarebbe privo.",
     "missingFiles_other": "Mancano {{count}} file elencati nello spazio di archiviazione: un ripristino ne sarebbe privo.",

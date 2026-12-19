@@ -23,6 +23,8 @@ import {
   PRE_UPGRADE_REUSE_MS,
   preUpgradeSpaceNeeded,
   restoreBackup,
+  runBackup,
+  startBackup,
   toBackup,
 } from './backup.ts';
 import { createDatabase, runMigrations, waitForMigrations } from './db/client.ts';
@@ -195,7 +197,7 @@ describe.skipIf(!url)('backup before migrations (#805, needs DATABASE_URL)', () 
         status: 'ready' as const,
         fileName: `${trigger}-${daysAgo}.zip`,
         startedAt: new Date(Date.now() - daysAgo * day),
-        copiedToBucket: daysAgo === 300 || (trigger === 'scheduled' && daysAgo === 8),
+        copiedToBucket: daysAgo === 300 || (trigger === 'scheduled' && [0, 8].includes(daysAgo)),
       });
       await db
         .insert(instanceBackup)
@@ -211,12 +213,17 @@ describe.skipIf(!url)('backup before migrations (#805, needs DATABASE_URL)', () 
         .fn()
         .mockRejectedValueOnce(new Error('denied'))
         .mockRejectedValueOnce('timeout');
-      const refusing = { ...d.storage, remove };
+      const refusing = { ...d.storage, remove, size: async () => 1 };
       const warn = vi.fn();
       await applyBackupRetention({
         ...d,
         db,
-        remote: { storage: refusing, prefix: 'backups/', label: 's3://bucket/backups' },
+        remote: {
+          storage: refusing,
+          prefix: 'backups/',
+          label: 's3://bucket/backups',
+          destination: 'bucket',
+        },
         log: { ...log, warn } as unknown as typeof log,
       });
       expect(remove).toHaveBeenCalledTimes(2);
@@ -277,7 +284,10 @@ describe.skipIf(!url)('backup before migrations (#805, needs DATABASE_URL)', () 
     await runMigrations(fresh, older);
     const { older: broken } = migrationsUpTo(Number.POSITIVE_INFINITY, true);
     const base = deps(fresh);
-    const d = { ...base, remote: { storage: base.storage, prefix: 'backups/', label: 'test' } };
+    const d = {
+      ...base,
+      remote: { storage: base.storage, prefix: 'backups/', label: 'test', destination: 'test' },
+    };
     const step = { beforeMigrating: backupBeforeMigrating(d) };
     // A restart loop: each start fails on the migration itself, never on a second backup.
     for (let i = 0; i < 3; i++)
@@ -304,6 +314,86 @@ describe.skipIf(!url)('backup before migrations (#805, needs DATABASE_URL)', () 
     try {
       const rows = await db.select().from(instanceBackup);
       expect(rows.map((r) => [r.trigger, r.fileName])).toEqual([['pre-upgrade', now[0]]]);
+    } finally {
+      await sql.end({ timeout: 1 });
+    }
+  });
+
+  it('keeps the last copy of a schema state until its replacement is in the bucket', async () => {
+    const { older } = olderFolder();
+    const fresh = await freshDatabase(url ?? '', 'pre_upgrade_last_copy');
+    await runMigrations(fresh, older);
+    const { older: broken } = migrationsUpTo(Number.POSITIVE_INFINITY, true);
+    const d = deps(fresh);
+    const bucket = (name: string): BackupRemote => ({
+      storage: localStorage(join(tempDir('pre-upgrade-bucket-'), 'files')),
+      prefix: 'backups/',
+      label: name,
+      destination: name,
+    });
+    const first = bucket('first');
+    const second = bucket('second');
+    const failing = (remote: BackupRemote): BackupRemote => ({
+      ...remote,
+      storage: {
+        ...remote.storage,
+        writeStream: async (_key, body) => {
+          body.destroy();
+          throw new Error('507 Insufficient Storage');
+        },
+      },
+    });
+    const size = (remote: BackupRemote, name: string) => remote.storage.size(`backups/${name}`);
+    /** A start, past the reuse window, whose migrations fail: the archive it wrote. */
+    const start = async (remote: BackupRemote) => {
+      const old = new Date(Date.now() - PRE_UPGRADE_REUSE_MS - 60_000);
+      for (const name of existsSync(d.backupDir) ? archives(d.dataDir) : [])
+        utimesSync(join(d.backupDir, name), old, old);
+      await expect(
+        runMigrations(fresh, broken, { beforeMigrating: backupBeforeMigrating({ ...d, remote }) }),
+      ).rejects.toThrow(/no_such_table|Failed query/);
+      const zips = archives(d.dataDir).filter((n) => n.endsWith('.zip'));
+      // One per schema state here, whatever the bucket did.
+      expect(zips).toHaveLength(1);
+      return zips[0] as string;
+    };
+    const one = await start(first);
+    // Uploads fail, start after start: the only copy stays.
+    await start(failing(first));
+    await start(failing(first));
+    expect(await size(first, one)).not.toBeNull();
+    // Another bucket gets one: the first's is still the last there.
+    const two = await start(second);
+    expect(await size(first, one)).not.toBeNull();
+    // An upload lands in the first: it replaces the copy there, not the other's.
+    const three = await start(first);
+    expect(await size(first, one)).toBeNull();
+    expect(await size(second, two)).not.toBeNull();
+    await start(failing(first));
+    expect(await size(first, three)).not.toBeNull();
+
+    // It migrates at last, still without uploads: the history knows the copies that stayed.
+    await runMigrations(fresh, folder, {
+      beforeMigrating: backupBeforeMigrating({ ...d, remote: failing(first) }),
+    });
+    expect(await size(first, three)).not.toBeNull();
+    expect(await size(second, two)).not.toBeNull();
+    expect(archives(d.dataDir)).toHaveLength(1);
+    const { db, sql } = createDatabase(fresh, 1);
+    try {
+      const rows = await db.select().from(instanceBackup);
+      expect(rows.filter((r) => r.removedAt).map((r) => [r.fileName, r.failure])).toEqual(
+        expect.arrayContaining([
+          [three, null],
+          [two, null],
+        ]),
+      );
+      expect(rows.filter((r) => !r.removedAt)).toHaveLength(1);
+      // The next nightly copy there brings the rotation back.
+      const row = await startBackup(db, 'scheduled', null);
+      await runBackup({ ...d, db, remote: first }, row?.id as string);
+      expect(await size(first, three)).toBeNull();
+      expect(await size(second, two)).not.toBeNull();
     } finally {
       await sql.end({ timeout: 1 });
     }

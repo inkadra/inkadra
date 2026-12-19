@@ -4513,6 +4513,7 @@
       "corrupt": "The archive did not read back as it was written, so it was not kept. Check the data volume."
     },
     "notInBucket": "Kept on the server only: the copy to the bucket failed.",
+    "copyNotRemoved": "Its copy may still be in the bucket. Inkadra tries again after the next backup, in the same bucket only. If you changed bucket, remove it there yourself.",
     "verified": "verified",
     "missingFiles_one": "{{count}} listed file is missing from storage: a restore would lack it.",
     "missingFiles_other": "{{count}} listed files are missing from storage: a restore would lack them.",

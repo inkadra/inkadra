@@ -15,13 +15,12 @@ const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url)
 
 describe.skipIf(!url)('diagnostics (needs DATABASE_URL)', () => {
   const { db, sql: client } = createDatabase(url ?? 'postgres://unused', 2);
-  const deps = testDeps(db, pino({ level: 'silent' }));
+  let deps: ReturnType<typeof testDeps>;
   const config = loadConfig({
     NODE_ENV: 'test',
     PUBLIC_URL: 'https://inkadra.example.com',
     DATABASE_URL: url ?? 'postgres://unused',
     AUTH_SECRET: 'test-secret-test-secret-test-secret-0123',
-    DATA_DIR: deps.root,
     TRUST_PROXY: '127.0.0.1',
     REGISTRATION: 'open',
   });
@@ -42,6 +41,8 @@ describe.skipIf(!url)('diagnostics (needs DATABASE_URL)', () => {
       .join('; ');
 
   beforeAll(async () => {
+    deps = testDeps(db, pino({ level: 'silent' }));
+    config.DATA_DIR = deps.root;
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     app = await createApp({

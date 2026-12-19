@@ -57,7 +57,8 @@ it, for example when you took a backup or a snapshot yourself, set
 
 If a **migration** fails after the backup, the server stops with the migration's error and
 writes no second copy at the next starts: a start within 30 minutes reuses the archive of the
-same database state, and a later one replaces it, so a restart loop never fills the disk. The
+same database state, and a later one replaces it, so a restart loop never fills the disk
+(in the bucket, only once the new copy is there). The
 log of each start has the migration error. If you went back to the older version and used it
 in between, retry after 30 minutes, or remove that archive first, so the backup holds what you
 did since. Archives the history does not list (those of failed starts, or still on disk after

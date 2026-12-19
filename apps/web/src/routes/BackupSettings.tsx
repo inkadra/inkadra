@@ -273,6 +273,9 @@ export function BackupSettings() {
                   {data.bucket && b.status === 'ready' && b.fileName && !b.copiedToBucket && (
                     <span className="backup-list__failure">{t('backups.notInBucket')}</span>
                   )}
+                  {b.status === 'ready' && b.failure === 'copy_not_removed' && (
+                    <span className="backup-list__failure">{t('backups.copyNotRemoved')}</span>
+                  )}
                   {b.fileName && <code className="backup-list__file">{b.fileName}</code>}
                 </div>
                 <StatusBadge backup={b} />
