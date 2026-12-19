@@ -45,7 +45,7 @@ describe.skipIf(!url)('projects, boards, uploads and assets (needs DATABASE_URL)
   });
   const log = pino({ level: 'silent' });
   const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
-  const deps = testDeps(db, log);
+  let deps: ReturnType<typeof testDeps>;
   let app: Awaited<ReturnType<typeof createApp>>;
   let site: Server;
   let siteUrl = '';
@@ -97,6 +97,7 @@ describe.skipIf(!url)('projects, boards, uploads and assets (needs DATABASE_URL)
   let base = '';
 
   beforeAll(async () => {
+    deps = testDeps(db, log);
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     app = await createApp({

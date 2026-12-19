@@ -84,7 +84,7 @@ describe.skipIf(!url)('guest share links (needs DATABASE_URL)', () => {
   });
   const log = pino({ level: 'silent' });
   const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
-  const deps = testDeps(db, log);
+  let deps: ReturnType<typeof testDeps>;
   const notices = { notify: vi.fn(), recheckAccess: vi.fn() };
   let app: Awaited<ReturnType<typeof createApp>>;
   let base = '';
@@ -301,6 +301,7 @@ describe.skipIf(!url)('guest share links (needs DATABASE_URL)', () => {
   let annaId = '';
 
   beforeAll(async () => {
+    deps = testDeps(db, log);
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting, verification cascade`);
     const auth = createAuth(config, db, {});
