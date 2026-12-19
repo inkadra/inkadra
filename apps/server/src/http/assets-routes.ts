@@ -1,7 +1,7 @@
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { type FileHandle, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { finished } from 'node:stream/promises';
 import {
   API_PREFIX,
   type Asset,
@@ -374,6 +374,7 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
     const deadline = setTimeout(() => stop.abort(), FRAME_DEADLINE_MS);
     const disconnected = () => stop.abort();
     reply.raw.once('close', disconnected);
+    let frame: FileHandle | undefined;
     try {
       await withJobDir(deps.tmpDir ?? tmpdir(), async (dir) => {
         await ensureFreeSpace(
@@ -386,15 +387,22 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
           const input = await privateInput(dir, copy.path);
           const out = join(dir, 'frame.png');
           await extractVideoFrame(ffmpeg, input, out, time, row.mime, stop.signal);
-          reply.header('cache-control', 'private, no-store');
-          reply.header('content-length', (await stat(out)).size);
-          reply.type('image/png');
-          // Streamed from the job folder, which stays until the response ends.
-          await reply.send(createReadStream(out, { signal: stop.signal }));
+          frame = await open(out);
         } finally {
           await copy.done();
         }
       });
+      if (!frame) throw new NoVideoFrame();
+      const { size } = await frame.stat();
+      stop.signal.throwIfAborted();
+      reply.header('cache-control', 'private, no-store');
+      reply.header('content-length', size);
+      reply.type('image/png');
+      // The job folder is gone already and the open file outlives it: cleaning up after the
+      // response would keep the slot busy for a client that has its frame and asks for another.
+      reply.send(frame.createReadStream({ signal: stop.signal }));
+      // Not `await reply`: it never settles when the client leaves halfway, and the slot is lost.
+      await finished(reply.raw).catch(() => {});
     } catch (err) {
       if (reply.sent) throw err;
       if (err instanceof NoVideoFrame) throw new HttpError('not_found', 'No frame at this time.');
@@ -406,6 +414,7 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
       clearTimeout(deadline);
       reply.raw.off('close', disconnected);
       runningFrames -= 1;
+      await frame?.close();
     }
     return reply;
   });

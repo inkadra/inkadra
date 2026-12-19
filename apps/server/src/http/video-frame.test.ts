@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -32,6 +33,7 @@ describe.skipIf(!url)('frame of a video: limits (needs DATABASE_URL)', () => {
   });
   const log = pino({ level: 'silent' });
   const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
+  let deps: ReturnType<typeof testDeps>;
   let app: Awaited<ReturnType<typeof createApp>>;
 
   /** A new person, as limits are per person, with a project and a ready video of 10 seconds. */
@@ -70,11 +72,19 @@ describe.skipIf(!url)('frame of a video: limits (needs DATABASE_URL)', () => {
       url: `/api/v1/assets/${who.id}/frame?time=${time}`,
       headers: { cookie: who.cookie },
     });
+  /** Over a real socket, which the client can close. */
+  const fetchFrame = (who: { cookie: string; id: string }, signal: AbortSignal) =>
+    fetch(
+      `http://127.0.0.1:${(app.server.address() as AddressInfo).port}/api/v1/assets/${who.id}/frame?time=1`,
+      { headers: { cookie: who.cookie }, signal },
+    );
 
   beforeAll(async () => {
     await runMigrations(config.DATABASE_URL, join(import.meta.dirname, '..', '..', 'drizzle'));
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
-    app = await createApp({ config, db, auth: createAuth(config, db), log, ...testDeps(db, log) });
+    deps = testDeps(db, log);
+    app = await createApp({ config, db, auth: createAuth(config, db), log, ...deps });
+    await app.listen({ port: 0, host: '127.0.0.1' });
   });
   afterAll(async () => {
     await app.close();
@@ -108,6 +118,25 @@ describe.skipIf(!url)('frame of a video: limits (needs DATABASE_URL)', () => {
     expect((await frame(who)).body).toBe('again');
   });
 
+  it('has cleaned up and freed the slots when the answers end', async () => {
+    const who = await person('slow-cleanup');
+    let cleaned = 0;
+    const localCopy = deps.storage.localCopy;
+    const slow = vi.spyOn(deps.storage, 'localCopy').mockImplementation(async (...args) => ({
+      ...(await localCopy(...args)),
+      done: async () => {
+        await wait(200);
+        cleaned += 1;
+      },
+    }));
+    extract.mockImplementation(async (_ffmpeg, _file, out) => writeFile(out, 'picture'));
+    const answers = await Promise.all([frame(who), frame(who)]);
+    slow.mockRestore();
+    expect(cleaned).toBe(2);
+    expect(answers.map((r) => r.body)).toEqual(['picture', 'picture']);
+    expect((await frame(who)).statusCode).toBe(200);
+  });
+
   it('stops the work when the client goes away and frees the slot', async () => {
     const who = await person('gone');
     let signal: AbortSignal | undefined;
@@ -117,17 +146,31 @@ describe.skipIf(!url)('frame of a video: limits (needs DATABASE_URL)', () => {
         s?.addEventListener('abort', () => reject(new Error('killed')));
       });
     });
-    await app.listen({ port: 0, host: '127.0.0.1' });
-    const { port } = app.server.address() as AddressInfo;
     const leaving = new AbortController();
-    const asked = fetch(`http://127.0.0.1:${port}/api/v1/assets/${who.id}/frame?time=1`, {
-      headers: { cookie: who.cookie },
-      signal: leaving.signal,
-    }).catch(() => null);
+    const asked = fetchFrame(who, leaving.signal).catch(() => null);
     await vi.waitFor(() => expect(signal).toBeDefined());
     leaving.abort();
     await asked;
     await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+    extract.mockImplementation(async (_ffmpeg, _file, out) => writeFile(out, 'next'));
+    await vi.waitFor(async () => expect((await frame(who)).statusCode).toBe(200));
+  });
+
+  it('frees the slots when clients go away halfway through the picture', async () => {
+    const who = await person('halfway');
+    // More than the socket buffers hold: the answers cannot end while nobody reads them.
+    extract.mockImplementation(async (_ffmpeg, _file, out) =>
+      writeFile(out, Buffer.alloc(32 * 1024 * 1024)),
+    );
+    const leaving = new AbortController();
+    const answers = await Promise.all([
+      fetchFrame(who, leaving.signal),
+      fetchFrame(who, leaving.signal),
+    ]);
+    expect(answers.map((r) => r.status)).toEqual([200, 200]);
+    // Sending still counts: the limit covers the whole request.
+    expect((await frame(who)).statusCode).toBe(429);
+    leaving.abort();
     extract.mockImplementation(async (_ffmpeg, _file, out) => writeFile(out, 'next'));
     await vi.waitFor(async () => expect((await frame(who)).statusCode).toBe(200));
   });
