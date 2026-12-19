@@ -56,6 +56,7 @@ import { FrameVisibilityButton } from './FrameVisibilityButton.tsx';
 import { blurOnEnter, ShotField, StatusChip, StatusSelect, usePresetText } from './fields.tsx';
 import {
   countStatuses,
+  getFrameKanbanColumn,
   getFrameStatus,
   isApproved,
   type KanbanColumnKey,
@@ -207,7 +208,10 @@ export function ShotList({
   const q = query.trim().toLowerCase();
   const matches = useCallback(
     (f: FrameElement, sceneId?: string | null) => {
-      if (status && statusOf(f) !== status) return false;
+      // "To shoot" in the Kanban finds the drafts too: they are in that column.
+      const own = statusOf(f);
+      const inColumn = mode === 'kanban' && status === 'todo' && own === 'draft';
+      if (status && own !== status && !inColumn) return false;
       if (selectedScene) {
         const frameScene = sceneId ?? f.parent ?? null;
         if (frameScene !== selectedScene) return false;
@@ -241,6 +245,7 @@ export function ShotList({
       return true;
     },
     [
+      mode,
       status,
       statusOf,
       selectedScene,
@@ -494,8 +499,13 @@ export function ShotList({
   };
 
   const statusCounts = useMemo(
-    () => countStatuses(allFilteredFrames.map(statusOf)),
-    [allFilteredFrames, statusOf],
+    () =>
+      countStatuses(
+        allFilteredFrames.map((f) =>
+          mode === 'kanban' ? getFrameKanbanColumn(f, reviews) : getFrameStatus(f),
+        ),
+      ),
+    [allFilteredFrames, mode, reviews],
   );
   // Which status the filter and the totals follow: it changes with the layout (statusOf).
   const statusName = t(

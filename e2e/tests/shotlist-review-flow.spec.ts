@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { addFrame, addScene } from '@inkadra/canvas-core';
 import { initBoardDoc } from '@inkadra/doc-schema';
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import * as Y from 'yjs';
 import { chooseSelect } from '../helpers/select.ts';
 import { addStoryboard } from '../helpers/views.ts';
-import { pushBoardDoc } from './perf/seed.ts';
+import { pushBoardDoc, uploadFile, waitForAssets } from './perf/seed.ts';
 
 // One shot from the storyboard to the client and back: a guest approves it, and the table, the
 // Kanban, the review, the CSV and the PDF each say so in their own terms. Runs after
@@ -29,11 +30,25 @@ async function shoot(page: Page, name: string, inView?: Locator) {
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
+/** Exports from the open dialog and reads the text of the PDF that was downloaded. */
+async function exportPdf(page: Page, dialog: Locator, path: string) {
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Esporta', exact: true }).click();
+  await (await download).saveAs(path);
+  const pdf = await getDocument({ data: new Uint8Array(readFileSync(path)) }).promise;
+  let text = '';
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const content = await (await pdf.getPage(n)).getTextContent();
+    text += `${content.items.map((item) => ('str' in item ? item.str : '')).join(' ')} `;
+  }
+  return text;
+}
+
 test('a client approval reaches the table, the Kanban, the review and the exports', async ({
   page,
   browser,
   baseURL,
-}) => {
+}, info) => {
   const origin = baseURL as string;
   await page.setViewportSize({ width: 1280, height: 800 });
   const signIn = await page.request.post('/api/auth/sign-in/email', {
@@ -47,6 +62,22 @@ test('a client approval reaches the table, the Kanban, the review and the export
   });
   const project = await made.json();
   const board = await addStoryboard(page.request, origin, project);
+
+  const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join('; ');
+  const picture = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
+    const c = canvas.getContext('2d') as CanvasRenderingContext2D;
+    c.fillStyle = '#2040d0';
+    c.fillRect(0, 0, 1280, 720);
+    return canvas.toDataURL('image/png').split(',')[1] as string;
+  });
+  const assetId = await uploadFile(origin, cookie, project.id, {
+    body: Buffer.from(picture, 'base64'),
+    name: 'bar.png',
+    type: 'image/png',
+  });
+  if (!assetId) throw new Error('Upload failed');
+  await waitForAssets(origin, cookie, [assetId]);
 
   const doc = new Y.Doc();
   initBoardDoc(doc, board.id);
@@ -62,13 +93,14 @@ test('a client approval reaches the table, the Kanban, the review and the export
       status: 'shot',
       location: 'Porto',
       cast: ['Rosa'],
+      assetId,
+      referenceOpacity: 0.35,
       shapes: [{ ...shape, id: 'shapeAAAAAAA', x0: 200, y0: 100, x1: 800, y1: 400 }],
     },
     o,
   );
   addFrame(doc, scene.id, null, { action: 'Il banco', status: 'ready' }, o);
   addFrame(doc, scene.id, null, { action: 'La tazza', status: 'shot', approved: true }, o);
-  const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join('; ');
   await pushBoardDoc(origin, cookie, board.id, doc);
 
   // The client approves the first shot from the link.
@@ -81,6 +113,8 @@ test('a client approval reaches the table, the Kanban, the review and the export
   await client.goto((await link.json()).url);
   const approve = client.getByRole('button', { name: 'Approva', exact: true });
   await expect(client.locator('.guest-review__picture .frame-pic__ink > *')).toHaveCount(1);
+  // The reference is as faint as the team set it, for the client too.
+  await expect(client.locator('.guest-review__picture img')).toHaveCSS('opacity', '0.35');
   await approve.click();
   const asked = client.getByRole('dialog', { name: 'Come ti chiami?' });
   await asked.getByLabel('Il tuo nome').fill('Marta');
@@ -133,6 +167,8 @@ test('a client approval reaches the table, the Kanban, the review and the export
   // CSV: every shot, with the production status, whatever the filters.
   await page.getByRole('tab', { name: 'Tabella' }).click();
   await shoot(page, 'table', page.locator('td:last-child .film-chip'));
+  await filter('Stato di produzione', 'Pronta');
+  await expect(total).toHaveText('1 di 3 inquadrature');
   await page.getByRole('button', { name: 'Esporta', exact: true }).click();
   const csv = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: /^CSV/ }).click();
@@ -144,18 +180,30 @@ test('a client approval reaches the table, the Kanban, the review and the export
   expect(rows[2]).toContain('Pronta');
   expect(rows[3]).toContain('Approvata');
 
-  // PDF: "approved only" takes the client's approval and the team's.
+  // PDF, as downloaded: "approved only" takes the client's approval and the team's.
   await page.getByRole('button', { name: 'Esporta', exact: true }).click();
   await page.getByRole('menuitem', { name: /^PDF/ }).click();
   const dialog = page.getByRole('dialog', { name: /Esporta/ });
+  await expect(dialog.locator('.export__paper')).toHaveAttribute('data-status', 'ready');
+  const all = await exportPdf(page, dialog, info.outputPath('all.pdf'));
+  for (const action of ['Rosa entra', 'Il banco', 'La tazza']) expect(all).toContain(action);
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Esporta', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^PDF/ }).click();
   await dialog.getByText('Solo inquadrature approvate').click();
   await expect(dialog.locator('.export__paper')).toHaveAttribute('data-status', 'ready');
   await shoot(page, 'export');
+  const approvedOnly = await exportPdf(page, dialog, info.outputPath('approved.pdf'));
+  expect(approvedOnly).toContain('Rosa entra');
+  expect(approvedOnly).toContain('La tazza');
+  expect(approvedOnly).not.toContain('Il banco');
   await page.keyboard.press('Escape');
 
   // Review: only the client's decision counts, over the same three shots and their drawings.
   await page.goto(`${url}?view=review`);
   await expect(page.getByText('1 di 3 inquadrature approvate')).toBeVisible();
   await expect(page.locator('.client-review__stage .frame-pic__ink > *')).toHaveCount(1);
+  for (const place of ['.client-review__frame', '.client-review__stage'])
+    await expect(page.locator(`${place} .frame-pic img`)).toHaveCSS('opacity', '0.35');
   await shoot(page, 'review');
 });

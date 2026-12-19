@@ -40,15 +40,12 @@ export function getFrameKanbanColumn(
   return 'todo';
 }
 
-/** Shots by Kanban column, for the totals; drafts count as to shoot, as in their column. */
+/** How many shots each status has, for the totals, without the empty ones. */
 export function countStatuses(
   statuses: readonly ShotDisplayStatus[],
-): Array<{ key: KanbanColumnKey; count: number }> {
-  return (['shot', 'todo', 'ready', 'retake', 'approved'] as const)
-    .map((key) => ({
-      key,
-      count: statuses.filter((s) => (s === 'draft' ? 'todo' : s) === key).length,
-    }))
+): Array<{ key: ShotDisplayStatus; count: number }> {
+  return (['shot', 'draft', 'todo', 'ready', 'retake', 'approved'] as const)
+    .map((key) => ({ key, count: statuses.filter((s) => s === key).length }))
     .filter(({ count }) => count > 0);
 }
 

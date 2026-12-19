@@ -94,7 +94,7 @@ export function SearchDialog({
   const shownActions = rankActions([...actions, ...contextual], actionQuery);
   const query = useMemo(() => parseQuery(input, pickedTag), [input, pickedTag]);
   // With the query they answer: the results of the text before stay in sight until the new ones
-  // arrive, but the keys skip them, so Enter never opens one.
+  // arrive, but the keys skip them and a click does nothing, so none is ever opened.
   const [found, setFound] = useState<{ for: typeof query; hits: SearchHit[] } | null>(null);
   const hits = found?.hits;
   const hitCount = hits?.length ?? 0;
@@ -347,9 +347,10 @@ export function SearchDialog({
                     type="button"
                     role="option"
                     aria-selected={i === active && i >= firstRow}
+                    aria-disabled={i < firstRow || undefined}
                     className="search__item"
-                    onMouseEnter={() => setActive(i)}
-                    onClick={() => open(hit)}
+                    onMouseEnter={() => i >= firstRow && setActive(i)}
+                    onClick={() => i >= firstRow && open(hit)}
                   >
                     <Icon
                       name={iconOf(hit)}

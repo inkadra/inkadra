@@ -225,7 +225,17 @@ it('never opens a result of the text before while the new search runs', async ()
   await key('ArrowUp');
   expect(input()?.getAttribute('aria-activedescendant')).toBe('search-option-1');
   expect(note()).toBe('search.loading');
+  // Nor does the mouse: hovering does not pick it, a click does not open it.
+  const row = () => host.querySelector<HTMLElement>('#search-option-0');
+  expect(row()?.getAttribute('aria-disabled')).toBe('true');
+  await act(async () => row()?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+  expect(input()?.getAttribute('aria-activedescendant')).toBe('search-option-1');
+  await act(async () => row()?.click());
+  expect(close).not.toHaveBeenCalled();
   await act(async () => reply({ items: [hit] }));
   expect(input()?.getAttribute('aria-activedescendant')).toBe('search-option-0');
   expect(note()).toBe('');
+  expect(row()?.hasAttribute('aria-disabled')).toBe(false);
+  await act(async () => row()?.click());
+  expect(close).toHaveBeenCalledOnce();
 });

@@ -1480,6 +1480,7 @@ html[data-view-direction]::view-transition-new(board-view) {
   color: var(--ink-on-accent);
 }
 
+.shots__group-pill--draft,
 .shots__group-pill--todo {
   background: var(--ink-surface-3);
   color: var(--ink-text-muted);
@@ -1610,6 +1611,7 @@ html[data-view-direction]::view-transition-new(board-view) {
   background: var(--ink-status-ok);
 }
 
+.shots__footer-dot--draft,
 .shots__footer-dot--todo {
   background: var(--ink-text-muted);
 }

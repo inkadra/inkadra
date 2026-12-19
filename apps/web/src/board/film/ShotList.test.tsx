@@ -582,3 +582,62 @@ it('counts ready shots apart from the ones to shoot, like the Kanban columns', a
   expect(texts('.kanban__cnt')).toEqual(['1', '1', '0', '0', '0']);
   expect(texts('.shots__footer-dot-item')).toEqual(['1 to shoot', '1 ready']);
 });
+
+it('counts drafts as the rows and the filter do: apart in the table, to shoot in the Kanban', async () => {
+  const { doc, store } = board();
+  const o = { userId: null };
+  const scene = addScene(doc, { number: '1', title: 'Bar' }, o);
+  addFrame(doc, scene.id, null, { label: '1A' }, o);
+  addFrame(doc, scene.id, null, { label: '1B', status: 'todo' }, o);
+  const client = addFrame(doc, scene.id, null, { label: '1C' }, o);
+  resetReviews({ reviews: new Map([[client.id, { status: 'approved' } as never]]) });
+  disposals.push(() => resetReviews());
+  const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
+  const texts = (selector: string) =>
+    [...host.querySelectorAll(selector)].map((d) => d.textContent?.trim());
+  const total = () => host.querySelector('.shots__footer b')?.textContent;
+  expect(texts('.shots__group-pill')).toEqual(['2 draft', '1 to shoot']);
+  expect(texts('.shots__footer-dot-item')).toEqual(['2 draft', '1 to shoot']);
+  await filterBy(host, 'Production status', 'todo');
+  expect(total()).toBe('1 of 3 shots');
+
+  // The Kanban has no column for drafts: "To shoot" holds them, so its filter finds them too.
+  await showView(host, 'Kanban');
+  expect(total()).toBe('2 of 3 shots');
+  expect(texts('.kanban__cnt')).toEqual(['2', '0', '0', '0', '0']);
+  expect(texts('.shots__footer-dot-item')).toEqual(['2 to shoot']);
+  await filterBy(host, 'Status with client approvals', 'draft');
+  expect(texts('.kanban__card-label')).toEqual(['1A']);
+});
+
+it('keeps the approved mark when one status changes; the bulk choice replaces it', async () => {
+  const { doc, store } = board();
+  const o = { userId: null };
+  const scene = addScene(doc, { number: '1', title: 'Bar' }, o);
+  const frame = addFrame(doc, scene.id, null, { label: '1A', status: 'shot', approved: true }, o);
+  const reviews = new Map([[frame.id, { status: 'approved' } as never]]);
+  resetReviews({ reviews });
+  disposals.push(() => resetReviews());
+  const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
+  const saved = () => {
+    const map = doc.getMap('elements').get(frame.id) as Y.Map<unknown>;
+    return { status: map.get('status'), approved: !!map.get('approved') };
+  };
+  // The row offers the production statuses only, so it has nothing to say about the approval.
+  const row = host.querySelector<HTMLButtonElement>('tbody td .ink-select[aria-label*="tatus"]');
+  await act(async () => {
+    if (row) chooseSelect(row, 'retake');
+  });
+  expect(saved()).toEqual({ status: 'retake', approved: true });
+  // The bulk menu lists "Approved" among its choices, like the Kanban columns: one of them wins.
+  await act(async () =>
+    host.querySelector<HTMLInputElement>('td.shots__select-col input')?.click(),
+  );
+  const bulk = host.querySelector<HTMLButtonElement>('.ink-select[aria-label="Change status"]');
+  await act(async () => {
+    if (bulk) chooseSelect(bulk, 'ready');
+  });
+  expect(saved()).toEqual({ status: 'ready', approved: false });
+  // The client's decision is another record: neither way touches it.
+  expect(reviews.get(frame.id)).toEqual({ status: 'approved' });
+});
