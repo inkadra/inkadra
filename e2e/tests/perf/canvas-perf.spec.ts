@@ -172,6 +172,8 @@ async function measure(
   }
   const [coldOpenMs = Number.POSITIVE_INFINITY, ...warmOpens] = openSamples;
   const openMs = Math.min(...warmOpens);
+  // The middle of the three warm opens: recorded next to the best, not judged.
+  const openMedianMs = [...warmOpens].sort((a, b) => a - b)[1] ?? Number.POSITIVE_INFINITY;
   const rendered = await page.locator('[data-el]').count();
 
   // Let images and measurements settle before timing frames.
@@ -247,6 +249,7 @@ async function measure(
     ...(options.drawnFrames ? { strokes: seeded.strokes } : {}),
     renderedOnOpen: rendered,
     openMs,
+    openMedianMs,
     coldOpenMs,
     openSamples,
     floatBlur: NO_BLUR,
@@ -273,6 +276,14 @@ test('a board with 1000 elements opens fast and pans smoothly', async ({ page, b
   };
   writeFileSync(resultsPath, `${JSON.stringify(results, null, 2)}\n`);
   console.log(JSON.stringify(results, null, 2));
+  summarise([
+    '### Canvas performance, 1000 cards (judged)',
+    '',
+    openLine(results),
+    '',
+    `Frame average / p95: pan ${ms(results.pan)}, zoom ${ms(results.zoom)}, pan at 100 % ${ms(results.panAt100)} ms.`,
+    '',
+  ]);
 
   expect(results.elements).toBeGreaterThanOrEqual(1000);
   expect(results.openMs).toBeLessThan(OPEN_LIMIT_MS);
@@ -330,22 +341,35 @@ test('a storyboard drawn by hand, with people on it, stays usable', async ({ pag
     if (run.p95 >= DENSE_FRAME_P95_LIMIT_MS)
       over.push(`${name} frame p95 ${run.p95.toFixed(1)} ms ≥ ${DENSE_FRAME_P95_LIMIT_MS} ms`);
   }
-  report(dense.openMs, rounds, over);
+  report(dense, rounds, over);
   if (DENSE_GATE) expect(over).toEqual([]);
   else if (over.length)
     test.info().annotations.push({ type: 'warning', description: over.join('; ') });
 });
 
+const ms = (t: Timed) => `${t.avg.toFixed(1)} / ${t.p95.toFixed(1)}`;
+
+type Opens = { openMs: number; openMedianMs: number; coldOpenMs: number };
+/** The bars judge the best warm open only; the median and the cold one show what people wait. */
+const openLine = (o: Opens) =>
+  `Open: best warm ${o.openMs} ms, median warm ${o.openMedianMs} ms, cold ${o.coldOpenMs} ms.`;
+
+function summarise(lines: string[]) {
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
+}
+
 /**
  * The dense numbers in the job summary on CI, and a warning annotation for each bar passed while
  * the measurement only reports.
  */
-function report(openMs: number, rounds: Array<{ peers: number } & Series>, over: string[]) {
-  const ms = (t: Timed) => `${t.avg.toFixed(1)} / ${t.p95.toFixed(1)}`;
-  const lines = [
+function report(opens: Opens, rounds: Array<{ peers: number } & Series>, over: string[]) {
+  summarise([
     `### Canvas performance, dense board (${DENSE_GATE ? 'judged' : 'reported only'})`,
     '',
-    `Best warm open ${openMs} ms. Frame average / p95 in ms, rounds in the order they ran:`,
+    openLine(opens),
+    '',
+    'Frame average / p95 in ms, rounds in the order they ran:',
     '',
     '| Peers | Pan | Zoom | Pan at 100 % |',
     '| ----- | --- | ---- | ------------ |',
@@ -353,9 +377,7 @@ function report(openMs: number, rounds: Array<{ peers: number } & Series>, over:
     '',
     over.length ? `Over the bars: ${over.join('; ')}` : 'Within the bars.',
     '',
-  ];
-  if (process.env.GITHUB_STEP_SUMMARY)
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
+  ]);
   if (!DENSE_GATE && process.env.GITHUB_ACTIONS)
     for (const line of over) console.log(`::warning title=Dense canvas performance::${line}`);
 }
