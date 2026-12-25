@@ -30,9 +30,32 @@ env:
 
 # Third-party actions are pinned to a commit; Dependabot keeps the pins and comments current.
 jobs:
+  # What this run may skip (decision 0152): on a push to main every gate, when the merge queue
+  # passed this very commit. If the lookup fails or finds nothing, nothing is skipped.
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the merge queue's runs of this commit
+    outputs:
+      skip: ${{ steps.plan.outputs.skip }}
+      proven: ${{ steps.plan.outputs.proven }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-plan.mjs plan
+
   # The server's suite runs in its own job (server): only it needs a database and media tools.
   checks:
     name: Lint, types, package tests
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'tests') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -105,6 +128,8 @@ jobs:
   # one compose.yaml runs. Remove 16 with that file.
   server:
     name: Server tests (PostgreSQL ${{ matrix.postgres }}, shard ${{ matrix.shard }}/2)
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'tests') }}
     runs-on: ubuntu-24.04
     # The nightly run simulates collaboration for five minutes instead of thirty seconds.
     timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
@@ -216,7 +241,8 @@ jobs:
   # The two PostgreSQL 19 shards measured their part: one report, held to its floor (#852).
   server-coverage:
     name: Server coverage
-    needs: server
+    needs: [plan, server]
+    if: ${{ !cancelled() && needs.server.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'server-coverage') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -251,6 +277,8 @@ jobs:
   # Dates where the local day and the UTC day differ (#848); the other jobs run in UTC.
   web-time-zones:
     name: Web unit tests (${{ matrix.tz }})
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'web-time-zones') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -274,6 +302,8 @@ jobs:
   # Its own workflow deploys it; the tests run here so that every pull request reports them (#854).
   relay:
     name: Report relay tests
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'relay') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -293,8 +323,8 @@ jobs:
   # The check the ruleset of main requires: keep its name.
   tests:
     name: Lint, types, unit tests
-    if: ${{ !cancelled() }}
-    needs: [checks, server]
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'tests') }}
+    needs: [plan, checks, server]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -308,6 +338,8 @@ jobs:
   # Playwright repeats the first-run project (the administrator) in every shard.
   e2e-shard:
     name: End-to-end (shard ${{ matrix.shard }}/6)
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -408,8 +440,8 @@ jobs:
   # The check the ruleset of main requires: keep its name.
   e2e:
     name: End-to-end (Playwright)
-    if: ${{ !cancelled() }}
-    needs: e2e-shard
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e') }}
+    needs: [plan, e2e-shard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -422,6 +454,8 @@ jobs:
   # its own database: the main suite stays in Chromium.
   e2e-browsers:
     name: End-to-end (${{ matrix.project }})
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-browsers') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -510,6 +544,8 @@ jobs:
 
   perf:
     name: Canvas performance
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'perf') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -578,6 +614,8 @@ jobs:
 
   secrets:
     name: Secret scan (gitleaks)
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'secrets') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -598,6 +636,8 @@ jobs:
 
   workflows:
     name: Workflow lint (actionlint, zizmor)
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'workflows') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -626,6 +666,8 @@ jobs:
   # Both commands read the lockfiles only; nothing is installed.
   audit:
     name: Dependency advisories
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'audit') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -646,6 +688,8 @@ jobs:
   # Builds the amd64 image once and hands it to the jobs that try it.
   image:
     name: Docker image
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'image') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -698,10 +742,58 @@ jobs:
           path: ${{ runner.temp }}/image.tar
           retention-days: 1
 
+  # Pull requests restore the caches of main, never those of the merge queue. A push that skips the
+  # gates still refreshes them, or a new lockfile would cost every pull request its downloads until
+  # the night. No gate, and nothing waits for it: the caches only save time.
+  main-caches:
+    name: Caches of main
+    needs: plan
+    if: needs.plan.outputs.proven == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm # zizmor: ignore[cache-poisoning] publishes nothing; publish jobs use no cache
+      - run: pnpm install --frozen-lockfile
+      - run: sudo chown "$USER" /var/cache/apt/archives
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] publishes nothing; apt checks the files
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: apt-e2e-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: apt-e2e-ubuntu-24.04-
+      - run: *apt-timeouts
+      - env:
+          BROWSERS: chromium
+        run: *playwright-install
+      - run: *media-tools
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: apt-date
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # The arguments of the image job, or its layers would not match.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: |
+            VERSION=0.0.0-ci
+            REVISION=${{ github.sha }}
+            APT_CACHE_DATE=${{ steps.apt-date.outputs.date }}
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=image-amd64
+          cache-to: type=gha,scope=image-amd64,mode=max,ignore-error=true
+
   # Both modes on one runner: loading the image costs as much as a test, and runners are shared.
   proxy:
     name: Reverse proxy (${{ matrix.proxy }})
-    needs: image
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'proxy') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -727,7 +819,8 @@ jobs:
 
   data-dir:
     name: Data folder owned by root
-    needs: image
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'data-dir') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -746,7 +839,8 @@ jobs:
 
   postgres-upgrade:
     name: PostgreSQL ${{ matrix.from }} to 19 (${{ matrix.mode }})
-    needs: image
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'postgres-upgrade') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -775,7 +869,8 @@ jobs:
   # and the rollback to it (#793, #792, #805).
   release-upgrade:
     name: Upgrade from the last release
-    needs: image
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'release-upgrade') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -797,7 +892,8 @@ jobs:
 
   scan:
     name: Image vulnerabilities (grype)
-    needs: image
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'scan') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -818,13 +914,13 @@ jobs:
   # main and tags only: build each architecture on its own runner (no emulation), push by
   # digest, then join them under the version tags. A digest has no tag yet, so nobody pulls it
   # until manifest: before that, this job starts and scans that very image (#835).
-  # The one check that names every gate (#842): require it in the ruleset of main. It fails when any
-  # gate failed, was cancelled or was skipped, so a new gate counts as soon as it is listed here.
   # Compose files and their overlays (#900): every combination must resolve, and the Office
   # worker must come out on the -office tag with its seccomp profile, Docker's default plus the
   # namespace calls.
   compose:
     name: Compose files
+    needs: plan
+    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'compose') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -910,10 +1006,14 @@ jobs:
               "pivot_root", "sethostname", "setdomainname"], "action": "SCMP_ACT_ALLOW"}]' \
             "$RUNNER_TEMP/default.json" | diff - deploy/office-seccomp.json
 
+  # The one check that names every gate (#842): require it in the ruleset of main. It fails when any
+  # gate failed, was cancelled, or was skipped by anything but the plan; a new gate is listed here
+  # and in scripts/ci-plan.mjs.
   all:
     name: All checks
     if: always()
     needs:
+      - plan
       - tests
       - server-coverage
       - e2e
@@ -934,12 +1034,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every gate passed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every gate passed, or was skipped by the plan
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          test "$(jq '[.[] | select(.result != "success")] | length' <<< "$NEEDS")" = 0
+        run: node scripts/ci-plan.mjs gate
 
   # A red main or a red night opens an issue, or adds to the open one (#842). The first attempt is
   # retried once by main-retry.yml (flaky tests, a stuck mirror): only a red retry is reported.
@@ -976,7 +1077,10 @@ jobs:
   # A green main closes the open report, so the issue only stays open while main is red.
   green-main:
     name: Close the red-main report
-    if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+    # Not success(): it is false when a gate upstream was skipped, even by the plan.
+    if: >-
+      !cancelled() && needs.all.result == 'success' && github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: all
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1009,8 +1113,10 @@ jobs:
     # Not for pull requests, the merge queue or the nightly run. A manual run publishes only from
     # main or a version tag (the Release workflow starts one on its tag): from any other branch
     # it would push a sha-<commit> image with a valid attestation for code that never merged.
+    # All checks is named because the implicit success() is false when a gate was skipped.
     if: >-
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      !cancelled() && needs.all.result == 'success'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: all
     runs-on: ${{ matrix.runner }}
