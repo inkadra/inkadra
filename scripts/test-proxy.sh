@@ -6,7 +6,7 @@
 #
 #   scripts/test-proxy.sh <caddy|traefik|nginx> [all|split]
 #
-# Needs Docker with Compose, curl, jq and openssl, and ports 80 and 443 free. The image is
+# Needs Docker with Compose, curl, jq and openssl, and ports 80 and 443 free on 127.0.0.1. The image is
 # ${INKADRA_IMAGE:-ghcr.io/inkadra/inkadra}:${INKADRA_TAG:-edge}; CI sets it to the image it built.
 set -euo pipefail
 
@@ -23,6 +23,19 @@ files=(-f "$root/compose.yaml")
 files+=(-f "$root/deploy/proxy/$proxy/compose.yaml")
 [[ $mode == split && -f $root/deploy/proxy/$proxy/compose.split.yaml ]] &&
   files+=(-f "$root/deploy/proxy/$proxy/compose.split.yaml")
+
+# Bind test ports on 127.0.0.1 rather than 0.0.0.0 so a host service listening on another loopback
+# address (such as GitHub Actions' outbound-proxy on 127.0.0.2:443) cannot cause a wildcard bind
+# conflict, while keeping deploy/proxy/*/compose.yaml unchanged for production deployments.
+cat >"$work/loopback.yaml" <<YAML
+services:
+  $proxy:
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+YAML
+[[ $proxy == caddy ]] && echo '      - "127.0.0.1:443:443/udp"' >>"$work/loopback.yaml"
+files+=(-f "$work/loopback.yaml")
 
 cat >"$work/.env" <<ENV
 PUBLIC_URL=$url
@@ -62,9 +75,16 @@ fail() {
 }
 
 echo "== $proxy ($mode)"
-compose up -d --quiet-pull --wait --wait-timeout 180
+if ! up_out=$(compose up -d --quiet-pull --wait --wait-timeout 180 2>&1); then
+  printf '%s\n' "$up_out" >&2
+  if grep -qi 'address already in use' <<<"$up_out"; then
+    ss -ltnp '( sport = :80 or sport = :443 )' 2>/dev/null >&2 || true
+    docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null >&2 || true
+  fi
+  exit 1
+fi
 
-c() { curl -ks --http1.1 --max-time 20 "$@"; }
+c() { curl -4 -ks --http1.1 --max-time 20 "$@"; }
 ws() {
   c -i -N --max-time 5 -H "Origin: $url" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
     -H 'Sec-WebSocket-Version: 13' -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" "$@" \
@@ -74,11 +94,11 @@ ws() {
 # The proxy may need a moment to get its certificate and find the upstreams: Traefik adds the
 # collab route only once that container reports healthy.
 for _ in $(seq 1 90); do
-  if curl -ksf -o /dev/null "$url/api/v1/health" && [[ $(ws | head -n1) == *" 101"* ]]; then break; fi
+  if curl -4 -ksf -o /dev/null "$url/api/v1/health" && [[ $(ws | head -n1) == *" 101"* ]]; then break; fi
   sleep 1
 done
 
-status=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$domain/boards?x=1")
+status=$(curl -4 -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$domain/boards?x=1")
 [[ $status =~ ^30[1278]\ https://$domain/boards\?x=1$ ]] && pass "HTTP redirects to HTTPS" ||
   fail "HTTP redirects to HTTPS (got: $status)"
 
