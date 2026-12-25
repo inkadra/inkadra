@@ -4,7 +4,7 @@
 # Pinned by digest so a commit always builds from the same base (#840); Dependabot moves the tag
 # and the digest together every week. The runtime stage still installs Debian's security updates
 # published since (`apt-get upgrade`): the image scan fails on fixed high-severity CVEs.
-FROM node:26.15-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node-base
+FROM node:26.15-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node-base
 
 FROM node-base AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
