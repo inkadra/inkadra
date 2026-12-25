@@ -166,6 +166,17 @@ async function clearFinishedJob(queue: Queue, jobId: string) {
   if (old && ['completed', 'failed'].includes(await old.getState())) await old.remove();
 }
 
+/**
+ * True once BullMQ will not run the job again: its attempts are used up, or it ended before
+ * them (a timeout, or a file that crashed the worker twice).
+ */
+export function gaveUp(job: Job | undefined, err: Error): job is Job {
+  return (
+    job !== undefined &&
+    (job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof UnrecoverableError)
+  );
+}
+
 export function createQueues(
   url: string,
   opts: { prefix?: string; log?: Pick<Logger, 'warn'> } = {},
@@ -579,8 +590,10 @@ export async function startWorkers(
   const enqueueOffice = officePreviews
     ? (id: string) => queues.jobs.convertOffice?.(id) ?? Promise.resolve()
     : undefined;
-  const markAssetFailed = (job: Job | undefined) => {
-    if (job && job.attemptsMade >= (job.opts.attempts ?? 1))
+  // Else the asset stays "processing" and the hourly sweep queues a file that crashes the
+  // worker again and again.
+  const markAssetFailed = (job: Job | undefined, err: Error) => {
+    if (gaveUp(job, err))
       void markFailed(deps.db, (job.data as JobPayloads['media:process']).assetId).catch((e) =>
         log.error({ err: e }, 'could not mark asset failed'),
       );
@@ -650,8 +663,7 @@ export async function startWorkers(
     },
   );
   proxies.on('failed', (job, err) => {
-    // An UnrecoverableError (a timeout) ends the job before its last attempt.
-    if (job && (job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof UnrecoverableError))
+    if (gaveUp(job, err))
       void markProxyFailed(deps.db, (job.data as JobPayloads['media-proxies:make']).assetId).catch(
         (e) => log.error({ err: e }, 'could not mark the playable copy failed'),
       );
@@ -820,9 +832,7 @@ export async function startWorkers(
       const requestId = (job?.data as { requestId?: string } | undefined)?.requestId;
       log.error({ queue: w.name, job: job?.id, requestId, err }, 'job failed');
       // Only once it gave up: a retry that works is not a problem.
-      const final =
-        job && (job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof UnrecoverableError);
-      if (monitor && final)
+      if (monitor && gaveUp(job, err))
         recordProblem(monitor.store, jobProblem(monitor.role, w.name, job, err), log);
     });
   }
@@ -838,11 +848,7 @@ export async function startWorkers(
       if (!(result && typeof result === 'object' && 'skipped' in result)) event('video_ready', job);
     });
     proxies.on('failed', (job, err) => {
-      if (
-        job &&
-        (job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof UnrecoverableError)
-      )
-        event('video_failed', job);
+      if (gaveUp(job, err)) event('video_failed', job);
     });
   }
   return {

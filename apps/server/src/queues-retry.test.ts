@@ -1,10 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { Worker } from 'bullmq';
+import { type Job, UnrecoverableError, Worker } from 'bullmq';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
-import { createQueues, createRedis, QUEUES } from './queues.ts';
+import { createQueues, createRedis, gaveUp, QUEUES } from './queues.ts';
 
 const redisUrl = process.env.REDIS_URL;
+
+it('counts a job BullMQ ended before its last attempt as given up', () => {
+  const job = { attemptsMade: 1, opts: { attempts: 3 } } as Job;
+  expect(gaveUp(job, new Error('a retry follows'))).toBe(false);
+  // How BullMQ ends a job whose worker crashed twice.
+  expect(gaveUp(job, new UnrecoverableError('job stalled more than allowable limit'))).toBe(true);
+  expect(gaveUp({ attemptsMade: 3, opts: { attempts: 3 } } as Job, new Error('last'))).toBe(true);
+  expect(gaveUp(undefined, new Error('no job'))).toBe(false);
+});
 
 describe.skipIf(!redisUrl)('processAsset job deduplication and retries (needs REDIS_URL)', () => {
   it('requeues a completed or failed asset while keeping waiting and active ones deduplicated', async () => {

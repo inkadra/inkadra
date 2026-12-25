@@ -450,8 +450,8 @@ describe.skipIf(!url)('backup before migrations (#805, needs DATABASE_URL)', () 
           PUBLIC_URL: 'http://localhost:3000',
           DATABASE_URL: fresh,
           DATA_DIR: dataDir,
-          // tsx leaves its cache in the temporary folder: here it goes with the test's own.
-          TMPDIR: dataDir,
+          // Else tsx leaves its cache in this test file's temporary folder.
+          TSX_DISABLE_CACHE: '1',
           AUTH_SECRET: 'test-secret-test-secret-test-secret-0123',
         },
         timeout: 30_000,
