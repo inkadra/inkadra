@@ -40,4 +40,5 @@ export * from './scene-move.ts';
 export * from './snap.ts';
 export * from './table.ts';
 export * from './tags.ts';
+export * from './undo.ts';
 export * from './words.ts';
