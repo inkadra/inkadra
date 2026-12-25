@@ -1,13 +1,22 @@
 import {
   atLeast,
   CAPABILITY_ROLE,
+  Id,
   type ProjectRole,
   PROJECT_ROLE_RANK as rank,
 } from '@inkadra/shared';
 import { and, eq, gt, inArray, isNotNull, isNull, or, type SQLWrapper, sql } from 'drizzle-orm';
 import { visibleBoardCard } from './board-content.ts';
 import type { Database } from './db/client.ts';
-import { asset, board, boardGrant, notification, projectMember, user } from './db/schema.ts';
+import {
+  asset,
+  board,
+  boardAssetApproval,
+  boardGrant,
+  notification,
+  projectMember,
+  user,
+} from './db/schema.ts';
 import { HttpError } from './http/errors.ts';
 
 export interface Actor {
@@ -285,12 +294,21 @@ export async function requireWriteAccess(
  * (of boards not in the trash) are not all in board_asset yet, after the upgrade (the rule
  * before 0148). Two queries, a third for files only the trash shows.
  */
-export async function assetRoles(
+interface AssetAccessRow {
+  asset: typeof asset.$inferSelect;
+  role: ProjectRole | null;
+  shownOn: string[];
+  uploadedTo: string | null;
+  trashedOn: string[];
+  projectWide: boolean;
+}
+
+async function loadAssetRoles(
   db: Pick<Database, 'select' | 'execute'>,
   actor: Pick<Actor, 'id'>,
   ids: readonly string[],
-): Promise<Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>> {
-  const out = new Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>();
+): Promise<Map<string, AssetAccessRow>> {
+  const out = new Map<string, AssetAccessRow>();
   if (ids.length === 0) return out;
   // Qualified by hand: Drizzle leaves the table out of a one-table select, and a bare column
   // would bind to the subquery's own table.
@@ -357,9 +375,89 @@ export async function assetRoles(
       const there = best(inTrash.flatMap((id) => trashedRoles.get(id) ?? []));
       role = r.member && there ? lowest([r.member, there]) : null;
     } else role = r.member;
-    out.set(r.asset.id, { asset: r.asset, role });
+    out.set(r.asset.id, {
+      asset: r.asset,
+      role,
+      shownOn: r.shownOn,
+      uploadedTo: r.uploadedTo,
+      trashedOn: r.trashedOn,
+      projectWide: r.projectWide,
+    });
   }
   return out;
+}
+
+export async function assetRoles(
+  db: Pick<Database, 'select' | 'execute'>,
+  actor: Pick<Actor, 'id'>,
+  ids: readonly string[],
+): Promise<Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>> {
+  const loaded = await loadAssetRoles(db, actor, ids);
+  const out = new Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>();
+  for (const [id, r] of loaded) out.set(id, { asset: r.asset, role: r.role });
+  return out;
+}
+
+/**
+ * Files of `projectId` a share link on `boardIds` may serve for its creator (decisions 0013,
+ * 0148, 0150): the creator must be able to download the file under `assetRoles`, and a file
+ * opens through the link only when one of the link's boards shows it (`board_asset` or cover),
+ * holds a pending placement approval for it, was its upload board, the project still has
+ * unindexed pre-0148 documents, or a referencing board has not been indexed yet while no other
+ * board claims the file.
+ */
+export async function linkAllowedAssetIds(
+  db: Pick<Database, 'select' | 'execute'>,
+  creatorId: string,
+  projectId: string,
+  boardIds: readonly string[],
+  indexedBoardIds: ReadonlySet<string>,
+  assetBoards: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<Set<string>> {
+  const ids = [...new Set([...assetBoards.keys()].filter((id) => Id.safeParse(id).success))];
+  const allowed = new Set<string>();
+  if (ids.length === 0 || boardIds.length === 0) return allowed;
+  const loaded = await loadAssetRoles(db, { id: creatorId }, ids);
+  const included = new Set(boardIds);
+  const needApprovalCheck: string[] = [];
+
+  for (const [id, r] of loaded) {
+    if (r.asset.projectId !== projectId) continue;
+    if (!atLeast(r.role, CAPABILITY_ROLE.download)) continue;
+    if (
+      r.projectWide ||
+      r.shownOn.some((b) => included.has(b)) ||
+      (r.shownOn.length === 0 &&
+        r.trashedOn.length === 0 &&
+        r.uploadedTo !== null &&
+        included.has(r.uploadedTo))
+    ) {
+      allowed.add(id);
+      continue;
+    }
+    if (r.shownOn.length === 0 && r.trashedOn.length === 0 && r.uploadedTo === null) {
+      const refs = assetBoards.get(id);
+      if (refs && [...refs].some((b) => !indexedBoardIds.has(b))) {
+        allowed.add(id);
+        continue;
+      }
+    }
+    needApprovalCheck.push(id);
+  }
+
+  if (needApprovalCheck.length > 0) {
+    const approvals = await db
+      .select({ assetId: boardAssetApproval.assetId })
+      .from(boardAssetApproval)
+      .where(
+        and(
+          inArray(boardAssetApproval.boardId, [...boardIds]),
+          inArray(boardAssetApproval.assetId, needApprovalCheck),
+        ),
+      );
+    for (const row of approvals) allowed.add(row.assetId);
+  }
+  return allowed;
 }
 
 /** The highest of some roles; a role the app does not know wins, so atLeast refuses it. */

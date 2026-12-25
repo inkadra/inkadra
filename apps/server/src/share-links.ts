@@ -13,7 +13,7 @@ import {
 import type { ShareLinkStatus } from '@inkadra/shared';
 import { and, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 import * as Y from 'yjs';
-import { atLeast, rolesOnProjectBoards } from './access.ts';
+import { atLeast, linkAllowedAssetIds, rolesOnProjectBoards } from './access.ts';
 import type { Database } from './db/client.ts';
 import { type board, boardDoc, shareGuest, shareLink } from './db/schema.ts';
 
@@ -98,9 +98,15 @@ export async function resolveLink(
   };
 
   // One metadata query for the project, rather than one per board per thumbnail. Roles
-  // and board metadata remain fresh on every request, including trash, covers and grants.
+  // and board metadata remain fresh on every request, including trash, covers, grants and
+  // file-indexing state.
   const stamps = await db
-    .select({ id: boardDoc.boardId, at: boardDoc.updatedAt })
+    .select({
+      id: boardDoc.boardId,
+      at: boardDoc.updatedAt,
+      indexedAt: boardDoc.indexedAt,
+      filesIndexed: boardDoc.filesIndexed,
+    })
     .from(boardDoc)
     .where(
       inArray(
@@ -109,6 +115,11 @@ export async function resolveLink(
       ),
     );
   const stampById = new Map(stamps.map((r) => [r.id, r.at.getTime()]));
+  const indexedBoardIds = new Set(
+    stamps
+      .filter((r) => r.filesIndexed && r.indexedAt !== null && r.indexedAt >= r.at)
+      .map((r) => r.id),
+  );
   const key = createHash('sha256')
     .update(
       JSON.stringify({
@@ -125,7 +136,9 @@ export async function resolveLink(
         ],
         boards: [...boards].sort((a, b) => a.id.localeCompare(b.id)),
         roles: [...roles].sort(([a], [b]) => a.localeCompare(b)),
-        stamps: [...stampById].sort(([a], [b]) => a.localeCompare(b)),
+        stamps: [...stamps]
+          .map((r) => [r.id, r.at.getTime(), r.indexedAt?.getTime() ?? null, r.filesIndexed])
+          .sort(([a], [b]) => String(a).localeCompare(String(b))),
       }),
     )
     .digest('hex');
@@ -156,19 +169,52 @@ export async function resolveLink(
   }
   const shown = new Map<string, Element[]>();
   const assets = { shown: new Set<string>(), covers: new Set<string>(), audio: new Set<string>() };
+  const assetBoards = new Map<string, Set<string>>();
+  const noteAsset = (assetId: string, boardId: string) => {
+    const normalized = assetId.toLowerCase();
+    let set = assetBoards.get(normalized);
+    if (!set) {
+      set = new Set();
+      assetBoards.set(normalized, set);
+    }
+    set.add(boardId);
+  };
   for (const [id, { row }] of included) {
     const view = await viewFor(id);
     const elements = linkElements(view, included);
     shown.set(id, elements);
     for (const el of elements) {
-      for (const assetId of elementAssetIds(el)) assets.shown.add(assetId);
+      for (const assetId of elementAssetIds(el)) {
+        assets.shown.add(assetId);
+        noteAsset(assetId, id);
+      }
       // Pictures inside a note's text (schema 19) are shown with the note.
       const body = view.bodies.get(el.id);
-      if (body) for (const assetId of bodyAssetIds(body)) assets.shown.add(assetId);
+      if (body)
+        for (const assetId of bodyAssetIds(body)) {
+          assets.shown.add(assetId);
+          noteAsset(assetId, id);
+        }
     }
-    if (row.coverAssetId) assets.covers.add(row.coverAssetId);
-    if (row.kind === 'storyboard' && view.audio) assets.audio.add(view.audio.assetId);
+    if (row.coverAssetId) {
+      assets.covers.add(row.coverAssetId);
+      noteAsset(row.coverAssetId, id);
+    }
+    if (row.kind === 'storyboard' && view.audio) {
+      assets.audio.add(view.audio.assetId);
+      noteAsset(view.audio.assetId, id);
+    }
   }
+  const allowed = await linkAllowedAssetIds(
+    db,
+    link.createdBy,
+    link.projectId,
+    [...included.keys()],
+    indexedBoardIds,
+    assetBoards,
+  );
+  for (const set of [assets.shown, assets.covers, assets.audio])
+    for (const id of set) if (!allowed.has(id.toLowerCase())) set.delete(id);
   const contents = { boards: included, views, shown, assets };
   docs.rememberLink(key, contents);
   return { status: 'active', ...contents };

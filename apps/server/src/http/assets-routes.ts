@@ -117,6 +117,12 @@ export function toProxy(
 
 export const hlsBase = (assetId: string) => v1(`/assets/${assetId}/hls`);
 
+/** Fonts shown as browser FontFace specimens (decision 0059). */
+const isFontAsset = (row: Pick<typeof asset.$inferSelect, 'mime' | 'filename'>) =>
+  /^font\//i.test(row.mime) ||
+  /^application\/(font-|vnd\.ms-fontobject|x-font-)/i.test(row.mime) ||
+  (row.mime === 'application/octet-stream' && /\.(otf|ttf|woff2?)$/i.test(row.filename));
+
 /** Types shown in the page; anything else (HTML, SVG, scripts, documents) is downloaded. */
 const INLINE =
   /^(image\/(jpeg|png|gif|webp|avif)|video\/(mp4|webm|quicktime)|audio\/[a-z0-9.+-]+|application\/pdf)$/;
@@ -455,7 +461,7 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
     const { asset: row, role } = await requireAssetRole(db, actor, assetId, 'viewer');
     if (row.status === 'pending') throw new HttpError('not_found', 'The upload is not finished.');
     // Viewers do not download originals (decision 0011): images have thumbnails to look at;
-    // video, audio and PDF stream because there is nothing else to show.
+    // video, audio, PDF and browser font specimens (decision 0059) still stream for display.
     if (!atLeast(role, CAPABILITY_ROLE.download)) {
       if (download) throw new HttpError('forbidden', 'Viewers cannot download originals.');
       if (row.kind === 'image') {
@@ -465,6 +471,13 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
           .where(eq(assetVariant.assetId, assetId))
           .limit(1);
         if (variant) throw new HttpError('forbidden', 'Viewers see images through thumbnails.');
+      } else if (
+        row.kind !== 'video' &&
+        row.kind !== 'audio' &&
+        row.mime !== 'application/pdf' &&
+        !isFontAsset(row)
+      ) {
+        throw new HttpError('forbidden', 'Viewers cannot download originals.');
       }
     }
     const etag = row.sha256 ?? row.id;

@@ -10,6 +10,7 @@ import {
 } from '@inkadra/doc-schema';
 import { eq, inArray, sql } from 'drizzle-orm';
 import pino from 'pino';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createAuth } from '../auth.ts';
@@ -17,12 +18,14 @@ import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
 import {
   asset,
+  assetVariant,
   board,
   boardAsset,
   boardAssetApproval,
   boardDoc,
   boardElementIndex,
   boardGrant,
+  boardVersion,
   projectExportSettings,
   shareGuest,
   shareLink,
@@ -535,5 +538,274 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
         .where(eq(boardDoc.boardId, B));
       await backfillIndex(db);
     }
+  });
+
+  it('keeps share links on the same board file access rule as members', async () => {
+    const A = boards.A as string;
+    const keyA = `originals/${randomUUID()}`;
+    const keyB = `originals/${randomUUID()}`;
+    await storage.write(keyA, Buffer.from('file-on-a'), 'application/pdf');
+    await storage.write(keyB, Buffer.from('file-on-b'), 'application/pdf');
+    await file('sharedA', {
+      projectId,
+      kind: 'file',
+      mime: 'application/pdf',
+      filename: 'a.pdf',
+      storageKey: keyA,
+      size: 9,
+    });
+    await file('onlyOnB', {
+      projectId,
+      kind: 'file',
+      mime: 'application/pdf',
+      filename: 'b.pdf',
+      storageKey: keyB,
+      size: 9,
+    });
+    const docA = docs.A as Y.Doc;
+    const docB = docs.B as Y.Doc;
+    addElement(docA, { ...base(), type: 'file', assetId: files.sharedA as string });
+    addElement(docB, { ...base(), type: 'file', assetId: files.onlyOnB as string });
+    await index('A');
+    await index('B');
+    // Reference B's file in A's document without a placement approval, then index A.
+    const ref = addElement(docA, { ...base(), type: 'file', assetId: files.onlyOnB as string });
+    const state = Y.encodeStateAsUpdate(docA);
+    await db.update(boardDoc).set({ state, updatedAt: new Date() }).where(eq(boardDoc.boardId, A));
+    await db.transaction((tx) => writeBoardIndex(tx, A, docA));
+
+    const openLink = async (who: string) => {
+      const created = await send('POST', `/boards/${A}/share-links`, who, {
+        role: 'guest_view',
+        allowDownload: true,
+      });
+      expect(created.statusCode).toBe(201);
+      const link = created.json();
+      const token = String(link.url).split('/s/')[1] ?? '';
+      const sess = await app.inject({
+        method: 'POST',
+        url: `/api/v1/guest/links/${link.id}/session`,
+        headers: { origin: config.PUBLIC_URL },
+        payload: { token, name: 'Guest' },
+      });
+      expect(sess.statusCode).toBe(200);
+      const raw = sess.headers['set-cookie'];
+      const cookie = (Array.isArray(raw) ? raw[0] : String(raw))?.split(';')[0] ?? '';
+      return { id: link.id as string, cookie };
+    };
+
+    try {
+      for (const creator of ['granted', 'editor', 'owner']) {
+        const g = await openLink(creator);
+        const ok = await app.inject({
+          method: 'GET',
+          url: `/api/v1/guest/links/${g.id}/assets/${files.sharedA}/file`,
+          headers: { cookie: g.cookie },
+        });
+        expect(ok.statusCode).toBe(200);
+        const blocked = await app.inject({
+          method: 'GET',
+          url: `/api/v1/guest/links/${g.id}/assets/${files.onlyOnB}/file`,
+          headers: { cookie: g.cookie },
+        });
+        expect(blocked.statusCode).toBe(404);
+      }
+      // Once approved for A (even before the next index), a link whose creator may download it serves it.
+      await approvePlacements(db, A, [
+        { actors: [people.owner?.id as string], ids: [files.onlyOnB as string] },
+      ]);
+      await db.update(boardDoc).set({ updatedAt: new Date() }).where(eq(boardDoc.boardId, A));
+      const gOwner = await openLink('owner');
+      const approved = await app.inject({
+        method: 'GET',
+        url: `/api/v1/guest/links/${gOwner.id}/assets/${files.onlyOnB}/file`,
+        headers: { cookie: gOwner.cookie },
+      });
+      expect(approved.statusCode).toBe(200);
+    } finally {
+      roots(docA).elements.delete(String(ref.get('id')));
+      await db.delete(boardAssetApproval).where(eq(boardAssetApproval.boardId, A));
+      await index('A');
+    }
+  });
+
+  it('applies the creator file access rule to guest version thumbnails', async () => {
+    const A = boards.A as string;
+    const webp = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: { r: 20, g: 120, b: 180 } },
+    })
+      .webp()
+      .toBuffer();
+    const vKey = `variants/${randomUUID()}/256.webp`;
+    await storage.write(vKey, webp, 'image/webp');
+    await file('verOnB', { projectId, storageKey: `originals/${randomUUID()}`, size: webp.length });
+    await db.insert(assetVariant).values({
+      assetId: files.verOnB as string,
+      size: '256',
+      width: 32,
+      height: 32,
+      storageKey: vKey,
+      bytes: webp.length,
+    });
+    const docB = docs.B as Y.Doc;
+    addElement(docB, image(files.verOnB as string));
+    await index('B');
+
+    const docA = docs.A as Y.Doc;
+    const frameId = newElementId();
+    addElement(docA, { ...base(), id: frameId, type: 'frame', assetId: files.onA as string });
+    await index('A');
+
+    // Named version referencing verOnB on the same frame id.
+    const snap = createBoardDoc(A);
+    addElement(snap, { ...base(), id: frameId, type: 'frame', assetId: files.verOnB as string });
+    const vState = Y.encodeStateAsUpdate(snap);
+    const [ver] = await db
+      .insert(boardVersion)
+      .values({
+        boardId: A,
+        kind: 'named',
+        name: 'v1',
+        state: vState,
+        schemaVersion: 2,
+        size: vState.byteLength,
+        elementCount: 1,
+        createdBy: people.owner?.id ?? null,
+      })
+      .returning();
+
+    try {
+      for (const creator of ['granted', 'editor']) {
+        const created = await send('POST', `/boards/${A}/share-links`, creator, {
+          role: 'guest_approve',
+        });
+        const link = created.json();
+        const token = String(link.url).split('/s/')[1] ?? '';
+        const sess = await app.inject({
+          method: 'POST',
+          url: `/api/v1/guest/links/${link.id}/session`,
+          headers: { origin: config.PUBLIC_URL },
+          payload: { token, name: 'Reviewer' },
+        });
+        const raw = sess.headers['set-cookie'];
+        const cookie = (Array.isArray(raw) ? raw[0] : String(raw))?.split(';')[0] ?? '';
+
+        const list = await app.inject({
+          method: 'GET',
+          url: `/api/v1/guest/links/${link.id}/boards/${A}/versions`,
+          headers: { cookie },
+        });
+        expect(list.statusCode).toBe(200);
+        expect(list.json().assets.map((a: { id: string }) => a.id)).not.toContain(files.verOnB);
+
+        const thumb = await app.inject({
+          method: 'GET',
+          url: `/api/v1/guest/links/${link.id}/boards/${A}/versions/${ver?.id}/assets/${files.verOnB}/variants/256`,
+          headers: { cookie },
+        });
+        expect(thumb.statusCode).toBe(404);
+      }
+    } finally {
+      roots(docA).elements.delete(frameId);
+      await db.delete(boardVersion).where(eq(boardVersion.id, ver?.id as string));
+      await index('A');
+    }
+  });
+
+  it('embeds in a set plan sheet only pictures the caller may open', async () => {
+    const A = boards.A as string;
+    const webp = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: { r: 200, g: 30, b: 30 } },
+    })
+      .webp()
+      .toBuffer();
+    const vKey = `variants/${randomUUID()}/2048.webp`;
+    await storage.write(vKey, webp, 'image/webp');
+    await file('planPicB', {
+      projectId,
+      mime: 'image/webp',
+      storageKey: `originals/${randomUUID()}`,
+      size: webp.length,
+    });
+    await db.insert(assetVariant).values({
+      assetId: files.planPicB as string,
+      size: '2048',
+      width: 64,
+      height: 64,
+      storageKey: vKey,
+      bytes: webp.length,
+    });
+    addElement(docs.B as Y.Doc, image(files.planPicB as string));
+    await index('B');
+
+    const docA = docs.A as Y.Doc;
+    const planId = newElementId();
+    addElement(docA, {
+      ...base(),
+      id: planId,
+      type: 'plan',
+      title: 'Studio',
+      background: { assetId: files.planPicB as string, opacity: 1, x: 0, y: 0, w: 64, h: 64 },
+    });
+    const state = Y.encodeStateAsUpdate(docA);
+    await db.update(boardDoc).set({ state, updatedAt: new Date() }).where(eq(boardDoc.boardId, A));
+    await db.transaction((tx) => writeBoardIndex(tx, A, docA));
+
+    try {
+      const forGranted = await request(`/boards/${A}/plans/${planId}/sheet`, 'granted');
+      expect(forGranted.statusCode).toBe(200);
+      expect(forGranted.rawPayload.includes(Buffer.from('/Subtype /Image'))).toBe(false);
+
+      const forOwner = await request(`/boards/${A}/plans/${planId}/sheet`, 'owner');
+      expect(forOwner.statusCode).toBe(200);
+      expect(forOwner.rawPayload.includes(Buffer.from('/Subtype /Image'))).toBe(true);
+    } finally {
+      roots(docA).elements.delete(planId);
+      await index('A');
+    }
+  });
+
+  it('refuses non-displayable file originals for viewers while keeping PDF and font specimens', async () => {
+    const zipKey = `originals/${randomUUID()}`;
+    const pdfKey = `originals/${randomUUID()}`;
+    const fontKey = `originals/${randomUUID()}`;
+    await storage.write(zipKey, Buffer.from('PK\x03\x04zip'), 'application/zip');
+    await storage.write(pdfKey, Buffer.from('%PDF-1.7'), 'application/pdf');
+    await storage.write(fontKey, Buffer.from('wOF2font'), 'font/woff2');
+    await file('zipOnB', {
+      projectId,
+      kind: 'file',
+      mime: 'application/zip',
+      filename: 'archive.zip',
+      storageKey: zipKey,
+      size: 7,
+    });
+    await file('pdfOnB', {
+      projectId,
+      kind: 'file',
+      mime: 'application/pdf',
+      filename: 'script.pdf',
+      storageKey: pdfKey,
+      size: 8,
+    });
+    await file('fontOnB', {
+      projectId,
+      kind: 'file',
+      mime: 'font/woff2',
+      filename: 'title.woff2',
+      storageKey: fontKey,
+      size: 8,
+    });
+    const docB = docs.B as Y.Doc;
+    for (const name of ['zipOnB', 'pdfOnB', 'fontOnB'])
+      addElement(docB, { ...base(), type: 'file', assetId: files[name] as string });
+    await index('B');
+
+    // editor is a viewer on B: cannot fetch non-displayable originals even without ?download=1.
+    expect((await request(`/assets/${files.zipOnB}/file`, 'editor')).statusCode).toBe(403);
+    expect((await request(`/assets/${files.pdfOnB}/file`, 'editor')).statusCode).toBe(200);
+    expect((await request(`/assets/${files.fontOnB}/file`, 'editor')).statusCode).toBe(200);
+    // owner can download the archive.
+    expect((await request(`/assets/${files.zipOnB}/file`, 'owner')).statusCode).toBe(200);
   });
 });
