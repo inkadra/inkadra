@@ -9,6 +9,7 @@ import {
   openapiBreaks,
   packageBreaks,
   parseJson,
+  report,
   shown,
 } from './contract-check.mjs';
 
@@ -309,6 +310,32 @@ test('accepted lines: exact, and stale once the base has them', () => {
   // Package lines compare with the parent commit; without a base nothing is stale.
   assert.deepEqual(judge([], ['package: x no longer exports y'], 'openapi: ').stale, []);
   assert.deepEqual(judge([], accepted).stale, []);
+});
+
+test('report warns on stale accepted lines without failing, and still fails on open breaks', (t) => {
+  const stale = 'openapi: #/components/schemas/A/minimum: 1 → 2';
+  const open = 'openapi: #/components/schemas/A/minimum: 1 → 3';
+  const logs = [];
+  const warns = [];
+  const errors = [];
+  t.mock.method(console, 'log', (msg) => logs.push(msg));
+  t.mock.method(console, 'warn', (msg) => warns.push(msg));
+  t.mock.method(console, 'error', (msg) => errors.push(msg));
+
+  assert.equal(report([], 'openapi: ', [stale], { githubActions: true }), 0);
+  assert.ok(logs.includes(`STALE     ${stale}`));
+  assert.ok(logs.some((line) => line.startsWith('::warning::1 accepted line(s)')));
+  assert.ok(warns.some((line) => line.includes('WARNING: 1 accepted line(s)')));
+  assert.deepEqual(errors, []);
+
+  logs.length = 0;
+  warns.length = 0;
+  assert.equal(report([open], 'openapi: ', [stale], { githubActions: false }), 1);
+  assert.ok(logs.includes(`BREAKING  ${open}`));
+  assert.ok(logs.includes(`STALE     ${stale}`));
+  assert.ok(!logs.some((line) => line.startsWith('::warning::')));
+  assert.ok(errors.some((line) => line.includes('1 breaking change(s)')));
+  assert.ok(warns.some((line) => line.includes('WARNING: 1 accepted line(s)')));
 });
 
 test('the base release', () => {
