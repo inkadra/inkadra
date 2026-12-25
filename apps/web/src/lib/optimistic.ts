@@ -21,15 +21,6 @@ export function createOptimisticObject<T extends object>(initial?: T) {
   return {
     version: () => seq,
 
-    reset(next?: T) {
-      seq += 1;
-      confirmed = next;
-      view = next;
-      written.clear();
-      settled.clear();
-      pending.clear();
-    },
-
     /** Applies a full object read from the server (started at `since`). */
     sync(server: T, since = seq): T {
       const nextConfirmed: T = confirmed ? { ...confirmed } : { ...server };
