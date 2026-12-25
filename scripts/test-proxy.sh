@@ -78,7 +78,7 @@ echo "== $proxy ($mode)"
 if ! up_out=$(compose up -d --quiet-pull --wait --wait-timeout 180 2>&1); then
   printf '%s\n' "$up_out" >&2
   if grep -qi 'address already in use' <<<"$up_out"; then
-    ss -ltnp '( sport = :80 or sport = :443 )' 2>/dev/null >&2 || true
+    ss -ltunp '( sport = :80 or sport = :443 )' 2>/dev/null >&2 || true
     docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null >&2 || true
   fi
   exit 1
