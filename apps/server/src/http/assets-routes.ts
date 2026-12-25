@@ -117,11 +117,11 @@ export function toProxy(
 
 export const hlsBase = (assetId: string) => v1(`/assets/${assetId}/hls`);
 
-/** Fonts shown as browser FontFace specimens (decision 0059). */
-const isFontAsset = (row: Pick<typeof asset.$inferSelect, 'mime' | 'filename'>) =>
-  /^font\//i.test(row.mime) ||
-  /^application\/(font-|vnd\.ms-fontobject|x-font-)/i.test(row.mime) ||
-  (row.mime === 'application/octet-stream' && /\.(otf|ttf|woff2?)$/i.test(row.filename));
+/** PDFs and fonts, by type or extension as the web app tells them: it shows the original. */
+const isShownFile = (row: Pick<typeof asset.$inferSelect, 'mime' | 'filename'>) =>
+  row.mime === 'application/pdf' ||
+  row.mime.startsWith('font/') ||
+  /\.(pdf|otf|ttf|woff2?)$/i.test(row.filename);
 
 /** Types shown in the page; anything else (HTML, SVG, scripts, documents) is downloaded. */
 const INLINE =
@@ -471,12 +471,7 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
           .where(eq(assetVariant.assetId, assetId))
           .limit(1);
         if (variant) throw new HttpError('forbidden', 'Viewers see images through thumbnails.');
-      } else if (
-        row.kind !== 'video' &&
-        row.kind !== 'audio' &&
-        row.mime !== 'application/pdf' &&
-        !isFontAsset(row)
-      ) {
+      } else if (row.kind !== 'video' && row.kind !== 'audio' && !isShownFile(row)) {
         throw new HttpError('forbidden', 'Viewers cannot download originals.');
       }
     }

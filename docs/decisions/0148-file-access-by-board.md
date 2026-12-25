@@ -66,7 +66,10 @@ with grants see only the granted subtrees, and a lower grant limits what a perso
   server. Measured: about a quarter of a second per 100,000 boards (157 MB of documents stored
   inline); larger documents live in TOAST and are not read by the build. Migrations here have no
   step outside that transaction for a concurrent build.
-- **Guest links** are unchanged: they already serve only the files the link shows (0013).
+- **Guest links** serve a file the link shows (0013) when its creator may download it and a board
+  that shows it to guests opens it by this rule (and [0150](0150-files-approved-by-who-placed-them.md)).
+  A picture of a named version opens, for a creator who may download it, when that board still
+  shows it or it belongs to no board any more.
 
 ## Consequences
 

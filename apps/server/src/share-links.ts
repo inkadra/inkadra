@@ -13,9 +13,9 @@ import {
 import type { ShareLinkStatus } from '@inkadra/shared';
 import { and, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 import * as Y from 'yjs';
-import { atLeast, linkAllowedAssetIds, rolesOnProjectBoards } from './access.ts';
+import { atLeast, linkFileBoards, rolesOnProjectBoards } from './access.ts';
 import type { Database } from './db/client.ts';
-import { type board, boardDoc, shareGuest, shareLink } from './db/schema.ts';
+import { asset, type board, boardDoc, shareGuest, shareLink } from './db/schema.ts';
 
 /**
  * Share links for guests without an account (decision 0013): what a link may show, decided at
@@ -59,6 +59,12 @@ export interface LinkContents {
   shown: Map<string, Element[]>;
   /** `audio`: sound tracks of the link's storyboards, streamed only (decision 0046). */
   assets: { shown: Set<string>; covers: Set<string>; audio: Set<string> };
+}
+
+/** What a link shows, with the ids on its boards that were no file when it was read. */
+export interface LoadedLink {
+  contents: LinkContents;
+  missing: string[];
 }
 
 export type ResolvedLink =
@@ -142,82 +148,81 @@ export async function resolveLink(
       }),
     )
     .digest('hex');
-  const cached = docs.linkContents(key);
-  if (cached) return { status: 'active', ...cached };
-  const views = new Map<string, BoardView>();
-  const viewFor = async (id: string) => {
-    const known = views.get(id);
-    if (known) return known;
-    const view = await docs.get(db, id, stampById.get(id) ?? null);
-    views.set(id, view);
-    return view;
-  };
+  const creatorId = link.createdBy;
+  const load = async (): Promise<LoadedLink> => {
+    const views = new Map<string, BoardView>();
+    const viewFor = async (id: string) => {
+      const known = views.get(id);
+      if (known) return known;
+      const view = await docs.get(db, id, stampById.get(id) ?? null);
+      views.set(id, view);
+      return view;
+    };
 
-  const included = new Map<string, LinkBoard>([[top.id, { row: top, parentBoardId: null }]]);
-  if (link.includeSubBoards) {
-    const queue = [top.id];
-    for (let next = queue.shift(); next; next = queue.shift()) {
-      const view = await viewFor(next);
-      for (const el of view.visible) {
-        if (el.type !== 'board' || included.has(el.boardId)) continue;
-        const row = byId.get(el.boardId);
-        if (!row || row.kind === 'production' || !isBelowTop(row.id) || !editable(row.id)) continue;
-        included.set(row.id, { row, parentBoardId: next });
-        queue.push(row.id);
-      }
-    }
-  }
-  const shown = new Map<string, Element[]>();
-  const assets = { shown: new Set<string>(), covers: new Set<string>(), audio: new Set<string>() };
-  const assetBoards = new Map<string, Set<string>>();
-  const noteAsset = (assetId: string, boardId: string) => {
-    const normalized = assetId.toLowerCase();
-    let set = assetBoards.get(normalized);
-    if (!set) {
-      set = new Set();
-      assetBoards.set(normalized, set);
-    }
-    set.add(boardId);
-  };
-  for (const [id, { row }] of included) {
-    const view = await viewFor(id);
-    const elements = linkElements(view, included);
-    shown.set(id, elements);
-    for (const el of elements) {
-      for (const assetId of elementAssetIds(el)) {
-        assets.shown.add(assetId);
-        noteAsset(assetId, id);
-      }
-      // Pictures inside a note's text (schema 19) are shown with the note.
-      const body = view.bodies.get(el.id);
-      if (body)
-        for (const assetId of bodyAssetIds(body)) {
-          assets.shown.add(assetId);
-          noteAsset(assetId, id);
+    const included = new Map<string, LinkBoard>([[top.id, { row: top, parentBoardId: null }]]);
+    if (link.includeSubBoards) {
+      const queue = [top.id];
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const view = await viewFor(next);
+        for (const el of view.visible) {
+          if (el.type !== 'board' || included.has(el.boardId)) continue;
+          const row = byId.get(el.boardId);
+          if (!row || row.kind === 'production' || !isBelowTop(row.id) || !editable(row.id))
+            continue;
+          included.set(row.id, { row, parentBoardId: next });
+          queue.push(row.id);
         }
+      }
     }
-    if (row.coverAssetId) {
-      assets.covers.add(row.coverAssetId);
-      noteAsset(row.coverAssetId, id);
+    const shown = new Map<string, Element[]>();
+    const assets = {
+      shown: new Set<string>(),
+      covers: new Set<string>(),
+      audio: new Set<string>(),
+    };
+    const placed: Array<{ to: Set<string>; assetId: string; boardId: string }> = [];
+    for (const [id, { row }] of included) {
+      const view = await viewFor(id);
+      const elements = linkElements(view, included);
+      shown.set(id, elements);
+      for (const el of elements) {
+        for (const assetId of elementAssetIds(el))
+          placed.push({ to: assets.shown, assetId, boardId: id });
+        // Pictures inside a note's text (schema 19) are shown with the note.
+        const body = view.bodies.get(el.id);
+        if (body)
+          for (const assetId of bodyAssetIds(body))
+            placed.push({ to: assets.shown, assetId, boardId: id });
+      }
+      // The creator edits the board, so may download its cover (decision 0148).
+      if (row.coverAssetId) assets.covers.add(row.coverAssetId);
+      if (row.kind === 'storyboard' && view.audio)
+        placed.push({ to: assets.audio, assetId: view.audio.assetId, boardId: id });
     }
-    if (row.kind === 'storyboard' && view.audio) {
-      assets.audio.add(view.audio.assetId);
-      noteAsset(view.audio.assetId, id);
+    // A file is served the way each board shows it (a card, a sound track), if that board opens it.
+    const boardsOf = new Map<string, Set<string>>();
+    for (const { assetId, boardId } of placed) {
+      const at = boardsOf.get(assetId.toLowerCase());
+      if (at) at.add(boardId);
+      else boardsOf.set(assetId.toLowerCase(), new Set([boardId]));
     }
-  }
-  const allowed = await linkAllowedAssetIds(
-    db,
-    link.createdBy,
-    link.projectId,
-    [...included.keys()],
-    indexedBoardIds,
-    assetBoards,
-  );
-  for (const set of [assets.shown, assets.covers, assets.audio])
-    for (const id of set) if (!allowed.has(id.toLowerCase())) set.delete(id);
-  const contents = { boards: included, views, shown, assets };
-  docs.rememberLink(key, contents);
-  return { status: 'active', ...contents };
+    const { opened, missing } = await linkFileBoards(
+      db,
+      creatorId,
+      link.projectId,
+      boardsOf,
+      indexedBoardIds,
+    );
+    for (const { to, assetId, boardId } of placed)
+      if (opened.get(assetId.toLowerCase())?.has(boardId)) to.add(assetId);
+    return { contents: { boards: included, views, shown, assets }, missing };
+  };
+  // An upload can finish after its card was stored, which changes nothing in the key.
+  const arrived = async ({ missing }: LoadedLink) =>
+    missing.length > 0 &&
+    (await db.select({ id: asset.id }).from(asset).where(inArray(asset.id, missing)).limit(1))
+      .length > 0;
+  return { status: 'active', ...(await docs.linkContents(key, load, arrived)).contents };
 }
 
 // Board documents as guests see them -----------------------------------------------
@@ -277,7 +282,7 @@ export function viewOf(doc: Y.Doc): BoardView {
  */
 export class DocViews {
   private cache = new Map<string, { stamp: number; view: BoardView }>();
-  private links = new Map<string, LinkContents>();
+  private links = new Map<string, Promise<LoadedLink>>();
   private versions = new Map<string, BoardView>();
   constructor(private readonly max = 200) {}
 
@@ -299,20 +304,29 @@ export class DocViews {
       doc.destroy();
     }
   }
-  linkContents(key: string) {
-    const known = this.links.get(key);
-    if (known) {
-      this.links.delete(key);
-      this.links.set(key, known);
-    }
-    return known;
-  }
 
-  rememberLink(key: string, contents: LinkContents) {
-    this.links.set(key, contents);
+  /** What a link shows, read once per key for all the requests that ask, again once `stale`. */
+  async linkContents(
+    key: string,
+    load: () => Promise<LoadedLink>,
+    stale: (known: LoadedLink) => Promise<boolean>,
+  ): Promise<LoadedLink> {
+    const known = this.links.get(key);
+    const fresh = known && !(await stale(await known));
+    // Another request may have read it again meanwhile: its reading is the one to use.
+    const current = this.links.get(key);
+    const use = current && current !== known ? current : fresh ? known : load();
+    this.links.delete(key);
+    this.links.set(key, use);
     if (this.links.size > this.max) {
       const oldest = this.links.keys().next().value;
       if (oldest) this.links.delete(oldest);
+    }
+    try {
+      return await use;
+    } catch (err) {
+      if (this.links.get(key) === use) this.links.delete(key);
+      throw err;
     }
   }
 

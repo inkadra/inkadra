@@ -1,7 +1,5 @@
 import {
   API_PREFIX,
-  atLeast,
-  CAPABILITY_ROLE,
   GUEST_VERSIONS_LIMIT,
   type GuestAsset,
   type GuestElement,
@@ -14,7 +12,7 @@ import {
 } from '@inkadra/shared';
 import { and, desc, eq, gte, inArray, notExists, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { assetRoles } from '../access.ts';
+import { versionAssetIds } from '../access.ts';
 import type { Database } from '../db/client.ts';
 import { boardVersion, elementReview, elementReviewEvent, notification } from '../db/schema.ts';
 import { notify, Recipients } from '../notifications.ts';
@@ -70,6 +68,12 @@ export function registerGuestReviewRoutes(app: FastifyInstance, deps: Deps) {
       .map((el) => guestElement(view, el) as GuestElement);
   }
 
+  /** Which files the snapshot does not list a version of the board may show, in lower case. */
+  const servedFromVersions = async (ctx: GuestContext, boardId: string, ids: string[]) =>
+    ctx.link.createdBy
+      ? versionAssetIds(db, ctx.link.createdBy, ctx.link.projectId, boardId, ids)
+      : new Set<string>();
+
   async function namedVersions(boardId: string, versionId?: string) {
     return db
       .select({
@@ -103,7 +107,7 @@ export function registerGuestReviewRoutes(app: FastifyInstance, deps: Deps) {
       frames: versionFrames(ctx, boardId, row),
     }));
     // Pictures the snapshot already lists keep their own URLs; the others are served only as
-    // thumbnails of the first version that shows them, following the creator's file access rule.
+    // thumbnails of the first version that shows them, when the link may serve them.
     const firstVersion = new Map<string, string>();
     for (const version of versions)
       for (const frame of version.frames) {
@@ -111,20 +115,8 @@ export function registerGuestReviewRoutes(app: FastifyInstance, deps: Deps) {
         if (assetId && !ctx.assets.shown.has(assetId) && !firstVersion.has(assetId))
           firstVersion.set(assetId, version.id);
       }
-    const candidates = [...firstVersion.keys()].filter((id) => Id.safeParse(id).success);
-    const allowedIds: string[] = [];
-    if (ctx.link.createdBy && candidates.length > 0) {
-      const roles = await assetRoles(db, { id: ctx.link.createdBy }, candidates);
-      for (const id of candidates) {
-        const found = roles.get(id.toLowerCase());
-        if (
-          found &&
-          found.asset.projectId === ctx.link.projectId &&
-          atLeast(found.role, CAPABILITY_ROLE.download)
-        )
-          allowedIds.push(id);
-      }
-    }
+    const allowed = await servedFromVersions(ctx, boardId, [...firstVersion.keys()]);
+    const allowedIds = [...firstVersion.keys()].filter((id) => allowed.has(id.toLowerCase()));
     const assets = (await deps.guestAssets(ctx, allowedIds)).map((a) => ({
       ...a,
       filename: null,
@@ -155,17 +147,11 @@ export function registerGuestReviewRoutes(app: FastifyInstance, deps: Deps) {
       if (!row) throw new HttpError('not_found', 'Version not found.');
       const shown = versionFrames(ctx, boardId, row).some((frame) => frame.assetId === assetId);
       if (!shown) throw new HttpError('not_found', 'Asset not found.');
-      if (!ctx.assets.shown.has(assetId)) {
-        const found = ctx.link.createdBy
-          ? (await assetRoles(db, { id: ctx.link.createdBy }, [assetId])).get(assetId.toLowerCase())
-          : undefined;
-        if (
-          !found ||
-          found.asset.projectId !== ctx.link.projectId ||
-          !atLeast(found.role, CAPABILITY_ROLE.download)
-        )
-          throw new HttpError('not_found', 'Asset not found.');
-      }
+      if (
+        !ctx.assets.shown.has(assetId) &&
+        !(await servedFromVersions(ctx, boardId, [assetId])).has(assetId.toLowerCase())
+      )
+        throw new HttpError('not_found', 'Asset not found.');
       return deps.sendVariant(ctx, req, reply, { assetId, size, animated });
     },
   );

@@ -423,7 +423,9 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
       ...shown.flatMap((el) => bodyAssetIds(view.bodies.get(el.id) ?? {})),
     ]);
     const track = top.row.kind === 'storyboard' ? view.audio : null;
-    const assetIds = [...new Set([...shownAssets, ...(track ? [track.assetId] : [])])];
+    const assetIds = [...new Set([...shownAssets, ...(track ? [track.assetId] : [])])].filter(
+      (id) => ctx.assets.shown.has(id) || ctx.assets.audio.has(id),
+    );
     const [boards, listed, reviews, commentCounts, picks, commentsVersion] = await Promise.all([
       guestBoards(ctx),
       guestAssets(ctx, assetIds),

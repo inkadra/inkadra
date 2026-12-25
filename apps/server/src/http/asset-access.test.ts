@@ -13,6 +13,7 @@ import pino from 'pino';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { versionAssetIds } from '../access.ts';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
@@ -166,6 +167,37 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
       { actors: [people.owner?.id as string], ids: [...docAssetIds(doc)] },
     ]);
     await db.transaction((tx) => writeBoardIndex(tx, boardId, doc));
+  }
+
+  /** Stores a document as it is, for the index to read later. */
+  async function storeDoc(boardId: string, doc: Y.Doc) {
+    const state = Y.encodeStateAsUpdate(doc);
+    const set = { state, updatedAt: new Date() };
+    await db
+      .insert(boardDoc)
+      .values({ boardId, schemaVersion: 2, size: state.byteLength, ...set })
+      .onConflictDoUpdate({ target: boardDoc.boardId, set });
+  }
+
+  /** A guest of a new link of `who` on a board: reads paths under the link. */
+  async function openLink(who: string, boardId: string, options: object) {
+    const created = await send('POST', `/boards/${boardId}/share-links`, who, options);
+    expect(created.statusCode).toBe(201);
+    const link = created.json();
+    const session = await app.inject({
+      method: 'POST',
+      url: `/api/v1/guest/links/${link.id}/session`,
+      headers: { origin: config.PUBLIC_URL },
+      payload: { token: String(link.url).split('/s/')[1] ?? '', name: 'Guest' },
+    });
+    expect(session.statusCode).toBe(200);
+    const cookie = String(session.headers['set-cookie']).split(';')[0] ?? '';
+    return (path: string) =>
+      app.inject({
+        method: 'GET',
+        url: `/api/v1/guest/links/${link.id}${path}`,
+        headers: { cookie },
+      });
   }
 
   beforeAll(async () => {
@@ -568,60 +600,29 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     addElement(docB, { ...base(), type: 'file', assetId: files.onlyOnB as string });
     await index('A');
     await index('B');
-    // Reference B's file in A's document without a placement approval, then index A.
+    // A card on A for a file that belongs to B.
     const ref = addElement(docA, { ...base(), type: 'file', assetId: files.onlyOnB as string });
-    const state = Y.encodeStateAsUpdate(docA);
-    await db.update(boardDoc).set({ state, updatedAt: new Date() }).where(eq(boardDoc.boardId, A));
+    await storeDoc(A, docA);
     await db.transaction((tx) => writeBoardIndex(tx, A, docA));
 
-    const openLink = async (who: string) => {
-      const created = await send('POST', `/boards/${A}/share-links`, who, {
-        role: 'guest_view',
-        allowDownload: true,
-      });
-      expect(created.statusCode).toBe(201);
-      const link = created.json();
-      const token = String(link.url).split('/s/')[1] ?? '';
-      const sess = await app.inject({
-        method: 'POST',
-        url: `/api/v1/guest/links/${link.id}/session`,
-        headers: { origin: config.PUBLIC_URL },
-        payload: { token, name: 'Guest' },
-      });
-      expect(sess.statusCode).toBe(200);
-      const raw = sess.headers['set-cookie'];
-      const cookie = (Array.isArray(raw) ? raw[0] : String(raw))?.split(';')[0] ?? '';
-      return { id: link.id as string, cookie };
-    };
-
+    const options = { role: 'guest_view', allowDownload: true };
     try {
       for (const creator of ['granted', 'editor', 'owner']) {
-        const g = await openLink(creator);
-        const ok = await app.inject({
-          method: 'GET',
-          url: `/api/v1/guest/links/${g.id}/assets/${files.sharedA}/file`,
-          headers: { cookie: g.cookie },
-        });
-        expect(ok.statusCode).toBe(200);
-        const blocked = await app.inject({
-          method: 'GET',
-          url: `/api/v1/guest/links/${g.id}/assets/${files.onlyOnB}/file`,
-          headers: { cookie: g.cookie },
-        });
-        expect(blocked.statusCode).toBe(404);
+        const guest = await openLink(creator, A, options);
+        expect((await guest(`/assets/${files.sharedA}/file`)).statusCode).toBe(200);
+        expect((await guest(`/assets/${files.onlyOnB}/file`)).statusCode).toBe(404);
+        // The snapshot describes the files the link serves, no others.
+        const listed = (await guest(`/boards/${A}`)).json().assets.map((a: { id: string }) => a.id);
+        expect(listed).toContain(files.sharedA);
+        expect(listed).not.toContain(files.onlyOnB);
       }
-      // Once approved for A (even before the next index), a link whose creator may download it serves it.
+      // Approved for A, before the next index: a link of someone who may download it serves it.
       await approvePlacements(db, A, [
         { actors: [people.owner?.id as string], ids: [files.onlyOnB as string] },
       ]);
-      await db.update(boardDoc).set({ updatedAt: new Date() }).where(eq(boardDoc.boardId, A));
-      const gOwner = await openLink('owner');
-      const approved = await app.inject({
-        method: 'GET',
-        url: `/api/v1/guest/links/${gOwner.id}/assets/${files.onlyOnB}/file`,
-        headers: { cookie: gOwner.cookie },
-      });
-      expect(approved.statusCode).toBe(200);
+      await storeDoc(A, docA);
+      const guest = await openLink('owner', A, options);
+      expect((await guest(`/assets/${files.onlyOnB}/file`)).statusCode).toBe(200);
     } finally {
       roots(docA).elements.delete(String(ref.get('id')));
       await db.delete(boardAssetApproval).where(eq(boardAssetApproval.boardId, A));
@@ -629,7 +630,7 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     }
   });
 
-  it('applies the creator file access rule to guest version thumbnails', async () => {
+  it('serves the pictures of named versions by the board file access rule', async () => {
     const A = boards.A as string;
     const webp = await sharp({
       create: { width: 32, height: 32, channels: 3, background: { r: 20, g: 120, b: 180 } },
@@ -656,7 +657,7 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     addElement(docA, { ...base(), id: frameId, type: 'frame', assetId: files.onA as string });
     await index('A');
 
-    // Named version referencing verOnB on the same frame id.
+    // A named version whose frame has a picture of B.
     const snap = createBoardDoc(A);
     addElement(snap, { ...base(), id: frameId, type: 'frame', assetId: files.verOnB as string });
     const vState = Y.encodeStateAsUpdate(snap);
@@ -675,36 +676,22 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
       .returning();
 
     try {
-      for (const creator of ['granted', 'editor']) {
-        const created = await send('POST', `/boards/${A}/share-links`, creator, {
-          role: 'guest_approve',
-        });
-        const link = created.json();
-        const token = String(link.url).split('/s/')[1] ?? '';
-        const sess = await app.inject({
-          method: 'POST',
-          url: `/api/v1/guest/links/${link.id}/session`,
-          headers: { origin: config.PUBLIC_URL },
-          payload: { token, name: 'Reviewer' },
-        });
-        const raw = sess.headers['set-cookie'];
-        const cookie = (Array.isArray(raw) ? raw[0] : String(raw))?.split(';')[0] ?? '';
-
-        const list = await app.inject({
-          method: 'GET',
-          url: `/api/v1/guest/links/${link.id}/boards/${A}/versions`,
-          headers: { cookie },
-        });
+      for (const creator of ['granted', 'editor', 'owner']) {
+        const guest = await openLink(creator, A, { role: 'guest_approve' });
+        const list = await guest(`/boards/${A}/versions`);
         expect(list.statusCode).toBe(200);
         expect(list.json().assets.map((a: { id: string }) => a.id)).not.toContain(files.verOnB);
-
-        const thumb = await app.inject({
-          method: 'GET',
-          url: `/api/v1/guest/links/${link.id}/boards/${A}/versions/${ver?.id}/assets/${files.verOnB}/variants/256`,
-          headers: { cookie },
-        });
-        expect(thumb.statusCode).toBe(404);
+        const thumb = `/boards/${A}/versions/${ver?.id}/assets/${files.verOnB}/variants/256`;
+        expect((await guest(thumb)).statusCode).toBe(404);
       }
+      // Once it belongs to no board any more, it opens for a creator with a project role.
+      take('verOnB', 'B');
+      await index('B');
+      const guest = await openLink('owner', A, { role: 'guest_approve' });
+      const list = (await guest(`/boards/${A}/versions`)).json();
+      expect(list.assets.map((a: { id: string }) => a.id)).toContain(files.verOnB);
+      const thumb = `/boards/${A}/versions/${ver?.id}/assets/${files.verOnB}/variants/256`;
+      expect((await guest(thumb)).statusCode).toBe(200);
     } finally {
       roots(docA).elements.delete(frameId);
       await db.delete(boardVersion).where(eq(boardVersion.id, ver?.id as string));
@@ -747,8 +734,7 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
       title: 'Studio',
       background: { assetId: files.planPicB as string, opacity: 1, x: 0, y: 0, w: 64, h: 64 },
     });
-    const state = Y.encodeStateAsUpdate(docA);
-    await db.update(boardDoc).set({ state, updatedAt: new Date() }).where(eq(boardDoc.boardId, A));
+    await storeDoc(A, docA);
     await db.transaction((tx) => writeBoardIndex(tx, A, docA));
 
     try {
@@ -765,7 +751,7 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     }
   });
 
-  it('refuses non-displayable file originals for viewers while keeping PDF and font specimens', async () => {
+  it('shows viewers PDFs and fonts, and keeps other originals for those who may download', async () => {
     const zipKey = `originals/${randomUUID()}`;
     const pdfKey = `originals/${randomUUID()}`;
     const fontKey = `originals/${randomUUID()}`;
@@ -797,15 +783,105 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
       size: 8,
     });
     const docB = docs.B as Y.Doc;
-    for (const name of ['zipOnB', 'pdfOnB', 'fontOnB'])
+    // Without a type of their own, the extension tells, as in the web app.
+    for (const [name, storageKey] of [
+      ['plain.pdf', pdfKey],
+      ['plain.otf', fontKey],
+    ] as const)
+      await file(name, {
+        projectId,
+        kind: 'file',
+        mime: 'application/octet-stream',
+        filename: name,
+        storageKey,
+        size: 8,
+      });
+    const shown = ['pdfOnB', 'fontOnB', 'plain.pdf', 'plain.otf'];
+    for (const name of ['zipOnB', ...shown])
       addElement(docB, { ...base(), type: 'file', assetId: files[name] as string });
     await index('B');
 
-    // editor is a viewer on B: cannot fetch non-displayable originals even without ?download=1.
+    // The project editor is a viewer on B.
     expect((await request(`/assets/${files.zipOnB}/file`, 'editor')).statusCode).toBe(403);
-    expect((await request(`/assets/${files.pdfOnB}/file`, 'editor')).statusCode).toBe(200);
-    expect((await request(`/assets/${files.fontOnB}/file`, 'editor')).statusCode).toBe(200);
+    for (const name of shown)
+      expect((await request(`/assets/${files[name]}/file`, 'editor')).statusCode).toBe(200);
     // owner can download the archive.
     expect((await request(`/assets/${files.zipOnB}/file`, 'owner')).statusCode).toBe(200);
+  });
+
+  it('opens a file through a link on the boards that show it to guests', async () => {
+    const make = async (payload: object) =>
+      (await send('POST', `/projects/${projectId}/boards`, 'owner', payload)).json().id as string;
+    const top = await make({ parentBoardId: boards.A, title: 'Shared' });
+    const below = await make({ parentBoardId: top, title: 'Below', kind: 'storyboard' });
+    const topDoc = createBoardDoc(top);
+    const belowDoc = createBoardDoc(below);
+    addElement(topDoc, { ...base(), type: 'board', boardId: below });
+    // Three files of the board below: recorded there, approved there, uploaded there.
+    const names = ['recorded', 'approved', 'uploaded'];
+    const cards: string[] = [];
+    for (const name of names) {
+      const storageKey = `originals/${randomUUID()}`;
+      await storage.write(storageKey, Buffer.from('below'), 'image/png');
+      await file(name, {
+        projectId,
+        size: 5,
+        storageKey,
+        boardId: name === 'uploaded' ? below : null,
+      });
+      const card = { ...image(files[name] as string), guestHidden: true };
+      cards.push(card.id);
+      addElement(belowDoc, card);
+      addElement(topDoc, image(files[name] as string));
+    }
+    // The sound of the board below is streamed, never downloaded, from its storyboard.
+    await file('sound', { projectId, kind: 'audio', mime: 'audio/mpeg' });
+    setAnimaticAudio(belowDoc, { assetId: files.sound as string, volume: 1 });
+    addElement(topDoc, { ...base(), type: 'file', assetId: files.sound as string });
+    await db
+      .insert(boardAsset)
+      .values(['recorded', 'sound'].map((n) => ({ boardId: below, assetId: files[n] as string })));
+    await db
+      .insert(boardAssetApproval)
+      .values({ boardId: below, assetId: files.approved as string });
+    await storeDoc(below, belowDoc);
+    await storeDoc(top, topDoc);
+    await db.transaction((tx) => writeBoardIndex(tx, top, topDoc));
+
+    const guest = await openLink('owner', top, {
+      role: 'guest_view',
+      allowDownload: true,
+      includeSubBoards: true,
+    });
+    const status = async () =>
+      Promise.all(names.map(async (n) => (await guest(`/assets/${files[n]}/file`)).statusCode));
+    expect(await status()).toEqual([404, 404, 404]);
+    const inVersions = (boardId: string) =>
+      versionAssetIds(db, people.owner?.id as string, projectId, boardId, [
+        files.recorded as string,
+      ]);
+    expect((await inVersions(top)).size).toBe(0);
+    expect((await inVersions(below)).size).toBe(1);
+
+    for (const id of cards) roots(belowDoc).elements.get(id)?.delete('guestHidden');
+    await storeDoc(below, belowDoc);
+    expect(await status()).toEqual([200, 200, 200]);
+    expect((await guest(`/assets/${files.sound}/file`)).statusCode).toBe(404);
+  });
+
+  it('serves a file to guests as soon as its upload finishes, after its card was stored', async () => {
+    const A = boards.A as string;
+    const id = randomUUID();
+    const card = addElement(docs.A as Y.Doc, image(id));
+    await storeDoc(A, docs.A as Y.Doc);
+    await db.transaction((tx) => writeBoardIndex(tx, A, docs.A as Y.Doc));
+    const guest = await openLink('owner', A, { role: 'guest_view', allowDownload: true });
+    expect((await guest(`/assets/${id}/file`)).statusCode).toBe(404);
+    const storageKey = `originals/${id}`;
+    await storage.write(storageKey, Buffer.from('later'), 'image/png');
+    await file('later', { id, projectId, boardId: A, storageKey, size: 5 });
+    expect((await guest(`/assets/${id}/file`)).statusCode).toBe(200);
+    roots(docs.A as Y.Doc).elements.delete(String(card.get('id')));
+    await index('A');
   });
 });
