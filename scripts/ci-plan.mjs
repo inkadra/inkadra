@@ -8,20 +8,17 @@ import { fileURLToPath } from 'node:url';
 
 /** The jobs **All checks** needs besides `plan`; ci-plan.test.mjs compares them with ci.yml. */
 export const GATES = [
-  'tests',
+  'quick',
+  'checks',
+  'server',
   'server-coverage',
-  'e2e',
-  'e2e-browsers',
   'web-time-zones',
-  'relay',
+  'e2e-shard',
+  'e2e-browsers',
   'perf',
-  'secrets',
-  'audit',
-  'workflows',
   'image',
   'proxy',
   'data-dir',
-  'compose',
   'postgres-upgrade',
   'release-upgrade',
   'scan',
@@ -40,11 +37,23 @@ export function provenRun(runs, sha) {
   );
 }
 
+/** A change to one of these runs a real conversion on the pull request (job office-sandbox). */
+const OFFICE = [
+  '.github/workflows/ci.yml',
+  'scripts/ci-plan.mjs',
+  'scripts/test-office.sh',
+  'scripts/bwrap-apparmor.sh',
+  'deploy/office-seccomp.json',
+  'apps/server/src/media/office.ts',
+  'apps/server/src/media/seccomp.ts',
+];
+
 const isMainPush = ({ event, ref }) => event === 'push' && ref === 'refs/heads/main';
 
-/** `queueRuns` lists the merge queue's runs of a commit. */
-export async function plan(context, { queueRuns }) {
-  const everything = (reason) => ({ skip: [], proven: false, reason });
+/** `queueRuns` lists the merge queue's runs of a commit, `changedFiles` the paths of the diff. */
+export async function plan(context, { queueRuns, changedFiles }) {
+  const isPullRequest = context.event === 'pull_request';
+  const everything = (reason) => ({ skip: [], proven: false, office: isPullRequest, reason });
   try {
     if (isMainPush(context)) {
       const run = provenRun(await queueRuns(context.sha), context.sha);
@@ -52,9 +61,14 @@ export async function plan(context, { queueRuns }) {
         ? {
             skip: GATES,
             proven: true,
+            office: false,
             reason: `the merge queue passed this commit: ${run.html_url}`,
           }
         : everything('no green merge queue run of this commit');
+    }
+    if (isPullRequest) {
+      const office = (await changedFiles()).some((file) => OFFICE.includes(file));
+      return { skip: [], proven: false, office, reason: 'a pull request runs every gate' };
     }
     return everything(`every ${context.event} run is a full one`);
   } catch (error) {
@@ -91,6 +105,15 @@ async function queueRuns(sha) {
   }
 }
 
+function changedFiles() {
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 26 });
+  git('rev-parse', '--verify', 'HEAD^2'); // Fails unless HEAD is the merge commit.
+  // Without renames, so a moved file counts at both paths.
+  return git('diff', '--name-only', '--no-renames', '-z', 'HEAD^1', 'HEAD')
+    .split('\0')
+    .filter(Boolean);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const context = {
     event: process.env.GITHUB_EVENT_NAME,
@@ -98,9 +121,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     sha: process.env.GITHUB_SHA,
   };
   if (process.argv[2] === 'plan') {
-    const { skip, proven, reason } = await plan(context, { queueRuns });
+    const { skip, proven, office, reason } = await plan(context, { queueRuns, changedFiles });
     console.log(`${reason}\nSkipped: ${skip.join(', ') || 'nothing'}`);
-    appendFileSync(process.env.GITHUB_OUTPUT, `skip=${JSON.stringify(skip)}\nproven=${proven}\n`);
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `skip=${JSON.stringify(skip)}\nproven=${proven}\noffice=${office}\n`,
+    );
   } else if (process.argv[2] === 'gate') {
     const needs = JSON.parse(process.env.NEEDS);
     for (const [job, { result }] of Object.entries(needs)) console.log(`${job}: ${result}`);

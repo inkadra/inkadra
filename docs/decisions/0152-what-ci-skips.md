@@ -20,5 +20,10 @@ green run of `ci.yml`. A commit without one (a direct push) runs everything. The
 tried and scanned by the publishing jobs as before. Pull requests cannot read the caches of the
 merge queue, so such a push refreshes those of `main` in a job that nothing waits for.
 
+**One runner for the short checks.** The secret scan, the workflow lint, the advisories, the Compose
+files and the relay share the job `quick`; the browser smoke tests and the projects that need
+another server configuration share two runners, each project on its own database; both extra time
+zones share one. Each check stays a step or an error line of its own and runs after another failed.
+
 **Always in full:** the merge queue, tags, the nightly run and manual runs. **All checks** refuses a
 skip there, whatever the plan says.

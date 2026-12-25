@@ -206,7 +206,7 @@ permissions it needs, declared on the job. `actionlint` and `zizmor` check every
 `.github/workflows`. `scripts/test-proxy.sh <caddy|traefik|nginx> [all|split]` runs the reverse
 proxy checks locally against a built image (`INKADRA_TAG=…`).
 
-The `audit` job, a gate of **All checks**, fails on a high or critical advisory that has a fix
+The `quick` job, a gate of **All checks**, fails on a high or critical advisory that has a fix
 in the production dependencies of the workspace (`pnpm audit --prod --ignore-unfixable`) or of
 `relay/` (`npm audit --omit=dev`), the rule grype applies to the image. A new advisory fails
 every open pull request and the nightly run, so fix it in a pull request of its own: update the

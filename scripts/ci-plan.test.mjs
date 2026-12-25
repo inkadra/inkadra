@@ -23,6 +23,8 @@ const queued = {
   html_url: 'https://example.com/run',
 };
 const planPush = (runs, context = push) => plan(context, { queueRuns: async () => runs });
+const planDiff = (files) =>
+  plan({ event: 'pull_request', sha }, { changedFiles: async () => files });
 /** What All checks sees: every gate green, but for `results`. */
 const needs = (skip, results = {}, planResult = 'success') => ({
   plan: { result: planResult, outputs: { skip: JSON.stringify(skip) } },
@@ -101,4 +103,11 @@ test('All checks takes a skip from the plan, never from a failed dependency', ()
   ]);
   // The plan's own failure lets no skip through.
   assert.ok(gateProblems(needs(['proxy'], {}, 'failure'), push).length === 2);
+});
+
+test('a pull request that touches the Office sandbox, or an unreadable diff, converts a document', async () => {
+  assert.equal((await planDiff(['apps/server/src/media/office.ts'])).office, true);
+  assert.equal((await planDiff(['apps/server/src/media/worker.ts'])).office, false);
+  const unread = await plan({ event: 'pull_request' }, { changedFiles: () => assert.fail('git') });
+  assert.deepEqual([unread.skip, unread.office], [[], true]);
 });
