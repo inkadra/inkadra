@@ -21,6 +21,10 @@ const listeners = new Set<() => void>();
 
 function set(groups: ProjectGroup[] | null) {
   cache = groups;
+  if (groups === null) {
+    collapseVersion.clear();
+    collapseConfirmed.clear();
+  }
   for (const l of listeners) l();
 }
 const subscribe = (listener: () => void) => {
@@ -77,18 +81,50 @@ export async function createGroup(input: CreateProjectGroup): Promise<ProjectGro
   return group;
 }
 
+let collapseSeq = 0;
+const collapseVersion = new Map<string, number>();
+const collapseConfirmed = new Map<string, { value: boolean; ver: number }>();
+
 export async function updateGroup(id: string, patch: UpdateProjectGroup): Promise<void> {
-  const before = cache;
-  // Folding answers at once; a failed save puts the list back.
-  if (patch.collapsed !== undefined)
+  const hasCollapse = patch.collapsed !== undefined;
+  const ver = hasCollapse ? ++collapseSeq : 0;
+  // Folding answers at once; a failed save restores only this group's confirmed fold state.
+  if (hasCollapse) {
+    const current = cache?.find((g) => g.id === id);
+    if (current && !collapseConfirmed.has(id))
+      collapseConfirmed.set(id, { value: current.collapsed, ver: 0 });
+    collapseVersion.set(id, ver);
     set(cache?.map((g) => (g.id === id ? { ...g, collapsed: !!patch.collapsed } : g)) ?? null);
+  }
   try {
     const group = await api.patch<ProjectGroup>(`/project-groups/${id}`, patch);
+    if (hasCollapse) {
+      const confirmed = collapseConfirmed.get(id);
+      if (!confirmed || confirmed.ver <= ver)
+        collapseConfirmed.set(id, { value: group.collapsed, ver });
+      if (collapseVersion.get(id) === ver) {
+        collapseVersion.delete(id);
+        collapseConfirmed.delete(id);
+      }
+    }
     if (patch.before !== undefined) await refreshGroups();
-    else set(cache?.map((g) => (g.id === id ? group : g)) ?? null);
+    else
+      set(
+        cache?.map((g) => {
+          if (g.id !== id) return g;
+          const keepFold = collapseVersion.has(id) && collapseVersion.get(id) !== ver;
+          return keepFold ? { ...group, collapsed: g.collapsed } : group;
+        }) ?? null,
+      );
     setSaveFailed(false);
   } catch (error) {
-    set(before);
+    if (hasCollapse && collapseVersion.get(id) === ver) {
+      const confirmed = collapseConfirmed.get(id);
+      collapseVersion.delete(id);
+      collapseConfirmed.delete(id);
+      if (confirmed !== undefined)
+        set(cache?.map((g) => (g.id === id ? { ...g, collapsed: confirmed.value } : g)) ?? null);
+    }
     throw error;
   }
 }
