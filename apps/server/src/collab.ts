@@ -130,6 +130,16 @@ function newItems(document: Y.Doc, update: Uint8Array): Array<[client: number, c
 const addsItems = (document: Y.Doc, update: Uint8Array) => newItems(document, update).length > 0;
 
 /**
+ * Whether an update follows items of its client the document does not have. Yjs holds its additions
+ * back until those arrive, but applies its deletions at once: of a card moved, only the removal of
+ * its old position.
+ */
+export function followsGap(document: Y.Doc, update: Uint8Array): boolean {
+  const { from } = Y.parseUpdateMeta(update);
+  return [...from].some(([client, clock]) => clock > Y.getState(document.store, client));
+}
+
+/**
  * Presence client ids one connection may hold on a document for as long as it is open, so that
  * an authenticated connection cannot claim an unbounded number of them; the states of more are
  * dropped. A provider publishes one id, but several providers of one document can share a
@@ -610,6 +620,8 @@ export function createCollabServer(deps: {
     });
   /** The refusal last told to each connection: said once, and again when it changes. */
   const refusalsSent = new WeakMap<object, string>();
+  /** Connections a board at a cap refused an addition of: their client's next ones follow a gap. */
+  const refusedAdditions = new WeakSet<object>();
   /** Boards past a cap: nobody writes to them and they are not saved (decision 0084). */
   const frozen = new WeakSet<Y.Doc>();
   /**
@@ -1437,9 +1449,12 @@ export function createCollabServer(deps: {
         !connection.readOnly &&
         limits &&
         !limits.freeze &&
-        !admitBoardUpdate(document, payload, limits, grown)
+        // What follows a refused addition is refused too, until its client reopens the board.
+        ((refusedAdditions.has(connection) && followsGap(document, payload)) ||
+          !admitBoardUpdate(document, payload, limits, grown))
       ) {
         connection.readOnly = true;
+        refusedAdditions.add(connection);
         connection.sendStateless(
           JSON.stringify({ type: 'writeRefused', reason: 'frozen' } satisfies WriteRefusedMessage),
         );

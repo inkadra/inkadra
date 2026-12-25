@@ -271,6 +271,53 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
     }
   });
 
+  it('refuses whole what follows a refused addition, until the client syncs again', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/projects',
+      headers: as('owner'),
+      payload: { name: 'Edits after a refusal' },
+    });
+    const id = created.json().rootBoardId as string;
+    limits.elements = 2;
+    try {
+      const writer = connect(as('owner'), undefined, CURRENT_SCHEMA_VERSION, id);
+      const reader = connect(as('owner'), undefined, CURRENT_SCHEMA_VERSION, id);
+      await Promise.all([writer.synced, reader.synced]);
+      const [moved, removed, extra] = [column('Moved'), column('Removed'), column('Extra')];
+      addElement(writer.doc, moved);
+      addElement(writer.doc, removed);
+      const cards = roots(reader.doc).elements;
+      await vi.waitFor(() => expect(cards.size).toBe(2));
+      const notices: string[] = [];
+      writer.provider.on('stateless', ({ payload }: { payload: string }) => notices.push(payload));
+      // A client that does not reopen the board: one made before the notice, or edits on their way.
+      addElement(writer.doc, extra);
+      roots(writer.doc).elements.get(moved.id)!.set('x', 5000);
+      await vi.waitFor(() => expect(notices).toHaveLength(2));
+      expect(new Set(notices)).toEqual(
+        new Set([JSON.stringify({ type: 'writeRefused', reason: 'frozen' })]),
+      );
+      const live = roots(collab.hocuspocus.documents.get(boardDocName(id))!).elements;
+      for (const elements of [live, cards])
+        expect(readElement(elements.get(moved.id)!)).toMatchObject({ x: moved.x });
+      // Deleting still passes, and makes room.
+      roots(writer.doc).elements.delete(removed.id);
+      await vi.waitFor(() => expect([...cards.keys()]).toEqual([moved.id]));
+      // It kept every edit, and the next sign-in sends them together.
+      writer.websocketProvider.disconnect();
+      await vi.waitFor(() => expect(writer.provider.isSynced).toBe(false));
+      void writer.websocketProvider.connect();
+      await vi.waitFor(() => expect(cards.has(extra.id)).toBe(true));
+      expect(readElement(cards.get(moved.id)!)).toMatchObject({ x: 5000 });
+      expect(notices).toHaveLength(2);
+      writer.close();
+      reader.close();
+    } finally {
+      limits.elements = 20_000;
+    }
+  });
+
   it('logs invalid elements at the first store of an open board, not at every store', async () => {
     const warned = vi.spyOn(log, 'warn');
     const owner = connect(as('owner'));

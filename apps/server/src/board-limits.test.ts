@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { admitBoardUpdate, type BoardSize } from './collab.ts';
+import { admitBoardUpdate, type BoardSize, followsGap } from './collab.ts';
 
 const limits = { stateBytes: 64 * 1024 * 1024, elements: 20_000, maxPayload: 16 * 1024 * 1024 };
 function update(doc: Y.Doc, change: () => void) {
@@ -192,5 +192,28 @@ describe('board update admission', () => {
     expect(admit(live, again, three)).toBe(false);
     live.destroy();
     client.destroy();
+  });
+
+  it('tells an update that follows one the board never got', () => {
+    const live = new Y.Doc();
+    const client = new Y.Doc();
+    const cards = client.getMap('elements');
+    Y.applyUpdate(
+      live,
+      update(client, () => cards.set('a', 1)),
+    );
+    const missing = update(client, () => cards.set('b', 1));
+    const next = update(client, () => cards.set('a', 2));
+    expect(followsGap(live, missing)).toBe(false);
+    expect(followsGap(live, next)).toBe(true);
+    // Deletions alone follow nothing, and a whole sync brings what was missing.
+    expect(
+      followsGap(
+        live,
+        update(client, () => cards.delete('a')),
+      ),
+    ).toBe(false);
+    expect(followsGap(live, Y.encodeStateAsUpdate(client, Y.encodeStateVector(live)))).toBe(false);
+    for (const doc of [live, client]) doc.destroy();
   });
 });
