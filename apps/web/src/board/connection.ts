@@ -10,6 +10,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   getSchemaVersion,
   readBoardNotice,
+  roots,
 } from '@inkadra/doc-schema';
 import { COLLAB_PATH } from '@inkadra/shared/constants';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -288,12 +289,15 @@ export function releaseSharedSocket(socket: HocuspocusProviderWebsocket, name: s
   socket.destroy();
 }
 /**
- * Deletions made in a document that was reopened after a refusal, to make again once the
- * reopened one has synced: a deletion is what still passes on a board at its size limit.
- * shortcut: other edits sent with or just after the refused update are not carried over; it
- * would need telling them apart from the refused additions.
+ * What was deleted in a document that was reopened after a refusal, and the cards it still had:
+ * the cards deleted there are deleted again once the reopened one has synced, as a deletion is
+ * what still passes on a board at its size limit. Only whole cards: a field set again deletes its
+ * old value, and that half alone would leave a moved card without its position.
+ * shortcut: other edits sent with or just after the refused update are not carried over, only set
+ * aside; it would need telling them apart from the refused additions.
  */
-const refusedDeletions = new Map<string, Uint8Array>();
+type Deletions = { deleted: ReturnType<typeof Y.createDeleteSet>; cards: ReadonlySet<string> };
+const refusedDeletions = new Map<string, Deletions>();
 /** How long a merge of edits set aside (#898) waits for the server before it counts refused. */
 export const MERGE_TIMEOUT_MS = 60_000;
 
@@ -317,9 +321,8 @@ export function useBoardConnection(
   // biome-ignore lint/correctness/useExhaustiveDependencies: A refusal must reopen the document even though its board id is unchanged.
   useEffect(() => {
     let refused = false;
-    // A refusal at the size limit carries the deletions over to the reopened board; a reset does
-    // not: a Y.Map key set again is a deletion and an insert, and the deletion alone would wipe
-    // the server's value.
+    // A refusal at the size limit carries the deleted cards over to the reopened board; a reset
+    // does not.
     let carryDeletions = false;
     const cacheKey = `${userId}:${boardId}`;
     const cached = cachedBoards.get(cacheKey);
@@ -488,11 +491,15 @@ export function useBoardConnection(
           return;
         }
         if (deletions) {
-          Y.applyUpdate(doc, deletions);
-          // Deletions of the refused additions name items the server never got: drop them,
-          // rather than keep them waiting and send them with the next sync.
-          doc.store.pendingDs = null;
+          const { deleted, cards } = deletions;
           deletions = undefined;
+          const { elements } = roots(doc);
+          doc.transact(() => {
+            // By item, not by name: a card a colleague brought back meanwhile stays.
+            for (const [id, item] of elements._map)
+              if (!item.deleted && !cards.has(id) && Y.isDeleted(deleted, item.id))
+                elements.delete(id);
+          });
         }
         stopRetry();
         update({ status: 'synced' });
@@ -730,9 +737,11 @@ export function useBoardConnection(
       // Kept: another view may have it open. Once all is confirmed, `sweepLocalBoards` deletes it.
       mark();
       void local?.close();
-      // Only the deletions: an update from the document's own state vector holds no items.
       if (carryDeletions)
-        refusedDeletions.set(cacheKey, Y.encodeStateAsUpdate(doc, Y.encodeStateVector(doc)));
+        refusedDeletions.set(cacheKey, {
+          deleted: Y.createDeleteSetFromStructStore(doc.store),
+          cards: new Set(roots(doc).elements.keys()),
+        });
       // Signed out keeps the edits: the same person signing in again in this tab gets them back.
       if (refused || state.status === 'denied') cachedBoards.delete(cacheKey);
       else

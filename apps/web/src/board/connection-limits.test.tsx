@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { createElement, deleteElements, updateElements } from '@inkadra/canvas-core';
+import { readElement, roots } from '@inkadra/doc-schema';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
@@ -96,6 +98,46 @@ it('makes the deletions of the refused document again once the reopened one has 
     for (const update of sent) Y.applyUpdate(server, update);
     expect([...server.getMap('elements').keys()]).toEqual(['kept']);
     expect(server.store.pendingDs).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    server.destroy();
+  }
+});
+
+it('leaves a card moved or changed in the refused document as the server has it', async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.providers.length = 0;
+  const server = new Y.Doc();
+  const by = { userId: null };
+  const [moved, removed, back] = [0, 1, 2].map(
+    (i) => createElement(server, 'note', { x: i * 100, y: 0 }, {}, by).id,
+  ) as [string, string, string];
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => root.render(<Board />));
+    const first = mocks.providers[0]!;
+    Y.applyUpdate(first.document, Y.encodeStateAsUpdate(server), first);
+    updateElements(first.document, [{ id: moved, patch: { x: 555, color: 'blue' } }]);
+    deleteElements(first.document, [removed]);
+    // Removed and brought back, as an undo does: still on the board here.
+    const copy = roots(first.document).elements.get(back)!.clone();
+    deleteElements(first.document, [back]);
+    roots(first.document).elements.set(back, copy);
+    await act(async () =>
+      first.options.onStateless({
+        payload: JSON.stringify({ type: 'writeRefused', reason: 'frozen' }),
+      }),
+    );
+    const second = mocks.providers.at(-1)!;
+    second.document.on('update', (update: Uint8Array, origin: unknown) => {
+      if (origin !== second) Y.applyUpdate(server, update);
+    });
+    Y.applyUpdate(second.document, Y.encodeStateAsUpdate(server), second);
+    await act(async () => second.options.onSynced());
+    const cards = roots(server).elements;
+    expect([...cards.keys()].sort()).toEqual([moved, back].sort());
+    expect(readElement(cards.get(moved)!)).toMatchObject({ x: 0, y: 0 });
+    expect(readElement(cards.get(back)!)).toMatchObject({ x: 200, y: 0 });
   } finally {
     await act(async () => root.unmount());
     server.destroy();
