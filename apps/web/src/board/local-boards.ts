@@ -42,7 +42,11 @@ const keptName = (userId: string, boardId: string) => `${KEPT_PREFIX}${userId}:$
 export interface LocalBoard {
   /** The copy held edits the server had not confirmed when it was opened. */
   unsaved: boolean;
-  /** Says on the device whether the copy holds edits the server has not confirmed. */
+  /**
+   * Says on the device whether the copy holds edits the server has not confirmed. Nothing unsaved
+   * is written only if the board here has all the copy holds: what another tab left there comes
+   * into the board instead, as an edit to send, and the copy stays unsaved.
+   */
   mark(unsaved: boolean): void;
   /** Lets the copy go, keeping it on the device. */
   close(): Promise<void>;
@@ -186,24 +190,19 @@ export async function openLocalBoard(
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch), LOCAL_ORIGIN);
     scratch.destroy();
     // Edits made before it opened are in the state stored below: the flag goes first.
-    let flagged = flag === 1;
-    if (!flagged && edits.before()) {
-      await writeUnsaved(name, 1);
-      flagged = true;
-    }
+    if (flag !== 1 && edits.before()) await writeUnsaved(name, 1);
     // Stores the board as it now is, the migrated copy included, then follows its edits.
     const persistence = new IndexeddbPersistence(name, doc);
     let lost = false;
     let closed: Promise<void> | null = null;
-    // The first edit after the copy said it had none is stored with the flag, in one transaction.
+    // Every edit is stored with the flag, in one transaction: another tab may have cleared it.
     const storeUpdate = persistence._storeUpdate;
     doc.off('update', storeUpdate);
     let missed = false;
     const store = (update: Uint8Array, origin: unknown) => {
       if (lost || closed) return;
       const db = persistence.db;
-      if (flagged || origin === persistence || !edits.is(origin))
-        return storeUpdate(update, origin);
+      if (origin === persistence || !edits.is(origin)) return storeUpdate(update, origin);
       // Before the database opens, the edit is stored with the board's state once it has.
       // shortcut: then the flag follows in a transaction of its own, a few milliseconds later.
       if (!db) {
@@ -215,7 +214,6 @@ export async function openLocalBoard(
         tx.objectStore('custom').put(1, 'unsaved');
         tx.objectStore('updates').add(update);
         persistence._dbsize += 1;
-        flagged = true;
       } catch {
         // The database closed under it: `versionchange` lets the copy go.
       }
@@ -234,18 +232,46 @@ export async function openLocalBoard(
       }),
     );
     await persistence.whenSynced;
-    if (missed && !flagged && !lost) {
-      flagged = true;
-      void persistence.set('unsaved', 1).catch(() => {});
-    }
+    if (missed && !lost) void persistence.set('unsaved', 1).catch(() => {});
+    /** Clears the flag, unless the copy held something the board here did not. */
+    const clear = () => {
+      const tx = persistence.db?.transaction(['updates', 'custom'], 'readwrite');
+      if (!tx) return;
+      const updates = tx.objectStore('updates');
+      const unread = IDBKeyRange.lowerBound(persistence._dbref);
+      const keys = updates.getAllKeys(unread);
+      const stored = updates.getAll(unread);
+      stored.onsuccess = () => {
+        let more = false;
+        const found = () => {
+          more = true;
+        };
+        doc.on('update', found);
+        doc.transact(() => {
+          for (const update of stored.result) Y.applyUpdate(doc, update);
+        }, persistence);
+        doc.off('update', found);
+        const last = keys.result.at(-1);
+        if (last !== undefined) persistence._dbref = Number(last) + 1;
+        // Waiting for something the board does not have yet: not all is here.
+        if (more || doc.store.pendingStructs || doc.store.pendingDs) return;
+        tx.objectStore('custom').put(0, 'unsaved');
+      };
+    };
     return {
       tooNew: false,
       unsaved: flag === 1,
       mark: (unsaved) => {
         if (lost || closed) return;
-        // Raised by the next edit's own transaction: this one may reach the disk after it.
-        if (!unsaved) flagged = false;
-        void persistence.set('unsaved', unsaved ? 1 : 0).catch(() => {});
+        if (unsaved) {
+          void persistence.set('unsaved', 1).catch(() => {});
+          return;
+        }
+        try {
+          clear();
+        } catch {
+          // The database closed under it: `versionchange` lets the copy go.
+        }
       },
       close: () => {
         closed ??= stop()

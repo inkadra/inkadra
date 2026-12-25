@@ -79,6 +79,30 @@ it('keeps a copy with unsaved edits when it sweeps', async () => {
   expect(await unsavedLocalBoards('person')).toContain('unsaved');
 });
 
+it('never says a copy is saved while it holds what this tab does not', async () => {
+  const name = localBoardName('person', 'two-tabs');
+  const edits = { before: () => false, is: (origin: unknown) => origin === null };
+  const a = new Y.Doc();
+  const b = new Y.Doc();
+  const tabA = await openLocalBoard(name, 'two-tabs', a, () => {}, edits);
+  const tabB = await openLocalBoard(name, 'two-tabs', b, () => {}, edits);
+  a.getMap('meta').set('title', 'From A');
+  tabB.mark(false);
+  // B has it now, to send with its own.
+  await vi.waitFor(() => expect(titleOf(b)).toBe('From A'));
+  expect(await unsavedLocalBoards('person')).toContain('two-tabs');
+  tabB.mark(false);
+  await vi.waitFor(async () =>
+    expect(await unsavedLocalBoards('person')).not.toContain('two-tabs'),
+  );
+  // A never heard that B cleared the flag: its next edit, here a deletion, raises it again.
+  a.getMap('meta').delete('title');
+  tabB.mark(false);
+  await vi.waitFor(() => expect(titleOf(b)).toBeUndefined());
+  expect(await unsavedLocalBoards('person')).toContain('two-tabs');
+  await Promise.all([tabA.close(), tabB.close()]);
+});
+
 it('lets a copy deleted elsewhere go without breaking the document', async () => {
   const name = localBoardName('person', 'deleted-under');
   const doc = new Y.Doc();

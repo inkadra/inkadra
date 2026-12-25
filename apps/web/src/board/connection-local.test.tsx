@@ -1056,3 +1056,42 @@ it('says the server refused the edits only once they are set aside', async () =>
   expect(providers.at(-1)).not.toBe(provider);
   expect(connection?.updateRefused).toBe(false);
 });
+
+it('sends the offline edits of a closed tab from the tab still open', async () => {
+  // Two tabs on one board, both opened before the network went.
+  const mount = async () => {
+    const tab = createRoot(document.createElement('div'));
+    await act(async () => tab.render(<Board id="two-tabs" />));
+    await settle();
+    const provider = providers.at(-1) as Provider;
+    await act(async () => {
+      provider.onAuthenticated({ scope: 'read-write' });
+      provider.onSynced();
+      provider.confirm();
+      provider.onDisconnect();
+    });
+    return { tab, provider, meta: provider.document.getMap('meta') };
+  };
+  const closed = await mount();
+  const open = await mount();
+  await act(async () => closed.meta.set('first', 'Offline, in the closed tab'));
+  await act(async () => open.meta.set('second', 'Offline, in the open tab'));
+  await act(async () => closed.tab.unmount());
+  cachedBoards.clear();
+  await settle();
+  // The network is back, and the server confirms what the open tab holds.
+  const sent = open.provider.sent();
+  await act(async () => {
+    open.provider.onSynced();
+    open.provider.confirm();
+  });
+  await vi.waitFor(() => expect(open.meta.get('first')).toBe('Offline, in the closed tab'));
+  expect(open.provider.sent()).toBe(sent + 1);
+  expect(await unsavedLocalBoards(person.id)).toContain('two-tabs');
+  // Confirmed too: nothing is unsaved any more.
+  await act(async () => open.provider.confirm());
+  await vi.waitFor(async () =>
+    expect(await unsavedLocalBoards(person.id)).not.toContain('two-tabs'),
+  );
+  await act(async () => open.tab.unmount());
+});
