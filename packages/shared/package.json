@@ -40,7 +40,7 @@
     "mock": "prism mock --host 0.0.0.0 --port 4010 openapi.json"
   },
   "dependencies": {
-    "@asteasolutions/zod-to-openapi": "^9.2.0",
+    "@asteasolutions/zod-to-openapi": "^9.3.0",
     "@inkadra/doc-schema": "workspace:*",
     "zod": "^4.6.7"
   },
@@ -49,7 +49,7 @@
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
