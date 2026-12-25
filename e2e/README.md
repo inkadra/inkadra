@@ -4,8 +4,8 @@ Playwright against the built server in all-in-one mode: `pnpm build`, then `pnpm
 They need Postgres (`DATABASE_URL`, an empty database) and Valkey or Redis (`REDIS_URL`); see
 `playwright.config.ts`. The load tests run on their own with `pnpm test:perf`.
 
-**Shards.** CI assigns whole spec files to six runners by recorded duration (longest first,
-then the lightest runner), using `node scripts/e2e-shards.mjs 1 6` to produce the exact-path
+**Shards.** CI assigns whole spec files to seven runners by recorded duration (longest first,
+then the lightest runner), using `node scripts/e2e-shards.mjs 1 7` to produce the exact-path
 CLI filters for `pnpm test:e2e`. `scripts/e2e-durations.mjs` records seconds per file from CI
 logs; new files use the median duration. See its comment to refresh the table. Perf specs stay
 excluded. Playwright's `chromium` project dependency runs all of `first-run.spec.ts` first on
@@ -13,7 +13,7 @@ each empty database, even with CLI file filters. Specs may rely on its administr
 Bianchi (`giulia@example.com`), the project "Ultima corsa" and its board story (including the
 notes "Sopralluogo al porto" and "Casting comparse"), never on another spec. The nightly CI run
 deals the specs to the shards at random (`E2E_SHARD_SEED`, printed in the log; rerun a shard with
-`E2E_SHARD_SEED=<seed> node scripts/e2e-shards.mjs <n> 6`), so a spec that needs another one's
+`E2E_SHARD_SEED=<seed> node scripts/e2e-shards.mjs <n> 7`), so a spec that needs another one's
 data fails there.
 
 **Browsers and time zones.** The `firefox-smoke` and `webkit-smoke` projects run a smoke subset
