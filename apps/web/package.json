@@ -34,7 +34,7 @@
     "@tiptap/starter-kit": "^3.35.2",
     "@tiptap/y-tiptap": "^3.3.2",
     "hls.js": "1.7.5",
-    "html-to-image": "^1.11.13",
+    "html-to-image": "^2.2.2",
     "i18next": "^27.2.12",
     "leaflet": "^1.9.4",
     "pdf-lib": "1.17.1",
