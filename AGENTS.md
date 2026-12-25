@@ -35,7 +35,10 @@ Take the first option that fully works:
   or picker; `date-input.test.ts` enforces it.
 - An approved mockup is part of the task: the smallest change still matches it. If a part of it
   can't be built, ask; don't swap in a simpler widget or drop it on your own.
-- Wait for builds, tests and CI without ending your turn: nothing wakes you up afterwards.
+- Waiting on builds, tests and CI: use your harness's own notification or pull-request watch
+  when it has one and end the turn; otherwise wait with one blocking command. Never write
+  `sleep` or polling loops. A delegated agent pushes, reports the head SHA and current check
+  state, and stops.
 
 ## Every feature belongs to a module
 
@@ -89,8 +92,10 @@ Adapted from Superpowers (https://github.com/obra/superpowers, MIT): evidence ov
 
 1. **Spec check, then quality.** Re-read the issue and the approved mockup and go through them
    point by point: every point is done, or listed as skipped with the reason. Only then polish.
-2. **Verify, don't assume.** Run the checks that prove it (tests, e2e, CI green on the pushed
-   head) and quote the result. A draft, a partial PR or "CI still running" is not done.
+2. **Verify, don't assume.** Run the touched tests while working and the full relevant suite
+   once before pushing; a repeated or stress run must save the names of failing tests. Quote the
+   check results. A draft, a partial PR or "CI still running" is not done, except as a handoff
+   from a delegated agent (which pushes, reports the head SHA and check state, and stops).
 
 ## UI review before screenshots
 
