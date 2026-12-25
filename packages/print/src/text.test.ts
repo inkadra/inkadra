@@ -79,6 +79,8 @@ describe('ellipsize', () => {
   it('never splits UTF-16 surrogate pairs when ellipsizing', () => {
     expect(ellipsize('🎬🎥🎞', 10, 10, 400, measure)).toBe('🎬…');
     expect(ellipsize('🎬', 4, 10, 400, measure)).toBe('');
+    // Room for one UTF-16 unit after the first emoji: half of the second one must not be kept.
+    expect(ellipsize('🎬🎥🎞', 20, 10, 400, (text) => text.length * 5)).toBe('🎬…');
   });
 });
 

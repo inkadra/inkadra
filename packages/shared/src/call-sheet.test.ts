@@ -290,5 +290,9 @@ describe('overnight individual calls', () => {
     // Long day crossing midnight (09:00 -> 01:00 (+1)): 07:00 is pre-call, 00:30 is next day.
     expect(callTimeMinutes('07:00', '09:00', 25 * 60)).toBe(7 * 60);
     expect(callTimeMinutes('00:30', '09:00', 25 * 60)).toBe(24 * 60 + 30);
+    // An early rigging call for an evening shoot is the same morning, whatever the wrap.
+    expect(callTimeMinutes('06:00', '19:00', 24 * 60 + 30)).toBe(6 * 60);
+    expect(callTimeMinutes('06:30', '19:00', null)).toBe(6 * 60 + 30);
+    expect(callTimeMinutes('04:30', '19:00', null)).toBe(28 * 60 + 30);
   });
 });

@@ -39,17 +39,22 @@ export function plannedWrap(
   return slots.length ? Math.max(...slots.map((slot) => slot.end)) : null;
 }
 
+/** 05:00: a call from here on is an early one of the same day, not the tail of a night shoot. */
+const NIGHT_ENDS = 300;
+
 /**
  * An individual call time in minutes from the shooting date's midnight. Times earlier than the
- * general call stay on the same day as pre-calls, except on an overnight shoot (`wrap > 1440`, or
- * unscheduled late call > 12 h later) when the time falls after midnight (+1440).
+ * general call stay on the same day as pre-calls, except on an overnight shoot when the time falls
+ * after midnight (+1440): up to the planned wrap, or before 05:00 when the call is more than 12 h
+ * later. A 06:00 rigging call for a 19:00 shoot is that same morning.
  */
 export function callTimeMinutes(clock: string, dayCallTime: string, wrap: number | null): number {
   const dayCall = clockMinutes(dayCallTime);
   const minutes = clockMinutes(clock);
   if (minutes >= dayCall) return minutes;
   if (wrap !== null && wrap > 1440 && minutes + 1440 <= wrap) return minutes + 1440;
-  if ((wrap === null || wrap > 1440) && dayCall - minutes > 720) return minutes + 1440;
+  if ((wrap === null || wrap > 1440) && minutes < NIGHT_ENDS && dayCall - minutes > 720)
+    return minutes + 1440;
   return minutes;
 }
 
