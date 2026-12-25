@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   byDepartment,
   type CallSheetCard,
+  callTimeMinutes,
   castCalls,
   castConflicts,
   castKeysOf,
@@ -261,5 +262,33 @@ describe('castPerformer: who plays a cast name (decision 0091)', () => {
     });
     expect(castPerformer('Bruno', leo)).toEqual({ card: undefined, performer: 'Leo' });
     expect(castPerformer('Carla', undefined)).toEqual({ card: undefined, performer: '' });
+  });
+});
+
+describe('overnight individual calls', () => {
+  it('marks post-midnight calls on overnight shoots as next day while keeping pre-calls same day', () => {
+    const late = member({ name: 'Marco', department: 'Lighting' });
+    const pre = member({ name: 'Sara', department: 'Hair' });
+    const strike = member({ name: 'Leo', department: 'Grip' });
+    const overnight = day({
+      callTime: '20:00',
+      wrap: null,
+      blocks: [block({ duration: 390 })], // 20:00 -> 02:30 (+1)
+      calls: [
+        { crewMemberId: late.id, call: '01:00', pickup: null },
+        { crewMemberId: pre.id, call: '19:00', pickup: null },
+        { crewMemberId: strike.id, call: '03:00', pickup: null },
+      ],
+    });
+    const [mLate, mPre, mStrike] = dayCrew(overnight, [late, pre, strike]);
+    expect(mLate?.call).toBe(25 * 60);
+    expect(mPre?.call).toBe(19 * 60);
+    expect(mStrike?.call).toBe(27 * 60);
+
+    // Daytime shoot: an earlier call is always a same-day pre-call.
+    expect(callTimeMinutes('06:00', '07:00', 19 * 60)).toBe(6 * 60);
+    // Long day crossing midnight (09:00 -> 01:00 (+1)): 07:00 is pre-call, 00:30 is next day.
+    expect(callTimeMinutes('07:00', '09:00', 25 * 60)).toBe(7 * 60);
+    expect(callTimeMinutes('00:30', '09:00', 25 * 60)).toBe(24 * 60 + 30);
   });
 });

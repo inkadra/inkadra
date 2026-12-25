@@ -27,7 +27,9 @@ export function castCalls(day: ShootingDayInput): Array<{ name: string; start: n
  * Planned wrap in minutes from the shooting date: the saved wrap time when there is one (the
  * next morning when it is before the call), otherwise the end of the last block.
  */
-export function plannedWrap(day: ShootingDayInput): number | null {
+export function plannedWrap(
+  day: Pick<ShootingDayInput, 'callTime' | 'wrap' | 'blocks'>,
+): number | null {
   const call = clockMinutes(day.callTime);
   if (day.wrap) {
     const wrap = clockMinutes(day.wrap);
@@ -35,6 +37,20 @@ export function plannedWrap(day: ShootingDayInput): number | null {
   }
   const slots = scheduleTimes(day);
   return slots.length ? Math.max(...slots.map((slot) => slot.end)) : null;
+}
+
+/**
+ * An individual call time in minutes from the shooting date's midnight. Times earlier than the
+ * general call stay on the same day as pre-calls, except on an overnight shoot (`wrap > 1440`, or
+ * unscheduled late call > 12 h later) when the time falls after midnight (+1440).
+ */
+export function callTimeMinutes(clock: string, dayCallTime: string, wrap: number | null): number {
+  const dayCall = clockMinutes(dayCallTime);
+  const minutes = clockMinutes(clock);
+  if (minutes >= dayCall) return minutes;
+  if (wrap !== null && wrap > 1440 && minutes + 1440 <= wrap) return minutes + 1440;
+  if ((wrap === null || wrap > 1440) && dayCall - minutes > 720) return minutes + 1440;
+  return minutes;
 }
 
 /**
@@ -197,6 +213,7 @@ export function dayCrew(
   characters: readonly CrewCharacter[] = [],
 ): DayCrewEntry[] {
   const dayCall = clockMinutes(day.callTime);
+  const wrap = plannedWrap(day);
   const slots = scheduleTimes(day);
   const castKeys = castKeysOf(crew, elements, characters);
   return crew.map((member) => {
@@ -215,7 +232,7 @@ export function dayCrew(
       cast,
       usual,
       called: own?.absent === undefined ? usual : !own.absent,
-      call: own?.call ? clockMinutes(own.call) : dayCall,
+      call: own?.call ? callTimeMinutes(own.call, day.callTime, wrap) : dayCall,
       ownCall: own?.call ?? null,
       pickup: own?.pickup ?? member.pickup,
       ownPickup: own?.pickup ?? null,

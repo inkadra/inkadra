@@ -36,12 +36,49 @@ describe('wrapText', () => {
   it('returns one empty line for empty text', () => {
     expect(wrapText('', 50, 10, 400, measure)).toEqual(['']);
   });
+
+  it('always terminates for narrow or non-positive widths without losing characters', () => {
+    let calls = 0;
+    const guarded: Measure = (text, size, weight) => {
+      calls += 1;
+      if (calls > 200) throw new Error('Infinite loop detected in wrapText');
+      return measure(text, size, weight);
+    };
+    expect(wrapText('W', 8, 20, 700, guarded)).toEqual(['W']);
+    expect(wrapText('ab\ncd', 0, 10, 400, guarded)).toEqual(['a', 'b', 'c', 'd']);
+    expect(wrapText('xyz', -5, 10, 400, guarded)).toEqual(['x', 'y', 'z']);
+  });
+
+  it('never splits UTF-16 surrogate pairs when wrapping emoji', () => {
+    const hasLoneSurrogate = (s: string) => {
+      try {
+        encodeURIComponent(s);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    let calls = 0;
+    const guarded: Measure = (text, size, weight) => {
+      calls += 1;
+      if (calls > 200) throw new Error('Infinite loop detected in wrapText');
+      return measure(text, size, weight);
+    };
+    const wrapped = wrapText('🎬🎥', 4, 10, 400, guarded);
+    expect(wrapped).toEqual(['🎬', '🎥']);
+    expect(wrapped.some(hasLoneSurrogate)).toBe(false);
+  });
 });
 
 describe('ellipsize', () => {
   it('keeps text that fits and cuts text that does not', () => {
     expect(ellipsize('corto', 50, 10, 400, measure)).toBe('corto');
     expect(ellipsize('molto più lungo', 40, 10, 400, measure)).toBe('molto p…');
+  });
+
+  it('never splits UTF-16 surrogate pairs when ellipsizing', () => {
+    expect(ellipsize('🎬🎥🎞', 10, 10, 400, measure)).toBe('🎬…');
+    expect(ellipsize('🎬', 4, 10, 400, measure)).toBe('');
   });
 });
 
