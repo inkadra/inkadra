@@ -20,6 +20,13 @@ green run of `ci.yml`. A commit without one (a direct push) runs everything. The
 tried and scanned by the publishing jobs as before. Pull requests cannot read the caches of the
 merge queue, so such a push refreshes those of `main` in a job that nothing waits for.
 
+**A pull request skips the gates its diff cannot affect.** A table in the script gives the gates of
+each folder: documentation runs the lint, the unit tests and the short checks; the web app skips
+the server suites and the upgrades. A path the table does not know (packages, the lockfile, root
+configuration, workflows, scripts, any `package.json`) runs everything. A test finds the files a
+suite reads from another folder, such as the release notes, and fails if the table misses one. The
+merge queue runs everything, so nothing reaches `main` on the table's word alone.
+
 **One runner for the short checks.** The secret scan, the workflow lint, the advisories, the Compose
 files and the relay share the job `quick`; the browser smoke tests and the projects that need
 another server configuration share two runners, each project on its own database; both extra time

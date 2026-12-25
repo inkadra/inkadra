@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { GATES, gateProblems, plan } from './ci-plan.mjs';
+import { GATES, gateProblems, plan, unaffected } from './ci-plan.mjs';
 
 const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const jobs = Object.fromEntries(
@@ -110,4 +110,111 @@ test('a pull request that touches the Office sandbox, or an unreadable diff, con
   assert.equal((await planDiff(['apps/server/src/media/worker.ts'])).office, false);
   const unread = await plan({ event: 'pull_request' }, { changedFiles: () => assert.fail('git') });
   assert.deepEqual([unread.skip, unread.office], [[], true]);
+});
+
+const pr = { event: 'pull_request', sha };
+const always = ['quick', 'checks'];
+/** The gates a diff runs. */
+const runs = (...files) => GATES.filter((job) => !unaffected(files).includes(job));
+
+test('documentation runs only the checks that read it', () => {
+  assert.deepEqual(runs('docs/self-hosting/upgrades.md', 'README.md'), always);
+  // The release notes are in the image, and the server reads them.
+  assert.deepEqual(runs('docs/releases/1.0.0.en.md'), [
+    ...always,
+    'server',
+    'server-coverage',
+    'image',
+    'proxy',
+  ]);
+});
+
+test('the web app runs neither the server suites nor the upgrades', () => {
+  assert.deepEqual(unaffected(['apps/web/src/App.tsx']), [
+    'server',
+    'server-coverage',
+    'data-dir',
+    'postgres-upgrade',
+    'release-upgrade',
+    'scan',
+  ]);
+});
+
+test('the server runs everything but the web unit tests', () => {
+  assert.deepEqual(unaffected(['apps/server/src/main.ts']), ['web-time-zones']);
+  assert.deepEqual(unaffected(['apps/server/src/main.ts', 'apps/web/src/App.tsx']), []);
+});
+
+test('shared code, configuration, the workflows and unknown paths run everything', () => {
+  for (const file of [
+    'packages/shared/src/index.ts',
+    '.github/workflows/ci.yml',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    'turbo.json',
+    'Dockerfile',
+    'scripts/ci-plan.mjs',
+    'apps/web/package.json',
+    'relay/package.json',
+    'apps/new/src/index.ts',
+    'compose.yaml.new',
+    'docs.md',
+  ])
+    assert.deepEqual(unaffected(['docs/guide.md', file]), [], file);
+  assert.deepEqual(unaffected([]), []);
+});
+
+test('a gate that runs has the gate it waits for', () => {
+  for (const file of [
+    'apps/web/a',
+    'apps/server/a',
+    'apps/clipper/a',
+    'e2e/a',
+    'relay/a',
+    'deploy/a',
+    'docs/releases/a',
+    'docs/assets/a',
+    'docs/a',
+  ]) {
+    const running = runs(file);
+    for (const job of running) {
+      const waits = jobs[job].match(/needs: \[plan, (.+)\]/)?.[1];
+      if (waits) assert.ok(running.includes(waits), `${file}: ${job} without ${waits}`);
+    }
+  }
+});
+
+test('a suite runs when a file it reads from another folder changes', () => {
+  const root = new URL('../', import.meta.url);
+  const suites = {
+    'apps/server/src': 'server',
+    'apps/web/src': 'web-time-zones',
+    'e2e/tests': 'e2e-shard',
+  };
+  let seen = 0;
+  for (const [dir, gate] of Object.entries(suites))
+    for (const name of readdirSync(new URL(dir, root), { recursive: true })) {
+      if (!/\.tsx?$/.test(name)) continue;
+      const source = readFileSync(new URL(`${dir}/${name}`, root), 'utf8');
+      for (const [, app, path] of source.matchAll(
+        /['"`](?:\.\.\/)+(?:apps\/)?(?:(web|server|clipper)\/(?=src|public|demo|scripts)|(?=(?:docs|relay|deploy)\/))([^'"`$]+)/g,
+      )) {
+        const file = app ? `apps/${app}/${path}` : path;
+        seen++;
+        assert.ok(runs(file).includes(gate), `${dir}/${name} reads ${file}: add it to AFFECTS`);
+      }
+    }
+  assert.ok(seen >= 8, `only ${seen} found: the pattern no longer matches`);
+});
+
+test('All checks accepts the skips of a pull request only as planned', async () => {
+  const { skip } = await planDiff(['apps/web/src/App.tsx']);
+  assert.deepEqual(gateProblems(needs(skip), pr), []);
+  assert.deepEqual(gateProblems(needs(skip, { 'e2e-shard': 'skipped' }), pr), [
+    'e2e-shard: skipped, but not by the plan',
+  ]);
+  assert.deepEqual(gateProblems(needs(skip, { image: 'failure', proxy: 'skipped' }), pr), [
+    'image: failure',
+    'proxy: skipped, but not by the plan',
+  ]);
 });

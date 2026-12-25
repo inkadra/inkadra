@@ -159,7 +159,9 @@ the change, may lower `min`, and the entry names that test by its title, which s
 - Every pull request needs green CI: the check **All checks** passes only when every gate in
   `.github/workflows/ci.yml` passed (lint, types and unit tests, end-to-end tests in Chromium,
   Firefox, WebKit and other time zones, the relay, performance, the secret scan, the workflow
-  lint, the image and the jobs that try it). In CI the server suites fail instead of skipping
+  lint, the image and the jobs that try it) or cannot be affected by the diff: a table in
+  `scripts/ci-plan.mjs` says which, and the merge queue always runs them all
+  ([decision 0152](docs/decisions/0152-what-ci-skips.md)). In CI the server suites fail instead of skipping
   when the database, Valkey or a media tool is missing.
 - Sign off every commit (`git commit -s`) to certify the
   [Developer Certificate of Origin](https://developercertificate.org).

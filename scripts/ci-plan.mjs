@@ -37,6 +37,53 @@ export function provenRun(runs, sha) {
   );
 }
 
+const SERVER = ['server', 'server-coverage'];
+const E2E = ['e2e-shard', 'e2e-browsers', 'perf'];
+const IMAGE = ['image', 'proxy'];
+/** What a change of the server or the deployment files can break, and one of the web app cannot. */
+const INSTALL = ['data-dir', 'scan', 'postgres-upgrade', 'release-upgrade'];
+
+/**
+ * The gates a changed path can affect, by its first matching prefix, besides `quick` and `checks`,
+ * which every pull request runs (they read the whole repository). A path that matches none runs
+ * everything: packages, the lockfile, root configuration, the workflows and scripts.
+ */
+const AFFECTS = [
+  // Read by a server test too (plan-sheet.test.ts).
+  ['apps/web/src/board/export/golden/', GATES],
+  ['apps/web/', ['web-time-zones', ...E2E, ...IMAGE]],
+  ['apps/server/', [...SERVER, ...E2E, ...IMAGE, ...INSTALL]],
+  ['apps/clipper/', E2E], // The shards build and keep its package.
+  ['e2e/', E2E],
+  ['relay/test/fixtures/', SERVER], // The report both sides agree on.
+  ['relay/', []],
+  ['deploy/', [...SERVER, ...IMAGE, ...INSTALL]], // The server tests start its RustFS.
+  ['compose.yaml', [...SERVER, ...IMAGE, ...INSTALL]],
+  ['.env.example', [...SERVER, ...IMAGE, ...INSTALL]],
+  ['docs/releases/', [...SERVER, ...IMAGE]], // In the image, served by the server.
+  ['docs/assets/', E2E],
+  ['docs/', []],
+  ['README.md', []],
+  ['CONTRIBUTING.md', []],
+  ['SECURITY.md', []],
+  ['AGENTS.md', []],
+  ['CLAUDE.md', []],
+];
+
+/** The gates none of the changed paths can affect. */
+export function unaffected(files) {
+  if (!files.length) return []; // Nothing to judge by.
+  const run = new Set(['quick', 'checks']);
+  for (const file of files) {
+    // A manifest changes dependencies, wherever it is.
+    const rule = file.endsWith('package.json')
+      ? undefined
+      : AFFECTS.find(([path]) => (path.endsWith('/') ? file.startsWith(path) : file === path));
+    for (const job of rule?.[1] ?? GATES) run.add(job);
+  }
+  return GATES.filter((job) => !run.has(job));
+}
+
 /** A change to one of these runs a real conversion on the pull request (job office-sandbox). */
 const OFFICE = [
   '.github/workflows/ci.yml',
@@ -67,8 +114,13 @@ export async function plan(context, { queueRuns, changedFiles }) {
         : everything('no green merge queue run of this commit');
     }
     if (isPullRequest) {
-      const office = (await changedFiles()).some((file) => OFFICE.includes(file));
-      return { skip: [], proven: false, office, reason: 'a pull request runs every gate' };
+      const files = await changedFiles();
+      return {
+        skip: unaffected(files),
+        proven: false,
+        office: files.some((file) => OFFICE.includes(file)),
+        reason: `the gates that ${files.length} changed files can affect`,
+      };
     }
     return everything(`every ${context.event} run is a full one`);
   } catch (error) {
@@ -80,7 +132,8 @@ export async function plan(context, { queueRuns, changedFiles }) {
 export function gateProblems(needs, context) {
   const { plan: planned, ...gates } = needs;
   // The merge queue, tags, the nightly and manual runs never skip, whatever the plan says.
-  const maySkip = isMainPush(context) && planned?.result === 'success';
+  const maySkip =
+    (isMainPush(context) || context.event === 'pull_request') && planned?.result === 'success';
   const skip = maySkip ? JSON.parse(planned.outputs.skip) : [];
   const problems = planned?.result === 'success' ? [] : [`plan: ${planned?.result}`];
   for (const [job, { result }] of Object.entries(gates)) {

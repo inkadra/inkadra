@@ -31,9 +31,10 @@ env:
 # Third-party actions are pinned to a commit; Dependabot keeps the pins and comments current.
 jobs:
   # What this run may skip (decision 0152): on a push to main every gate, when the merge queue
-  # passed this very commit. If the lookup fails or finds nothing, nothing is skipped. Also whether
-  # a pull request changes the Office sandbox or its check: then office-sandbox runs on it, against
-  # the published edge-office image. Nothing is built or pushed for it.
+  # passed this very commit. If the lookup fails or finds nothing, nothing is skipped. On a pull
+  # request, the gates its diff cannot affect; and whether it changes the Office sandbox or its
+  # check: then office-sandbox runs on it, against the published edge-office image. Nothing is
+  # built or pushed for it.
   plan:
     name: Plan
     runs-on: ubuntu-24.04
