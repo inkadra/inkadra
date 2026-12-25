@@ -96,7 +96,7 @@ judges nothing on its own:
 - A new path that an existing template would also match (`/assets/lookup` next to
   `/assets/{assetId}`): the `why` states the methods of both and that the router gives the
   fixed path precedence over the parametric one.
-- Lines are removed once a release containing them is the base: CI reports them as STALE.
+- Lines are removed once a release containing them is the base: CI warns about them as STALE.
 
 The names each `packages/*` entry point exports are compared with the commit the change builds on.
 
@@ -152,7 +152,10 @@ the change, may lower `min`, and the entry names that test by its title, which s
 ## Pull requests
 
 - One topic per pull request; branch from `main`.
-- Fill in the template. For screens, attach before/after screenshots in dark and light theme.
+- Fill in the template. Pull-request screenshots are never committed and never put in the pull
+  request description or in a branch (the repository is public): save before/after dark and
+  light theme screenshots outside the checkout or in a git-ignored folder and share them
+  privately with the maintainer.
   The screenshots of the README and the docs come from a sample project: rebuild them with
   `SHOTS_BASE_URL=… pnpm --filter @inkadra/e2e screenshots` against an empty instance on the
   standard image, with ffmpeg on your PATH, and look at each one before committing it.
@@ -161,6 +164,17 @@ the change, may lower `min`, and the entry names that test by its title, which s
   Firefox, WebKit and other time zones, the relay, performance, the secret scan, the workflow
   lint, the image and the jobs that try it). In CI the server suites fail instead of skipping
   when the database, Valkey or a media tool is missing.
+- `main` uses a merge queue with auto-merge disabled, so `gh pr merge` fails. Queue a green pull
+  request with GraphQL:
+
+  ```sh
+  gh api graphql \
+    -f id="$(gh pr view <PR> --json id -q .id)" \
+    -f oid="$(gh pr view <PR> --json headRefOid -q .headRefOid)" \
+    -f query='mutation($id:ID!,$oid:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$oid}){mergeQueueEntry{position state}}}'
+  ```
+
+  `mergeQueueEntry` is available through GraphQL, not `gh pr view --json`.
 - Sign off every commit (`git commit -s`) to certify the
   [Developer Certificate of Origin](https://developercertificate.org).
 - Licences differ by folder: `apps/server`, `apps/web` and the rest of the repository are
