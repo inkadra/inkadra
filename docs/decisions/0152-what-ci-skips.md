@@ -15,8 +15,9 @@ a skipped gate only if it is on that list: a gate skipped because the job before
 because the plan itself failed, is red. Both are `scripts/ci-plan.mjs`, with tests. An error skips
 nothing.
 
-**A push to `main` skips every gate when the merge queue passed that exact commit**, in a completed
-green run of `ci.yml`. A commit without one (a direct push) runs everything. The image is built,
+**A push to `main` skips every gate when the merge queue passed that exact commit**: its last run
+of `ci.yml` completed green. A commit without one (a direct push) runs everything, and so does a
+run started again with "Re-run all jobs". The image is built,
 tried and scanned by the publishing jobs as before. Pull requests cannot read the caches of the
 merge queue, so such a push refreshes those of `main` in a job that nothing waits for.
 
@@ -31,6 +32,9 @@ merge queue runs everything, so nothing reaches `main` on the table's word alone
 files and the relay share the job `quick`; the browser smoke tests and the projects that need
 another server configuration share two runners, each project on its own database; both extra time
 zones share one. Each check stays a step or an error line of its own and runs after another failed.
+
+**Unit tests run once, measured.** Coverage slows them down, so their limit is 20 s instead of 5 s:
+the few files that assert on time run again without it.
 
 **Always in full:** the merge queue, tags, the nightly run and manual runs. **All checks** refuses a
 skip there, whatever the plan says.

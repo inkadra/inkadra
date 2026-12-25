@@ -62,7 +62,7 @@ jobs:
   quick:
     name: Secrets, workflows, advisories, Compose files, relay
     needs: plan
-    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'quick') }}
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'quick') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -212,7 +212,7 @@ jobs:
   checks:
     name: Lint, types, package tests
     needs: plan
-    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'checks') }}
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'checks') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -226,7 +226,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm # zizmor: ignore[cache-poisoning] publishes nothing; publish jobs use no cache
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       - name: Lint and format
         run: pnpm biome ci .
       - name: OpenAPI document is current
@@ -267,7 +268,7 @@ jobs:
           INKADRA_COVERAGE: "1"
       # Every test file that reads INKADRA_COVERAGE (ci-plan.test.mjs checks the list).
       - name: Timed tests, not measured
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           pnpm --filter @inkadra/canvas-core exec vitest run \
             src/arrange.test.ts src/screenplay/bounds.test.ts src/screenplay/parse.test.ts
@@ -293,7 +294,7 @@ jobs:
   server:
     name: Server tests (PostgreSQL ${{ matrix.postgres }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     needs: plan
-    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'server') }}
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'server') }}
     runs-on: ubuntu-24.04
     # The nightly run simulates collaboration for five minutes instead of thirty seconds.
     timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
@@ -450,7 +451,7 @@ jobs:
   web-time-zones:
     name: Web unit tests (other time zones)
     needs: plan
-    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'web-time-zones') }}
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'web-time-zones') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -478,7 +479,7 @@ jobs:
   e2e-shard:
     name: End-to-end (shard ${{ matrix.shard }}/7)
     needs: plan
-    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-shard') }}
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-shard') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -582,7 +583,7 @@ jobs:
   e2e-browsers:
     name: End-to-end (${{ matrix.name }})
     needs: plan
-    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-browsers') }}
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-browsers') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -680,7 +681,7 @@ jobs:
   perf:
     name: Canvas performance
     needs: plan
-    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'perf') }}
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'perf') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -751,7 +752,7 @@ jobs:
   image:
     name: Docker image
     needs: plan
-    if: ${{ !cancelled() && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'image') }}
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'image') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

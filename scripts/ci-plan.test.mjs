@@ -70,6 +70,12 @@ test('a push to main skips the gates only after a green merge queue run of that 
   ])
     assert.deepEqual((await planPush([{ ...queued, ...change }])).skip, [], JSON.stringify(change));
   assert.deepEqual((await planPush([])).skip, []);
+  // The last run counts, not an earlier green one; "Re-run all jobs" asks for the tests.
+  const red = { ...queued, conclusion: 'failure' };
+  const at = (run, run_number) => ({ ...run, run_number });
+  assert.deepEqual((await planPush([at(queued, 1), at(red, 2)])).skip, []);
+  assert.deepEqual((await planPush([at(red, 1), at(queued, 2)])).skip, GATES);
+  assert.deepEqual((await planPush([queued], { ...push, attempt: 2 })).skip, []);
 });
 
 test('a lookup that fails runs everything', async () => {
@@ -103,6 +109,7 @@ test('All checks takes a skip from the plan, never from a failed dependency', ()
   ]);
   // The plan's own failure lets no skip through.
   assert.ok(gateProblems(needs(['proxy'], {}, 'failure'), push).length === 2);
+  assert.throws(() => gateProblems(needs('proxy'), push), /no list/);
 });
 
 test('a pull request that touches the Office sandbox, or an unreadable diff, converts a document', async () => {

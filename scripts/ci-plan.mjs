@@ -24,17 +24,18 @@ export const GATES = [
   'scan',
 ];
 
-/** The run of the merge queue that tested exactly this commit and passed, if any. */
+/** The last run of the merge queue that tested exactly this commit, if it passed. */
 export function provenRun(runs, sha) {
-  return runs.find(
-    (run) =>
-      run.event === 'merge_group' &&
-      run.head_sha === sha &&
-      run.head_branch?.startsWith('gh-readonly-queue/main/') &&
-      run.path === '.github/workflows/ci.yml' &&
-      run.status === 'completed' &&
-      run.conclusion === 'success',
-  );
+  const [last] = runs
+    .filter(
+      (run) =>
+        run.event === 'merge_group' &&
+        run.head_sha === sha &&
+        run.head_branch?.startsWith('gh-readonly-queue/main/') &&
+        run.path === '.github/workflows/ci.yml',
+    )
+    .sort((a, b) => b.run_number - a.run_number);
+  return last?.status === 'completed' && last.conclusion === 'success' ? last : undefined;
 }
 
 const SERVER = ['server', 'server-coverage'];
@@ -103,6 +104,7 @@ export async function plan(context, { queueRuns, changedFiles }) {
   const everything = (reason) => ({ skip: [], proven: false, office: isPullRequest, reason });
   try {
     if (isMainPush(context)) {
+      if (context.attempt > 1) return everything('a run started again is a full one');
       const run = provenRun(await queueRuns(context.sha), context.sha);
       return run
         ? {
@@ -135,6 +137,7 @@ export function gateProblems(needs, context) {
   const maySkip =
     (isMainPush(context) || context.event === 'pull_request') && planned?.result === 'success';
   const skip = maySkip ? JSON.parse(planned.outputs.skip) : [];
+  if (!Array.isArray(skip)) throw new Error('The plan names no list of skipped jobs');
   const problems = planned?.result === 'success' ? [] : [`plan: ${planned?.result}`];
   for (const [job, { result }] of Object.entries(gates)) {
     if (result === 'success' || (result === 'skipped' && skip.includes(job))) continue;
@@ -172,6 +175,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     event: process.env.GITHUB_EVENT_NAME,
     ref: process.env.GITHUB_REF,
     sha: process.env.GITHUB_SHA,
+    attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
   };
   if (process.argv[2] === 'plan') {
     const { skip, proven, office, reason } = await plan(context, { queueRuns, changedFiles });
