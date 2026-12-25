@@ -242,4 +242,35 @@ describe('applyRevision', () => {
     );
     expect(scenes().map((s) => s.number)).toEqual(['1', '11', '12', '14', '15', '18', '20']);
   });
+
+  it('keeps matched scenes and their numbers and titles when a draft omits them', () => {
+    const { doc, scenes } = board();
+    const before = scenes();
+    const unnumberedDraft = DRAFT_2.map(({ number: _n, title: _t, ...rest }, i) => ({
+      ...rest,
+      number: undefined,
+      title: undefined,
+      ...(i === 1 ? { time: 'night' as const } : {}),
+    }));
+    const rows = matchRevision(unnumberedDraft, before);
+    expect(rows.map((r) => [r.status, r.changes])).toEqual([
+      ['same', []],
+      ['changed', ['time']],
+      ['same', []],
+      ['same', []],
+      ['same', []],
+      ['same', []],
+    ]);
+    expect(revisionCounts(rows, unnumberedDraft, { details: true, omit: true })).toEqual({
+      updated: 1,
+      added: 0,
+      frames: 0,
+      omitted: 0,
+    });
+    applyRevision(doc, rows, unnumberedDraft, before, { details: true, omit: true }, opts);
+    const after = scenes();
+    expect(after).toHaveLength(before.length);
+    expect(after.map((s) => [s.number, s.title])).toEqual(before.map((s) => [s.number, s.title]));
+    expect(after[1]?.time).toBe('night');
+  });
 });

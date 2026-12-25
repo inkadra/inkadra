@@ -24,6 +24,7 @@ import {
   pasteElements,
   sectionMembers,
   updateElement,
+  updateElements,
   updateTodoItem,
 } from './board.ts';
 
@@ -182,6 +183,36 @@ describe('board operations', () => {
     const el = listElements(doc)[0]!;
     expect(el.type === 'todo' && el.items[0]?.done).toBe(true);
     expect(el.type === 'todo' && el.title).toBe('Prima del 22');
+  });
+
+  it('refuses to delete required fields through updateElement(s) without mutating the document', () => {
+    const doc = setup();
+    const scene = createElement(
+      doc,
+      'scene',
+      { x: 0, y: 0 },
+      { number: '1', title: 'Station', location: 'STATION' },
+      opts,
+    );
+    const todo = createElement(doc, 'todo', { x: 0, y: 0 }, { title: 'Props', items: [] }, opts);
+    expect(() => updateElement(doc, scene.id, { number: undefined })).toThrow(RangeError);
+    expect(() => updateElement(doc, scene.id, { title: undefined })).toThrow(RangeError);
+    expect(() => updateElement(doc, scene.id, { parent: undefined })).toThrow(RangeError);
+    expect(() =>
+      updateElements(doc, [
+        { id: todo.id, patch: { title: 'Changed' } },
+        { id: scene.id, patch: { number: undefined } },
+      ]),
+    ).toThrow(RangeError);
+    // The failed batch wrote nothing, and optional fields can still be cleared.
+    expect(listElements(doc).find((e) => e.id === todo.id)).toMatchObject({ title: 'Props' });
+    updateElement(doc, scene.id, { location: undefined });
+    updateElement(doc, todo.id, { title: undefined });
+    expect(listElements(doc).find((e) => e.id === scene.id)).toMatchObject({
+      number: '1',
+      title: 'Station',
+    });
+    expect(validateBoardDoc(doc)).toEqual([]);
   });
 });
 
