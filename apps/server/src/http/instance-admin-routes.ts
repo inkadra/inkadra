@@ -46,7 +46,7 @@ import {
   saveLimits,
   usedBytes,
 } from '../storage-limits.ts';
-import { revokeTokens } from '../tokens.ts';
+import { revokeAppAuthorizations, revokeTokens } from '../tokens.ts';
 import { CHECK_NOW_MS, checkForUpdates, readUpdates } from '../updates.ts';
 import { startBackfill, stopBackfill } from '../video-backfill.ts';
 import {
@@ -392,6 +392,7 @@ export function registerInstanceAdminRoutes(
       if (patch.active === false) {
         await tx.delete(session).where(eq(session.userId, userId));
         await revokeTokens(tx, eq(personalToken.userId, userId), 'account_deactivated');
+        await revokeAppAuthorizations(tx, userId);
       }
     });
     return { ok: true };
