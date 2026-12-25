@@ -255,16 +255,23 @@ jobs:
           test ! -s /tmp/drizzle-diff || { echo "Schema changed without a migration: run pnpm db:generate"; exit 1; }
       - name: Types
         run: pnpm turbo run typecheck
-      - name: Unit tests
-        run: pnpm turbo run test --filter='!@inkadra/server'
-      # Coverage of every workspace but the server, which the server-coverage job measures (#852).
-      # Measuring slows timed tests down: the step above decides whether the tests pass.
-      - name: Coverage
+      # One run, which measures coverage too, of every workspace but the server (the server-coverage
+      # job measures that, #852). Measuring slows the tests down: vitest's 5 s limit grows, and
+      # assertions on time wait for the next step.
+      - name: Unit tests, with coverage
         run: >-
           pnpm turbo run test --continue --filter='!@inkadra/server' --
-          --coverage.enabled --coverage.include='src/**' --coverage.reportOnFailure
+          --testTimeout=20000 --coverage.enabled --coverage.include='src/**' --coverage.reportOnFailure
           --coverage.reporter=json-summary --coverage.reporter=text-summary
-          || echo "::warning::A test failed while coverage was measured; Unit tests decides."
+        env:
+          INKADRA_COVERAGE: "1"
+      # Every test file that reads INKADRA_COVERAGE (ci-plan.test.mjs checks the list).
+      - name: Timed tests, not measured
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm --filter @inkadra/canvas-core exec vitest run \
+            src/arrange.test.ts src/screenplay/bounds.test.ts src/screenplay/parse.test.ts
+          pnpm --filter @inkadra/web exec vitest run src/board/store.test.ts
       - name: Coverage stays above its floors
         run: node scripts/coverage-check.mjs apps/web apps/clipper packages/*
       - if: ${{ !cancelled() }}

@@ -218,3 +218,23 @@ test('All checks accepts the skips of a pull request only as planned', async () 
     'proxy: skipped, but not by the plan',
   ]);
 });
+
+test('the tests that skip their timings while coverage is measured run again without it', () => {
+  const root = new URL('../', import.meta.url);
+  const timed = [
+    'apps/web',
+    'apps/clipper',
+    ...readdirSync(new URL('packages', root)).map((name) => `packages/${name}`),
+  ].flatMap((dir) =>
+    readdirSync(new URL(`${dir}/src`, root), { recursive: true })
+      .filter((name) => /\.test\.tsx?$/.test(name))
+      .map((name) => `src/${name.replaceAll('\\', '/')}`)
+      .filter((name) =>
+        /INKADRA_COVERAGE|performance\.now\(\)/.test(
+          readFileSync(new URL(`${dir}/${name}`, root), 'utf8'),
+        ),
+      ),
+  );
+  const step = jobs.checks.match(/name: Timed tests[\s\S]*?(?=\n {6}- )/)[0];
+  assert.deepEqual([...step.matchAll(/src\/\S+/g)].map((m) => m[0]).sort(), timed.sort());
+});
