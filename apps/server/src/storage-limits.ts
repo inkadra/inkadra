@@ -110,8 +110,6 @@ export async function usedBytes(
   return { originals: Number(row?.originals ?? 0), derived: Number(row?.derived ?? 0) };
 }
 
-const total = (u: { originals: number; derived: number }) => u.originals + u.derived;
-
 /**
  * What a new file is weighed against (#799): the running totals of `storage_total`, files in
  * every status at their declared size, so parallel uploads cannot pass a limit together. With
@@ -320,18 +318,19 @@ export async function largestFiles(
   viewerId: string,
 ): Promise<StorageFiles> {
   const all = await db.execute<{ id: string; bytes: string }>(sql`select a.id,
-      (a.size + coalesce((select sum(v.bytes) from asset_variant v where v.asset_id = a.id), 0))::text
-        as bytes
+      (a.size + coalesce(sum(v.bytes), 0))::text as bytes
     from asset a
-    where a.created_by = ${ownerId} and a.status in ('processing', 'ready', 'failed')`);
+    left join asset_variant v on v.asset_id = a.id
+    where a.created_by = ${ownerId} and a.status in ('processing', 'ready', 'failed')
+    group by a.id, a.size`);
   // Named only when the viewer may open the file (decision 0148), as GET /assets/{id} says.
   // Every file is checked, not only the 50 largest: the hidden ones are counted and added up.
   const visible = new Set<string>();
-  for (let i = 0; i < all.length; i += 2000)
+  for (let i = 0; i < all.length; i += 10_000)
     for (const [id, { role }] of await assetRoles(
       db,
       { id: viewerId },
-      all.slice(i, i + 2000).map((f) => f.id),
+      all.slice(i, i + 10_000).map((f) => f.id),
     ))
       if (role && atLeast(role, 'viewer')) visible.add(id);
   const shown = all
@@ -371,7 +370,7 @@ export async function largestFiles(
     const d = byId.get(f.id);
     return d ? [{ ...d, bytes: f.bytes }] : [];
   });
-  const used = await usedBytes(db, { userId: ownerId });
+  const totalBytes = all.reduce((sum, f) => sum + Number(f.bytes), 0);
   // The cards showing each file, most recently changed first; only boards the viewer opens.
   const cards =
     rows.length === 0
@@ -410,7 +409,7 @@ export async function largestFiles(
     })),
     hiddenCount: hidden.n,
     hiddenBytes: hidden.bytes,
-    totalBytes: total(used),
+    totalBytes,
   };
 }
 

@@ -11,9 +11,12 @@ import type { Database } from './db/client.ts';
 import {
   asset,
   board,
+  boardAsset,
   boardAssetApproval,
+  boardDoc,
   boardGrant,
   notification,
+  projectExportSettings,
   projectMember,
   user,
 } from './db/schema.ts';
@@ -220,21 +223,46 @@ export async function touchesProject(
   actor: Pick<Actor, 'id'>,
   projectId: string,
 ): Promise<boolean> {
-  if (await projectRole(db, actor, projectId)) return true;
-  const [row] = await db
-    .select({ id: boardGrant.boardId })
-    .from(boardGrant)
-    .innerJoin(board, eq(board.id, boardGrant.boardId))
+  return (await touchedProjects(db, actor, [projectId])).has(projectId);
+}
+
+/** Subset of `projectIds` the person has a role on or an active grant on a live board of. */
+export async function touchedProjects(
+  db: Pick<Database, 'select'>,
+  actor: Pick<Actor, 'id'>,
+  projectIds: readonly string[],
+): Promise<Set<string>> {
+  const ids = [...new Set(projectIds)];
+  if (ids.length === 0) return new Set();
+  const members = await db
+    .select({ projectId: projectMember.projectId })
+    .from(projectMember)
     .where(
       and(
-        eq(boardGrant.userId, actor.id),
-        eq(board.projectId, projectId),
-        isNull(board.deletedAt),
-        activeGrant(),
+        eq(projectMember.userId, actor.id),
+        inArray(projectMember.projectId, ids),
+        activeMember(),
       ),
-    )
-    .limit(1);
-  return Boolean(row);
+    );
+  const touched = new Set(members.map((m) => m.projectId));
+  const remaining = ids.filter((id) => !touched.has(id));
+  if (remaining.length > 0) {
+    const granted = await db
+      .select({ projectId: board.projectId })
+      .from(boardGrant)
+      .innerJoin(board, eq(board.id, boardGrant.boardId))
+      .where(
+        and(
+          eq(boardGrant.userId, actor.id),
+          inArray(board.projectId, remaining),
+          isNull(board.deletedAt),
+          activeGrant(),
+        ),
+      )
+      .groupBy(board.projectId);
+    for (const g of granted) touched.add(g.projectId);
+  }
+  return touched;
 }
 
 /**
@@ -293,53 +321,132 @@ interface AssetAccessRow {
   projectWide: boolean;
 }
 
+/** Single-parameter `col = any($1::uuid[])` avoids large `IN ($1, $2, …)` parameter lists. */
+const anyUuid = (col: SQLWrapper, ids: readonly string[]) =>
+  sql`${col} = any(${`{${ids.join(',')}}`}::uuid[])`;
+
 async function loadAssetRoles(
   db: Pick<Database, 'select' | 'execute'>,
   actor: Pick<Actor, 'id'>,
   ids: readonly string[],
 ): Promise<Map<string, AssetAccessRow>> {
   const out = new Map<string, AssetAccessRow>();
-  if (ids.length === 0) return out;
-  // Qualified by hand: Drizzle leaves the table out of a one-table select, and a bare column
-  // would bind to the subquery's own table.
-  const assetId = sql.raw('"asset"."id"');
-  const projectId = sql.raw('"asset"."project_id"');
-  const boardId = sql.raw('"asset"."board_id"');
-  const projectWide = sql`(exists (select 1 from project_export_settings s
-      where s.project_id = ${projectId} and s.logo_asset_id = ${assetId})
-    or exists (select 1 from board_doc d join board b on b.id = d.board_id
-      where not d.files_indexed and b.project_id = ${projectId} and b.deleted_at is null))`;
-  const rows = await db
-    .select({
-      asset,
-      shownOn: sql<string[]>`array(
-        select ba.board_id from board_asset ba join board b on b.id = ba.board_id
-        where ba.asset_id = ${assetId} and b.project_id = ${projectId}
-          and b.deleted_at is null
-        union
-        select b.id from board b where b.cover_asset_id = ${assetId}
-          and b.project_id = ${projectId} and b.deleted_at is null)::text[]`,
-      uploadedTo: sql<string | null>`(select b.id::text from board b where b.id = ${boardId}
-        and b.project_id = ${projectId} and b.deleted_at is null)`,
-      // The same boards and the upload board, in the trash.
-      trashedOn: sql<string[]>`array(
-        select ba.board_id from board_asset ba join board b on b.id = ba.board_id
-        where ba.asset_id = ${assetId} and b.project_id = ${projectId}
-          and b.deleted_at is not null
-        union
-        select b.id from board b where (b.cover_asset_id = ${assetId} or b.id = ${boardId})
-          and b.project_id = ${projectId} and b.deleted_at is not null)::text[]`,
-      member: sql<ProjectRole | null>`(select m.role from project_member m
-        where m.project_id = ${projectId} and m.user_id = ${actor.id} and ${live('m')})`,
-      projectWide: sql<boolean>`${projectWide}`,
-      // Only for a project-wide file: the person's grants on the project's boards.
-      grants: sql<ProjectRole[]>`array(select g.role from board_grant g
-        join board b on b.id = g.board_id
-        where ${projectWide} and b.project_id = ${projectId} and b.deleted_at is null
-          and g.user_id = ${actor.id} and ${live('g')})::text[]`,
-    })
-    .from(asset)
-    .where(inArray(asset.id, [...ids]));
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return out;
+  const assets = await db.select().from(asset).where(anyUuid(asset.id, uniqueIds));
+  if (assets.length === 0) return out;
+  const assetIds = assets.map((a) => a.id);
+  const projectIds = [...new Set(assets.map((a) => a.projectId))];
+  const uploadBoardIds = [...new Set(assets.flatMap((a) => (a.boardId ? [a.boardId] : [])))];
+
+  const [placements, boardRefs, logos, unindexedProjects, members] = await Promise.all([
+    db
+      .select({
+        assetId: boardAsset.assetId,
+        boardId: boardAsset.boardId,
+        projectId: board.projectId,
+        deletedAt: board.deletedAt,
+      })
+      .from(boardAsset)
+      .innerJoin(board, eq(board.id, boardAsset.boardId))
+      .where(and(anyUuid(boardAsset.assetId, assetIds), anyUuid(board.projectId, projectIds))),
+    db
+      .select({
+        id: board.id,
+        projectId: board.projectId,
+        coverAssetId: board.coverAssetId,
+        deletedAt: board.deletedAt,
+      })
+      .from(board)
+      .where(
+        and(
+          anyUuid(board.projectId, projectIds),
+          uploadBoardIds.length > 0
+            ? or(anyUuid(board.coverAssetId, assetIds), anyUuid(board.id, uploadBoardIds))
+            : anyUuid(board.coverAssetId, assetIds),
+        ),
+      ),
+    db
+      .select({
+        projectId: projectExportSettings.projectId,
+        logoAssetId: projectExportSettings.logoAssetId,
+      })
+      .from(projectExportSettings)
+      .where(
+        and(
+          anyUuid(projectExportSettings.projectId, projectIds),
+          anyUuid(projectExportSettings.logoAssetId, assetIds),
+        ),
+      ),
+    db
+      .select({ projectId: board.projectId })
+      .from(boardDoc)
+      .innerJoin(board, eq(board.id, boardDoc.boardId))
+      .where(
+        and(
+          eq(boardDoc.filesIndexed, false),
+          anyUuid(board.projectId, projectIds),
+          isNull(board.deletedAt),
+        ),
+      )
+      .groupBy(board.projectId),
+    db
+      .select({ projectId: projectMember.projectId, role: projectMember.role })
+      .from(projectMember)
+      .where(
+        and(
+          eq(projectMember.userId, actor.id),
+          anyUuid(projectMember.projectId, projectIds),
+          activeMember(),
+        ),
+      ),
+  ]);
+
+  const shownMap = new Map<string, Set<string>>();
+  const trashedMap = new Map<string, Set<string>>();
+  const addTo = (map: Map<string, Set<string>>, key: string, val: string) => {
+    const set = map.get(key);
+    if (set) set.add(val);
+    else map.set(key, new Set([val]));
+  };
+  for (const p of placements) {
+    const key = `${p.projectId}:${p.assetId}`;
+    addTo(p.deletedAt === null ? shownMap : trashedMap, key, p.boardId);
+  }
+  const boardById = new Map<string, (typeof boardRefs)[number]>();
+  for (const b of boardRefs) {
+    boardById.set(b.id, b);
+    if (b.coverAssetId) {
+      const key = `${b.projectId}:${b.coverAssetId}`;
+      addTo(b.deletedAt === null ? shownMap : trashedMap, key, b.id);
+    }
+  }
+  const logoKeys = new Set(logos.map((l) => `${l.projectId}:${l.logoAssetId}`));
+  const unindexed = new Set(unindexedProjects.map((p) => p.projectId));
+  const memberRole = new Map(members.map((m) => [m.projectId, m.role]));
+
+  const rows = assets.map((a) => {
+    const key = `${a.projectId}:${a.id}`;
+    const shownOn = [...(shownMap.get(key) ?? [])];
+    const up = a.boardId ? boardById.get(a.boardId) : undefined;
+    const uploadedTo = up && up.projectId === a.projectId && up.deletedAt === null ? up.id : null;
+    const trashedSet = new Set(trashedMap.get(key));
+    if (up && up.projectId === a.projectId && up.deletedAt !== null) trashedSet.add(up.id);
+    const trashedOn = [...trashedSet];
+    const projectWide = logoKeys.has(key) || unindexed.has(a.projectId);
+    return {
+      asset: a,
+      shownOn,
+      uploadedTo,
+      trashedOn,
+      member: memberRole.get(a.projectId) ?? null,
+      projectWide,
+    };
+  });
+
+  const wideProjectIds = [
+    ...new Set(rows.filter((r) => r.projectWide).map((r) => r.asset.projectId)),
+  ];
   const onLive = (r: (typeof rows)[number]) =>
     r.projectWide
       ? []
@@ -351,15 +458,39 @@ async function loadAssetRoles(
           : [];
   const trashed = (r: (typeof rows)[number]) =>
     r.projectWide || onLive(r).length > 0 ? [] : r.trashedOn;
-  const [roles, trashedRoles] = await Promise.all([
+  const [roles, trashedRoles, wideGrants] = await Promise.all([
     boardRoles(db, actor, rows.flatMap(onLive)),
     boardRoles(db, actor, rows.flatMap(trashed), { trashed: true }),
+    wideProjectIds.length > 0
+      ? db
+          .select({ projectId: board.projectId, role: boardGrant.role })
+          .from(boardGrant)
+          .innerJoin(board, eq(board.id, boardGrant.boardId))
+          .where(
+            and(
+              inArray(board.projectId, wideProjectIds),
+              isNull(board.deletedAt),
+              eq(boardGrant.userId, actor.id),
+              activeGrant(),
+            ),
+          )
+      : [],
   ]);
+  const grantsByProject = new Map<string, ProjectRole[]>();
+  for (const g of wideGrants) {
+    const list = grantsByProject.get(g.projectId);
+    if (list) list.push(g.role);
+    else grantsByProject.set(g.projectId, [g.role]);
+  }
   for (const r of rows) {
     const on = onLive(r);
     const inTrash = trashed(r);
     let role: ProjectRole | null;
-    if (r.projectWide) role = best([...(r.member ? [r.member] : []), ...r.grants]);
+    if (r.projectWide)
+      role = best([
+        ...(r.member ? [r.member] : []),
+        ...(grantsByProject.get(r.asset.projectId) ?? []),
+      ]);
     else if (on.length > 0) role = best(on.flatMap((id) => roles.get(id) ?? []));
     else if (inTrash.length > 0) {
       const there = best(inTrash.flatMap((id) => trashedRoles.get(id) ?? []));
@@ -595,10 +726,7 @@ export async function boardChains(
     with recursive up as (
       select b.id as start, b.id, b.parent_board_id, b.project_id, 0 as depth
       from board b
-      where b.id in (${sql.join(
-        ids.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )}) and ${sql.raw(trashed ? 'b.deleted_at is not null' : 'b.deleted_at is null')}
+      where b.id = any(${`{${ids.join(',')}}`}::uuid[]) and ${sql.raw(trashed ? 'b.deleted_at is not null' : 'b.deleted_at is null')}
       union all
       select up.start, p.id, p.parent_board_id, up.project_id, up.depth + 1
       from board p join up on p.id = up.parent_board_id

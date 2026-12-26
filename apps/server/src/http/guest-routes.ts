@@ -36,7 +36,6 @@ import type { Database } from '../db/client.ts';
 import {
   asset,
   assetVariant,
-  boardDoc,
   comment,
   elementReview,
   elementReviewEvent,
@@ -73,7 +72,6 @@ import { HttpError } from './errors.ts';
 import {
   type GuestCommentEvent,
   guestCommentCounts,
-  guestCommentVersion,
   registerGuestCommentRoutes,
 } from './guest-comments.ts';
 import {
@@ -412,13 +410,12 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
     return out;
   }
 
-  async function snapshot(ctx: GuestContext, boardId: string) {
+  async function snapshotMeta(ctx: GuestContext, boardId: string) {
     const top = guests.requireBoard(ctx, boardId);
     const view = ctx.views.get(boardId);
     if (!view) throw new HttpError('not_found', 'Board not found.');
     const shown = await guests.shown(ctx, boardId);
     const ids = shown.map((e) => e.id);
-    const visible = new Set(ids);
     const shownAssets = new Set(
       [
         ...shown.flatMap(elementAssetIds),
@@ -428,7 +425,233 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
     const audio = top.row.kind === 'storyboard' ? view.audio : null;
     const track = audio && ctx.assets.audio.has(audio.assetId) ? audio : null;
     const assetIds = [...new Set([...shownAssets, ...(track ? [track.assetId] : [])])];
-    const [boards, listed, reviews, commentCounts, picks, commentsVersion] = await Promise.all([
+    const coverIds = [
+      ...new Set(
+        [...ctx.boards.values()].flatMap(({ row }) => (row.coverAssetId ? [row.coverAssetId] : [])),
+      ),
+    ];
+    const allAssetIds = [...new Set([...assetIds, ...coverIds])];
+    return { top, view, shown, ids, shownAssets, track, assetIds, coverIds, allAssetIds };
+  }
+  type SnapshotMeta = Awaited<ReturnType<typeof snapshotMeta>>;
+
+  /**
+   * Computes the snapshot ETag from a single aggregate query + already-resolved link metadata,
+   * so `304 Not Modified` polls avoid loading full assets, comments, reviews, picks and elements.
+   */
+  async function snapshotVersion(ctx: GuestContext, boardId: string, meta: SnapshotMeta) {
+    const { top, view, ids, track, assetIds, allAssetIds } = meta;
+    const canReadComments = guestCan(ctx.link, 'read_comments');
+    const uuidArr = (list: string[]) => sql`${`{${list.join(',')}}`}::uuid[]`;
+    const textArr = (list: string[]) =>
+      list.length > 0
+        ? sql`array[${sql.join(
+            list.map((s) => sql`${s}`),
+            sql`, `,
+          )}]::text[]`
+        : sql`'{}'::text[]`;
+    const [fp] = await db.execute<{
+      assets_fp: string;
+      has_videos: boolean;
+      variants_fp: string;
+      renditions_fp: string;
+      reviews_fp: string;
+      picks_fp: string;
+      comments_fp: string;
+    }>(sql`
+      with
+      a_fp as (
+        ${
+          allAssetIds.length > 0
+            ? sql`select
+                count(*)::text || ':' || coalesce(bit_xor(hashtextextended(
+                  a.id::text || '|' || a.status || '|' || a.filename || '|' || a.size::text
+                  || '|' || coalesce(a.proxy_status, '') || '|' || coalesce(a.width::text, '')
+                  || '|' || coalesce(a.height::text, '') || '|' || coalesce(a.duration_ms::text, '')
+                  || '|' || a.animated::text || '|' || coalesce(a.track::text, ''), 0
+                )), 0)::text as fp,
+                coalesce(bool_or(a.kind = 'video'), false) as has_videos
+              from asset a
+              where a.id = any(${uuidArr(allAssetIds)}) and a.project_id = ${ctx.link.projectId}`
+            : sql`select '0:0'::text as fp, false as has_videos`
+        }
+      ),
+      v_fp as (
+        ${
+          allAssetIds.length > 0
+            ? sql`select
+                count(*)::text || ':' || coalesce(bit_xor(hashtextextended(
+                  v.asset_id::text || '|' || v.size || '|' || coalesce(v.width::text, '')
+                  || '|' || coalesce(v.height::text, '') || '|' || v.storage_key, 0
+                )), 0)::text as fp
+              from asset_variant v
+              where v.asset_id = any(${uuidArr(allAssetIds)})`
+            : sql`select '0:0'::text as fp`
+        }
+      ),
+      r_fp as (
+        ${
+          allAssetIds.length > 0
+            ? sql`select
+                count(*)::text || ':' || coalesce(bit_xor(hashtextextended(
+                  r.asset_id::text || '|' || r.name || '|' || r.status
+                  || '|' || coalesce(r.width::text, '') || '|' || coalesce(r.height::text, '')
+                  || '|' || coalesce(r.bytes::text, ''), 0
+                )), 0)::text as fp
+              from asset_rendition r
+              where r.asset_id = any(${uuidArr(allAssetIds)})`
+            : sql`select '0:0'::text as fp`
+        }
+      ),
+      rev_fp as (
+        ${
+          ids.length > 0
+            ? sql`select
+                count(*)::text || ':' || coalesce(max(r.changed_at)::text, '')
+                || ':' || coalesce(bit_xor(hashtextextended(
+                  r.id::text || '|' || r.status || '|' || coalesce(r.note, '')
+                  || '|' || r.changed_at::text || '|' || coalesce(r.imported_author, '')
+                  || '|' || coalesce(r.share_link_id::text, '')
+                  || '|' || coalesce(u.name, '') || '|' || coalesce(g.name, ''), 0
+                )), 0)::text as fp
+              from element_review r
+              left join "user" u on u.id = r.changed_by
+              left join share_guest g on g.id = r.changed_by_guest
+              where r.board_id = ${boardId}
+                and (r.share_link_id is null or r.share_link_id = ${ctx.link.id})
+                and r.element_id = any(${textArr(ids)})`
+            : sql`select '0::0'::text as fp`
+        }
+      ),
+      pick_fp as (
+        ${
+          ids.length > 0
+            ? sql`select
+                count(*)::text || ':' || coalesce(max(p.updated_at)::text, '')
+                || ':' || coalesce(bit_xor(hashtextextended(
+                  p.element_id || '|' || coalesce(p.pick, '') || '|' || coalesce(p.stars::text, '')
+                  || '|' || p.updated_at::text, 0
+                )), 0)::text as fp
+              from share_pick p
+              where p.guest_id = ${ctx.guest.id}
+                and p.board_id = ${boardId}
+                and p.element_id = any(${textArr(ids)})`
+            : sql`select '0::0'::text as fp`
+        }
+      ),
+      cmt_fp as (
+        ${
+          canReadComments
+            ? sql`with threads as (
+                select c.id from comment c
+                where c.board_id = ${boardId}
+                  and c.thread_id is null
+                  and c.visibility = 'everyone'
+                  and (c.share_link_id is null or c.share_link_id = ${ctx.link.id})
+                  and (${
+                    ids.length > 0
+                      ? sql`c.element_id is null or c.element_id = any(${textArr(ids)})`
+                      : sql`c.element_id is null`
+                  })
+                  and (c.deleted_at is null or exists (
+                    select 1 from comment r
+                    where r.thread_id = c.id
+                      and (r.share_link_id is null or r.share_link_id = ${ctx.link.id})
+                  ))
+              )
+              select
+                count(*)::text || ':' || coalesce(max(c.updated_at)::text, '')
+                || ':' || coalesce(bit_xor(hashtextextended(
+                  c.id::text || '|' || c.updated_at::text
+                  || '|' || coalesce(c.resolved_at::text, '')
+                  || '|' || coalesce(c.deleted_at::text, '')
+                  || '|' || coalesce(u.name, '') || '|' || coalesce(g.name, ''), 0
+                )), 0)::text as fp
+              from comment c
+              left join "user" u on u.id = c.author_id
+              left join share_guest g on g.id = c.author_guest_id
+              where (c.id in (select id from threads) or c.thread_id in (select id from threads))
+                and (c.share_link_id is null or c.share_link_id = ${ctx.link.id})`
+            : sql`select 'off'::text as fp`
+        }
+      )
+      select
+        a_fp.fp as assets_fp,
+        a_fp.has_videos as has_videos,
+        v_fp.fp as variants_fp,
+        r_fp.fp as renditions_fp,
+        rev_fp.fp as reviews_fp,
+        pick_fp.fp as picks_fp,
+        cmt_fp.fp as comments_fp
+      from a_fp, v_fp, r_fp, rev_fp, pick_fp, cmt_fp`);
+    let liveFp: unknown = null;
+    if (deps.live && fp?.has_videos && assetIds.length > 0) {
+      const [videoRows, renditions] = await Promise.all([
+        db
+          .select()
+          .from(asset)
+          .where(
+            and(
+              inArray(asset.id, assetIds),
+              eq(asset.projectId, ctx.link.projectId),
+              eq(asset.kind, 'video'),
+            ),
+          ),
+        renditionsOf(db, assetIds),
+      ]);
+      const entries: Array<[string, VideoRung[], VideoNoLive | null]> = [];
+      for (const row of videoRows.sort((a, b) => a.id.localeCompare(b.id)))
+        if (ctx.assets.shown.has(row.id)) {
+          const offered = await offeredLive(
+            deps.live,
+            row,
+            renditions.filter((r) => r.assetId === row.id),
+          );
+          entries.push([row.id, offered.names, offered.noLive]);
+        }
+      liveFp = entries;
+    }
+    return createHash('sha256')
+      .update(
+        JSON.stringify({
+          boardId,
+          docAt: ctx.docUpdatedAt.get(boardId)?.toISOString() ?? null,
+          link: [
+            ctx.link.updatedAt,
+            ctx.link.role,
+            ctx.link.allowDownload,
+            ctx.link.proofing,
+            ctx.link.includeSubBoards,
+            ctx.link.label,
+          ],
+          guestId: ctx.guest.id,
+          aspect: top.row.kind === 'storyboard' ? view.aspect : null,
+          track,
+          ids,
+          boards: [...ctx.boards.values()].map(({ row, parentBoardId }) => [
+            row.id,
+            parentBoardId,
+            row.kind,
+            row.title,
+            row.coverAssetId,
+            row.updatedAt,
+          ]),
+          fp,
+          liveFp,
+        }),
+      )
+      .digest('base64url')
+      .slice(0, 32);
+  }
+
+  async function snapshotBody(
+    ctx: GuestContext,
+    boardId: string,
+    meta: SnapshotMeta,
+  ): Promise<Omit<GuestBoardSnapshot, 'version' | 'generatedAt'>> {
+    const { top, view, shown, ids, shownAssets, track, assetIds } = meta;
+    const visible = new Set(ids);
+    const [boards, listed, reviews, commentCounts, picks] = await Promise.all([
       guestBoards(ctx),
       guestAssets(ctx, assetIds),
       reviewRows(ctx, boardId),
@@ -437,7 +660,6 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
         .select()
         .from(sharePick)
         .where(and(eq(sharePick.guestId, ctx.guest.id), eq(sharePick.boardId, boardId))),
-      guestCan(ctx.link, 'read_comments') ? guestCommentVersion(db, ctx, boardId, ids) : null,
     ]);
     const breadcrumb: Array<{ id: string; title: string }> = [];
     for (let at = top.parentBoardId; at; at = ctx.boards.get(at)?.parentBoardId ?? null) {
@@ -451,7 +673,7 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
     const assets = listed.filter(
       (a) => shownAssets.has(a.id) || (playable && a.id === track.assetId),
     );
-    const body: Omit<GuestBoardSnapshot, 'version' | 'generatedAt'> = {
+    return {
       board: {
         ...board,
         aspect: top.row.kind === 'storyboard' ? view.aspect : null,
@@ -476,37 +698,6 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
           updatedAt: iso(p.updatedAt),
         })),
     };
-    // Guests poll this to learn when to refetch comments too. Count-only changes miss edits
-    // and replies; withdrawn reviews and changes to the link must also move the version.
-    const version = createHash('sha256')
-      .update(JSON.stringify(body))
-      .update(
-        JSON.stringify({
-          document: await db
-            .select({ updatedAt: boardDoc.updatedAt })
-            .from(boardDoc)
-            .where(eq(boardDoc.boardId, boardId)),
-          link: ctx.link.updatedAt,
-          boards: [...ctx.boards.values()].map(({ row }) => ({
-            id: row.id,
-            updatedAt: row.updatedAt,
-          })),
-          covers: await guestAssets(ctx, [
-            ...new Set(
-              [...ctx.boards.values()].flatMap(({ row }) =>
-                row.coverAssetId ? [row.coverAssetId] : [],
-              ),
-            ),
-          ]),
-          commentsVersion,
-          reviews: reviews
-            .filter(({ r }) => visible.has(r.elementId))
-            .sort((a, b) => a.r.id.localeCompare(b.r.id)),
-        }),
-      )
-      .digest('base64url')
-      .slice(0, 32);
-    return { body, version };
   }
 
   async function projectAsset(ctx: GuestContext, assetId: string) {
@@ -733,10 +924,12 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
     scope.get(v1('/guest/links/:linkId/boards/:boardId'), async (req, reply) => {
       const { linkId, boardId } = BoardParams.parse(req.params);
       const ctx = await guests.requireGuest(req, reply, linkId);
-      const { body, version } = await snapshot(ctx, boardId);
+      const meta = await snapshotMeta(ctx, boardId);
+      const version = await snapshotVersion(ctx, boardId, meta);
       reply.header('etag', `"${version}"`);
       reply.header('cache-control', 'private, no-cache');
       if (matchesEtag(req.headers['if-none-match'], version)) return reply.status(304).send();
+      const body = await snapshotBody(ctx, boardId, meta);
       const full: GuestBoardSnapshot = { ...body, version, generatedAt: new Date().toISOString() };
       return full;
     });

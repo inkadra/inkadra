@@ -8,7 +8,7 @@ import {
 } from '@inkadra/shared';
 import { and, asc, eq, getTableColumns, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import { boardRoles, boardRolesForPeople, touchesProject } from './access.ts';
+import { boardRoles, boardRolesForPeople, touchedProjects } from './access.ts';
 import { CARD_NOTIFICATIONS, movedTo } from './card-moves.ts';
 import type { Database } from './db/client.ts';
 import {
@@ -103,13 +103,15 @@ export async function visibility(
   userId: string,
   rows: ReadonlyArray<Placed>,
 ): Promise<(row: Placed) => boolean> {
-  const boardIds = rows.flatMap((r) => (r.boardId ? [r.boardId] : []));
-  const readable = await boardRoles(db, { id: userId }, boardIds);
+  const checked = rows.filter((r) => r.subjectUserId !== userId);
+  const boardIds = checked.flatMap((r) => (r.boardId ? [r.boardId] : []));
   const projectIds = [
-    ...new Set(rows.flatMap((r) => (!r.boardId && r.projectId ? [r.projectId] : []))),
+    ...new Set(checked.flatMap((r) => (!r.boardId && r.projectId ? [r.projectId] : []))),
   ];
-  const touched = new Set<string>();
-  for (const p of projectIds) if (await touchesProject(db, { id: userId }, p)) touched.add(p);
+  const [readable, touched] = await Promise.all([
+    boardRoles(db, { id: userId }, boardIds),
+    touchedProjects(db, { id: userId }, projectIds),
+  ]);
   return (r) => {
     // People keep hearing about the end of their own access (decision 0041).
     if (r.subjectUserId === userId) return true;
@@ -468,7 +470,13 @@ async function pendingByPerson(
     gt(notification.createdAt, since),
     kind === 'immediate'
       ? or(isNull(notificationPreference.email), eq(notificationPreference.email, 'immediate'))
-      : eq(notificationPreference.email, 'daily'),
+      : and(
+          eq(notificationPreference.email, 'daily'),
+          or(
+            isNull(notificationPreference.lastDigestAt),
+            lt(notificationPreference.lastDigestAt, new Date(+now - 24 * 3_600_000)),
+          ),
+        ),
   );
   const people = await db
     .selectDistinct({ userId: notification.userId })

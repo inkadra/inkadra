@@ -14,12 +14,22 @@ import {
 } from '@inkadra/shared';
 import { and, asc, desc, eq, inArray, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import * as Y from 'yjs';
 import { boardRoles, requireBoardRole, requireProjectRole } from '../access.ts';
 import type { Auth } from '../auth.ts';
-import { type BoardReader, storedCharacters } from '../board-content.ts';
+import { type BoardReader, docCharacters, storedCharacters } from '../board-content.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
-import { board, crewMember, elementMove, projectMember, shootingDay, user } from '../db/schema.ts';
+import {
+  board,
+  boardDoc,
+  boardElementIndex,
+  crewMember,
+  elementMove,
+  projectMember,
+  shootingDay,
+  user,
+} from '../db/schema.ts';
 import { checkDemoCrew } from '../demo-crew.ts';
 import { requireActor } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
@@ -176,9 +186,18 @@ export function registerCrewRoutes(
     const { projectId } = Params.parse(req.params);
     await requireProjectRole(db, actor, projectId, 'viewer');
     // A fixed order, storyboards first, so a client picking the card of a name picks the same one.
+    const fresh = sql<boolean>`coalesce(${boardDoc.indexedAt} >= ${boardDoc.updatedAt}, false)`;
     const boards = await db
-      .select({ id: board.id })
+      .select({
+        id: board.id,
+        hasDoc: sql<boolean>`${boardDoc.boardId} is not null`,
+        fresh,
+        hasCharacters: sql<boolean>`exists (select 1 from ${boardElementIndex}
+          where ${boardElementIndex.boardId} = ${board.id}
+            and ${boardElementIndex.type} = 'character')`,
+      })
       .from(board)
+      .leftJoin(boardDoc, eq(boardDoc.boardId, board.id))
       .where(and(eq(board.projectId, projectId), isNull(board.deletedAt)))
       .orderBy(desc(sql`${board.kind} = 'storyboard'`), asc(board.createdAt), asc(board.id));
     const roles = await boardRoles(
@@ -186,14 +205,51 @@ export function registerCrewRoutes(
       actor,
       boards.map((row) => row.id),
     );
+    const readable = boards.filter((row) => roles.has(row.id));
+    const byBoard = new Map<string, CrewCharacter[]>();
+    const needStored: string[] = [];
+    for (const row of readable) {
+      if (boardReader?.liveCharacters) {
+        const live = boardReader.liveCharacters(row.id);
+        if (live) {
+          byBoard.set(row.id, live);
+          continue;
+        }
+      } else if (boardReader?.characters) {
+        byBoard.set(row.id, await boardReader.characters(row.id));
+        continue;
+      }
+      if (!row.hasDoc || (row.fresh && !row.hasCharacters)) {
+        byBoard.set(row.id, []);
+        continue;
+      }
+      needStored.push(row.id);
+    }
+    if (needStored.length > 0) {
+      const docs = await db
+        .select({ boardId: boardDoc.boardId, state: boardDoc.state })
+        .from(boardDoc)
+        .where(inArray(boardDoc.boardId, needStored));
+      for (const { boardId, state } of docs) {
+        const doc = new Y.Doc();
+        try {
+          Y.applyUpdate(doc, state);
+          byBoard.set(boardId, docCharacters(doc, boardId));
+        } finally {
+          doc.destroy();
+        }
+      }
+    }
     const items: CrewCharacter[] = [];
-    for (const row of boards)
-      if (roles.has(row.id))
+    for (const row of readable) {
+      const found = byBoard.get(row.id);
+      if (found?.length)
         items.push(
-          ...(await characters(row.id)).sort((a, b) =>
+          ...[...found].sort((a, b) =>
             a.elementId < b.elementId ? -1 : a.elementId > b.elementId ? 1 : 0,
           ),
         );
+    }
     return { items };
   });
   app.get(base, async (req) => {
