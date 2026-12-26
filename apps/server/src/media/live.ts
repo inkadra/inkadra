@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdir, readdir, rm, stat, utimes } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, utimes } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -13,12 +13,10 @@ import type { asset } from '../db/schema.ts';
 import { trackTool } from '../monitor/children.ts';
 import { readAll, type Storage } from '../storage.ts';
 import { encoderMemory, type VideoEncoder } from './hwaccel.ts';
-import { ladderArgs, renditionCodecs, rungSide, shortSide } from './ladder.ts';
-import { rungRate } from './quality.ts';
-import { privateInput } from './scratch.ts';
+import { customRate, ladderArgs, renditionCodecs, rungSide, shortSide } from './ladder.ts';
+import { ensureFreeSpace, privateInput } from './scratch.ts';
 import { ffmpegError, keepTail, limitedCommand, toolEnv } from './tools.ts';
 import {
-  DEFAULT_PROXY_SETTINGS,
   decodesOnGpu,
   liveDecodable,
   mediaTools,
@@ -165,7 +163,7 @@ export function liveVariant(row: AssetRow, rung: VideoRung, settings: ProxySetti
   const ratio = (info.width ?? 16) / (info.height ?? 9);
   const width = ratio >= 1 ? Math.round((side * ratio) / 2) * 2 : side;
   const height = ratio >= 1 ? side : Math.round(side / ratio / 2) * 2;
-  const rate = rungRate(settings.quality, side, info.frameRate);
+  const rate = customRate(settings, rung, side, info.frameRate);
   return {
     name: rung,
     width,
@@ -250,7 +248,6 @@ export interface LiveDeps {
    */
   tmpDir: string;
   encoder?: VideoEncoder;
-  proxies?: ProxySettings;
   log?: { warn: (fields: Record<string, unknown>, message: string) => void };
   /** Tests: another process folder, cache size, ffmpeg and spawn. */
   folder?: string;
@@ -259,12 +256,18 @@ export interface LiveDeps {
   spawn?: typeof spawn;
 }
 
+interface CachedSource {
+  /** This copy's own folder, once made: never used again by another copy of the same video. */
+  dir: string | null;
+  bytes: number;
+  used: number;
+  users: number;
+  ready: Promise<string>;
+}
+
 /** Local copies of bucket sources, shared by sessions, least recently used first out. */
 export class SourceCache {
-  private readonly entries = new Map<
-    string,
-    { path: string; bytes: number; used: number; users: number; ready: Promise<string> }
-  >();
+  private readonly entries = new Map<string, CachedSource>();
   constructor(
     private readonly deps: LiveDeps,
     /** `live-src/<process>`: this process's copies only. */
@@ -285,30 +288,30 @@ export class SourceCache {
     }
     let entry = this.entries.get(row.id);
     if (!entry) {
-      const dir = join(this.root, row.id);
-      const ready = mkdir(dir, { recursive: true })
-        .then(() => storage.localCopy(row.storageKey, dir))
-        .then((copy) => copy.path);
-      entry = { path: '', bytes: row.size, used: Date.now(), users: 0, ready };
-      this.entries.set(row.id, entry);
-      // A failed copy leaves nothing behind: neither the entry nor what it wrote.
-      ready.catch(async () => {
-        this.entries.delete(row.id);
-        await rm(dir, { recursive: true, force: true });
-      });
+      const made: CachedSource = {
+        dir: null,
+        bytes: row.size,
+        used: Date.now(),
+        users: 0,
+        ready: Promise.resolve().then(() => this.download(row, made)),
+      };
+      entry = made;
+      this.entries.set(row.id, made);
+      made.ready.catch(() => this.entries.delete(row.id));
     }
     entry.users += 1;
     entry.used = Date.now();
     const current = entry;
+    let path: string;
     try {
-      current.path = await current.ready;
+      path = await current.ready;
     } catch (err) {
       current.users -= 1;
       throw err;
     }
     await this.evict();
     return {
-      path: current.path,
+      path,
       release: async () => {
         current.users = Math.max(0, current.users - 1);
         current.used = Date.now();
@@ -318,17 +321,42 @@ export class SourceCache {
     };
   }
 
-  private async evict() {
-    let total = [...this.entries.values()].reduce((sum, e) => sum + e.bytes, 0);
+  /** Makes room, then copies the source of `row`; a failed copy leaves nothing behind. */
+  private async download(row: AssetRow, entry: CachedSource) {
+    await mkdir(this.root, { recursive: true });
+    await this.evict(row.size);
+    await ensureFreeSpace(this.root, row.size, 'the copy of the video');
+    const dir = await mkdtemp(join(this.root, `${row.id}-`));
+    entry.dir = dir;
+    try {
+      return (await this.deps.storage.localCopy(row.storageKey, dir)).path;
+    } catch (err) {
+      await rm(dir, { recursive: true, force: true });
+      throw err;
+    }
+  }
+
+  /**
+   * Removes idle copies, least recently used first, until the cache is within its limit and the
+   * disk has room for the `incoming` bytes of a copy about to start (its entry counts already).
+   */
+  private async evict(incoming = 0) {
+    const fits = async () =>
+      [...this.entries.values()].reduce((sum, e) => sum + e.bytes, 0) <= this.limit &&
+      (incoming === 0 ||
+        (await ensureFreeSpace(this.root, incoming, 'the copy of the video').then(
+          () => true,
+          () => false,
+        )));
     const idle = [...this.entries.entries()]
       .filter(([, e]) => e.users === 0)
       .sort((a, b) => a[1].used - b[1].used);
-    for (const [id] of idle) {
-      if (total <= this.limit) break;
-      const entry = this.entries.get(id);
+    for (const [id, entry] of idle) {
+      if (await fits()) break;
+      // Taken again, or already removed, while this waited.
+      if (entry.users > 0 || this.entries.get(id) !== entry) continue;
       this.entries.delete(id);
-      total -= entry?.bytes ?? 0;
-      await rm(join(this.root, id), { recursive: true, force: true });
+      if (entry.dir) await rm(entry.dir, { recursive: true, force: true });
     }
   }
 }
@@ -442,6 +470,8 @@ export class LiveSessions {
     rung: VideoRung,
     file: 'init' | number,
     limits: LiveLimits,
+    /** The copies settings with the choices of the Video page: an ffmpeg started now uses them. */
+    settings: ProxySettings,
   ): Promise<string | null> {
     // A session that lapsed (a paused tab) opens again within the limits.
     if (!this.reserve(who, row.id, limits)) return null;
@@ -460,7 +490,7 @@ export class LiveSessions {
       const running = session.child !== null && session.rung === rung;
       const inWindow =
         running && n >= session.start && n <= Math.max(written, session.start) + WINDOW;
-      if (!inWindow) await this.begin(session, row, rung, n);
+      if (!inWindow) await this.begin(session, row, rung, n, settings);
     }
     // ffmpeg creates the init segment empty and fills it with the first segment: it is whole
     // once that one is there.
@@ -496,10 +526,16 @@ export class LiveSessions {
   }
 
   /** Starts ffmpeg once for `rung` at `n`, after any start still under way in the session. */
-  private async begin(session: Session, row: AssetRow, rung: VideoRung, n: number) {
+  private async begin(
+    session: Session,
+    row: AssetRow,
+    rung: VideoRung,
+    n: number,
+    settings: ProxySettings,
+  ) {
     const before = session.starting?.done ?? Promise.resolve();
     const done = before
-      .then(() => this.run(session, row, rung, n))
+      .then(() => this.run(session, row, rung, n, settings))
       .catch((err) => {
         this.deps.log?.warn(
           { assetId: row.id, rung, err: String(err) },
@@ -513,7 +549,13 @@ export class LiveSessions {
   }
 
   /** Starts ffmpeg for `rung` at segment `n`, stopping the one before. */
-  private async run(session: Session, row: AssetRow, rung: VideoRung, n: number) {
+  private async run(
+    session: Session,
+    row: AssetRow,
+    rung: VideoRung,
+    n: number,
+    settings: ProxySettings,
+  ) {
     await this.stop(session);
     if (session.ended) return;
     const ffmpeg = this.deps.ffmpeg ?? (await mediaTools()).ffmpeg;
@@ -533,7 +575,6 @@ export class LiveSessions {
     // ffmpeg reads the source through a link of its own, as for stored copies (privateInput).
     const input = await privateInput(session.dir, session.source);
     const container = session.container;
-    const settings = { ...(this.deps.proxies ?? DEFAULT_PROXY_SETTINGS), maxDurationS: 0 };
     const info = rowInfo(row);
     // The GPU only: no CPU decoding, no libx264 (not real time). If it fails, the request
     // answers 503 and the player keeps to the stored rungs or the original.

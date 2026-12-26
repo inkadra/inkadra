@@ -24,6 +24,7 @@ import {
 } from '../media/live.ts';
 import type { ProxySettings } from '../media/video.ts';
 import type { Storage } from '../storage.ts';
+import { applyVideoSettings } from '../video-settings.ts';
 
 export type RenditionRow = typeof assetRendition.$inferSelect;
 /**
@@ -248,9 +249,11 @@ export async function sendHls(
     }
     reply.header('cache-control', 'private, no-cache');
     reply.header('content-type', 'application/vnd.apple.mpegurl');
-    const proxies = live?.context.proxies;
     return reply.send(
-      masterPlaylist(rows, proxies ? liveNames.map((name) => liveVariant(row, name, proxies)) : []),
+      masterPlaylist(
+        rows,
+        offered ? liveNames.map((name) => liveVariant(row, name, offered.proxies)) : [],
+      ),
     );
   }
   if (parsed.kind === 'live-playlist' || parsed.kind === 'live-file') {
@@ -267,6 +270,7 @@ export async function sendHls(
       parsed.rung,
       parsed.file,
       offered.limits,
+      offered.proxies,
     );
     if (!path) {
       // Past the limits or not made in time: the player retries, then keeps to stored rungs.
@@ -300,7 +304,7 @@ export interface LiveContext {
   settings: () => Promise<VideoSettings>;
 }
 
-/** The live rungs of a video and the limits that apply. */
+/** The live rungs of a video, with the limits and the copies settings that apply. */
 export async function offeredLive(
   context: LiveContext,
   row: typeof asset.$inferSelect,
@@ -315,5 +319,5 @@ export async function offeredLive(
     maxSessions: settings.live.maxSessions,
     perViewer: settings.live.perViewer,
   };
-  return { names, limits, noLive };
+  return { names, limits, noLive, proxies: applyVideoSettings(context.proxies, settings) };
 }
