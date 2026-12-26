@@ -182,6 +182,63 @@ it.each([StandardFonts.Courier, StandardFonts.Helvetica])(
   },
 );
 
+/** A line as items, `[text, x]`, with a paragraph under it; heights as an exporter may give them. */
+const lineOf = (runs: Array<[string, number]>, height = 12) =>
+  parseFountain(
+    pdfPagesToFountain([
+      {
+        width: 612,
+        items: [
+          ...runs.map(([str, x]) => ({ str, x, y: 700, height, width: str.length * 7.2 })),
+          { str: 'Mara waits.', x: 108, y: 670, height, width: 79 },
+        ],
+      },
+    ]),
+  ).scenes.map((s) => [s.number, s.heading, s.time]);
+
+it('leaves the marks of a revised line out of its heading and number', () => {
+  const heading: [string, number] = ['INT. KITCHEN - NIGHT', 108];
+  const read = [['12A', 'INT. KITCHEN - NIGHT', 'night']];
+  for (const left of [[], [['12A', 54]]] as Array<Array<[string, number]>>) {
+    expect(lineOf([...left, heading, ['12A', 500], ['*', 560]])).toEqual(read);
+    expect(lineOf([...left, heading, ['12A', 500], ['*', 526]])).toEqual(read);
+    expect(lineOf([...left, heading, ['12A *', 500]])).toEqual(read);
+  }
+  expect(lineOf([['12A', 54], heading, ['*', 560]])).toEqual(read);
+  expect(lineOf([['12A INT. KITCHEN - NIGHT 12A *', 54]])).toEqual(read);
+});
+
+it.each([0, -12])('keeps the number beside the text when runs are %i high', (height) => {
+  const rows = lineOf(
+    [
+      ['INT. ROOM', 108],
+      ['12', 180],
+    ],
+    height,
+  );
+  expect(rows.map(([number, heading]) => [number, heading])).toEqual([[undefined, 'INT. ROOM 12']]);
+});
+
+it('reads a number in both margins when a long heading ends near the right one', () => {
+  const heading = 'INT. THE OLD WAREHOUSE BY THE RIVER, SECOND FLOOR - NIGHT';
+  const end = 108 + heading.length * 7.2;
+  expect(
+    lineOf([
+      ['12A', 54],
+      [heading, 108],
+      ['12A', end + 22],
+    ])[0]?.slice(0, 2),
+  ).toEqual(['12A', heading]);
+  // A place that shares the number of its scene, a space after the word before.
+  expect(
+    lineOf([
+      ['12', 54],
+      ['INT. ROOM', 108],
+      ['12', 180],
+    ])[0]?.slice(0, 2),
+  ).toEqual(['12', 'INT. ROOM 12']);
+});
+
 it('keeps the numbers that belong to a heading', async () => {
   const rows: Array<[string, string, string]> = [
     ['', 'INT. ROOM 12', ''],

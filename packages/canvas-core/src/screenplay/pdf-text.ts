@@ -45,6 +45,9 @@ const NUMBER = '[A-Z]{0,2}\\d+(?:[-.]?[A-Z]{1,2}|[-.]\\d+)?';
 const LEFT_NUMBER = new RegExp(`^(${NUMBER})\\s+(.+)$`);
 const ONLY_NUMBER = new RegExp(`^${NUMBER}$`);
 
+/** The height of a run; some exporters print it as 0 or upside down. */
+const heightOf = (item: PdfItem) => Math.abs(item.height) || 12;
+
 const isHeading = (text: string) => HEADING.test(text);
 
 const textOf = (row: PdfItem[]) =>
@@ -57,21 +60,32 @@ const textOf = (row: PdfItem[]) =>
 /**
  * The text of a line, a scene number in either margin written as Fountain does:
  * `12A EXT. HOUSE - NIGHT` → `EXT. HOUSE - NIGHT #12A#`. A number at the end is the margin's only
- * when it is printed apart from the heading: `INT. ROOM 12` is a place.
+ * when it is printed apart from the heading: `INT. ROOM 12` is a place. The asterisks that mark a
+ * revised line (`12A *`) are not part of the heading.
  */
-function lineText(row: PdfItem[]): string {
+function lineText(items: PdfItem[]): string {
+  if (!LEFT_NUMBER.test(textOf(items)) && !HEADING.test(textOf(items))) return textOf(items);
+  const row = items.map((i) => ({
+    ...i,
+    str: i.str
+      .trim()
+      .replace(/\s\*+$/, '')
+      .trimEnd(),
+  }));
+  while (row.length > 1 && /^\**$/.test(row.at(-1)?.str ?? '')) row.pop();
   const text = textOf(row);
   const m = LEFT_NUMBER.exec(text);
   const left = m?.[2] && HEADING.test(m[2]) ? m[1] : undefined;
-  if (!left && !HEADING.test(text)) return text;
+  if (!left && !HEADING.test(text)) return textOf(items);
   const last = row.at(-1);
   const before = row.at(-2);
-  if (last && before && ONLY_NUMBER.test(last.str.trim())) {
-    const end = before.x + (before.width ?? before.str.length * before.height * 0.6);
-    if (last.x - end > last.height * 2) {
+  if (last && before && ONLY_NUMBER.test(last.str)) {
+    const end = before.x + (before.width ?? before.str.length * heightOf(before) * 0.6);
+    // The left margin's number repeated needs only more than a space: a long heading ends near it.
+    if (last.x - end > heightOf(last) * (last.str === left ? 0.7 : 2)) {
       const body = textOf(row.slice(0, -1));
       const heading = left ? body.slice(left.length).trim() : body;
-      if (HEADING.test(heading)) return `${heading} #${left ?? last.str.trim()}#`;
+      if (HEADING.test(heading)) return `${heading} #${left ?? last.str}#`;
     }
   }
   if (!left) return text;
@@ -94,7 +108,7 @@ function linesOf(items: PdfItem[]): Line[] {
     lines.push({
       x: first.x,
       y: first.y,
-      height: Math.abs(first.height) || 12,
+      height: heightOf(first),
       text: lineText(row),
     });
     row = [];
