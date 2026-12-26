@@ -500,13 +500,93 @@ describe.skipIf(!url)('board versions (needs DATABASE_URL)', () => {
       expect(await versionsOf(boardId)).toMatchObject([{ elementCount: 1 }]);
     });
 
+    it('takes the count it is given when the index is behind, without reading the board', async () => {
+      await clearBoard(boardId);
+      const at = new Date('2026-10-26T14:00:00.000Z');
+      await db
+        .update(boardDoc)
+        .set({ counts: null, updatedAt: sql`${boardDoc.updatedAt}` })
+        .where(eq(boardDoc.boardId, boardId));
+      await versionStorage.takeAutoVersion(db, boardId, at, 41);
+      expect(await versionsOf(boardId)).toMatchObject([{ elementCount: 41 }]);
+    });
+
+    it.each([
+      [
+        'a named save',
+        (tx: Pick<typeof db, 'execute'>) =>
+          tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`board_version:${boardId}`}))`),
+      ],
+      [
+        'the retention',
+        (tx: Pick<typeof db, 'execute'>) =>
+          tx.execute(sql`select id from board_version where board_id = ${boardId} for update`),
+      ],
+    ])('lets the store go on while %s holds the versions of the board', async (_who, hold) => {
+      await clearBoard(boardId);
+      const day = Date.parse('2026-10-28T08:00:00.000Z');
+      await insertVersion({ createdAt: new Date(day) });
+      clock = new Date(day + 2 * HOUR);
+      const failed = vi.spyOn(log, 'error').mockImplementation(() => {});
+      let release = () => {};
+      let held = () => {};
+      const holding = new Promise<void>((resolve) => {
+        held = resolve;
+      });
+      const other = db.transaction(async (tx) => {
+        await hold(tx);
+        held();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      // Without a limit of its own the store would wait for this one.
+      const giveUp = setTimeout(() => release(), 5000);
+      try {
+        await holding;
+        const began = performance.now();
+        await edit(boardId, (doc) => addElement(doc, note('locked01')));
+        expect(performance.now() - began).toBeLessThan(2000);
+        expect(failed).toHaveBeenCalledWith(
+          expect.objectContaining({ boardId }),
+          'automatic board version not saved',
+        );
+        const [row] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
+        const stored = new Y.Doc();
+        Y.applyUpdate(stored, row!.state);
+        expect(roots(stored).elements.has('locked01')).toBe(true);
+        expect(await versionsOf(boardId)).toHaveLength(1);
+      } finally {
+        clearTimeout(giveUp);
+        release();
+        await other;
+        failed.mockRestore();
+      }
+      // Still due: the next store takes it.
+      await edit(boardId, (doc) => addElement(doc, note('locked02')));
+      expect(await versionsOf(boardId)).toMatchObject([{}, { createdAt: clock, elementCount: 1 }]);
+    });
+
+    it('leaves the time limits of the store as they were', async () => {
+      await clearBoard(boardId);
+      const limits = await db.transaction(async (tx) => {
+        await tx.execute(sql`set local statement_timeout = 15000`);
+        await tx.execute(sql`set local lock_timeout = 12000`);
+        const at = new Date('2026-10-29T08:00:00.000Z');
+        expect(await versionStorage.takeAutoVersion(tx, boardId, at, 0)).toEqual(at);
+        return tx.execute(sql`select current_setting('statement_timeout') as statement,
+          current_setting('lock_timeout') as lock`);
+      });
+      expect([...limits]).toEqual([{ statement: '15s', lock: '12s' }]);
+    });
+
     it('is saved together with the store or not at all', async () => {
       await clearBoard(boardId);
       clock = new Date('2026-10-27T08:00:00.000Z');
       const [before] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
       await expect(
         db.transaction(async (tx) => {
-          expect(await versionStorage.takeAutoVersion(tx, boardId, clock!)).toEqual(clock);
+          expect(await versionStorage.takeAutoVersion(tx, boardId, clock!, 0)).toEqual(clock);
           throw new Error('The store failed');
         }),
       ).rejects.toThrow('The store failed');

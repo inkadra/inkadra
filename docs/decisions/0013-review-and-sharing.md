@@ -161,12 +161,15 @@ must say who decided and when.
   `board_doc`). Board documents hold no files and stay small, so Postgres keeps versions in the
   same backup and transaction as the board, and they go away with it. If they ever grow,
   a nullable storage key can be added later. The collaboration server takes an `auto` version
-  when it stores a document whose last automatic version is older than one hour. *(Amended: the
+  when it stores a document whose last automatic version is older than one hour. _(Amended: the
   version is the board as it was stored until then, not as the store leaves it, so a session that
   starts by deleting everything cannot cost the end of the one before. It is written in the
   store's transaction, dated when the board stopped being like that, and has no author. A board
   stored for the first time has nothing to save yet, and a state the latest version already holds
-  is not saved again.)* Retention
+  is not saved again. A board kept on disk at a shutdown leaves one too when the next start stores
+  it. The step waits at most 0.3 seconds for a lock, held by a named save or the retention, and
+  1.5 for a statement: past that the board is stored without the version, which is due again at
+  the next store.)_ Retention
   keeps automatic versions hourly for 48 hours, then one per day for 30 days. `named` versions
   are kept until someone deletes them; naming an automatic one keeps it. A board keeps at most
   100 named versions and a person saves at most 20 an hour. Editors may delete a version of

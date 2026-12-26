@@ -47,6 +47,16 @@ export const RESTORE_KEEP_MS = DAILY_KEEP_MS;
 const RESTORE_TIMEOUT_MS = 10_000;
 const MAX_RESTORE_ATTEMPTS = 10;
 
+/**
+ * How long an automatic version may hold up the store it is taken in, for each lock and for each
+ * statement: a named save, a rename or the retention may hold what it needs, and a store at
+ * shutdown has three seconds in all (SHUTDOWN_STORE_MS).
+ * shortcut: a board too big to copy in that time (20 MB take about half a second) gets no
+ * automatic versions; copy them outside the store if the log shows it happens.
+ */
+const AUTO_VERSION_LOCK_MS = 300;
+const AUTO_VERSION_STATEMENT_MS = 1500;
+
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 export interface VersionState {
@@ -97,66 +107,71 @@ async function expireEarlierVersions(tx: Tx, boardId: string, kind: 'auto' | 're
  * same day go back to 48 hours.
  * Returns the latest automatic version's time, so the caller can skip checks for an hour, or null
  * when there is none: nothing was stored yet, or the board's latest version is already the same.
- * A savepoint: when it fails, the store goes on.
+ * A savepoint with short timeouts of its own: when it fails, or something it needs is locked, the
+ * store goes on without it and the next one tries again.
  */
 export async function takeAutoVersion(
   db: Pick<Database, 'transaction'>,
   boardId: string,
   now: Date,
+  /** The cards of the stored board, for when its index is missing or behind. */
+  storedCards: number,
 ): Promise<Date | null> {
   return db.transaction(async (tx) => {
-    await lockBoard(tx, boardId);
-    const [recent] = await tx
-      .select({ createdAt: boardVersion.createdAt })
-      .from(boardVersion)
-      .where(
-        and(
-          eq(boardVersion.boardId, boardId),
-          eq(boardVersion.kind, 'auto'),
-          gt(boardVersion.createdAt, new Date(now.getTime() - AUTO_VERSION_EVERY_MS)),
-        ),
-      )
-      .orderBy(desc(boardVersion.createdAt))
-      .limit(1);
-    if (recent) return recent.createdAt;
-    const [stored] = await tx
-      .select({
-        elementCount: sql<number | null>`case when ${boardDoc.indexedAt} >= ${boardDoc.updatedAt}
+    const [before] = await tx.execute<{ lock: string; statement: string }>(sql`
+      select current_setting('lock_timeout') as lock,
+        current_setting('statement_timeout') as statement`);
+    await setTimeouts(tx, `${AUTO_VERSION_LOCK_MS}`, `${AUTO_VERSION_STATEMENT_MS}`);
+    const takenAt = await autoVersion(tx, boardId, now, storedCards);
+    // Only a rollback to the savepoint puts them back by itself.
+    if (before) await setTimeouts(tx, before.lock, before.statement);
+    return takenAt;
+  });
+}
+
+const setTimeouts = (tx: Tx, lock: string, statement: string) =>
+  tx.execute(sql`select set_config('lock_timeout', ${lock}, true),
+    set_config('statement_timeout', ${statement}, true)`);
+
+async function autoVersion(tx: Tx, boardId: string, now: Date, storedCards: number) {
+  await lockBoard(tx, boardId);
+  const [recent] = await tx
+    .select({ createdAt: boardVersion.createdAt })
+    .from(boardVersion)
+    .where(
+      and(
+        eq(boardVersion.boardId, boardId),
+        eq(boardVersion.kind, 'auto'),
+        gt(boardVersion.createdAt, new Date(now.getTime() - AUTO_VERSION_EVERY_MS)),
+      ),
+    )
+    .orderBy(desc(boardVersion.createdAt))
+    .limit(1);
+  if (recent) return recent.createdAt;
+  const [stored] = await tx
+    .select({
+      elementCount: sql<number | null>`case when ${boardDoc.indexedAt} >= ${boardDoc.updatedAt}
           then (${boardDoc.counts}->>'elementCount')::int end`,
-        // Its columns by name: Drizzle leaves out the table, and here they would be the version's.
-        saved: sql<boolean | null>`(
+      // Its columns by name: Drizzle leaves out the table, and here they would be the version's.
+      saved: sql<boolean | null>`(
           select v.size = board_doc.size and v.state = board_doc.state
           from board_version v where v.board_id = ${boardId}
           order by v.created_at desc, v.id desc limit 1)`,
-      })
-      .from(boardDoc)
-      .where(eq(boardDoc.boardId, boardId));
-    if (!stored || stored.saved) return null;
-    const elementCount = stored.elementCount ?? (await countStored(tx, boardId));
-    await expireEarlierVersions(tx, boardId, 'auto', now);
-    // Copied inside the database: a large board is not read into this process.
-    await tx.execute(sql`
+    })
+    .from(boardDoc)
+    .where(eq(boardDoc.boardId, boardId));
+  if (!stored || stored.saved) return null;
+  const elementCount = stored.elementCount ?? storedCards;
+  await expireEarlierVersions(tx, boardId, 'auto', now);
+  // Copied inside the database: a large board is not read into this process.
+  await tx.execute(sql`
       insert into board_version
         (board_id, kind, state, schema_version, size, element_count, created_at, expires_at)
       select board_id, 'auto', state, schema_version, size, ${elementCount}::int,
         ${now.toISOString()}::timestamptz,
         ${new Date(now.getTime() + DAILY_KEEP_MS).toISOString()}::timestamptz
       from board_doc where board_id = ${boardId}`);
-    return now;
-  });
-}
-
-/** The cards of a stored board whose index is missing or behind, so its counts are not of it. */
-async function countStored(tx: Tx, boardId: string): Promise<number> {
-  const [row] = await tx
-    .select({ state: boardDoc.state })
-    .from(boardDoc)
-    .where(eq(boardDoc.boardId, boardId));
-  const doc = new Y.Doc();
-  if (row) Y.applyUpdate(doc, row.state);
-  const count = roots(doc).elements.size;
-  doc.destroy();
-  return count;
+  return now;
 }
 
 const stateColumns = (snap: VersionState) => ({
