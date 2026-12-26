@@ -5025,6 +5025,32 @@
           "remappedPeople": {
             "type": "integer",
             "minimum": 0
+          },
+          "unreadableCards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "boardId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "example": "0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "boardId",
+                "title",
+                "count"
+              ]
+            },
+            "description": "Imports only, set when there are any: the boards of the new project with cards this server cannot read, and how many. The cards are kept as stored and are not shown."
           }
         },
         "required": [

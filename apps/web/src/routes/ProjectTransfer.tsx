@@ -273,6 +273,7 @@ export function ImportProjectDialog({ onClose }: { onClose: () => void }) {
   const pending = transfer?.status === 'queued' || transfer?.status === 'running';
   const busy = uploading !== null || pending;
   const summary = transfer?.status === 'ready' ? transfer.summary : null;
+  const unreadable = summary?.unreadableCards ?? [];
   return (
     <Dialog
       open
@@ -355,6 +356,20 @@ export function ImportProjectDialog({ onClose }: { onClose: () => void }) {
               <span className="transfer-result__warn">
                 {t('transfer.skippedFiles', { count: summary.skippedFiles })}
               </span>
+            )}
+            {unreadable.length > 0 && (
+              <>
+                <span className="transfer-result__warn">
+                  {t('transfer.unreadableCards', {
+                    count: unreadable.reduce((n, b) => n + b.count, 0),
+                  })}
+                </span>
+                <ul className="transfer-result__boards">
+                  {unreadable.map((b) => (
+                    <li key={b.boardId}>{`${b.title}: ${b.count}`}</li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         )}

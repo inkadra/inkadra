@@ -4441,6 +4441,8 @@
     "remappedPeople_other": "{{count}} autores do outro servidor aparecem pelo nome; o trabalho deles agora é seu.",
     "skippedFiles_one": "{{count}} arquivo estava ausente ou danificado: o card dele está vazio.",
     "skippedFiles_other": "{{count}} arquivos estavam ausentes ou danificados: os cards deles estão vazios.",
+    "unreadableCards_one": "Não foi possível ler 1 card. Ele não é exibido, mas os dados dele continuam no projeto:",
+    "unreadableCards_other": "Não foi possível ler {{count}} cards. Eles não são exibidos, mas os dados deles continuam no projeto:",
     "openProject": "Abrir projeto",
     "chooseAnother": "Escolher outro arquivo",
     "import": "Importar",

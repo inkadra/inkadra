@@ -216,6 +216,89 @@ describe('remapDoc', () => {
     expect(JSON.stringify(read('link-00001'))).not.toContain(elsewhere);
   });
 
+  it('leaves no id of the archive in a card it cannot read, whatever its type and list form', () => {
+    const doc = createBoardDoc(oldBoard);
+    const { elements } = roots(doc);
+    const image = (assetId: string) => {
+      const el = new Y.XmlElement('noteImage');
+      el.setAttribute('assetId', assetId);
+      return el;
+    };
+    const mention = new Y.XmlElement('mention');
+    mention.setAttribute('id', author);
+    mention.setAttribute('label', 'Giulia');
+    const body = new Y.XmlFragment();
+    body.insert(0, [image(file), image(elsewhere), mention]);
+    const item = { id: 'todo-item', text: 'Permit', done: false, assigneeId: author };
+    const cards: Record<string, Record<string, unknown>> = {
+      // A type this build does not know, with everything a card may point at.
+      'unknown-0001': {
+        type: 'hologram',
+        beam: 7,
+        boardId: child,
+        body,
+        references: [file, elsewhere],
+        items: [item],
+        assigneeId: author,
+        shots: [{ assetId: file }, { assetId: elsewhere }],
+      },
+      'unknown-0002': {
+        boardId: elsewhere,
+        references: Y.Array.from([file, elsewhere]),
+        items: Y.Array.from<object>([item, new Y.Map(Object.entries(item))]),
+      },
+      // Readable types that lost a field.
+      'todo-00001': { type: 'todo', items: [item] },
+      'character-1': { type: 'character', references: Y.Array.from([elsewhere, file]) },
+    };
+    for (const [id, fields] of Object.entries(cards))
+      elements.set(id, new Y.Map(Object.entries({ id, ...fields })));
+    remapDoc(doc, newBoard, {
+      boards: new Map([[child, newChild]]),
+      assets: new Map([[file, newFile]]),
+      person: () => importer,
+    });
+    for (const map of elements.values()) expect(readElement(map)).toBeNull();
+    const stored = JSON.stringify(elements.toJSON());
+    for (const id of [child, file, elsewhere, author]) expect(stored).not.toContain(id);
+    const mine = { ...item, assigneeId: importer };
+    expect(elements.get('unknown-0001')?.toJSON()).toEqual({
+      id: 'unknown-0001',
+      type: 'hologram',
+      beam: 7,
+      boardId: newChild,
+      body: `<noteimage assetId="${newFile}"></noteimage>@Giulia`,
+      references: [newFile],
+      items: [mine],
+      assigneeId: importer,
+      shots: [{ assetId: newFile }, { assetId: expect.any(String) }],
+    });
+    expect(elements.get('unknown-0002')?.toJSON()).toMatchObject({
+      references: [newFile],
+      items: [mine, mine],
+    });
+    expect(elements.get('todo-00001')?.get('items')).toEqual([mine]);
+    expect(elements.get('character-1')?.get('references')).toEqual([newFile]);
+  });
+
+  it('remaps the picture under a set plan and drops one not imported', () => {
+    const doc = createBoardDoc(oldBoard);
+    for (const [id, assetId] of [
+      ['plan-stored', file],
+      ['plan-missing', elsewhere],
+    ] as const)
+      addElement(doc, { ...base, id, type: 'plan', background: { assetId, opacity: 0.4 } });
+    remapDoc(doc, newBoard, {
+      boards: new Map(),
+      assets: new Map([[file, newFile]]),
+      person: () => importer,
+    });
+    const read = (id: string) => readElement(roots(doc).elements.get(id)!);
+    expect(read('plan-stored')).toMatchObject({ background: { assetId: newFile, opacity: 0.4 } });
+    expect(read('plan-missing')).toMatchObject({ type: 'plan' });
+    expect(read('plan-missing')).not.toHaveProperty('background');
+  });
+
   it('remaps the sound track of the animatic and drops one whose file was skipped', () => {
     const kept = createBoardDoc(oldBoard);
     setAnimaticAudio(kept, { assetId: file, volume: 0.6 });

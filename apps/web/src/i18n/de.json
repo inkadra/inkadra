@@ -4441,6 +4441,8 @@
     "remappedPeople_other": "{{count}} Verfasser vom anderen Server werden mit Namen angezeigt; ihre Arbeit gehört jetzt dir.",
     "skippedFiles_one": "{{count}} Datei fehlte oder war beschädigt: Ihre Karte ist leer.",
     "skippedFiles_other": "{{count}} Dateien fehlten oder waren beschädigt: Ihre Karten sind leer.",
+    "unreadableCards_one": "1 Karte konnte nicht gelesen werden. Sie wird nicht angezeigt, ihre Daten bleiben aber im Projekt:",
+    "unreadableCards_other": "{{count}} Karten konnten nicht gelesen werden. Sie werden nicht angezeigt, ihre Daten bleiben aber im Projekt:",
     "openProject": "Projekt öffnen",
     "chooseAnother": "Andere Datei wählen",
     "import": "Importieren",

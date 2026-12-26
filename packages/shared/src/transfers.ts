@@ -50,6 +50,14 @@ export const TransferSummary = z
     skippedFiles: z.int().min(0),
     /** Comment and review authors without an account of the same email here. */
     remappedPeople: z.int().min(0),
+    unreadableCards: z
+      .array(z.object({ boardId: Id, title: z.string(), count: z.int().min(1) }))
+      .optional()
+      .openapi({
+        description:
+          'Imports only, set when there are any: the boards of the new project with cards this ' +
+          'server cannot read, and how many. The cards are kept as stored and are not shown.',
+      }),
   })
   .openapi('TransferSummary');
 export type TransferSummary = z.infer<typeof TransferSummary>;

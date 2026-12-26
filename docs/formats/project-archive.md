@@ -79,8 +79,8 @@ move there as on a running server. A version 1 server refuses version 2 as unsup
 
 An Inkadra import checks the archive before writing anything: limits in
 `PROJECT_ARCHIVE_LIMITS`, no duplicate, encrypted or symbolic-link entries, the tree and
-references (`checkArchiveStructure`). A file whose checksum does not match is skipped. People
-are never matched to accounts: everything imported belongs to the importer and keeps the
+references (`checkArchiveStructure`). A file whose checksum does not match is skipped. A card
+that does not validate is kept as stored, not shown and counted in the summary. People are never matched to accounts: everything imported belongs to the importer and keeps the
 original author's name for display. Each link of `guests.json` becomes a link of the new project
 that is already revoked, with a token nobody was given, and its guests have no session: the
 team sees their decisions in the review history and their picks in the link's results, and
