@@ -574,15 +574,15 @@ still hold the earlier entries until they age out of the backup retention.
 
 The worker removes expired and aged-out records on a schedule in bounded batches:
 
-| What | When it is removed | Schedule |
-| --- | --- | --- |
-| Verification rows (sign-in links, password resets, pending app authorizations) | **1 day** after expiry | Daily |
-| Expired sessions (each account's newest session is kept for "Last active") | **7 days** after expiry | Daily |
-| Revoked token notices (used to tell a client why a token stopped working) | **30 days** after revocation | Hourly |
-| In-app notifications | **90 days** after creation | Daily |
-| Ended invitations (expired, revoked, or used up after expiry; the activity log keeps its events) | **90 days** after they ended | Daily |
-| Guest names on ended share links | **90 days** after the link expired or was revoked | Hourly |
-| Activity log (audit log) | **365 days** after creation | Daily |
+| What                                                                                             | When it is removed                                | Schedule |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------- | -------- |
+| Verification rows (sign-in links, password resets, pending app authorizations)                   | **1 day** after expiry                            | Daily    |
+| Expired sessions (each account's newest session is kept for "Last active")                       | **7 days** after expiry                           | Daily    |
+| Revoked token notices (used to tell a client why a token stopped working)                        | **30 days** after revocation                      | Hourly   |
+| In-app notifications                                                                             | **90 days** after creation                        | Daily    |
+| Ended invitations (expired, revoked, or used up after expiry; the activity log keeps its events) | **90 days** after they ended                      | Daily    |
+| Guest names on ended share links                                                                 | **90 days** after the link expired or was revoked | Hourly   |
+| Activity log (audit log)                                                                         | **365 days** after creation                       | Daily    |
 
 Personal and app tokens remain listed in **Settings** until removed so users can see expired tokens and clients can receive an expiry reason. In-app reports remain in the database until an administrator removes them (their attached files follow the attachment retention setting).
 
