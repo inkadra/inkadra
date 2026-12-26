@@ -87,6 +87,14 @@ export function TroupeView({
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [merging, setMerging] = useState<CrewMember | null>(null);
+  // What was open to edit closes when the board becomes read-only.
+  useEffect(() => {
+    if (!readOnly) return;
+    setRemoveSelected(false);
+    setPaste(false);
+    setAdding(false);
+    setMerging(null);
+  }, [readOnly]);
   // A merge changes the open row's revision: the panel starts again from the merged row.
   const [merges, setMerges] = useState(0);
   const base = `/projects/${projectId}/crew`;
@@ -303,7 +311,7 @@ export function TroupeView({
           {panels}
         </div>
       )}
-      {adding && (
+      {adding && !readOnly && (
         <Dialog open title={t('troupe.add')} onClose={() => setAdding(false)}>
           <form
             onSubmit={(e) => {
@@ -329,7 +337,7 @@ export function TroupeView({
           </form>
         </Dialog>
       )}
-      {merging && (
+      {merging && !readOnly && (
         <MergeDialog
           base={base}
           row={merging}
@@ -350,7 +358,7 @@ export function TroupeView({
           }}
         />
       )}
-      {paste && (
+      {paste && !readOnly && (
         <PasteDialog
           base={base}
           rows={rows}
@@ -498,8 +506,16 @@ function CrewPanel({
   const [accountQuery, setAccountQuery] = useState('');
   const [pickAccount, setPickAccount] = useState(false);
   const [pickCharacter, setPickCharacter] = useState<{ right: number; top: number } | null>(null);
+  // The same for the open person; the draft of the row stays.
+  useEffect(() => {
+    if (!readOnly) return;
+    setRemove(false);
+    setPickAccount(false);
+    setPickCharacter(null);
+  }, [readOnly]);
   const characterButton = useRef<HTMLButtonElement>(null);
   const save = (input: CrewMemberInput, rev?: number) => {
+    if (readOnly) return queue.current;
     setDraft(input);
     if (!CrewMemberInput.safeParse(input).success) {
       setError(t('troupe.invalid'));
@@ -660,7 +676,7 @@ function CrewPanel({
                 {t('troupe.link')}
               </button>
             )}
-            {pickCharacter && (
+            {pickCharacter && !readOnly && (
               <ContextMenu
                 anchor={characterButton}
                 style={{ position: 'fixed', ...pickCharacter }}
@@ -808,7 +824,7 @@ function CrewPanel({
           )}
         </span>
       </footer>
-      {remove && (
+      {remove && !readOnly && (
         <Dialog open title={t('troupe.remove')} onClose={() => setRemove(false)}>
           <p>{t('troupe.removeConfirm', { name: row.name })}</p>
           <DialogActions>
