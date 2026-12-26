@@ -87,6 +87,14 @@ export function TroupeView({
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [merging, setMerging] = useState<CrewMember | null>(null);
+  // What was open to edit closes when the board becomes read-only.
+  useEffect(() => {
+    if (!readOnly) return;
+    setRemoveSelected(false);
+    setPaste(false);
+    setAdding(false);
+    setMerging(null);
+  }, [readOnly]);
   // A merge changes the open row's revision: the panel starts again from the merged row.
   const [merges, setMerges] = useState(0);
   const base = `/projects/${projectId}/crew`;
@@ -498,6 +506,13 @@ function CrewPanel({
   const [accountQuery, setAccountQuery] = useState('');
   const [pickAccount, setPickAccount] = useState(false);
   const [pickCharacter, setPickCharacter] = useState<{ right: number; top: number } | null>(null);
+  // The same for the open person; the draft of the row stays.
+  useEffect(() => {
+    if (!readOnly) return;
+    setRemove(false);
+    setPickAccount(false);
+    setPickCharacter(null);
+  }, [readOnly]);
   const characterButton = useRef<HTMLButtonElement>(null);
   const save = (input: CrewMemberInput, rev?: number) => {
     if (readOnly) return queue.current;

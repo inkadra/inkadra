@@ -93,9 +93,10 @@ default; Board (notes, images, links, files, to-dos, columns, comments) is alway
   person only: viewing, comments, exports and links keep working, and nothing offers to create or
   edit. Turn on brings the editing back without a reload. An ordinary board stays editable; only
   its Moodboard view and its set plans follow their module. What was open to edit closes when the
-  module goes off. With Set plan off, plans are not duplicated, cut or pasted either (the other
-  cards are), said once with Turn on. Renaming or deleting a whole board manages it rather than
-  edits it, and stays.
+  module goes off. With Set plan off, Duplicate and Paste leave the plans out and take the other
+  cards; Cut does nothing when the selection holds a plan, which could not be pasted back. Both
+  are said once with Turn on. Renaming or deleting a whole board manages it rather than edits it,
+  and stays.
 - **Personal only.** The server does not refuse anything because of a module; an instance-wide
   switch is a later decision.
 - **One registry.** A module lists its board types, views, tools, menu entries, settings

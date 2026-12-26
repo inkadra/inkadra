@@ -645,7 +645,8 @@ function BoardScreen({
   // A board of a module that is off reads as it does for a viewer, until it is on (0121).
   const editable = mayEdit && !kindOff;
   // A view that becomes read-only starts again, so no selection, menu or field opened before still
-  // writes. Schedule and Crew stay, for their unsaved drafts, and close theirs themselves.
+  // writes. Schedule and Crew stay, for their unsaved drafts, and close theirs themselves; Client
+  // review stays too: it holds only comments and reviews, which are still allowed.
   const locked = !editable || !!moduleOff;
   const [lock, setLock] = useState({ locked, count: 0 });
   if (lock.locked !== locked) setLock({ locked, count: lock.count + (locked ? 1 : 0) });
@@ -1332,7 +1333,7 @@ function BoardScreen({
       />
     ) : view === 'schedule' || view === 'troupe' ? null : view === 'review' ? (
       <ClientReviewView
-        key={viewKey}
+        key={preview?.version.id ?? 'live'}
         store={preview?.store ?? conn.store}
         projectId={projectId}
         boardId={boardId}

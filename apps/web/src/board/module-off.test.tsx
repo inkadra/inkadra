@@ -14,6 +14,8 @@ import { SessionContext } from '../lib/session-context.ts';
 import { ProjectsContext } from '../routes/projects-context.ts';
 import { BoardPage } from './BoardPage.tsx';
 import { type BoardConnection, createSaveStore } from './connection.ts';
+import { emptyCrewMember } from './film/TroupeView.tsx';
+import { openComments } from './review-store.ts';
 import { BoardStore } from './store.ts';
 
 // New ids each time: the page keeps the lists of boards it has read.
@@ -22,6 +24,8 @@ const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
 const mock = vi.hoisted(() => ({
   conn: null as unknown,
   boards: [] as unknown[],
+  /** What the lists of a Production board hold, by the end of their path. */
+  lists: {} as Record<string, unknown[]>,
   saved: {} as object,
 }));
 
@@ -35,7 +39,8 @@ vi.mock('../lib/api.ts', async (original) => ({
     get: async (path: string) => {
       const board = (mock.boards as Board[]).find((b) => path === `/boards/${b.id}`);
       if (board) return { ...board, breadcrumb: [] };
-      return path.endsWith('/boards') ? { items: mock.boards } : { items: [], revision: 0 };
+      if (path.endsWith('/boards')) return { items: mock.boards };
+      return { items: mock.lists[path.split('/').at(-1) ?? ''] ?? [], revision: 0 };
     },
     // The server answers with every preference, not only those of the patch.
     patch: async (_path: string, body: object) => (mock.saved = { ...mock.saved, ...body }),
@@ -55,6 +60,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await close();
   await updatePreferences({ modulesOff: [] });
+  mock.lists = {};
   vi.restoreAllMocks();
 });
 async function close() {
@@ -115,7 +121,7 @@ async function open(kind: BoardKind, view: string, role: ProjectRole, off: Modul
       kind,
       title: 'Open board',
       myRole: role,
-      views: kind === 'storyboard' ? ['shotlist'] : kind === 'board' ? ['moodboard'] : [],
+      views: kind === 'storyboard' ? ['shotlist', 'review'] : kind === 'board' ? ['moodboard'] : [],
     },
   ];
   const project = { id: P, name: 'Film', rootBoardId: ROOT, myRole: role } as Project;
@@ -211,6 +217,12 @@ const key = (k: string, over: KeyboardEventInit = {}) =>
     async () =>
       void window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...over })),
   );
+const type = (field: HTMLInputElement | HTMLTextAreaElement | null, value: string) =>
+  act(async () => {
+    if (!field) throw new Error('no field to type in');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 const cards = (type: string) =>
   [...store.getSnapshot().byId.values()].filter((el) => el.type === type);
 const viewPlan = () =>
@@ -242,6 +254,70 @@ it('closes the dialog of a new crew member when Production goes off', async () =
   await turnOff('production');
   expect(field()).toBeNull();
 });
+
+const dialogText = () => document.querySelector('dialog[open]')?.textContent ?? '';
+
+it('does not bring back the removal of a person when Production is on again', async () => {
+  mock.lists.crew = [{ ...emptyCrewMember('Anna', 0), id: id(), projectId: id(), revision: 1 }];
+  await open('production', 'troupe', 'editor', []);
+  await act(async () => host.querySelector<HTMLElement>('.troupe__person')?.click());
+  const role = () => host.querySelector<HTMLInputElement>('.troupe__panel input[id$="-role"]');
+  await type(role(), 'DIT');
+  await act(async () => button('Remove from crew', host)?.click());
+  expect(dialogText()).toContain('Anna');
+  await turnOff('production');
+  expect(dialogText()).toBe('');
+  await turnOff();
+  expect(dialogText()).toBe('');
+  // The draft of the row is still there.
+  expect(role()?.value).toBe('DIT');
+});
+
+it.each([
+  ['Move to another date…', 'Move Day 1'],
+  ['Delete day', 'Delete this shooting day?'],
+])('does not bring back "%s" of a day when Production is on again', async (action, title) => {
+  const day = { id: id(), boardId: id(), projectId: id(), revision: 1, date: '2026-11-02' };
+  mock.lists.schedule = [
+    { ...day, callTime: '08:00', wrap: null, location: '', notes: '', blocks: [] },
+  ];
+  await open('production', 'schedule', 'editor', []);
+  await act(async () => host.querySelector<HTMLElement>('input[type=radio][value=day]')?.click());
+  await act(async () => button(action, host)?.click());
+  expect(dialogText()).toContain(title);
+  await turnOff('production');
+  expect(dialogText()).toBe('');
+  await turnOff();
+  expect(dialogText()).toBe('');
+});
+
+it('keeps a review note being typed in Client review when the module goes off', async () => {
+  await open('storyboard', 'review', 'editor', []);
+  await act(async () => button('Change status', host)?.click());
+  const note = () => host.querySelector<HTMLTextAreaElement>('.review-form textarea');
+  await type(note(), 'Too dark');
+  await turnOff('storyboard');
+  expect(line()).not.toBeNull();
+  expect(note()?.value).toBe('Too dark');
+});
+
+it.each(['storyboard', 'shotlist'])(
+  'keeps a review note being typed beside the %s when the module goes off',
+  async (view) => {
+    await open('storyboard', view, 'editor', []);
+    const elementId = cards('frame')[0]?.id ?? '';
+    await act(async () => openComments({ elementId }));
+    const panel = () => document.querySelector('.comments-panel') as HTMLElement;
+    await act(async () =>
+      panel().querySelector<HTMLElement>('.review-context [aria-expanded]')?.click(),
+    );
+    const note = () => panel().querySelector<HTMLTextAreaElement>('.review-form textarea');
+    await type(note(), 'Too dark');
+    await turnOff('storyboard');
+    expect(line()).not.toBeNull();
+    expect(note()?.value).toBe('Too dark');
+  },
+);
 
 it('closes a link being added to the canvas when the module of the board goes off', async () => {
   await open('storyboard', 'canvas', 'editor', []);
