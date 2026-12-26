@@ -60,8 +60,9 @@ describe.skipIf(!url)('storage limits on uploads (needs DATABASE_URL)', () => {
     REGISTRATION: 'open',
   });
   const log = pino({ level: 'silent' });
-  const { db, sql: client } = createDatabase(config.DATABASE_URL, 6);
-  const deps = testDeps(db, log);
+  let db: ReturnType<typeof createDatabase>['db'];
+  let client: ReturnType<typeof createDatabase>['sql'];
+  let deps: ReturnType<typeof testDeps>;
   let app: Awaited<ReturnType<typeof createApp>>;
   let base = '';
   const as: Record<'admin' | 'member', { cookie: string; id: string }> = {
@@ -120,6 +121,8 @@ describe.skipIf(!url)('storage limits on uploads (needs DATABASE_URL)', () => {
     call('admin', 'PATCH', '/api/v1/instance/storage-limits', patch);
 
   beforeAll(async () => {
+    ({ db, sql: client } = createDatabase(config.DATABASE_URL, 6));
+    deps = testDeps(db, log);
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     app = await createApp({ config, db, auth: createAuth(config, db), log, ...deps });

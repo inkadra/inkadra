@@ -161,10 +161,11 @@ describe.skipIf(!url)('clip (needs DATABASE_URL)', () => {
   };
   const config = loadConfig(env);
   const log = pino({ level: 'silent' });
-  const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
-  const auth = createAuth(config, db);
-  const deps = testDeps(db, log);
-  const collab = createCollabServer({ db, auth, log, publicUrl: config.PUBLIC_URL });
+  let db: ReturnType<typeof createDatabase>['db'];
+  let client: ReturnType<typeof createDatabase>['sql'];
+  let auth: ReturnType<typeof createAuth>;
+  let deps: ReturnType<typeof testDeps>;
+  let collab: ReturnType<typeof createCollabServer>;
   let app: Awaited<ReturnType<typeof createApp>>;
   let site: Server;
   let siteUrl = '';
@@ -322,6 +323,10 @@ describe.skipIf(!url)('clip (needs DATABASE_URL)', () => {
     )[0];
 
   beforeAll(async () => {
+    ({ db, sql: client } = createDatabase(config.DATABASE_URL, 4));
+    auth = createAuth(config, db);
+    deps = testDeps(db, log);
+    collab = createCollabServer({ db, auth, log, publicUrl: config.PUBLIC_URL });
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     app = await createApp({
