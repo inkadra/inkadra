@@ -97,6 +97,7 @@ import type { Editor } from '@tiptap/react';
 import {
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useContext,
@@ -175,9 +176,11 @@ import type { BoardConnection } from './connection.ts';
 import {
   BoardContext,
   type BoardContextValue,
+  BoardCountsContext,
   GuestModeContext,
   LARGE_BOARD,
   PlayingContext,
+  ScaleContext,
 } from './context.ts';
 import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { isDoubleTap, stayedStill, type Tap } from './double-tap.ts';
@@ -3533,8 +3536,6 @@ export function Canvas({
     [snap],
   );
   const stopEditing = useCallback(() => setEditing(null), [setEditing]);
-  // Guests have no project to count in; versions show the counts of today.
-  const boardCounts = useBoardCounts(guest ? undefined : projectId, boards);
   const ctx = useMemo<BoardContextValue>(
     () => ({
       store,
@@ -3543,11 +3544,7 @@ export function Canvas({
       boardId,
       userId,
       boards,
-      boardCounts,
-      scale,
-      editing,
       setEditing,
-      cropping,
       setCropping,
       openBoard: onOpenBoard,
       openElement,
@@ -3570,11 +3567,7 @@ export function Canvas({
       boardId,
       userId,
       boards,
-      boardCounts,
-      scale,
-      editing,
       setEditing,
-      cropping,
       onOpenBoard,
       setNoteEditor,
       openElement,
@@ -4433,6 +4426,10 @@ export function Canvas({
     (selection.size === 1 && visible.find((el) => selection.has(el.id))?.id) ||
     firstCard(focusBoxes());
 
+  /** Whether a card, or one inside it, is the one being edited or cropped. */
+  const holds = (el: Element, id: string | null): id is string =>
+    id !== null && (el.id === id || snap.byId.get(id)?.parent === el.id);
+
   // The card playing a video gets the zoom too: its controls keep their screen size.
   const drawsOutline = (el: Element) =>
     el.id === cardFocus ||
@@ -4453,7 +4450,7 @@ export function Canvas({
       : null;
 
   return (
-    <BoardContext.Provider value={ctx}>
+    <CardContexts value={ctx} scale={scale}>
       <div
         ref={rootRef}
         tabIndex={-1}
@@ -4526,6 +4523,8 @@ export function Canvas({
                 childrenOf={isContainer(el) ? snap.columns.get(el.id) : undefined}
                 selection={isContainer(el) ? selection : undefined}
                 draggingIds={isContainer(el) ? draggingNested : undefined}
+                editing={holds(el, editing) ? editing : undefined}
+                cropping={holds(el, cropping) ? cropping : undefined}
                 zoom={drawsOutline(el) ? viewport.zoom : undefined}
                 tabStop={el.id === tabStop}
               />
@@ -5215,6 +5214,7 @@ export function Canvas({
                 dropping={overlay.drop?.kind === 'unsorted'}
                 dragging={overlay.moving !== undefined}
                 draggingIds={draggingNested}
+                editing={editing}
               />
             </PlayingContext.Provider>
           )}
@@ -5321,6 +5321,31 @@ export function Canvas({
           }}
         />
       </div>
+    </CardContexts>
+  );
+}
+
+/**
+ * What the cards read, beside their props. The boards' counts are asked for here, not in the
+ * canvas: they change with every card added, and only the board cards show them.
+ */
+function CardContexts({
+  value,
+  scale,
+  children,
+}: {
+  value: BoardContextValue;
+  scale: number;
+  children: ReactNode;
+}) {
+  // Guests have no project to count in; versions show the counts of today.
+  const guest = useContext(GuestModeContext);
+  const counts = useBoardCounts(guest ? undefined : value.projectId, value.boards);
+  return (
+    <BoardContext.Provider value={value}>
+      <ScaleContext.Provider value={scale}>
+        <BoardCountsContext.Provider value={counts}>{children}</BoardCountsContext.Provider>
+      </ScaleContext.Provider>
     </BoardContext.Provider>
   );
 }

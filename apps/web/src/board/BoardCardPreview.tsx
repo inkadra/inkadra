@@ -3,12 +3,12 @@ import type { Element } from '@inkadra/doc-schema';
 import type { Board, BoardCount, BoardPreview } from '@inkadra/shared';
 import { Avatar, Icon, kindStyle, ProjectGlyph, Tabs, useTabPanelFade } from '@inkadra/ui';
 import type { TFunction } from 'i18next';
-import { type CSSProperties, type ReactNode, useId, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useContext, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pickVariant, useAsset } from './assets.ts';
 import { type PreviewEntry, useBoardPreview } from './board-previews.ts';
 import { loadCardView, saveCardView } from './canvas-prefs.ts';
-import { useBoard } from './context.ts';
+import { ScaleContext, useBoard } from './context.ts';
 import { usePresetText } from './film/fields.tsx';
 import { SourceDot, storyboardDots, UNAVAILABLE_DOT } from './film/schedule-sources.tsx';
 import { type BoardView, boardViews, kindIcon, viewIcon, viewLabelKey } from './views.ts';
@@ -223,7 +223,7 @@ function Empty({ children }: { children: ReactNode }) {
 
 /** A picture of the board, sized for the card at the current zoom. */
 function Picture({ id, width }: { id: string; width: number }) {
-  const { scale } = useBoard();
+  const scale = useContext(ScaleContext);
   const asset = useAsset(id);
   const src =
     asset && asset !== 'missing'

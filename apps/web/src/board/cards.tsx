@@ -33,7 +33,14 @@ import { CardCaption } from './CardCaption.tsx';
 import { CardReview } from './CardReview.tsx';
 import { CroppedImage } from './CroppedImage.tsx';
 import { copyHex, hexToRgb } from './colors.ts';
-import { CardExtrasContext, GuestModeContext, PlayingContext, useBoard } from './context.ts';
+import {
+  BoardCountsContext,
+  CardExtrasContext,
+  GuestModeContext,
+  PlayingContext,
+  ScaleContext,
+  useBoard,
+} from './context.ts';
 import { isContextualFocus } from './editing-focus.ts';
 import { FileCard, RawImageFooter } from './FileCard.tsx';
 import { useBoardAspect } from './film/aspect.ts';
@@ -100,6 +107,9 @@ interface CardProps {
   childrenOf?: readonly Element[] | undefined;
   selection?: ReadonlySet<string>;
   draggingIds?: ReadonlySet<string>;
+  /** The card being edited, or cropped, when it is this one or one inside it. */
+  editing?: string | undefined;
+  cropping?: string | undefined;
   /**
    * Current zoom, for the outlines and handles that keep a constant screen size. Only cards
    * that draw them get it: a zoom change then restyles a handful of cards, not the board.
@@ -129,10 +139,12 @@ export const Card = memo(function Card({
   childrenOf,
   selection,
   draggingIds,
+  editing,
+  cropping,
   zoom,
   tabStop,
 }: CardProps) {
-  const { store, editing, cropping } = useBoard();
+  const { store } = useBoard();
   const extras = useContext(CardExtrasContext);
   const { t } = useTranslation();
   const measure = useMeasure(store, element.id, !nested);
@@ -210,7 +222,8 @@ export const Card = memo(function Card({
     >
       <CardBody
         element={element}
-        editing={isEditing}
+        editing={editing}
+        cropping={cropping}
         selected={selected}
         width={w}
         childrenOf={childrenOf}
@@ -241,7 +254,8 @@ export const Card = memo(function Card({
 
 function CardBody({
   element,
-  editing,
+  editing: editingId,
+  cropping,
   selected,
   width,
   childrenOf,
@@ -249,22 +263,32 @@ function CardBody({
   draggingIds,
 }: {
   element: Element;
-  editing: boolean;
+  editing: string | undefined;
+  cropping: string | undefined;
   selected: boolean;
   width: number;
   childrenOf?: readonly Element[] | undefined;
   selection?: ReadonlySet<string> | undefined;
   draggingIds?: ReadonlySet<string> | undefined;
 }) {
+  const editing = editingId === element.id;
   switch (element.type) {
     case 'note':
       return <NoteCard element={element} editing={editing} />;
     case 'image':
-      return <ImageCard element={element} width={width} selected={selected} />;
+      return (
+        <ImageCard
+          element={element}
+          width={width}
+          selected={selected}
+          editing={editing}
+          isCropping={cropping === element.id}
+        />
+      );
     case 'link':
       return <LinkCard element={element} width={width} />;
     case 'file':
-      return <FileCard element={element} width={width} />;
+      return <FileCard element={element} width={width} editing={editing} />;
     case 'todo':
       return <TodoCard element={element} editing={editing} selected={selected} />;
     case 'color':
@@ -280,6 +304,8 @@ function CardBody({
           items={childrenOf ?? []}
           selection={selection}
           draggingIds={draggingIds}
+          editingId={editingId}
+          croppingId={cropping}
         />
       );
     case 'frame':
@@ -436,7 +462,8 @@ function LocationCard({ element }: { element: Of<'location'> }) {
 }
 
 function FrameCard({ element, width }: { element: Of<'frame'>; width: number }) {
-  const { store, scale, frameLabels } = useBoard();
+  const { store, frameLabels } = useBoard();
+  const scale = useContext(ScaleContext);
   const guest = useContext(GuestModeContext);
   const { t } = useTranslation();
   const boardAspect = useBoardAspect(store.doc);
@@ -517,12 +544,16 @@ function ImageCard({
   element,
   width,
   selected,
+  editing,
+  isCropping,
 }: {
   element: Of<'image'>;
   width: number;
   selected: boolean;
+  editing: boolean;
+  isCropping: boolean;
 }) {
-  const { scale, cropping } = useBoard();
+  const scale = useContext(ScaleContext);
   const playing = useContext(PlayingContext);
   const { t } = useTranslation();
   const asset = useAsset(element.assetId);
@@ -537,8 +568,8 @@ function ImageCard({
     return () => window.removeEventListener('inkadra:image-draw', toggle);
   }, [element.id]);
   useEffect(() => {
-    if (board.editing !== element.id) setDrawing(false);
-  }, [board.editing, element.id]);
+    if (!editing) setDrawing(false);
+  }, [editing]);
   const ready = asset && asset !== 'missing' ? asset : null;
   const [hover, setHover] = useState(false);
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
@@ -551,7 +582,6 @@ function ImageCard({
       : null;
   const baseW = ready?.width && ready.width > 0 ? ready.width : 4;
   const baseH = ready?.height && ready.height > 0 ? ready.height : 3;
-  const isCropping = cropping === element.id;
   const dims = isCropping
     ? rotatedBounds(baseW, baseH, element.rotation)
     : croppedRotatedSize(baseW, baseH, element.crop, element.rotation);
@@ -592,7 +622,7 @@ function ImageCard({
             <CroppedImage
               strokes={element.strokes}
               onStroke={
-                drawing && board.editing === element.id && !board.readOnly && !element.locked
+                drawing && editing && !board.readOnly && !element.locked
                   ? (points) => {
                       if (!appendImageStroke(board.store.doc, element.id, points))
                         board.notify?.(t('board.contextual.drawFailed'));
@@ -627,7 +657,7 @@ function ImageCard({
         )}
       </div>
       {ready && <RawImageFooter asset={ready} />}
-      <CardCaption element={element} />
+      <CardCaption element={element} editing={editing} />
     </>
   );
 }
@@ -721,7 +751,7 @@ function OpenOutButton({ element, instagram }: { element: Of<'link'>; instagram:
 
 function LinkCard({ element, width }: { element: Of<'link'>; width: number }) {
   const { t } = useTranslation();
-  const { scale } = useBoard();
+  const scale = useContext(ScaleContext);
   const image = useAsset(element.imageAssetId);
   const playing = useInlinePlaying(element.id);
   const ready = image && image !== 'missing' ? image : null;
@@ -1055,12 +1085,12 @@ export function CopyHexButton({
 }
 
 function BoardCard({ element, editing }: { element: Of<'board'>; editing: boolean }) {
-  const { boards, boardCounts, projectId, setEditing, readOnly } = useBoard();
+  const { boards, projectId, setEditing, readOnly } = useBoard();
   const guest = useContext(GuestModeContext);
   const { t } = useTranslation();
   const board = boards?.find((b) => b.id === element.boardId);
   const title = board?.title ?? t('board.board.unknown');
-  const counts = boardCounts?.get(element.boardId);
+  const counts = useContext(BoardCountsContext)?.get(element.boardId);
   const icon = board?.icon;
   const name =
     editing && board && !readOnly && !element.locked && canRenameBoard(board) ? (
@@ -1130,12 +1160,17 @@ function ColumnCard({
   items,
   selection,
   draggingIds,
+  editingId,
+  croppingId,
 }: {
   element: Of<'column'> | Of<'scene'>;
   editing: boolean;
   items: readonly Element[];
   selection?: ReadonlySet<string> | undefined;
   draggingIds?: ReadonlySet<string> | undefined;
+  /** The card inside being edited, or cropped. */
+  editingId: string | undefined;
+  croppingId: string | undefined;
 }) {
   const { store, setEditing, readOnly } = useBoard();
   const { t } = useTranslation();
@@ -1206,6 +1241,8 @@ function ColumnCard({
               nested
               selected={selection?.has(child.id) ?? false}
               dimmed={draggingIds?.has(child.id)}
+              editing={editingId === child.id ? editingId : undefined}
+              cropping={croppingId === child.id ? croppingId : undefined}
             />
           ))}
           {items.length === 0 && <div className="column__empty">{t('board.column.empty')}</div>}

@@ -1474,6 +1474,7 @@ export function UnsortedDrawer({
   dropping,
   dragging,
   draggingIds,
+  editing,
 }: {
   ref: Ref<HTMLDivElement>;
   items: readonly Element[];
@@ -1484,6 +1485,8 @@ export function UnsortedDrawer({
   dropping: boolean;
   dragging: boolean;
   draggingIds: ReadonlySet<string> | undefined;
+  /** The card being edited, perhaps one of these. */
+  editing: string | null;
 }) {
   const { t } = useTranslation();
   // One ring pulse each time something new arrives; the key restarts the animation.
@@ -1529,6 +1532,7 @@ export function UnsortedDrawer({
                     nested
                     selected={selection.has(el.id)}
                     dimmed={draggingIds?.has(el.id)}
+                    editing={editing === el.id ? el.id : undefined}
                   />
                 ))}
               </div>

@@ -9,7 +9,12 @@ import { RequestError } from '../lib/api.ts';
 import { cardView, showsPreview } from './BoardCardPreview.tsx';
 import { resetBoardPreviews } from './board-previews.ts';
 import { Card } from './cards.tsx';
-import { BoardContext, type BoardContextValue, GuestModeContext } from './context.ts';
+import {
+  BoardContext,
+  type BoardContextValue,
+  BoardCountsContext,
+  GuestModeContext,
+} from './context.ts';
 import { BoardStore } from './store.ts';
 
 const get = vi.hoisted(() => vi.fn());
@@ -108,18 +113,21 @@ describe('the card of a sub-board (decision 0121)', () => {
       projectId: 'p',
       userId: 'me',
       boards: [b, ...others],
-      boardCounts: new Map([
-        [FILM, { boardId: FILM, elementCount: 9, frameCount: 6, framesToShoot: 6 }],
-      ]),
-      editing: null,
       setEditing: vi.fn(),
-      scale: 1,
     } as unknown as BoardContextValue;
+    const counts = new Map([
+      [FILM, { boardId: FILM, elementCount: 9, frameCount: 6, framesToShoot: 6 }],
+    ]);
     await act(async () =>
       root.render(
         <GuestModeContext.Provider value={guest}>
           <BoardContext.Provider value={context}>
-            <Card element={readElement(roots(doc).elements.get(id)!) as Element} selected={false} />
+            <BoardCountsContext.Provider value={counts}>
+              <Card
+                element={readElement(roots(doc).elements.get(id)!) as Element}
+                selected={false}
+              />
+            </BoardCountsContext.Provider>
           </BoardContext.Provider>
         </GuestModeContext.Provider>,
       ),

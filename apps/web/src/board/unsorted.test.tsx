@@ -35,6 +35,7 @@ function mount() {
           dropping={false}
           dragging={dragging}
           draggingIds={undefined}
+          editing={null}
         />,
       ),
     );

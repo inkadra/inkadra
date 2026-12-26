@@ -12,12 +12,13 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useRef,
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useBoard } from './context.ts';
+import { ScaleContext, useBoard } from './context.ts';
 import { webUrl } from './links.ts';
 import { LOCAL } from './store.ts';
 import { linkLabel } from './table.ts';
@@ -63,7 +64,8 @@ function CellText({ text }: { text: string }) {
  * column in the first row resizes it.
  */
 export function TableCard({ element, editing }: { element: TableElement; editing: boolean }) {
-  const { store, readOnly, setEditing, scale } = useBoard();
+  const { store, readOnly, setEditing } = useBoard();
+  const scale = useContext(ScaleContext);
   const { t } = useTranslation();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [resizing, setResizing] = useState<{ id: string; width: number } | null>(null);

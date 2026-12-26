@@ -171,3 +171,16 @@ it('keeps a selected arrow drawn wherever the view goes, and arrows on the cards
   await pan(4600, 4600);
   expect(arrow(ATTACHED)).not.toBeNull();
 });
+
+it('starts editing by drawing that card alone, and draws none for a card added out of view', async () => {
+  await act(async () => {
+    card(NEAR).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  });
+  expect(card(NEAR).className).toContain('is-editing');
+  expect(new Set(renders.cards)).toEqual(new Set([NEAR]));
+  forget();
+  await act(async () => {
+    addElement(doc, { ...at, id: 'note_far_0003', type: 'note', x: 5800, y: 5000, z: `${k6}V` });
+  });
+  expect(renders.cards).toEqual([]);
+});
