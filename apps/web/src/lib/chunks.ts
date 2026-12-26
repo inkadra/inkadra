@@ -11,6 +11,37 @@ const RELOADED = 'inkadra:update-reload';
 const RELOAD_MS = 10_000;
 
 let attempt: Promise<boolean> | null = null;
+let leaving = false;
+
+/** The same-origin build file named in a chunk error, if the browser gave one. */
+function failedAssetPath(error: unknown): string | null {
+  if (!(error instanceof Error)) return null;
+  const match = error.message.match(/(?:https?:\/\/[^\s'"]+|)\/assets\/[^\s'"]+/);
+  if (!match) return null;
+  try {
+    const url = new URL(match[0].replace(/[).,;:]+$/, ''), window.location.origin);
+    return url.origin === window.location.origin && url.pathname.startsWith('/assets/')
+      ? url.pathname
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a build file that failed to load is actually gone from the server, as after a deploy,
+ * rather than aborted mid-flight (e.g. Firefox cancelling subresources on navigation).
+ */
+async function assetMissing(path: string): Promise<boolean> {
+  if (!navigator.onLine) return false;
+  return fetch(path, { method: 'HEAD', cache: 'no-store' }).then(
+    (response) =>
+      response.status === 404 ||
+      response.status === 410 ||
+      (response.ok && (response.headers.get('content-type') ?? '').includes('text/html')),
+    () => false,
+  );
+}
 
 /**
  * Reloads the page to pick up the new build, at most once a minute: if the reload does not
@@ -18,8 +49,8 @@ let attempt: Promise<boolean> | null = null;
  * page is going away. Never when a reload would lose something: without a server to answer it,
  * or with work or text that exists only on this page. Then the "new version" prompt offers it.
  */
-export function reloadForUpdate(): Promise<boolean> {
-  attempt ??= tryReload().then((going) => {
+export function reloadForUpdate(error?: unknown): Promise<boolean> {
+  attempt ??= tryReload(error).then((going) => {
     if (going) setTimeout(() => (attempt = null), RELOAD_MS);
     else attempt = null;
     return going;
@@ -36,8 +67,12 @@ export async function serverAnswers(): Promise<boolean> {
   );
 }
 
-async function tryReload(): Promise<boolean> {
+async function tryReload(error?: unknown): Promise<boolean> {
+  if (leaving) return false;
+  const path = failedAssetPath(error);
+  if (path && !(await assetMissing(path))) return false;
   if (!(await serverAnswers())) return false;
+  if (leaving) return false;
   try {
     if (Date.now() - Number(sessionStorage.getItem(RELOADED)) < 60_000) return false;
     if (hasUnsaved() || hasTyped()) {
@@ -75,7 +110,8 @@ export async function lazyRoute<T>(load: () => Promise<T>, left: AbortSignal): P
     return await load();
   } catch (error) {
     if (!isChunkError(error)) throw error;
-    if (await reloadForUpdate()) await new Promise((resolve) => setTimeout(resolve, RELOAD_MS));
+    if (await reloadForUpdate(error))
+      await new Promise((resolve) => setTimeout(resolve, RELOAD_MS));
     else if (!navigator.onLine && (await backOnline(left))) return lazyRoute(load, left);
     throw error;
   }
@@ -108,5 +144,22 @@ export const partErrorKey = () =>
  * asked for the part, which shows it if the page stays.
  */
 export function reloadOnPreloadError() {
-  window.addEventListener('vite:preloadError', () => void reloadForUpdate());
+  const onError = (event: Event) => {
+    const payload = (event as Event & { payload?: unknown }).payload;
+    if (isChunkError(payload)) void reloadForUpdate(payload);
+  };
+  const onLeave = () => {
+    leaving = true;
+  };
+  const onShow = () => {
+    leaving = false;
+  };
+  window.addEventListener('vite:preloadError', onError);
+  window.addEventListener('pagehide', onLeave);
+  window.addEventListener('pageshow', onShow);
+  return () => {
+    window.removeEventListener('vite:preloadError', onError);
+    window.removeEventListener('pagehide', onLeave);
+    window.removeEventListener('pageshow', onShow);
+  };
 }

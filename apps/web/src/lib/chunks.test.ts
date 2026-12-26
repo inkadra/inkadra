@@ -141,3 +141,99 @@ it('stops waiting for the network when the person goes elsewhere', async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(load).toHaveBeenCalledOnce();
 });
+
+it('does not reload when a preloaded asset still exists on the server, as on navigation abort', async () => {
+  const stop = chunks.reloadOnPreloadError();
+  try {
+    health.mockImplementation(async (input: string) =>
+      input.startsWith('/assets/')
+        ? new Response('', { status: 200, headers: { 'content-type': 'text/css' } })
+        : new Response('ok'),
+    );
+    const preload = Object.assign(new Event('vite:preloadError'), {
+      payload: new Error(`Unable to preload CSS for ${window.location.origin}/assets/tutorial.css`),
+    });
+    window.dispatchEvent(preload);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).not.toHaveBeenCalled();
+
+    // A generic network abort from Vite is not a missing build file either.
+    const abort = Object.assign(new Event('vite:preloadError'), {
+      payload: new TypeError('NetworkError when attempting to fetch resource.'),
+    });
+    window.dispatchEvent(abort);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).not.toHaveBeenCalled();
+
+    // An aborted probe request (page unloading) never reloads either.
+    health.mockRejectedValueOnce(new TypeError('NetworkError when attempting to fetch resource.'));
+    const moduleAbort = Object.assign(new Event('vite:preloadError'), {
+      payload: new TypeError(
+        `error loading dynamically imported module: ${window.location.origin}/assets/TutorialHost.js`,
+      ),
+    });
+    window.dispatchEvent(moduleAbort);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).not.toHaveBeenCalled();
+  } finally {
+    stop();
+  }
+});
+
+it('reloads when a preloaded asset is gone (404 or HTML fallback) and skips while leaving', async () => {
+  const stop = chunks.reloadOnPreloadError();
+  try {
+    // While the page is leaving, nothing reloads.
+    window.dispatchEvent(new Event('pagehide'));
+    expect(await chunks.reloadForUpdate()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('pageshow'));
+
+    // Missing build file (404) with a healthy server reloads once.
+    health.mockImplementation(async (input: string) =>
+      input === '/assets/engine-old.js' ? new Response('', { status: 404 }) : new Response('ok'),
+    );
+    const gone = Object.assign(new Event('vite:preloadError'), {
+      payload: new TypeError(
+        `Failed to fetch dynamically imported module: ${window.location.origin}/assets/engine-old.js`,
+      ),
+    });
+    window.dispatchEvent(gone);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).toHaveBeenCalledOnce();
+
+    // A proxy returning index.html (200 text/html) for a missing asset also counts as gone.
+    sessionStorage.clear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    health.mockImplementation(async (input: string) =>
+      input === '/assets/other-old.js'
+        ? new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })
+        : new Response('ok'),
+    );
+    expect(
+      await chunks.reloadForUpdate(new Error('Unable to preload CSS for /assets/other-old.js')),
+    ).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(2);
+
+    // Leaving while the health check is in flight still stops the reload.
+    sessionStorage.clear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    let resolveHealth!: (res: Response) => void;
+    health.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveHealth = resolve;
+        }),
+    );
+    const pending = chunks.reloadForUpdate(
+      new Error('Failed to fetch dynamically imported module: https://other.example/assets/x.js'),
+    );
+    window.dispatchEvent(new Event('pagehide'));
+    resolveHealth(new Response('ok'));
+    expect(await pending).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event('pageshow'));
+  } finally {
+    stop();
+  }
+});

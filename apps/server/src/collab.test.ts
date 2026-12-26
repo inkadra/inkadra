@@ -769,8 +769,6 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
       ...{ shown, hiddenA, hiddenB, cards, tucked },
     };
   }
-  /** Well past GUEST_HIDING_STORE_MS (300 ms) and well before the usual store debounce (2 s). */
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 800));
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   /** Silences and counts the errors a failed store logs. */
   const storeErrors = () => vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -845,25 +843,57 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
   });
 
   it('stores a burst of cards hidden from guests once', async () => {
-    const b = await hidingBoard('Hidden in a burst');
+    const b = await hidingBoard('Hidden in a burst', undefined, 'manual');
     try {
       for (const c of b.cards) await b.set(c.id, 'parent', b.hiddenA.id);
-      await settle();
+      expect(b.timers.size).toBe(1);
+      expect(b.stores()).toBe(1);
+      expect(b.immediate()).toBe(0);
+      b.fire();
+      await expect.poll(b.finished, { timeout: 5000 }).toBe(2);
       expect(b.stores()).toBe(2);
       expect(b.immediate()).toBe(1);
+      expect(b.timers.size).toBe(0);
       for (const c of b.cards) expect(await b.storedParent(c.id)).toBe(b.hiddenA.id);
     } finally {
       await b.close();
     }
   });
 
+  it('stores a card hidden late in a burst while the first early store is writing', async () => {
+    const b = await hidingBoard('Late card in a burst', undefined, 'manual');
+    try {
+      await b.set(b.cards[0]!.id, 'parent', b.hiddenA.id);
+      await b.set(b.cards[1]!.id, 'parent', b.hiddenA.id);
+      expect(b.timers.size).toBe(1);
+      b.control.hold();
+      b.fire();
+      await expect.poll(() => b.control.waiting, { timeout: 5000 }).toBe(1);
+      await b.set(b.cards[2]!.id, 'parent', b.hiddenA.id);
+      b.control.release();
+      await expect.poll(b.finished, { timeout: 5000 }).toBe(2);
+      expect(await b.storedParent(b.cards[0]!.id)).toBe(b.hiddenA.id);
+      expect(await b.storedParent(b.cards[1]!.id)).toBe(b.hiddenA.id);
+      expect(await b.storedParent(b.cards[2]!.id)).toBe(b.shown.id);
+      // Not left to the 2 s debounce: another early store is armed for the late card.
+      expect(b.timers.size).toBe(1);
+      b.fire();
+      await expect.poll(b.finished, { timeout: 5000 }).toBe(3);
+      expect(b.immediate()).toBe(2);
+      expect(b.timers.size).toBe(0);
+      expect(await b.storedParent(b.cards[2]!.id)).toBe(b.hiddenA.id);
+    } finally {
+      await b.close();
+    }
+  });
+
   it('does not store early when a card moves between two containers already hidden', async () => {
-    const b = await hidingBoard('Between hidden columns');
+    const b = await hidingBoard('Between hidden columns', undefined, 'manual');
     try {
       await b.set(b.tucked.id, 'parent', b.hiddenB.id);
       await b.set(b.tucked.id, 'parent', b.hiddenA.id);
       await b.set(b.tucked.id, 'parent', b.hiddenB.id);
-      await settle();
+      expect(b.timers.size).toBe(0);
       expect(b.stores()).toBe(1);
       expect(b.immediate()).toBe(0);
     } finally {
@@ -872,12 +902,12 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
   });
 
   it('does not store early on edits that hide nothing guests saw', async () => {
-    const b = await hidingBoard('Unrelated edits');
+    const b = await hidingBoard('Unrelated edits', undefined, 'manual');
     try {
       await b.set(b.shown.id, 'title', 'Renamed');
       await b.set(b.cards[0]!.id, 'x', 40);
       await b.set(b.hiddenB.id, 'guestHidden', false);
-      await settle();
+      expect(b.timers.size).toBe(0);
       expect(b.stores()).toBe(1);
       expect(b.immediate()).toBe(0);
     } finally {
