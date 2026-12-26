@@ -412,6 +412,8 @@ async function processRow(
 
       const exif = await readExif(copy.path);
       const result = await thumbnails(deps, assetId, input);
+      // A previous run may have made moving copies: the source may no longer move, or no longer fit.
+      if (row.animated) await deps.storage.remove(animatedKeys(assetId));
       let animated = 0;
       if (frames > 1 && (mime === 'image/gif' || mime === 'image/webp')) {
         animated = await animatedThumbnails(deps, assetId, copy.path, result.widths, caps, {
@@ -420,9 +422,6 @@ async function processRow(
           height: frameHeight,
           delays,
         });
-      } else {
-        // A previous run may have made moving copies of a source that no longer moves.
-        await deps.storage.remove(animatedKeys(assetId));
       }
       await save(db, assetId, result.variants, {
         sha256: digest,
@@ -811,13 +810,19 @@ export async function proxySettings(deps: Pick<MediaDeps, 'db' | 'proxies' | 'vi
 
 /** WebP thumbnails and dominant colours of a picture, upright. */
 async function thumbnails(deps: MediaDeps, assetId: string, input: Sharp) {
-  // Orientation is applied to the pixels, so the variants need no EXIF to display upright.
-  const { data: pixels, info } = await input.rotate().raw().toBuffer({ resolveWithObject: true });
+  const { width, height } = (await input.metadata()).autoOrient;
+  // Orientation is applied to the pixels, so the variants need no EXIF to display upright. Never
+  // decoded wider than the largest variant: a 100 megapixel photo would take 300 MB of memory.
+  const { data: pixels, info } = await input
+    .rotate()
+    .resize({ width: SIZES.at(-1), withoutEnlargement: true })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
   const raw = { width: info.width, height: info.height, channels: info.channels };
   const base = () => sharp(pixels, { raw });
   const colours = await base().resize(64, 64, { fit: 'inside' }).removeAlpha().raw().toBuffer();
 
-  const widths = variantWidths(info.width);
+  const widths = variantWidths(width);
   const variants: Array<typeof assetVariant.$inferInsert> = [];
   for (const width of widths) {
     const { data, info: out } = await base()
@@ -836,7 +841,7 @@ async function thumbnails(deps: MediaDeps, assetId: string, input: Sharp) {
       bytes: data.length,
     });
   }
-  return { variants, widths, width: info.width, height: info.height, palette: palette(colours) };
+  return { variants, widths, width, height, palette: palette(colours) };
 }
 
 /**
@@ -855,8 +860,6 @@ async function animatedThumbnails(
   caps: AnimatedCaps,
   meta: { frames: number; width: number; height: number; delays?: number[] | undefined },
 ) {
-  // Whatever a previous run wrote goes: the source may no longer move, or no longer fit.
-  await deps.storage.remove(animatedKeys(assetId));
   if (!fitsAnimatedCaps(meta, caps)) return 0;
   const targets = widths
     .filter((w) => w <= caps.maxWidth)
@@ -951,6 +954,7 @@ async function processOffice(
         if (overLimits(err)) sheets = [oversizedSheet(row.filename)];
       }
       let pageCount = 0;
+      let written = 0;
       const revision = createHash('sha256').update(JSON.stringify(sheets));
       let first: Awaited<ReturnType<typeof thumbnails>> | null = null;
       try {
@@ -962,6 +966,7 @@ async function processOffice(
             throw new Error('Office page cap');
           const deadline = Date.now() + 120_000;
           let total = 0;
+          let cover = '';
           for (let n = 1; n <= info.pageCount; n++) {
             if (Date.now() > deadline) throw new Error('Office rendering timeout');
             const page = await renderFirstPage(pdftoppm, pdf, join(dir, `page${n}`), n);
@@ -972,8 +977,11 @@ async function processOffice(
             revision.update(data);
             if (total > 32 * 1024 ** 2) throw new Error('Office page bytes cap');
             await deps.storage.write(officeKey(row.id, `page-${n}.webp`), data, 'image/webp');
-            if (n === 1) first = await thumbnails(deps, row.id, sharp(page, { failOn: 'error' }));
+            written = n;
+            if (n === 1) cover = page;
           }
+          // Only once every page is in: without rows, nothing would ever remove these files.
+          first = await thumbnails(deps, row.id, sharp(cover, { failOn: 'error' }));
           pageCount = info.pageCount;
         }
       } catch (err) {
@@ -987,10 +995,12 @@ async function processOffice(
         ),
         'application/json',
       );
-      // Pages of an earlier, longer conversion are not served any more: do not keep them.
-      if (row.pageCount && row.pageCount > pageCount)
+      // Pages of an earlier, longer conversion, or of this one when it failed half-way, are not
+      // served: do not keep them.
+      const stored = Math.max(row.pageCount ?? 0, written);
+      if (stored > pageCount)
         await deps.storage.remove(
-          Array.from({ length: row.pageCount - pageCount }, (_, i) =>
+          Array.from({ length: stored - pageCount }, (_, i) =>
             officeKey(row.id, `page-${pageCount + i + 1}.webp`),
           ),
         );
