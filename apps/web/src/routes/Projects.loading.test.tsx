@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../lib/api.ts';
 import { Projects } from './Projects.tsx';
-import { setCachedProjects } from './projects.ts';
+import { deleteProject, refreshProjects, renameProject, setCachedProjects } from './projects.ts';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
@@ -16,7 +16,7 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('../lib/api.ts', async (original) => ({
   ...(await original<typeof import('../lib/api.ts')>()),
-  api: { get: vi.fn() },
+  api: { get: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('../lib/session.tsx', () => ({ useSession: () => ({ user: { id: 'me' } }) }));
 vi.mock('./AppLayout.tsx', () => ({ useProjects: () => ({}) }));
@@ -101,4 +101,36 @@ it('leaves out a project deleted while it was loading', async () => {
   });
   expect(host.textContent).toContain('Kept');
   expect(host.textContent).not.toContain('Deleted');
+});
+
+it('follows a rename and a delete made in the sidebar once loaded, and keeps archived cards', async () => {
+  const archived = { ...project('c', 'Archived'), archivedAt: '2026-11-01T10:00:00Z' };
+  let server = [project('a', 'First'), project('b', 'Second')];
+  vi.mocked(api.get).mockImplementation(async (path) => {
+    if (path === '/projects') return { items: server, nextCursor: null };
+    if (path === '/projects?archived=true') return { items: [archived], nextCursor: null };
+    return { items: [], nextCursor: null };
+  });
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <Projects />
+      </MemoryRouter>,
+    ),
+  );
+  const cards = () => [...host.querySelectorAll('.project-card h2')].map((h) => h.textContent);
+  expect(cards().sort()).toEqual(['Archived', 'First', 'Second']);
+
+  vi.mocked(api.patch).mockResolvedValueOnce(project('a', 'Renamed'));
+  await act(async () => void (await renameProject('a', 'Renamed')));
+  expect(cards().sort()).toEqual(['Archived', 'Renamed', 'Second']);
+
+  vi.mocked(api.delete).mockResolvedValueOnce(undefined);
+  await act(async () => deleteProject('b'));
+  expect(cards().sort()).toEqual(['Archived', 'Renamed']);
+
+  // Restored from another device: the refreshed list has it among the active ones.
+  server = [project('a', 'Renamed'), project('c', 'Restored')];
+  await act(async () => void (await refreshProjects()));
+  expect(cards().sort()).toEqual(['Renamed', 'Restored']);
 });

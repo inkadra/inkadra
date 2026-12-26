@@ -1596,12 +1596,16 @@ export function ScheduleView({
               <span
                 role="status"
                 className={`schedule__status${staleCount ? ' is-warn' : failedAny ? ' is-alert' : ''}`}
+                // Without a label to compare: the layer cannot tell that the text wrapped away.
+                data-ink-tooltip={staleCount || failedAny ? undefined : statusText}
               >
-                {!staleCount && !failedAny && !savingAny && !unsaved && (
+                {/* Saved or saving, its mark is what stays when the text does not fit (schedule.css). */}
+                {staleCount || failedAny || savingAny || unsaved ? (
+                  <span aria-hidden="true">●</span>
+                ) : (
                   <Icon name="check" size={14} />
                 )}
-                {!staleCount && failedAny && <span aria-hidden="true">●</span>}
-                {statusText}
+                <span className="schedule__status-text">{statusText}</span>
               </span>
             )}
             {!readOnly && (

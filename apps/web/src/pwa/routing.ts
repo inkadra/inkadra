@@ -6,9 +6,15 @@
 /** The page shown when a navigation cannot reach the server. */
 export const OFFLINE_PAGE = '/offline.html';
 
-/** Build files worth keeping: scripts, styles and fonts, all fingerprinted by Vite. */
+/**
+ * Build files worth keeping: scripts, styles and fonts, all fingerprinted by Vite. A PDF embeds
+ * its heading font as WOFF; Inter's WOFF copies are for browsers without WOFF2, so nobody loads them.
+ */
 export function isKept(fileName: string): boolean {
-  return fileName === 'offline.js' || /^assets\/[^/]+\.(m?js|css|woff2|ttf)$/.test(fileName);
+  return (
+    fileName === 'offline.js' ||
+    /^assets\/([^/]+\.(m?js|css|woff2|ttf)|(?!inter-)[^/]+\.woff)$/.test(fileName)
+  );
 }
 
 const TYPES: Record<string, RegExp> = {
@@ -16,6 +22,7 @@ const TYPES: Record<string, RegExp> = {
   mjs: /javascript/,
   css: /^text\/css/,
   html: /^text\/html/,
+  woff: /font|octet-stream/,
   woff2: /font|octet-stream/,
   ttf: /font|octet-stream/,
 };

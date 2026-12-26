@@ -39,6 +39,8 @@ describe('files the worker keeps', () => {
         'assets/inter-greek-400-normal-aaaaaaaa.woff2',
         'assets/pdf.worker.min-aaaaaaaa.mjs',
         'assets/Inter_400Regular-aaaaaaaa.ttf',
+        'assets/fraunces-latin-600-normal-aaaaaaaa.woff',
+        'assets/inter-latin-400-normal-aaaaaaaa.woff',
         'assets/index-aaaaaaaa.js.map',
         ...assets,
       ].map((fileName) => ({ type: 'asset', fileName })),
@@ -62,6 +64,7 @@ describe('files the worker keeps', () => {
         'assets/leaflet-aaaaaaaa.css',
         'assets/pdf.worker.min-aaaaaaaa.mjs',
         'assets/Inter_400Regular-aaaaaaaa.ttf',
+        'assets/fraunces-latin-600-normal-aaaaaaaa.woff',
       ].sort(),
     );
   });

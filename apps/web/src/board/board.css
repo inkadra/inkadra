@@ -655,7 +655,8 @@
 }
 .fbadge--image {
   background: var(--ink-tag-teal-bg);
-  color: var(--ink-tag-teal);
+  /* The plain tag is under 4.5:1 on its light background (teal-text.test.ts). */
+  color: color-mix(in srgb, var(--ink-tag-teal) 90%, var(--ink-text-primary));
 }
 .fbadge--design {
   background: var(--ink-tag-orange-bg);
