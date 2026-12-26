@@ -109,7 +109,8 @@ export async function openLocalBoard(
     scratch.destroy();
     // Edits made before it opened are in the state stored below: the flag goes first, also when it
     // was read as set: another tab may have cleared it since.
-    if (edits.before()) await writeUnsaved(name, 1);
+    const early = edits.before();
+    if (early) await writeUnsaved(name, 1);
     // Stores the board as it now is, the migrated copy included, then follows its edits.
     const persistence = new IndexeddbPersistence(name, doc);
     let lost = false;
@@ -118,8 +119,7 @@ export async function openLocalBoard(
     // shortcut: private fields of y-indexeddb (`_storeUpdate`, `_dbref`, `_dbsize`, `_storeTimeout`,
     // `_storeTimeoutId`); check them when it is upgraded.
     doc.off('update', persistence._storeUpdate);
-    // Said again once the state is stored: another tab may clear the flag until then.
-    let missed = edits.before();
+    let missed = false;
     /** The rows of `updates` written here since the copy was last read: the board has them. */
     const own = new Set<IDBValidKey>();
     /** Adds a row. Undone with its transaction (a full disk): another tab may get its key then. */
@@ -219,7 +219,8 @@ export async function openLocalBoard(
       }, persistence._storeTimeout);
     return {
       tooNew: false,
-      unsaved: flag === 1,
+      // Also as flagged above: the board takes it back if the server confirmed the edits meanwhile.
+      unsaved: flag === 1 || early,
       mark: (unsaved) => {
         if (lost || closed) return;
         // Opened at once, both ways: the last call is the last written.

@@ -258,24 +258,11 @@ it('flags an edit made before the copy opened though another tab clears the flag
   await rows(name, Y.encodeStateAsUpdate(createBoardDoc('cleared')));
   const doc = new Y.Doc();
   doc.getMap('meta').set('title', 'Typed while it opened');
-  doc.on('update', clear);
-  // And again as soon as it was set, before the board is stored.
-  const { put } = IDBObjectStore.prototype;
-  const set = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
-    this: IDBObjectStore,
-    ...args
-  ) {
-    if (args[0] === 1) {
-      set.mockRestore();
-      this.transaction.addEventListener('complete', clear);
-    }
-    return put.apply(this, args);
-  });
+  doc.once('update', clear);
   const copy = await openLocalBoard(name, 'cleared', doc, () => {}, {
     ...typed,
     before: () => true,
   });
-  set.mockRestore();
   await turn();
   open.result.close();
   await copy.close();
