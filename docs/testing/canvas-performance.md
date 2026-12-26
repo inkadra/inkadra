@@ -2,7 +2,7 @@
 
 `pnpm test:perf` (after `pnpm build`, with Postgres and Valkey as for the end-to-end tests) runs
 `e2e/tests/perf/canvas-perf.spec.ts` in headless Chromium. CI runs it on every pull request (job
-**Canvas performance** of `ci.yml`) and keeps `e2e/perf-results.json` as an artifact. Two
+**Canvas performance** of `ci.yml`) and keeps `e2e/perf-results.json` as an artifact. Three
 measurements, each on a board seeded through the API and the collaboration server
 (`e2e/tests/perf/seed.ts`):
 
@@ -10,13 +10,14 @@ measurements, each on a board seeded through the API and the collaboration serve
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
 | Gate 0.2    | 1000 cards: 20 columns of notes, about 520 images (50 pictures), notes, to-dos, links                                       | nobody                                   | 2500 · 40 · 70 ms                            |
 | Dense       | the same 1000 cards, 8 of them storyboard frames drawn with 300 to 600 pencil strokes each (about 3600 strokes, fixed seed) | 3 peers moving their cursors every 50 ms | 4000 · 60 · 120 ms                           |
+| Commented   | the 1000 cards of the gate, 30 of them in the middle of the board with an open comment and a reaction                       | nobody                                   | 2500 · 40 · 70 ms, reported only             |
 
 Each opens the board four times (the first, cold, is recorded but not judged; the best of the
 other three is, and their median is recorded), then times frames while panning over the whole
 board, zooming, and panning at 100 %. Frames are drawn on the CPU (no GPU on a runner), so the bars
 catch regressions, not the 60 fps of a real browser. The gate also records the same series with the
 floating glass's blur on, not judged. The job summary shows the best and the median warm open and
-the cold one for both measurements. The comments in the spec say where its bars come from.
+the cold one for every measurement. The comments in the spec say where its bars come from.
 
 The dense measurement times four rounds of that series on the same page and board, the peers
 joining and leaving between them: without peers, with three, without, with three. The peers join
@@ -35,6 +36,11 @@ makes the bars fail the test; turn it on in CI once about ten runs of `main` in 
 them. The bars can be moved with `PERF_DENSE_OPEN_LIMIT_MS`, `PERF_DENSE_FRAME_AVG_LIMIT_MS` and
 `PERF_DENSE_FRAME_P95_LIMIT_MS`, and the peers with `PERF_DENSE_PEERS`; the gate's with
 `PERF_OPEN_LIMIT_MS`, `PERF_FRAME_AVG_LIMIT_MS` and `PERF_FRAME_P95_LIMIT_MS`.
+
+The commented measurement fails on one thing only: the animation frames the page asks for in a
+second at rest, first with nothing moving and then with the pointer on a card, must stay under
+10. The bubbles and reactions follow their cards when something changes, never in a loop
+(`apps/web/src/board/follow-cards.ts`). Its times go in the job summary next to the gate's.
 
 ## Measured
 

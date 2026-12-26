@@ -9,7 +9,10 @@ import { seedPerfBoard, startPeers } from './seed.ts';
  *
  * The dense measurement after it: the same board with a storyboard of frames drawn with several
  * hundred strokes each, and three other people moving their cursors while frames are timed. It
- * has bars of its own (DENSE_*), so the gate above keeps judging what it always judged. The numbers land in e2e/perf-results.json and in the job log.
+ * has bars of its own (DENSE_*), so the gate above keeps judging what it always judged.
+ *
+ * Last, the gate's board with comments and reactions on 30 cards, which must cost nothing while
+ * it is still. The numbers land in e2e/perf-results.json and in the job log.
  *
  * The perf project blocks service workers (playwright.config.ts). The worker's first install
  * downloads the whole build while the board opens, which would make the timings depend on
@@ -50,6 +53,13 @@ const DENSE_PEERS = Number(process.env.PERF_DENSE_PEERS ?? 3);
 const DENSE_OPEN_LIMIT_MS = Number(process.env.PERF_DENSE_OPEN_LIMIT_MS ?? 4000);
 const DENSE_FRAME_AVG_LIMIT_MS = Number(process.env.PERF_DENSE_FRAME_AVG_LIMIT_MS ?? 60);
 const DENSE_FRAME_P95_LIMIT_MS = Number(process.env.PERF_DENSE_FRAME_P95_LIMIT_MS ?? 120);
+
+// The commented measurement: the gate's board with an open comment and a reaction on 30 cards.
+// Its frames only report, against the gate's bars. What fails it is work on a board at rest:
+// frames the page asks for in a second with nothing moving, also with the pointer on a card. A
+// loop asks for one per frame (60, and never fewer than 20 on a slow runner); at rest it is none.
+const COMMENTED_CARDS = 30;
+const STILL_FRAMES_LIMIT = 10;
 
 const resultsPath = fileURLToPath(new URL('../../perf-results.json', import.meta.url));
 
@@ -131,6 +141,25 @@ function wheelFrames(page: Page, frames: number, zoom: boolean): Promise<FrameSt
   );
 }
 
+/** Animation frames the page asks for in one second. */
+function framesAsked(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const ask = window.requestAnimationFrame;
+        let asked = 0;
+        window.requestAnimationFrame = (callback) => {
+          asked += 1;
+          return ask.call(window, callback);
+        };
+        setTimeout(() => {
+          window.requestAnimationFrame = ask;
+          resolve(asked);
+        }, 1000);
+      }),
+  );
+}
+
 /**
  * Seeds a board, opens it four times and times frames while panning and zooming. With `glass`,
  * the series runs again with the floating glass's blur on (recorded, not judged).
@@ -138,9 +167,18 @@ function wheelFrames(page: Page, frames: number, zoom: boolean): Promise<FrameSt
 async function measure(
   page: Page,
   base: string,
-  options: { drawnFrames: number; peers: number; glass: boolean; alternate?: boolean },
+  options: {
+    drawnFrames: number;
+    peers: number;
+    glass: boolean;
+    alternate?: boolean;
+    commentedCards?: number;
+  },
 ) {
-  const seeded = await seedPerfBoard(base, { drawnFrames: options.drawnFrames });
+  const seeded = await seedPerfBoard(base, {
+    drawnFrames: options.drawnFrames,
+    commentedCards: options.commentedCards ?? 0,
+  });
 
   const url = new URL(base);
   await page.context().addCookies(
@@ -345,6 +383,56 @@ test('a storyboard drawn by hand, with people on it, stays usable', async ({ pag
   if (DENSE_GATE) expect(over).toEqual([]);
   else if (over.length)
     test.info().annotations.push({ type: 'warning', description: over.join('; ') });
+});
+
+test('comments and reactions on 30 cards cost nothing at rest', async ({ page, baseURL }) => {
+  test.setTimeout(180_000);
+  const measured = await measure(page, baseURL ?? 'http://localhost:3100', {
+    drawnFrames: 0,
+    peers: 0,
+    glass: false,
+    commentedCards: COMMENTED_CARDS,
+  });
+  // The last series leaves the board at 100 %, over the commented cards.
+  const bubbles = page.locator('[data-bubble]:visible');
+  await expect(bubbles.first()).toBeVisible();
+  await page.waitForTimeout(500);
+  const still = await framesAsked(page);
+  const id = await bubbles.first().getAttribute('data-bubble');
+  await page.locator(`.card[data-el="${id}"]`).hover();
+  await expect(page.locator(`[data-reactions="${id}"].is-active`)).toBeVisible();
+  await page.waitForTimeout(500);
+  const hovering = await framesAsked(page);
+  const commented = {
+    ...measured,
+    commentedCards: await page.locator('[data-bubble]').count(),
+    bubblesInView: await bubbles.count(),
+    framesAskedAtRest: { still, hovering },
+  };
+  const others = existsSync(resultsPath) ? JSON.parse(readFileSync(resultsPath, 'utf8')) : {};
+  writeFileSync(resultsPath, `${JSON.stringify({ ...others, commented }, null, 2)}\n`);
+  console.log(JSON.stringify({ commented }, null, 2));
+  summarise([
+    `### Canvas performance, ${COMMENTED_CARDS} commented cards (frames reported only)`,
+    '',
+    openLine(commented),
+    '',
+    `Frame average / p95: pan ${ms(commented.pan)}, zoom ${ms(commented.zoom)}, pan at 100 % ${ms(commented.panAt100)} ms.`,
+    `Frames asked for in a second at rest: ${still}, with the pointer on a card: ${hovering}.`,
+    '',
+  ]);
+
+  expect(commented.commentedCards).toBe(COMMENTED_CARDS);
+  expect(still).toBeLessThan(STILL_FRAMES_LIMIT);
+  expect(hovering).toBeLessThan(STILL_FRAMES_LIMIT);
+  const over = Object.entries({
+    pan: commented.pan,
+    zoom: commented.zoom,
+    'pan at 100 %': commented.panAt100,
+  }).flatMap(([name, run]) =>
+    run.avg >= FRAME_AVG_LIMIT_MS || run.p95 >= FRAME_P95_LIMIT_MS ? [`${name} ${ms(run)} ms`] : [],
+  );
+  if (over.length) test.info().annotations.push({ type: 'warning', description: over.join('; ') });
 });
 
 const ms = (t: Timed) => `${t.avg.toFixed(1)} / ${t.p95.toFixed(1)}`;

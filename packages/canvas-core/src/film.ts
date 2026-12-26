@@ -12,7 +12,6 @@ import {
   STROKE_GRID,
   Stroke,
   storedItemId,
-  UNSORTED,
 } from '@inkadra/doc-schema';
 import { generateNKeysBetween } from 'fractional-indexing';
 import * as Y from 'yjs';
@@ -48,20 +47,15 @@ export const isDrawn = (f: Pick<FrameElement, 'assetId' | 'strokes' | 'shapes'>)
 
 /** Scenes in order, each with its frames in shooting order; loose frames come last. */
 export function storyboardOf(elements: readonly Element[]): SceneGroup[] {
-  const all = [...elements];
-  const scenes = all.filter((e): e is SceneElement => e.type === 'scene').sort(compareZ);
+  const scenes = elements.filter((e): e is SceneElement => e.type === 'scene').sort(compareZ);
+  const inScene = new Map<string | null, FrameElement[]>(scenes.map((s) => [s.id, []]));
+  const loose: FrameElement[] = [];
+  const frames = elements.filter((e): e is FrameElement => e.type === 'frame').sort(compareZ);
+  for (const frame of frames) (inScene.get(frame.parent) ?? loose).push(frame);
   const groups: SceneGroup[] = scenes.map((scene) => ({
     scene,
-    frames: childrenOf(all, scene.id).filter((e): e is FrameElement => e.type === 'frame'),
+    frames: inScene.get(scene.id) ?? [],
   }));
-  const sceneIds = new Set(scenes.map((s) => s.id));
-  const loose = all
-    .filter(
-      (e): e is FrameElement =>
-        e.type === 'frame' &&
-        (e.parent === null || e.parent === UNSORTED || !sceneIds.has(e.parent)),
-    )
-    .sort(compareZ);
   if (loose.length > 0) groups.push({ scene: null, frames: loose });
   return groups;
 }

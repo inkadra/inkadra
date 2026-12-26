@@ -559,20 +559,24 @@ export function duplicateElements(
   opts: { userId: string | null; origin?: unknown },
 ): string[] {
   const { elements } = roots(doc);
-  const all = listElements(doc);
+  const all = currentElements(doc);
   const cards = storedSelection(doc, ids);
   const picked = new Set(ids);
   const fresh = new Map<string, string>();
   for (const card of cards) fresh.set(card.id, newElementId());
 
   const onCanvas = cards.filter((card) => picked.has(card.id) && card.parent === null);
-  const canvasKeys = keysAt(canvasElements(all), canvasElements(all).length, onCanvas.length);
+  const free = canvasElements(all);
+  const canvasKeys = keysAt(free, free.length, onCanvas.length);
+  /** The cards of each column copied from, with the copies made so far. */
+  const siblingsOf = new Map<string, Element[]>();
   const out: string[] = [];
   doc.transact(() => {
     for (const card of cards) {
       const source = card.map;
       const id = fresh.get(card.id) ?? newElementId();
       const copy = cloneMap(source);
+      let siblings: Element[] | undefined;
       copy.set('id', id);
       copy.set('createdBy', opts.userId);
       copy.set('createdAt', Date.now());
@@ -600,12 +604,18 @@ export function duplicateElements(
         copy.set('z', canvasKeys[onCanvas.indexOf(card)]);
       } else if (!fresh.has(card.parent)) {
         // A card copied out of its column lands right below the original.
-        const siblings = childrenOf(listElements(doc), card.parent);
+        siblings = siblingsOf.get(card.parent) ?? childrenOf(all, card.parent);
+        siblingsOf.set(card.parent, siblings);
         const index = siblings.findIndex((s) => s.id === card.id) + 1;
         copy.set('z', keysAt(siblings, index, 1)[0]);
       }
       if (picked.has(card.id)) out.push(id);
       elements.set(id, copy);
+      if (siblings) {
+        const added = readElement(copy);
+        if (added) siblings.push(added);
+        siblings.sort(compareZ);
+      }
       // Its location and the frames and characters of its icons follow their copies too.
       if (card.type === 'plan') relinkStoredPlan(copy, (l) => fresh.get(l) ?? l);
     }
