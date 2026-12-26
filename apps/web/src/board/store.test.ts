@@ -1386,3 +1386,80 @@ it.each([false, true])(
     store.destroy();
   },
 );
+
+/** A column and a note, each with a card stored in it, and what the change may turn them into. */
+const holders = () => {
+  const doc = new Y.Doc();
+  const { elements } = roots(doc);
+  const base = { x: 0, y: 0, w: 200, z: 'a0', parent: null, createdBy: null, createdAt: 1 };
+  const column = (id: string) => ({ ...base, id, type: 'column' as const, title: '' });
+  const note = (id: string) => ({ ...base, id, type: 'note' as const });
+  for (const [holder, card] of [
+    [column('column-0001'), 'in-column-1'],
+    [note('note-000001'), 'in-note-001'],
+  ] as const) {
+    addElement(doc, holder);
+    addElement(doc, { ...note(card), parent: holder.id });
+  }
+  return { doc, elements, column, note };
+};
+type Holders = ReturnType<typeof holders>;
+const damage = ({ elements }: Holders, id: string) => elements.get(id)!.delete('x');
+const unknown = { id: 'column-0001', type: 'hologram' };
+
+it.each<[string, Array<(board: Holders) => void>]>([
+  ['a column becomes a note in place', [(b) => addElement(b.doc, b.note('column-0001'))]],
+  ['a note becomes a column in place', [(b) => addElement(b.doc, b.column('note-000001'))]],
+  ['a column is replaced by another one', [(b) => addElement(b.doc, b.column('column-0001'))]],
+  [
+    'a column is deleted and comes back as a note in one update',
+    [
+      (b) => {
+        b.elements.delete('column-0001');
+        addElement(b.doc, b.note('column-0001'));
+      },
+    ],
+  ],
+  [
+    'both change type, and back',
+    ['note', 'column'].map((type) => (b: Holders) => {
+      b.elements.get('column-0001')!.set('type', type);
+      b.elements.get('note-000001')!.set('title', '');
+      b.elements.get('note-000001')!.set('type', type === 'note' ? 'column' : 'note');
+    }),
+  ],
+  [
+    'a damaged column is replaced by a good one',
+    [(b) => damage(b, 'column-0001'), (b) => addElement(b.doc, b.column('column-0001'))],
+  ],
+  [
+    'a damaged column is replaced by a note',
+    [(b) => damage(b, 'column-0001'), (b) => addElement(b.doc, b.note('column-0001'))],
+  ],
+  [
+    'a column becomes something unknown here, then a note',
+    [
+      (b) => b.elements.set('column-0001', new Y.Map(Object.entries(unknown))),
+      (b) => addElement(b.doc, b.note('column-0001')),
+    ],
+  ],
+])('lists every card where the document has it after %s', (_what, changes) => {
+  const board = holders();
+  const store = new BoardStore(board.doc);
+  const matches = () => {
+    const all = listElements(board.doc);
+    const { byId, canvas, columns, unsorted } = store.getSnapshot();
+    expect(byId).toEqual(new Map(all.map((el) => [el.id, el])));
+    expect(canvas).toEqual(core.canvasElements(all));
+    expect(unsorted).toEqual(core.childrenOf(all, UNSORTED));
+    expect(new Map(columns)).toEqual(
+      new Map(all.filter(core.isContainer).map((el) => [el.id, core.childrenOf(all, el.id)])),
+    );
+  };
+  matches();
+  for (const change of changes) {
+    board.doc.transact(() => change(board));
+    matches();
+  }
+  store.destroy();
+});

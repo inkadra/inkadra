@@ -196,8 +196,11 @@ export class BoardStore {
   private onChange = (events: Array<Y.YEvent<Y.AbstractType<unknown>>>) => {
     const { elements } = roots(this.doc);
     const touched = new Set<string>();
-    // Elements that came or went: the cards stored in them show in them, or in Unsorted.
+    // Elements that came, went, were replaced or changed type: the cards stored in them show in
+    // them, or in Unsorted.
     const moved = new Set<string>();
+    /** Those among them that were not in the document before. */
+    const came = new Set<string>();
     // Deleted and brought back in one update, as after a reload that gets a delete and its undo
     // at once: maybe equal, but a new map, whose text the card must read instead of the old one.
     const replaced = new Set<string>();
@@ -205,14 +208,17 @@ export class BoardStore {
       if (event.target === elements) {
         for (const [key, { action }] of event.changes.keys) {
           touched.add(key);
+          moved.add(key);
           if (action === 'update') replaced.add(key);
-          else moved.add(key);
+          else if (action === 'add') came.add(key);
         }
         continue;
       }
       const [id, field] = event.path;
       // Rich text changes inside a note do not change the plain view.
-      if (typeof id === 'string' && field !== 'body') touched.add(id);
+      if (typeof id !== 'string' || field === 'body') continue;
+      touched.add(id);
+      if (field === undefined && event.changes.keys.has('type')) moved.add(id);
     }
     if (touched.size === 0) return;
     // Hydration reads these elements again; the cards of a progressive snapshot at once.
@@ -246,7 +252,7 @@ export class BoardStore {
       return;
     }
     const byId = new Map(this.snapshot.byId);
-    for (const id of this.cardsOf(moved)) touched.add(id);
+    for (const id of this.cardsOf(moved, came)) touched.add(id);
     let changed = false;
     const added: string[] = [];
     for (const id of touched) {
@@ -275,22 +281,21 @@ export class BoardStore {
     for (const l of this.listeners) l();
   };
 
-  /** The cards that may show elsewhere now that these elements came or went. */
-  private cardsOf(moved: ReadonlySet<string>): string[] {
+  /** The cards that may show elsewhere now that these elements came, went or changed. */
+  private cardsOf(moved: ReadonlySet<string>, came: ReadonlySet<string>): string[] {
     const { elements } = roots(this.doc);
     const { byId, columns, unsorted } = this.snapshot;
     const cards: Element[] = [];
-    const came = new Set<string | null>();
-    /** Gone, but not shown before: a container that could not be read, whose cards no list has. */
+    const holds = new Set<string | null>();
+    /** Holds none now, and was not shown: it may have been a container no list has the cards of. */
     const unread = new Set<string | null>();
     for (const id of moved) {
       const map = elements.get(id);
-      if (map) {
-        if (mayHoldCards(map)) came.add(id);
-      } else if (columns.has(id)) cards.push(...(columns.get(id) ?? []));
-      else if (!byId.has(id)) unread.add(id);
+      if (map && mayHoldCards(map)) holds.add(id);
+      else if (columns.has(id)) cards.push(...(columns.get(id) ?? []));
+      else if (!byId.has(id) && !came.has(id)) unread.add(id);
     }
-    if (came.size) cards.push(...unsorted.filter((el) => came.has(this.stored(el).parent)));
+    if (holds.size) cards.push(...unsorted.filter((el) => holds.has(this.stored(el).parent)));
     if (unread.size) for (const el of byId.values()) if (unread.has(el.parent)) cards.push(el);
     return cards.map((el) => el.id);
   }
