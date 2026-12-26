@@ -152,6 +152,14 @@ it('reads the stored board once per open, and keeps one copy of it however often
   other.getMap('meta').set('author', 'Other tab');
   await rows(name, Y.encodeStateAsUpdate(other));
   await first.close();
+  // Earlier versions added the whole board at every open.
+  for (let i = 0; i < 5; i++) {
+    const old = new IndexeddbPersistence(name, new Y.Doc());
+    await old.whenSynced;
+    await old.destroy();
+    await rows(name, Y.encodeStateAsUpdate(other));
+  }
+  expect(await rows(name)).toBeGreaterThan(10);
   const reads = vi.spyOn(IDBObjectStore.prototype, 'getAll');
   for (let i = 0; i < 3; i++) {
     const doc = new Y.Doc();
@@ -184,6 +192,124 @@ it('keeps an edit made while the copy opens, flagged unsaved', async () => {
   await copy.close();
   expect(await unsavedLocalBoards('person')).toContain('mid-open');
   expect(titleOf(await stored(name))).toBe('While it opened');
+});
+
+/** A copy with an edit only this device has. */
+async function unsavedCopy(name: string, boardId: string) {
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, boardId, doc, () => {}, typed);
+  doc.getMap('meta').set('title', 'Unsaved');
+  await turn();
+  await copy.close();
+}
+const lockFree = (name: string) =>
+  navigator.locks.request(
+    `inkadra-copy:${name}`,
+    { mode: 'exclusive', ifAvailable: true },
+    async (lock) => !!lock,
+  );
+
+it('says what is unsaved and lets go when the board is destroyed while its copy opens', async () => {
+  const name = localBoardName('person', 'destroyed');
+  await unsavedCopy(name, 'destroyed');
+  const doc = new Y.Doc();
+  // Closes the database between the merge and the store.
+  doc.on('update', () => queueMicrotask(() => doc.destroy()));
+  const copy = await openLocalBoard(name, 'destroyed', doc, () => {}, typed);
+  expect(copy.unsaved).toBe(true);
+  copy.mark(false);
+  await copy.close();
+  expect(await lockFree(name)).toBe(true);
+  expect(await unsavedLocalBoards('person')).toContain('destroyed');
+  expect(titleOf(await stored(name))).toBe('Unsaved');
+});
+
+it('goes on in memory when the copy is deleted while it opens', async () => {
+  const name = localBoardName('person', 'deleted-opening');
+  await unsavedCopy(name, 'deleted-opening');
+  const doc = new Y.Doc();
+  let dropped: Promise<void> | undefined;
+  doc.on('update', () => {
+    dropped ??= dropLocalBoard(name);
+  });
+  const lost = vi.fn();
+  const copy = await openLocalBoard(name, 'deleted-opening', doc, lost, typed);
+  await dropped;
+  expect(lost).toHaveBeenCalledOnce();
+  expect(copy.unsaved).toBe(true);
+  doc.getMap('meta').set('author', 'Goes on');
+  await copy.close();
+  expect(await lockFree(name)).toBe(true);
+  expect(titleOf(doc)).toBe('Unsaved');
+});
+
+it('loses nothing when storing the opened board fails, nor what another tab stores next', async () => {
+  const name = localBoardName('person', 'full-disk');
+  await unsavedCopy(name, 'full-disk');
+  const before = await rows(name);
+  const remove = IDBObjectStore.prototype.delete;
+  const full = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementationOnce(function (
+    this: IDBObjectStore,
+    range,
+  ) {
+    const { transaction } = this;
+    // As a full disk: once the board's row was added.
+    const add = vi.spyOn(this, 'add').mockImplementationOnce((value) => {
+      add.mockRestore();
+      const added = this.add(value);
+      added.addEventListener('success', () => transaction.abort());
+      return added;
+    });
+    return remove.call(this, range);
+  });
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'full-disk', doc, () => {}, typed);
+  await turn();
+  expect(full).toHaveBeenCalledOnce();
+  full.mockRestore();
+  expect(copy.unsaved).toBe(true);
+  // y-indexeddb adds an empty row as it reads; nothing else changed.
+  expect(await rows(name)).toBe(before + 1);
+  expect(await unsavedLocalBoards('person')).toContain('full-disk');
+  // The next row gets the key of the one undone: it is still another tab's.
+  const other = new Y.Doc();
+  other.getMap('meta').set('author', 'Other tab');
+  await rows(name, Y.encodeStateAsUpdate(other));
+  copy.mark(false);
+  await turn();
+  expect(doc.getMap('meta').get('author')).toBe('Other tab');
+  expect(await unsavedLocalBoards('person')).toContain('full-disk');
+  await copy.close();
+  expect(titleOf(await stored(name))).toBe('Unsaved');
+});
+
+it('keeps what two tabs write while both open the same copy', async () => {
+  const name = localBoardName('person', 'both-open');
+  await unsavedCopy(name, 'both-open');
+  const docs = [new Y.Doc(), new Y.Doc(), new Y.Doc()];
+  const copies = await Promise.all(
+    docs.map((doc, i) => {
+      // An edit as soon as the copy reaches the board, before the board is stored.
+      doc.once('update', () =>
+        queueMicrotask(() => doc.getMap('elements').set(`early${i}`, new Y.Map())),
+      );
+      return openLocalBoard(name, 'both-open', doc, () => {}, typed);
+    }),
+  );
+  for (const [i, doc] of docs.entries()) doc.getMap('elements').set(`late${i}`, new Y.Map());
+  await turn();
+  await Promise.all(copies.map((copy) => copy.close()));
+  expect(await unsavedLocalBoards('person')).toContain('both-open');
+  const read = await stored(name);
+  expect(titleOf(read)).toBe('Unsaved');
+  expect([...read.getMap('elements').keys()].sort()).toEqual([
+    'early0',
+    'early1',
+    'early2',
+    'late0',
+    'late1',
+    'late2',
+  ]);
 });
 
 it('leaves an edit of another tab unsaved when it came in while the copy was made smaller', async () => {

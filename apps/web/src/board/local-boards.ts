@@ -74,23 +74,25 @@ export async function openLocalBoard(
   await deleting.get(name);
   if (withheld.has(name)) throw new Error('Its edits were refused; kept on the device.');
   const release = await holdShared(name);
+  let persistence: IndexeddbPersistence | undefined;
   try {
     // Read apart first: what it holds is checked before it reaches the board.
     const scratch = new Y.Doc();
     // shortcut: private fields of y-indexeddb (`_storeUpdate`, `_dbref`, `_dbsize`, `_storeTimeout`,
     // `_storeTimeoutId`); check them when it is upgraded.
-    const persistence = new IndexeddbPersistence(name, scratch);
-    await persistence.whenSynced;
-    const db = persistence.db as IDBDatabase;
+    const copy = new IndexeddbPersistence(name, scratch);
+    persistence = copy;
+    const db = await copy._db;
     // `updates` too: it then waits for the read's own transaction, which sets `_dbref` last.
     const get = db.transaction(['updates', 'custom']).objectStore('custom').get('unsaved');
     const flag = await new Promise<unknown>((resolve, reject) => {
       get.onsuccess = () => resolve(get.result);
       get.onerror = () => reject(get.error);
     });
+    if (!copy.synced) throw new Error('The copy could not be read.');
     const version = getSchemaVersion(scratch);
     if (version > CURRENT_SCHEMA_VERSION) {
-      await persistence.destroy();
+      await copy.destroy();
       scratch.destroy();
       release();
       return { tooNew: true, unsaved: flag === 1, mark: () => {}, close: async () => {} };
@@ -98,22 +100,26 @@ export async function openLocalBoard(
     if (version > 0 && version < CURRENT_SCHEMA_VERSION) migrateBoardDoc(scratch, boardId);
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch), LOCAL_ORIGIN);
     // From here the open database follows the board, without reading the copy again.
-    scratch.off('update', persistence._storeUpdate);
-    scratch.off('destroy', persistence.destroy);
+    scratch.off('update', copy._storeUpdate);
+    scratch.off('destroy', copy.destroy);
     scratch.destroy();
-    persistence.doc = doc;
-    doc.on('destroy', persistence.destroy);
+    copy.doc = doc;
+    doc.on('destroy', copy.destroy);
     let lost = false;
     let closed: Promise<void> | null = null;
     /** The rows of `updates` written here since the copy was last read: the board has them. */
     const own = new Set<IDBValidKey>();
+    /** Adds a row. Undone with its transaction (a full disk): another tab may get its key then. */
+    const addRow = (tx: IDBTransaction, update: Uint8Array) => {
+      const added = tx.objectStore('updates').add(update);
+      added.onsuccess = () => own.add(added.result);
+      tx.addEventListener('abort', () => own.delete(added.result));
+    };
     /** Puts the board as it is in place of the rows read of the copy, all of which it holds. */
     const replaceRead = (tx: IDBTransaction) => {
-      const updates = tx.objectStore('updates');
-      updates.delete(IDBKeyRange.upperBound(persistence._dbref, true));
-      const added = updates.add(Y.encodeStateAsUpdate(doc));
-      added.onsuccess = () => own.add(added.result);
-      persistence._dbsize = 1;
+      tx.objectStore('updates').delete(IDBKeyRange.upperBound(copy._dbref, true));
+      addRow(tx, Y.encodeStateAsUpdate(doc));
+      copy._dbsize = 1;
     };
     /** How often edits another tab had left in the copy came into the board. */
     let brought = 0;
@@ -124,7 +130,7 @@ export async function openLocalBoard(
      */
     const catchUp = (tx: IDBTransaction, next: () => void) => {
       const updates = tx.objectStore('updates');
-      const unread = IDBKeyRange.lowerBound(persistence._dbref);
+      const unread = IDBKeyRange.lowerBound(copy._dbref);
       const keys = updates.getAllKeys(unread);
       const stored = updates.getAll(unread);
       stored.onsuccess = () => {
@@ -141,17 +147,17 @@ export async function openLocalBoard(
           scratch.destroy();
           if (!whole || !readable) return;
           brought++;
-          Y.applyUpdate(doc, rest, persistence);
+          Y.applyUpdate(doc, rest, copy);
         }
         const last = keys.result.at(-1);
-        if (last !== undefined) persistence._dbref = Number(last) + 1;
+        if (last !== undefined) copy._dbref = Number(last) + 1;
         own.clear();
         next();
       };
     };
     /** Replaces what was read of the copy with the board as it is, as y-indexeddb does. */
     const trim = () => {
-      persistence._storeTimeoutId = null;
+      copy._storeTimeoutId = null;
       try {
         const tx = db.transaction('updates', 'readwrite');
         catchUp(tx, () => replaceRead(tx));
@@ -161,22 +167,21 @@ export async function openLocalBoard(
     };
     // Every edit is stored with the flag, in one transaction: another tab may have cleared it.
     const store = (update: Uint8Array, origin: unknown) => {
-      if (lost || closed || origin === persistence) return;
+      if (lost || closed || origin === copy) return;
       try {
         const tx = db.transaction(['updates', 'custom'], 'readwrite');
         if (edits.is(origin)) tx.objectStore('custom').put(1, 'unsaved');
-        const added = tx.objectStore('updates').add(update);
-        added.onsuccess = () => own.add(added.result);
-        if (++persistence._dbsize < PREFERRED_TRIM_SIZE) return;
-        clearTimeout(persistence._storeTimeoutId);
-        persistence._storeTimeoutId = setTimeout(trim, persistence._storeTimeout);
+        addRow(tx, update);
+        if (++copy._dbsize < PREFERRED_TRIM_SIZE) return;
+        clearTimeout(copy._storeTimeoutId);
+        copy._storeTimeoutId = setTimeout(trim, copy._storeTimeout);
       } catch {
         // The database closed under it: `versionchange` lets the copy go.
       }
     };
     const stop = () => {
       doc.off('update', store);
-      return persistence.destroy();
+      return copy.destroy();
     };
     db.addEventListener('versionchange', () => {
       // Deleted elsewhere: writing to the closed database would break the document's updates.
@@ -189,9 +194,13 @@ export async function openLocalBoard(
     // board both the read above and this take long.
     doc.on('update', store);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const tx = db.transaction(['updates', 'custom'], 'readwrite');
-    if (flag !== 1 && edits.before()) tx.objectStore('custom').put(1, 'unsaved');
-    replaceRead(tx);
+    try {
+      const tx = db.transaction(['updates', 'custom'], 'readwrite');
+      if (flag !== 1 && edits.before()) tx.objectStore('custom').put(1, 'unsaved');
+      replaceRead(tx);
+    } catch {
+      // The database closed meanwhile. The board has what the copy held: its flag is still told.
+    }
     return {
       tooNew: false,
       unsaved: flag === 1,
@@ -221,6 +230,7 @@ export async function openLocalBoard(
       },
     };
   } catch (err) {
+    void persistence?.destroy().catch(() => {});
     release();
     throw err;
   }

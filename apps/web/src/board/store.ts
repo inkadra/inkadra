@@ -79,16 +79,7 @@ export interface HydrateOptions extends OpenOptions {
   progressive?: boolean;
 }
 
-/** More cards than this arriving at once are read in slices; fewer take about a frame. */
-const LARGE = 200;
-
 const timeout = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-const inSlices = {
-  budgetMs: 8,
-  // A hidden tab runs its timers once a second or less, and has nothing to keep responsive.
-  schedule: () => (globalThis.document?.hidden ? Promise.resolve() : timeout()),
-};
 
 /**
  * Plain view of a board document for React. Rebuilt after each Yjs transaction; element
@@ -126,10 +117,8 @@ export class BoardStore {
   /** Resolves on destroy, so hydration stops even while a scheduler never resolves. */
   private stopped: Promise<void> = Promise.resolve();
   private stop = () => {};
-  /** Made by `open`: a large load is hydrated, and an edit made here ends hydration. */
-  private live = false;
   /** Resolves when the complete initial snapshot is available (or the store is destroyed). */
-  whenHydrated: Promise<void> = Promise.resolve();
+  readonly whenHydrated: Promise<void>;
   /**
    * Why hydration stopped: the snapshot stays (or becomes) empty and `whenHydrated` rejects
    * with it.
@@ -145,18 +134,6 @@ export class BoardStore {
     return new BoardStore(doc, { ...options, budgetMs: options.budgetMs ?? 8 });
   }
 
-  /**
-   * The store of a board as it opens. What `doc` holds already is read at once, to be shown at once;
-   * a large board that arrives in one update while the store is empty is hydrated. The snapshot
-   * stays empty until every card is read, and an edit made here meanwhile completes it at once, so
-   * that whoever made the edit finds it, and the board around it.
-   */
-  static open(doc: Y.Doc): BoardStore {
-    const store = new BoardStore(doc);
-    store.live = true;
-    return store;
-  }
-
   /** Synchronous unless `budgetMs` is given (use `BoardStore.hydrate`). */
   constructor(
     readonly doc: Y.Doc,
@@ -170,7 +147,9 @@ export class BoardStore {
       trackedOrigins: new Set([LOCAL]),
       captureTimeout: 400,
     });
-    if (budgetMs === undefined) this.rebuild(options?.snapshot);
+    this.loading = budgetMs !== undefined;
+    if (!this.loading) this.rebuild(options?.snapshot);
+    else this.stopped = new Promise((resolve) => (this.stop = resolve));
     elements.observeDeep(this.onChange);
     // Yjs calls the observers, this one included, before afterTransaction.
     doc.on('beforeTransaction', this.begin);
@@ -179,34 +158,19 @@ export class BoardStore {
     this.removeView = setElementView(doc, () =>
       !this.loading && this.open === 0 && this.exact ? [...this.snapshot.byId.values()] : null,
     );
-    if (budgetMs !== undefined) this.startHydration({ ...options, budgetMs });
-  }
-
-  private startHydration(options: HydrateOptions & { budgetMs: number }) {
-    this.loading = true;
-    this.stopped = new Promise((resolve) => (this.stop = resolve));
-    this.whenHydrated = this.hydrate(options).catch((error: unknown) => {
-      this.hydrationError = error;
-      // A progressive view is withdrawn: nothing stays shown that hydration no longer keeps.
-      const shown = this.hydration?.shown;
-      this.hydration = null;
-      if (shown && !this.destroyed) {
-        this.snapshot = EMPTY;
-        for (const listener of this.listeners) listener();
-      }
-      throw error;
-    });
-  }
-
-  /** Ends hydration now, reading every card in this task. */
-  private completeHydration() {
-    this.live = false;
-    this.loading = false;
-    this.hydration = null;
-    this.stop();
-    this.stale.clear();
-    this.rebuild();
-    for (const listener of this.listeners) listener();
+    this.whenHydrated = this.loading
+      ? this.hydrate({ ...options, budgetMs: budgetMs! }).catch((error: unknown) => {
+          this.hydrationError = error;
+          // A progressive view is withdrawn: nothing stays shown that hydration no longer keeps.
+          const shown = this.hydration?.shown;
+          this.hydration = null;
+          if (shown && !this.destroyed) {
+            this.snapshot = EMPTY;
+            for (const listener of this.listeners) listener();
+          }
+          throw error;
+        })
+      : Promise.resolve();
   }
 
   destroy() {
@@ -258,15 +222,6 @@ export class BoardStore {
       if (field === undefined && event.changes.keys.has('type')) moved.add(id);
     }
     if (touched.size === 0) return;
-    const local = events[0]?.transaction.local ?? false;
-    if (this.live && this.loading && local) {
-      this.completeHydration();
-      return;
-    }
-    if (this.live && !this.loading && !local && touched.size > LARGE && !this.snapshot.byId.size) {
-      this.startHydration(inSlices);
-      return;
-    }
     // Hydration reads these elements again; the cards of a progressive snapshot at once.
     if (this.loading) {
       const hydration = this.hydration;
@@ -318,6 +273,7 @@ export class BoardStore {
     if (!changed) return;
     for (const id of touched) if (!byId.has(id)) this.heights.delete(id);
     // Not the first load of a board, nor a large sync after being offline: those just appear.
+    const local = events[0]?.transaction.local ?? false;
     if (added.length > 0 && added.length <= 50 && (local || this.snapshot.byId.size > 0)) {
       const now = performance.now();
       for (const [id, at] of this.added) if (now - at > 1000) this.added.delete(id);
@@ -371,7 +327,7 @@ export class BoardStore {
     };
     // Also separates applyUpdate from the initial read when called in the same JS task.
     await Promise.race([queue(), this.stopped]);
-    if (!this.loading) return;
+    if (this.destroyed) return;
     const { elements } = roots(this.doc);
     let start = performance.now();
     // Queue the next turn before doing work, so the scheduler's delay overlaps this slice.
@@ -388,7 +344,7 @@ export class BoardStore {
       let step = steps.next();
       while (!step.done) {
         if (due()) await yieldNow();
-        if (!this.loading) return;
+        if (this.destroyed) return;
         step = steps.next();
       }
       snapshot = step.value;
@@ -407,7 +363,7 @@ export class BoardStore {
     if (typeof priority === 'function') {
       for (const [key, map] of elements.entries()) {
         if (due()) await yieldNow();
-        if (!this.loading) return;
+        if (this.destroyed) return;
         if (priority(key, map)) first.add(key);
       }
     } else if (priority) for (const key of priority) if (elements.has(key)) first.add(key);
@@ -445,7 +401,7 @@ export class BoardStore {
       const atOnce: boolean = whole && starved;
       for (const key of todo) {
         if (!atOnce && due()) await yieldNow();
-        if (!this.loading) return;
+        if (this.destroyed) return;
         const map = elements.get(key);
         if (done.has(key)) continue;
         // From here the read sees the current element; a change during a pause aborts it.
@@ -460,7 +416,7 @@ export class BoardStore {
           let step = steps.next();
           while (!step.done) {
             if (due()) await yieldNow();
-            if (!this.loading) return;
+            if (this.destroyed) return;
             if (this.stale.has(key)) break;
             step = steps.next();
           }
