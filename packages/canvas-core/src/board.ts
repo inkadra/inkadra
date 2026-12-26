@@ -181,11 +181,15 @@ export function keyAtStart(elements: Element[], parent: string | null): string {
   return generateKeyBetween(null, min);
 }
 
-/** `count` keys that slot in before the sibling at `index` (after the last one if past the end). */
+/**
+ * `count` keys that slot in before the sibling at `index` (after the last one if past the end).
+ * Two people adding at once give their cards the same key, and no key fits between those: the
+ * new ones then go after the whole tied group.
+ */
 export function keysAt(siblings: Element[], index: number, count: number): string[] {
-  const valid = siblings.filter((s) => isKey(s.z));
-  const before = index > 0 ? (valid[Math.min(index, valid.length) - 1]?.z ?? null) : null;
-  const after = valid[index]?.z ?? null;
+  const before = siblings.slice(0, index).findLast((s) => isKey(s.z))?.z ?? null;
+  const after =
+    siblings.slice(index).find((s) => isKey(s.z) && (before === null || s.z > before))?.z ?? null;
   return generateNKeysBetween(before, after, count);
 }
 
@@ -618,6 +622,8 @@ export function duplicateElements(
       }
       // Its location and the frames and characters of its icons follow their copies too.
       if (card.type === 'plan') relinkStoredPlan(copy, (l) => fresh.get(l) ?? l);
+      if (card.type === 'arrow')
+        relinkStoredArrow(copy, fresh, card.parent === null ? offset : { x: 0, y: 0 });
     }
   }, opts.origin);
   return out;
@@ -646,6 +652,26 @@ function relinkStoredPlan(copy: Y.Map<unknown>, target: (id: string) => string |
   if (icons instanceof Y.Array)
     for (const icon of icons.toArray())
       if (icon instanceof Y.Map) for (const key of ICON_LINKS) relink(icon, key);
+}
+
+/**
+ * Moves the ends of a copied arrow with it and attaches them to the copies of their cards, or
+ * leaves them on the originals when those were not copied. Other fields of an end stay, and so
+ * does an end that cannot be read. The map must be in a document, so its ends can be read.
+ */
+function relinkStoredArrow(copy: Y.Map<unknown>, fresh: Map<string, string>, by: Point): void {
+  for (const key of ['from', 'to'] as const) {
+    const end = copy.get(key) as Record<string, unknown> | null | undefined;
+    if (typeof end?.x !== 'number' || typeof end.y !== 'number') continue;
+    const { elementId, ...rest } = end;
+    const moved = { ...rest, x: Math.round(end.x + by.x), y: Math.round(end.y + by.y) };
+    copy.set(
+      key,
+      typeof elementId === 'string' && elementId
+        ? { ...moved, elementId: fresh.get(elementId) ?? elementId }
+        : moved,
+    );
+  }
 }
 
 /** A detached copy of a stored card, fields this build does not know included (decision 0101). */
@@ -1304,21 +1330,8 @@ function storedCopy(
   const sceneId = source.get('sceneId');
   if (type === 'todo' && typeof sceneId === 'string')
     copy.set('sceneId', fresh.get(sceneId) ?? sceneId);
-  if (type === 'arrow') {
-    // Ends move as above; other fields of an end stay.
-    for (const key of ['from', 'to'] as const) {
-      const end = source.get(key) as Record<string, unknown>;
-      const elementId =
-        typeof end.elementId === 'string' ? (fresh.get(end.elementId) ?? end.elementId) : null;
-      const { elementId: _, ...rest } = end;
-      const moved = {
-        ...rest,
-        x: (end.x as number) + fields.x - clip.x,
-        y: (end.y as number) + fields.y - clip.y,
-      };
-      copy.set(key, elementId ? { ...moved, elementId } : moved);
-    }
-  }
+  if (type === 'arrow')
+    relinkStoredArrow(copy, fresh, { x: fields.x - clip.x, y: fields.y - clip.y });
   if (type === 'plan') {
     const variantOf = source.get('variantOf');
     if (typeof variantOf === 'string' && fresh.has(variantOf))

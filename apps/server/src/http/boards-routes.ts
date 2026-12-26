@@ -26,6 +26,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle
 import type { FastifyInstance } from 'fastify';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
+  anyUuid,
   type BoardAccess,
   boardRoles,
   effectiveRole,
@@ -406,18 +407,33 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
 
   app.get(v1('/me/unsorted'), async (req) => {
     const actor = await requireActor(auth, req, db);
+    // The tray stored at the last indexing (#803); only documents stored since are decoded,
+    // and boards whose stored tray is empty are skipped before resolving board roles.
+    const fresh = sql`(coalesce(${boardDoc.indexedAt} >= ${boardDoc.updatedAt}, false)
+      and ${boardDoc.unsorted} is not null)`;
     const rows = await db
       .select({
         id: board.id,
         projectId: board.projectId,
         title: board.title,
         projectName: project.name,
+        unsorted: sql<{
+          count: number;
+          assetIds: string[];
+        } | null>`case when ${fresh} then ${boardDoc.unsorted} end`,
       })
       .from(board)
       .innerJoin(project, and(eq(project.id, board.projectId), isNull(project.archivedAt)))
-      .where(and(isNull(board.deletedAt), visibleTo(actor.id)));
+      .innerJoin(boardDoc, eq(boardDoc.boardId, board.id))
+      .where(
+        and(
+          isNull(board.deletedAt),
+          visibleTo(actor.id),
+          sql`(not ${fresh} or (${boardDoc.unsorted}->>'count')::int > 0)`,
+        ),
+      );
     // Only people who can place the cards: the tray is hidden from guests and read-only roles.
-    // Documents are large: only the boards that pass are read.
+    // Documents are large: only the stale boards that pass are read.
     const roles = await boardRoles(
       db,
       actor,
@@ -427,37 +443,20 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
       const role = roles.get(r.id);
       return role && atLeast(role, CAPABILITY_ROLE.edit);
     });
-    // The tray stored at the last indexing (#803); only documents stored since are decoded,
-    // and boards whose stored tray is empty are not read at all.
-    const fresh = sql`(coalesce(${boardDoc.indexedAt} >= ${boardDoc.updatedAt}, false)
-      and ${boardDoc.unsorted} is not null)`;
-    const docs = placeable.length
-      ? await db
-          .select({
-            boardId: boardDoc.boardId,
-            unsorted: sql<{
-              count: number;
-              assetIds: string[];
-            } | null>`case when ${fresh} then ${boardDoc.unsorted} end`,
-            state: sql<Uint8Array | null>`case when ${fresh} then null else ${boardDoc.state} end`,
-          })
-          .from(boardDoc)
-          .where(
-            and(
-              inArray(
-                boardDoc.boardId,
-                placeable.map((r) => r.id),
-              ),
-              sql`(not ${fresh} or (${boardDoc.unsorted}->>'count')::int > 0)`,
-            ),
-          )
-      : [];
-    const stored = new Map(docs.map((d) => [d.boardId, d]));
+    const staleIds = placeable.filter((r) => r.unsorted === null).map((r) => r.id);
+    const states = staleIds.length
+      ? new Map(
+          (
+            await db
+              .select({ boardId: boardDoc.boardId, state: boardDoc.state })
+              .from(boardDoc)
+              .where(anyUuid(boardDoc.boardId, staleIds))
+          ).map((d) => [d.boardId, d.state]),
+        )
+      : new Map<string, Uint8Array>();
     const editable = placeable
       .flatMap((r) => {
-        const doc = stored.get(r.id);
-        if (!doc) return [];
-        const unsorted = doc.unsorted ?? unsortedOf(doc.state ?? undefined);
+        const unsorted = r.unsorted ?? unsortedOf(states.get(r.id));
         return unsorted.count > 0 ? [{ ...r, unsorted }] : [];
       })
       .sort((a, b) => b.unsorted.count - a.unsorted.count || a.id.localeCompare(b.id))

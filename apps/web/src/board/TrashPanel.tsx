@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api.ts';
 import { formatDateTime } from '../lib/datetime.ts';
 import type { BoardStore } from './store.ts';
-import { collectTrash, restoreTrashItem, type TrashItem } from './trash.ts';
+import { collectTrash, restoreTrashItem, type TrashItem, type TrashOutcome } from './trash.ts';
 
 type Page = { items: BoardVersion[]; nextCursor: string | null };
 
@@ -35,13 +35,13 @@ export function TrashPanel({
   const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [restored, setRestored] = useState(false);
+  const [outcome, setOutcome] = useState<TrashOutcome | null>(null);
   const [restoring, setRestoring] = useState(false);
   const updates = useRef(new Map<string, Uint8Array>());
   const restoreAbort = useRef<AbortController | null>(null);
   useEffect(() => () => restoreAbort.current?.abort(), []);
   useEffect(() => {
-    setRestored(false);
+    setOutcome(null);
     setError(false);
     if (revision === 0 && cache?.current?.boardId === boardId) {
       setItems(cache.current.items);
@@ -104,8 +104,9 @@ export function TrashPanel({
         {t('versions.reload')}
       </Button>
       {loading && <p role="status">{t('versions.loading')}</p>}
-      {error && <p role="alert">{t('trash.error')}</p>}
-      {restored && <p role="status">{t('trash.restored')}</p>}
+      {(error || outcome === 'refused') && <p role="alert">{t('trash.error')}</p>}
+      {outcome === 'tooNew' && <p role="alert">{t('board.contextual.keptRestoreTooNew')}</p>}
+      {outcome === 'restored' && <p role="status">{t('trash.restored')}</p>}
       {!loading && !error && deleted.length === 0 && <p>{t('trash.empty')}</p>}
       <ul className="versions__trash-list">
         {deleted.map((item) => (
@@ -137,7 +138,7 @@ export function TrashPanel({
                 try {
                   const update = await snapshot(item.versionId, abort.signal);
                   if (abort.signal.aborted) return;
-                  setRestored(restoreTrashItem(store, item, update, boardId));
+                  setOutcome(restoreTrashItem(store, item, update, boardId));
                   reload.current?.querySelector<HTMLButtonElement>('button')?.focus();
                 } catch {
                   if (!abort.signal.aborted) setError(true);

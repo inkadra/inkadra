@@ -1,3 +1,4 @@
+import { createElement, newTable, setTableCell } from '@inkadra/canvas-core';
 import {
   addElement,
   createBoardDoc,
@@ -278,6 +279,30 @@ describe('writeVersionOver', () => {
     Y.applyUpdate(live, Y.encodeStateAsUpdate(offline));
     expect(element(live, 'card0000')).toMatchObject({ x: 1, y: 50 });
   });
+});
+
+it('changes nothing when the lists only differ in the order of their keys', () => {
+  const live = createBoardDoc(BOARD);
+  const table = createElement(live, 'table', { x: 0, y: 0 }, newTable(2, 2), { userId: null });
+  if (table.type !== 'table') throw new Error('table expected');
+  const [row] = table.rows;
+  const [first, second] = table.columns;
+  // Two people fill one cell each; which one a load puts first depends on the client ids.
+  live.clientID = 1;
+  const other = new Y.Doc();
+  other.clientID = 2;
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(live));
+  setTableCell(live, table.id, row!.id, first!.id, 'A');
+  setTableCell(other, table.id, row!.id, second!.id, 'B');
+  Y.applyUpdate(live, Y.encodeStateAsUpdate(other));
+  const version = versionDoc({ state: Y.encodeStateAsUpdate(live) }, BOARD);
+  const rows = (doc: Y.Doc) => roots(doc).elements.get(table.id)?.toJSON().rows;
+  expect(JSON.stringify(rows(version))).not.toBe(JSON.stringify(rows(live)));
+
+  let updates = 0;
+  live.on('update', () => updates++);
+  expect(writeVersionOver(live, version)).toBeNull();
+  expect(updates).toBe(0);
 });
 
 it('reinitializes image drawing arrays when restoring a pre-v16 image', () => {

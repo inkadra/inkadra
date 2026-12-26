@@ -16,8 +16,11 @@ read leaves a visibly partial list with retry; it never invents elements or date
 
 Restore clones only the selected element's Y.Map (including nested rich text, to-do items,
 and frame strokes) into the live document. It preserves the id, coordinates, ordering and
-privacy fields, never overwrites an existing id, and preserves the parent when that parent
-is a live container or the Unsorted column. Otherwise it places the element on the canvas.
+privacy fields, never overwrites a card that can be read or that a newer build wrote, and
+preserves the parent when that parent is a live container or the Unsorted column. Otherwise it
+places the element on the canvas. A card still stored but damaged past reading is replaced, and
+stays hidden from guests if it was, by itself or by its container. A scene that only lost its
+number is not replaced: it takes the number back and keeps the rest (decision 0153).
 Containers and children restore individually; restore the container first to preserve
 child placement. Stop UndoManager capture before and after the LOCAL transaction so each
 restore is one independent undo step, synchronized through the existing collaboration path.
