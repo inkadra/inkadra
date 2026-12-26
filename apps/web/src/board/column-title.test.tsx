@@ -54,7 +54,8 @@ it('undoes the grouping from the empty title, and leaves typed text its own undo
         </BoardContext.Provider>,
       ),
     );
-    return host.querySelector('input.column__title') as HTMLInputElement;
+    // Not the copy of the last card, which fades out beside it.
+    return host.querySelector(`[data-el="${column}"] input.column__title`) as HTMLInputElement;
   };
   const undo = (field: HTMLInputElement) => {
     const press = new KeyboardEvent('keydown', {
@@ -72,6 +73,14 @@ it('undoes the grouping from the empty title, and leaves typed text its own undo
   expect(undo(await title(column))).toBe(true);
   expect(parent()).toBeNull();
   expect(setEditing).toHaveBeenCalledWith(null);
+
+  // A later change is not the title's to undo: the shortcut does nothing to the board.
+  const older = group();
+  store.undo.stopCapturing();
+  const other = createElement(doc, 'note', { x: 500, y: 0 }, {}, opts).id;
+  undo(await title(older));
+  expect(store.getSnapshot().byId.has(other)).toBe(true);
+  expect(parent()).toBe(older);
 
   // Typed, even when erased again: the shortcut stays the field's.
   const again = group();

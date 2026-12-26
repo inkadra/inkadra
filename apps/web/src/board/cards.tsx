@@ -1194,8 +1194,13 @@ function ColumnCard({
               typed.current = true;
             }}
             onKeyDown={(e) => {
-              // Nothing typed to undo: the shortcut is for the board, as right after grouping.
-              if (commandFor(e)?.kind === 'undo' && !e.currentTarget.value && !typed.current) {
+              // Nothing typed to undo right after grouping: the shortcut takes the column back.
+              if (
+                commandFor(e)?.kind === 'undo' &&
+                !e.currentTarget.value &&
+                !typed.current &&
+                store.undoesCreation(element.id)
+              ) {
                 e.preventDefault();
                 store.undo.undo();
                 setEditing(null);
