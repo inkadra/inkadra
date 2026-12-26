@@ -42,5 +42,5 @@ The person recovers them; nothing is repaired on its own.
 ## Consequences
 
 No change to the API, the database or the document schema. `canvas-core` exports `lostScenes`,
-`readLostScene`, `savedSceneNumbers`, `recoveryNumbers`, `recoverScenes` and `highestNumber`. Frames deleted or
-moved since the loss stay as they are now.
+`readLostScene`, `savedSceneNumbers`, `recoveryNumbers`, `recoverScenes` and `highestNumber`.
+Frames deleted or moved since the loss stay as they are now.
