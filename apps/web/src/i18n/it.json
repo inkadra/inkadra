@@ -7064,7 +7064,8 @@
     "off": "Modulo spento.",
     "kindOff": "{{name}}: modulo spento, accendi",
     "notice": {
-      "storyboard": "{{scenes}} sulla board. Accendi Storyboard e vanno in uno storyboard tutto loro."
+      "storyboard": "{{scenes}} sulla board. Accendi Storyboard e vanno in uno storyboard tutto loro.",
+      "plan": "Le piante del set non si copiano finché Pianta del set è spento."
     },
     "offLine": "Modulo {{name}} spento: sola lettura."
   },

@@ -7064,7 +7064,8 @@
     "off": "Module off.",
     "kindOff": "{{name}}: module off, turn on",
     "notice": {
-      "storyboard": "{{scenes}} on the board. Turn on Storyboard and they move into a storyboard of their own."
+      "storyboard": "{{scenes}} on the board. Turn on Storyboard and they move into a storyboard of their own.",
+      "plan": "Set plans are not copied while Set plan is off."
     },
     "offLine": "{{name}} module off: read-only."
   },

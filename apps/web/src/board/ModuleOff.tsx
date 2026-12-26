@@ -9,7 +9,7 @@ export function ModuleOff({ module, onTurnOn }: { module: ModuleId; onTurnOn?: (
   const { t } = useTranslation();
   return (
     <>
-      {t('modules.offLine', { name: t(`modules.names.${module}`) })}
+      <span role="status">{t('modules.offLine', { name: t(`modules.names.${module}`) })}</span>
       <Button
         variant="secondary"
         onClick={() => {

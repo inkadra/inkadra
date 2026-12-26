@@ -644,6 +644,12 @@ function BoardScreen({
   const mayEdit = !!conn && !conn.readOnly && !conn.gone && canEdit(detail?.myRole ?? projectRole);
   // A board of a module that is off reads as it does for a viewer, until it is on (0121).
   const editable = mayEdit && !kindOff;
+  // A view that becomes read-only starts again, so no selection, menu or field opened before still
+  // writes. Schedule and Crew stay, for their unsaved drafts, and close theirs themselves.
+  const locked = !editable || !!moduleOff;
+  const [lock, setLock] = useState({ locked, count: 0 });
+  if (lock.locked !== locked) setLock({ locked, count: lock.count + (locked ? 1 : 0) });
+  const viewKey = preview?.version.id ?? `live-${lock.count}`;
   // The Production board's document holds nothing: no versions to offer (decision 0123).
   const versionable = editable && kind !== 'production';
   // Every view is one of the open board's: choosing one changes the address of this board only.
@@ -1301,7 +1307,7 @@ function BoardScreen({
   const content =
     view === 'storyboard' ? (
       <StoryboardView
-        key={preview?.version.id ?? 'live'}
+        key={viewKey}
         store={preview?.store ?? conn.store}
         projectId={projectId}
         boardId={boardId}
@@ -1315,7 +1321,7 @@ function BoardScreen({
       />
     ) : view === 'shotlist' ? (
       <ShotList
-        key={preview?.version.id ?? 'live'}
+        key={viewKey}
         store={preview?.store ?? conn.store}
         boardTitle={crumbs.at(-1)?.title ?? ''}
         projectId={projectId}
@@ -1326,7 +1332,7 @@ function BoardScreen({
       />
     ) : view === 'schedule' || view === 'troupe' ? null : view === 'review' ? (
       <ClientReviewView
-        key={preview?.version.id ?? 'live'}
+        key={viewKey}
         store={preview?.store ?? conn.store}
         projectId={projectId}
         boardId={boardId}
@@ -1335,7 +1341,7 @@ function BoardScreen({
       />
     ) : view === 'moodboard' ? (
       <MoodboardView
-        key={preview?.version.id ?? 'live'}
+        key={viewKey}
         store={preview?.store ?? conn.store}
         projectId={projectId}
         userId={user.id}
@@ -1371,6 +1377,7 @@ function BoardScreen({
         userId={user.id}
         boards={boards}
         canEdit={canEdit(detail?.myRole ?? projectRole) && !kindOff}
+        moduleOff={mayEdit ? kindOff : null}
         onOpenBoard={openBoard}
         onLooseScenes={setLooseScenes}
       />
@@ -1627,7 +1634,7 @@ function BoardScreen({
         <Toast
           text={scriptToast}
           ok
-          onUndo={() => conn.store.undo.undo()}
+          onUndo={editable ? () => conn.store.undo.undo() : undefined}
           history={conn.store.undo}
           onClose={closeScriptToast}
         />

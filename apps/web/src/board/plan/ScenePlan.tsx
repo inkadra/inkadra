@@ -88,7 +88,9 @@ export function ScenePlan({
           moduleOff ? (
             <ModuleOff module={moduleOff} />
           ) : notReady ? (
-            t(notReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady')
+            <span role="status">
+              {t(notReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady')}
+            </span>
           ) : undefined
         }
         plan={plan}

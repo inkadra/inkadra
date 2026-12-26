@@ -7064,7 +7064,8 @@
     "off": "Módulo apagado.",
     "kindOff": "{{name}}: módulo apagado, encender",
     "notice": {
-      "storyboard": "{{scenes}} en el tablero. Enciende Storyboard y pasan a un storyboard propio."
+      "storyboard": "{{scenes}} en el tablero. Enciende Storyboard y pasan a un storyboard propio.",
+      "plan": "Las plantas del set no se copian mientras Planta del set está apagado."
     },
     "offLine": "Módulo {{name}} apagado: solo lectura."
   },

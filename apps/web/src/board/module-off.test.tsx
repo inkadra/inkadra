@@ -19,7 +19,11 @@ import { BoardStore } from './store.ts';
 // New ids each time: the page keeps the lists of boards it has read.
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
-const mock = vi.hoisted(() => ({ conn: null as unknown, boards: [] as unknown[] }));
+const mock = vi.hoisted(() => ({
+  conn: null as unknown,
+  boards: [] as unknown[],
+  saved: {} as object,
+}));
 
 vi.mock('./connection.ts', async (original) => ({
   ...(await original<object>()),
@@ -33,7 +37,8 @@ vi.mock('../lib/api.ts', async (original) => ({
       if (board) return { ...board, breadcrumb: [] };
       return path.endsWith('/boards') ? { items: mock.boards } : { items: [], revision: 0 };
     },
-    patch: async (_path: string, body: unknown) => body,
+    // The server answers with every preference, not only those of the patch.
+    patch: async (_path: string, body: object) => (mock.saved = { ...mock.saved, ...body }),
     post: async () => ({}),
   },
 }));
@@ -198,4 +203,112 @@ it('opens a set plan to read while its module is off, and to edit once it is on'
   await act(async () => button('Turn on')?.click());
   expect(dialog()).not.toBeNull();
   expect(dialog()?.className).not.toContain('plan-view');
+});
+
+const turnOff = (...off: ModuleId[]) => act(async () => updatePreferences({ modulesOff: off }));
+const key = (k: string, over: KeyboardEventInit = {}) =>
+  act(
+    async () =>
+      void window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...over })),
+  );
+const cards = (type: string) =>
+  [...store.getSnapshot().byId.values()].filter((el) => el.type === type);
+const viewPlan = () =>
+  act(async () => {
+    host
+      .querySelector('.card[data-type="plan"]')
+      ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  });
+
+it('closes the selection of a moodboard when its module goes off', async () => {
+  await open('moodboard', 'moodboard', 'editor', []);
+  await act(async () =>
+    host.querySelector<HTMLElement>('.moodboard input[type=checkbox]')?.click(),
+  );
+  expect(host.querySelector('.moodboard__selection')).not.toBeNull();
+  await turnOff('moodboard');
+  expect(host.querySelector('.moodboard__selection')).toBeNull();
+  // Turning it on does not start the view again.
+  const view = host.querySelector('.moodboard');
+  await turnOff();
+  expect(host.querySelector('.moodboard')).toBe(view);
+});
+
+it('closes the dialog of a new crew member when Production goes off', async () => {
+  await open('production', 'troupe', 'editor', []);
+  await act(async () => button('Add person', host)?.click());
+  const field = () => document.querySelector('dialog[open] form input');
+  expect(field()).not.toBeNull();
+  await turnOff('production');
+  expect(field()).toBeNull();
+});
+
+it('closes a link being added to the canvas when the module of the board goes off', async () => {
+  await open('storyboard', 'canvas', 'editor', []);
+  await key('l');
+  const field = () => host.querySelector('.canvas__linkdraft');
+  expect(field()).not.toBeNull();
+  await turnOff('storyboard');
+  expect(field()).toBeNull();
+});
+
+it('says why a plan opened on the canvas of a storyboard is read-only', async () => {
+  await open('storyboard', 'canvas', 'editor', ['storyboard']);
+  await viewPlan();
+  const plan = document.querySelector('.plan-view');
+  expect(plan?.textContent).toContain('Storyboard module off: read-only.');
+  // The words are announced, the button is not part of them.
+  expect(button('Turn on', plan as Element)?.closest('[role=status]')).toBeNull();
+  await act(async () => button('Turn on', plan as Element)?.click());
+  expect(document.querySelector('.plan-editor:not(.plan-view)')).not.toBeNull();
+});
+
+async function clipboard(type: 'copy' | 'cut' | 'paste', data = new DataTransfer()) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: data });
+  await act(async () => void document.body.dispatchEvent(event));
+  return data;
+}
+
+it('makes no copy of a set plan while its module is off, and says so once', async () => {
+  await updatePreferences({ moduleNotices: [] });
+  await open('board', 'canvas', 'editor', ['plan']);
+  await key('a', { ctrlKey: true, metaKey: true });
+  await key('d', { ctrlKey: true, metaKey: true });
+  // The other card is copied, the plan is not.
+  expect([cards('plan').length, cards('color').length]).toEqual([1, 2]);
+  expect(host.textContent).toContain('Set plans are not copied while Set plan is off.');
+
+  await key('a', { ctrlKey: true, metaKey: true });
+  await clipboard('paste', await clipboard('copy'));
+  expect([cards('plan').length, cards('color').length]).toEqual([1, 4]);
+  // The toast before it is still fading out.
+  const toast = [...host.querySelectorAll('.ink-toast')].at(-1);
+  expect(toast?.textContent).toContain('Set plan module off: read-only.');
+  // Cut, it could not come back.
+  await key('a', { ctrlKey: true, metaKey: true });
+  await clipboard('cut');
+  expect([cards('plan').length, cards('color').length]).toEqual([1, 4]);
+
+  await turnOff();
+  await key('a', { ctrlKey: true, metaKey: true });
+  await key('d', { ctrlKey: true, metaKey: true });
+  expect(cards('plan')).toHaveLength(2);
+});
+
+it('copies a column without the set plan in it while the module is off', async () => {
+  await open('board', 'canvas', 'editor', ['plan']);
+  const opts = { userId: null };
+  const column = createElement(store.doc, 'column', { x: 0, y: 400 }, { title: 'Day 1' }, opts);
+  const parent = column.id;
+  await act(async () => {
+    createElement(store.doc, 'plan', { x: 0, y: 0 }, { title: 'In it', parent }, opts);
+    createElement(store.doc, 'link', { x: 0, y: 0 }, { url: 'https://a.b', parent }, opts);
+  });
+  await key('a', { ctrlKey: true, metaKey: true });
+  await key('d', { ctrlKey: true, metaKey: true });
+  expect(cards('column').map((c) => [c.x, c.y])).toContainEqual([0, 400]);
+  expect(cards('column')).toHaveLength(2);
+  expect([cards('plan').length, cards('link').length]).toEqual([2, 2]);
+  expect(new Set(cards('link').map((el) => el.parent)).size).toBe(2);
 });

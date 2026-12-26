@@ -147,7 +147,7 @@ export function PlanViewer({
   onClose: () => void;
   /**
    * Why it opened read-only for someone who may edit it: its lists (canvas-core planListsReason)
-   * or a module that is off.
+   * or a module that is off. Its words are a status of their own, apart from any button.
    */
   notice?: ReactNode;
 }) {
@@ -288,11 +288,7 @@ export function PlanViewer({
         <Legend plan={shown} guest={guest} />
       </div>
       {/* After the drawing, which would cover it. */}
-      {notice && (
-        <p className="plan-float plan-canvas__toast" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && <div className="plan-float plan-canvas__toast">{notice}</div>}
       {failed && <Toast text={t('export.failed')} error onClose={closeFailed} />}
     </div>,
     document.body,

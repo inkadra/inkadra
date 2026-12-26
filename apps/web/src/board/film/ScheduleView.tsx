@@ -1912,7 +1912,7 @@ export function ScheduleView({
           </Dialog>
         </div>
       )}
-      {movingEntry && (
+      {movingEntry && !readOnly && (
         <MoveDayDialog
           entry={movingEntry}
           days={drafted}
@@ -1926,7 +1926,7 @@ export function ScheduleView({
         />
       )}
       <Dialog
-        open={pendingDelete !== null}
+        open={pendingDelete !== null && !readOnly}
         title={t(
           pendingDelete?.kind === 'block' ? 'schedule.removeBlockTitle' : 'schedule.deleteDayTitle',
         )}

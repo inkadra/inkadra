@@ -7064,7 +7064,8 @@
     "off": "Module désactivé.",
     "kindOff": "{{name}} : module désactivé, activer",
     "notice": {
-      "storyboard": "{{scenes}} sur le tableau. Activez Storyboard et elles vont dans un storyboard à elles."
+      "storyboard": "{{scenes}} sur le tableau. Activez Storyboard et elles vont dans un storyboard à elles.",
+      "plan": "Les plans de plateau ne sont pas copiés tant que Plan de plateau est désactivé."
     },
     "offLine": "Module {{name}} désactivé : lecture seule."
   },

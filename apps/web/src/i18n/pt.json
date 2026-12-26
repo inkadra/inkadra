@@ -7064,7 +7064,8 @@
     "off": "Módulo desativado.",
     "kindOff": "{{name}}: módulo desativado, ativar",
     "notice": {
-      "storyboard": "{{scenes}} no quadro. Ative Storyboard e elas vão para um storyboard próprio."
+      "storyboard": "{{scenes}} no quadro. Ative Storyboard e elas vão para um storyboard próprio.",
+      "plan": "As plantas do set não são copiadas enquanto Planta do set estiver desativado."
     },
     "offLine": "Módulo {{name}} desativado: somente leitura."
   },
