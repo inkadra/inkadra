@@ -9,10 +9,12 @@ restore fetches and decodes that version again (a few recent ones are kept). A c
 scan is reused while the dialog stays open; Reload rescans history. Switching away or
 closing the dialog aborts in-flight requests. Requests are sequential.
 
-This is snapshot recovery, not an audit log: elements created and deleted between saves
-cannot be recovered, and snapshot dates are explicitly labelled “last saved”, never as
-precise deletion times. Retention and manually removed versions limit recovery. A failed
-read leaves a visibly partial list with retry; it never invents elements or dates.
+This is snapshot recovery, not an audit log. An automatic version holds the board as it was
+before the change that made it due (decision 0013), so what the last session left can be
+recovered even when the next one starts by deleting it; elements created and deleted between
+saves cannot, and snapshot dates are explicitly labelled “last saved”, never as precise
+deletion times. Retention and manually removed versions limit recovery. A failed read leaves
+a visibly partial list with retry; it never invents elements or dates.
 
 Restore clones only the selected element's Y.Map (including nested rich text, to-do items,
 and frame strokes) into the live document. It preserves the id, coordinates, ordering and
