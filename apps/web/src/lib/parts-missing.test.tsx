@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, lazy, type ReactNode, Suspense } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
+import { createMemoryRouter, Outlet, type RouteObject, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveMap } from '../board/MapExplore.tsx';
 import { PageError } from '../routes/ErrorPage.tsx';
@@ -172,6 +172,100 @@ it('says the server cannot be reached, and opens the page in place when it can',
   page = async () => ({ Component: Slow });
   await act(async () => void window.dispatchEvent(new Event('online')));
   await vi.waitFor(() => expect(host.textContent).toBe('ShellSlow'));
+  router.dispose();
+});
+
+/** Pages at these paths, under an error page, with a server that can be `up` or not. */
+async function pages(children: RouteObject[], first: string | { pathname: string; hash: string }) {
+  const server = { up: false };
+  vi.stubGlobal('fetch', async () => {
+    if (server.up) return new Response('ok');
+    throw new TypeError('Failed to fetch');
+  });
+  const router = createMemoryRouter(
+    [
+      {
+        element: <Outlet />,
+        children: [{ errorElement: <PageError launcher={false} />, children }],
+      },
+    ],
+    { initialEntries: [first] },
+  );
+  await act(async () => root.render(<RouterProvider router={router} />));
+  const settled = (words: string) => vi.waitFor(() => expect(alert()).toBe(words));
+  return { server, router, settled };
+}
+const online = () => act(async () => void window.dispatchEvent(new Event('online')));
+
+it('asks the server again for each part that fails', async () => {
+  const { server, router, settled } = await pages(
+    [
+      { path: '/one', lazy: missing },
+      { path: '/two', lazy: missing },
+    ],
+    '/one',
+  );
+  await settled('appError.unreachableBody');
+  // Back, with a new version that no longer has the file.
+  server.up = true;
+  await act(async () => host.querySelector('button')?.click());
+  await settled('appError.updateBody');
+  server.up = false;
+  await act(async () => void router.navigate('/two'));
+  await settled('appError.unreachableBody');
+  router.dispose();
+});
+
+it('asks for a failed part again after leaving the page, and once each time', async () => {
+  const load = vi.fn(missing as () => Promise<{ default: () => ReactNode }>);
+  const Part = lazyPart<object>(load);
+  const part = (
+    <Suspense fallback={null}>
+      <Part />
+    </Suspense>
+  );
+  const { server, router, settled } = await pages(
+    [
+      { path: '/', element: <p>Home</p> },
+      { path: '/board', element: part },
+      { path: '/other', element: part },
+    ],
+    '/board',
+  );
+  await settled('appError.unreachableBody');
+  expect(load).toHaveBeenCalledTimes(1);
+  // The network is back but not the server: one more request, not a loop.
+  await online();
+  await settled('appError.unreachableBody');
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(load).toHaveBeenCalledTimes(2);
+  // Another page with the same part asks for it too.
+  await act(async () => void router.navigate('/other'));
+  await settled('appError.unreachableBody');
+  expect(load).toHaveBeenCalledTimes(3);
+  // Gone from a server that answers: a new version.
+  await act(async () => void router.navigate('/'));
+  server.up = true;
+  await act(async () => void router.navigate('/board'));
+  await settled('appError.updateBody');
+  await online();
+  expect(load).toHaveBeenCalledTimes(4);
+  await act(async () => void router.navigate('/'));
+  load.mockResolvedValue({ default: Slow });
+  await act(async () => void router.navigate('/board'));
+  await vi.waitFor(() => expect(host.textContent).toBe('Slow'));
+  router.dispose();
+});
+
+it('tries the same page again with its hash and state', async () => {
+  let page = missing as () => Promise<object>;
+  const first = { pathname: '/part', hash: '#here', state: { from: 'board' } };
+  const { router, settled } = await pages([{ path: '/part', lazy: () => page() }], first);
+  await settled('appError.unreachableBody');
+  page = async () => ({ Component: Slow });
+  await act(async () => host.querySelector('button')?.click());
+  await vi.waitFor(() => expect(host.textContent).toBe('Slow'));
+  expect(router.state.location).toMatchObject(first);
   router.dispose();
 });
 

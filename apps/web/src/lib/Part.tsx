@@ -22,10 +22,22 @@ export function Loading({ late = false }: { late?: boolean }) {
 }
 
 /** A part that did not load, in its place: `onRetry` asks for it again, otherwise a reload does. */
-export function PartError({ onRetry }: { onRetry?: () => void }) {
+export function PartError({
+  onRetry,
+  why,
+}: {
+  onRetry?: () => void;
+  /** When the server was asked (`useMissingPart`); otherwise it is told from the network. */
+  why?: 'update' | 'unreachable';
+}) {
   const { t } = useTranslation();
   // As it was when the part failed: the network coming back does not change what to do.
-  const [message] = useState(partErrorKey);
+  const [failed] = useState(partErrorKey);
+  const message = !why
+    ? failed
+    : why === 'unreachable'
+      ? 'appError.unreachableTitle'
+      : 'home.loadError';
   const again = onRetry && message !== 'home.loadError';
   return (
     <div className="app-error">
@@ -57,13 +69,10 @@ export class PartBoundary extends Component<
   static getDerivedStateFromError(error: unknown) {
     return { error };
   }
-  override componentWillUnmount() {
-    if (this.state.error) retryParts();
-  }
-  retry = () => {
+  override componentDidCatch() {
     retryParts();
-    this.setState({ error: null });
-  };
+  }
+  retry = () => this.setState({ error: null });
   override render() {
     if (!this.state.error) return this.props.children;
     if (!isChunkError(this.state.error)) throw this.state.error;

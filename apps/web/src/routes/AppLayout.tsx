@@ -77,6 +77,7 @@ import { FeedbackLauncher } from '../feedback/LazyFeedback.tsx';
 import { canCreateProjects } from '../lib/access.ts';
 import { HeaderContext, type HeaderParts } from '../lib/header.tsx';
 import { lazyPart } from '../lib/lazy-part.tsx';
+import { useMissingPart, useRetryPage } from '../lib/missing-part.ts';
 import { Loading, PartBoundary, PartError } from '../lib/Part.tsx';
 import { useIsPhone } from '../lib/phone.ts';
 import { usePreferences } from '../lib/preferences.ts';
@@ -233,6 +234,23 @@ function UnderlayNavigation({ open, children }: { open: boolean; children: React
     <NavigationContext.Provider value={guardedNavigation}>
       <DataRouterContext.Provider value={guardedData}>{children}</DataRouterContext.Provider>
     </NavigationContext.Provider>
+  );
+}
+
+/** The window did not load, and often the page in it neither: Retry asks for both. */
+function SettingsMissing({ onRetry, onClose }: { onRetry: () => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const retryPage = useRetryPage();
+  const [failure] = useState(() => ({}));
+  const retry = useCallback(() => {
+    retryPage();
+    onRetry();
+  }, [retryPage, onRetry]);
+  const why = useMissingPart(failure, retry);
+  return (
+    <Dialog open title={t('nav.settings')} onClose={onClose}>
+      {why ? <PartError why={why} onRetry={retry} /> : <Loading />}
+    </Dialog>
   );
 }
 
@@ -964,11 +982,7 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
         />
         {overlay.settings && (
           <PartBoundary
-            fallback={(retry) => (
-              <Dialog open title={t('nav.settings')} onClose={closeSettings}>
-                <PartError onRetry={retry} />
-              </Dialog>
-            )}
+            fallback={(retry) => <SettingsMissing onRetry={retry} onClose={closeSettings} />}
           >
             <Suspense fallback={<Loading />}>
               <SettingsWindow

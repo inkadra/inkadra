@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Button, Icon } from '@inkadra/ui';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isRouteErrorResponse, useLocation, useNavigate, useRouteError } from 'react-router';
+import { isRouteErrorResponse, useNavigation, useRouteError } from 'react-router';
 import { FeedbackLauncher } from '../feedback/LazyFeedback.tsx';
 import { openFeedback, useFeedbackStatus } from '../feedback/state.ts';
-import { isChunkError, serverAnswers } from '../lib/chunks.ts';
+import { isChunkError } from '../lib/chunks.ts';
 import { retryParts } from '../lib/lazy-part.tsx';
+import { useMissingPart, useRetryPage } from '../lib/missing-part.ts';
 import { Loading } from '../lib/Part.tsx';
 import { NoSessionProvider } from '../lib/session.tsx';
 import '../lib/part.css';
@@ -54,31 +55,17 @@ function errorDetails(error: unknown, id: string): string {
  * that is missing is an update only when the server can be reached; otherwise that is what it says.
  */
 export function ErrorPage({ launcher = true }: { launcher?: boolean }) {
-  const part = isChunkError(useRouteError());
-  const [answers, setAnswers] = useState<boolean | null>(null);
+  const error = useRouteError();
+  const part = isChunkError(error);
   useEffect(() => {
-    if (!part) return;
-    let left = false;
-    void serverAnswers().then((value) => !left && setAnswers(value));
-    return () => {
-      left = true;
-    };
-  }, [part]);
-  const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  /** The same page again, in place: around it nothing is lost. */
-  const retry = useCallback(() => {
-    retryParts();
-    void navigate({ pathname, search }, { replace: true });
-  }, [navigate, pathname, search]);
-  const unreachable = part && answers === false;
-  useEffect(() => {
-    if (!unreachable) return;
-    window.addEventListener('online', retry);
-    return () => window.removeEventListener('online', retry);
-  }, [unreachable, retry]);
-  if (part && answers === null) return <Loading />;
-  if (unreachable) return <ServerUnreachable onRetry={retry} />;
+    if (error && part) retryParts();
+  }, [error, part]);
+  const retry = useRetryPage();
+  const why = useMissingPart(part ? error : null, retry);
+  // The page may be on its way again: what failed before says nothing about it.
+  const loading = useNavigation().state === 'loading';
+  if (why === 'unreachable') return <ServerUnreachable onRetry={retry} />;
+  if (part && (!why || loading)) return <Loading />;
   return <Crash update={part} launcher={launcher} />;
 }
 

@@ -22,7 +22,10 @@ export function lazyPart<P extends object>(
   return (props) => <Part {...props} />;
 }
 
-/** The parts that did not load are asked for again when they are next shown. */
+/**
+ * The parts that did not load are asked for again when they are next shown: called by what takes
+ * their place, so that whichever way the person comes back the file is asked for.
+ */
 export function retryParts() {
   for (const reset of lost) reset();
   lost.clear();
