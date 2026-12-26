@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { frameLabels, listElements, storyboardOf } from '@inkadra/canvas-core';
+import { frameLabels, listElements, storyboardOf, withoutOmitted } from '@inkadra/canvas-core';
 import {
   aspectValue,
   contentCounts,
@@ -130,7 +130,7 @@ export function projectBoard(state?: Uint8Array): BoardProjection {
     const valid = listElements(doc);
     const groups = storyboardOf(valid);
     const labels = frameLabels(groups);
-    const frames = groups.flatMap((g) => g.frames);
+    const frames = withoutOmitted(groups).flatMap((g) => g.frames);
     const boardAspect = getBoardAspect(doc) ?? '16:9';
     if (frames.length > 0)
       result.frames = frames.slice(0, 5).map((f, i) => {

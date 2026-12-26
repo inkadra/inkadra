@@ -3,6 +3,7 @@ import {
   addFrame,
   addScene,
   listElements,
+  type SceneGroup,
   storyboardOf,
   updateElement,
 } from '@inkadra/canvas-core';
@@ -22,7 +23,18 @@ vi.mock('../../lib/api.ts', async (original) => {
   const real = await original<typeof import('../../lib/api.ts')>();
   return { ...real, api: { ...real.api, post } };
 });
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: { count?: number }) =>
+      key === 'film.total' ? `${key}:${options?.count}` : key,
+  }),
+}));
+// What the storyboard presents is checked by the frames it hands over.
+vi.mock('../PresentationView.tsx', () => ({
+  PresentationView: ({ groups }: { groups: SceneGroup[] }) => (
+    <div data-presented={groups.map((g) => g.frames.length).join()} />
+  ),
+}));
 vi.mock('../../lib/session.tsx', () => ({ useSession: () => ({ instance: null }) }));
 vi.mock('../uploads.ts', async (original) => ({
   ...(await original<typeof import('../uploads.ts')>()),
@@ -253,6 +265,11 @@ it('leaves the frames of omitted scenes out of the sidebar total, as the shot li
     const counts = [...host.querySelectorAll('.story__side-count')].map((el) => el.textContent);
     // All scenes, then each scene: the omitted one keeps its own count.
     expect(counts).toEqual(['1', '1', '2']);
+    expect(host.querySelector('.story__total')?.textContent).toBe('film.total:1');
+    const present = () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="film.playback.present"]');
+    await act(async () => present()?.click());
+    expect(host.querySelector('[data-presented]')?.getAttribute('data-presented')).toBe('1');
   } finally {
     await act(async () => root.unmount());
     host.remove();

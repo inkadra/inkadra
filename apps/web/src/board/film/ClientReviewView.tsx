@@ -50,7 +50,7 @@ export function ClientReviewView({
   const { t } = useTranslation();
   const id = useId();
   const presetText = usePresetText();
-  const { groups, frames, labels } = useStoryboard(store);
+  const { groups, frames, labels } = useStoryboard(store, { omitted: false });
   const cardNames = useCardLabel(store);
   const aspect = useBoardAspect(store.doc);
   const state = useReviews((s) => s);
