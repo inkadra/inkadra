@@ -18,12 +18,18 @@ import { AppLayout } from './AppLayout.tsx';
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
 }));
+const sessionState = vi.hoisted(() => ({
+  user: { id: 'u', name: 'Matteo', role: 'owner', email: 'm@example.test' } as {
+    id: string;
+    name: string;
+    role: string;
+    email: string;
+  } | null,
+  instance: { name: 'Inkadra', setupComplete: true },
+  refresh: vi.fn(),
+}));
 vi.mock('../lib/session.tsx', () => ({
-  useSession: () => ({
-    user: { id: 'u', name: 'Matteo', role: 'owner', email: 'm@example.test' },
-    instance: { name: 'Inkadra', setupComplete: true },
-    refresh: vi.fn(),
-  }),
+  useSession: () => sessionState,
 }));
 vi.mock('../lib/theme.ts', () => ({ useTheme: () => ({ theme: 'light', toggle: vi.fn() }) }));
 vi.mock('../lib/api.ts', () => ({
@@ -36,8 +42,9 @@ vi.mock('../lib/sign-out.ts', () => ({ signOut }));
 vi.mock('./InstanceSetup.tsx', () => ({
   useInstanceSetup: () => ({ checks: null, error: false }),
 }));
+const unreadSpy = vi.hoisted(() => vi.fn(() => [0, vi.fn()] as const));
 vi.mock('../notifications/Notifications.tsx', () => ({
-  useUnreadCount: () => [0, vi.fn()],
+  useUnreadCount: () => unreadSpy(),
   useNotificationFeed: () => ({}),
   NotificationBell: ({ onOpenInbox }: { onOpenInbox: (opener: HTMLElement) => void }) => (
     <button type="button" onClick={(e) => onOpenInbox(e.currentTarget)}>
@@ -468,5 +475,42 @@ it('signs out through the shared path and says when it fails (#831)', async () =
     expect(host.querySelector('.shell-alert')?.textContent).toBe('auth.signOutFailed');
   } finally {
     await unmount();
+  }
+});
+
+function LoginProbe({ onLand }: { onLand: (url: string) => void }) {
+  const loc = useLocation();
+  onLand(loc.pathname + loc.search);
+  return null;
+}
+
+it('redirects signed-out deep links with search and hash without calling authenticated APIs', async () => {
+  const { api } = await import('../lib/api.ts');
+  const prevUser = sessionState.user;
+  sessionState.user = null;
+  vi.mocked(api.get).mockClear();
+  unreadSpy.mockClear();
+  let landed = '';
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/p/proj-1?view=schedule#card-9']}>
+          <Routes>
+            <Route path="/login" element={<LoginProbe onLand={(u) => (landed = u)} />} />
+            <Route element={<AppLayout />}>
+              <Route path="/p/:projectId" element={<div />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    expect(landed).toBe(`/login?next=${encodeURIComponent('/p/proj-1?view=schedule#card-9')}`);
+    expect(unreadSpy).not.toHaveBeenCalled();
+    expect(api.get).not.toHaveBeenCalledWith('/projects/proj-1/boards');
+  } finally {
+    sessionState.user = prevUser;
+    await act(async () => root.unmount());
   }
 });

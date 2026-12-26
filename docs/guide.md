@@ -211,7 +211,8 @@ the drawing.
 On a phone the plan is on top, the selection in a sheet under it and the tools at the bottom; the
 library, Elements and Kit open as sheets, and **Export** is in the setup menu. In the schedule,
 **Group by: Setup** lists the shots of each scene and day under their setups. People who cannot edit a plan, guests first, can open it
-to look and zoom.
+to look and zoom. On a storyboard shared with a guest link the plans of its scenes are not shown, so
+the client sees the frames alone; one with comments or a decision stays in the guest's **Card** list.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/guide/set-plan-dark.png">

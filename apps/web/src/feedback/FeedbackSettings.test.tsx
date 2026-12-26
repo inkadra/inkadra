@@ -132,3 +132,58 @@ it('shows the relay in one sentence and four facts, and other destinations witho
   await act(async () => inbox.root.unmount());
   inbox.host.remove();
 });
+
+it('rolls back a failed setting without undoing another save that succeeded', async () => {
+  let rejectGuests!: (err: unknown) => void;
+  let resolveRetention!: (value: unknown) => void;
+  vi.mocked(api.put)
+    .mockImplementationOnce(() => new Promise((_res, rej) => (rejectGuests = rej)))
+    .mockImplementationOnce(() => new Promise((res) => (resolveRetention = res)));
+
+  const { host, root } = await open();
+  const guestSwitch = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const selects = [...host.querySelectorAll<HTMLButtonElement>('.ink-select')];
+  const retentionSelect = selects[1]!;
+
+  await act(async () => guestSwitch.click());
+  expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+
+  const { chooseSelect } = await import('../test/select.ts');
+  await act(async () => chooseSelect(retentionSelect, '30'));
+
+  await act(async () => {
+    resolveRetention({
+      destination: 'inbox',
+      repository: null,
+      guests: false,
+      retentionDays: 30,
+      tokenConfigured: false,
+    });
+  });
+  await act(async () => {
+    rejectGuests(new RequestError(500, 'internal', 'fail'));
+  });
+
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('feedback.saveFailed');
+  expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+  expect(host.querySelectorAll<HTMLButtonElement>('.ink-select')[1]?.dataset.value).toBe('30');
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it('does not show retrying status when retrying a pending report fails', async () => {
+  vi.mocked(api.get).mockImplementation(async (path: string) =>
+    path === '/feedback/reports'
+      ? { items: [{ ...report('p1', 'Pending'), delivery: 'pending' }] }
+      : { destination: 'relay', repository: null, guests: false, retentionDays: 90 },
+  );
+  vi.mocked(api.post).mockRejectedValueOnce(new RequestError(500, 'internal', 'fail'));
+
+  const { host, root, button } = await open();
+  await act(async () => button('feedback.retryRefused')?.click());
+
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('feedback.retryFailed');
+  expect(host.textContent).not.toContain('feedback.retryWaiting');
+  await act(async () => root.unmount());
+  host.remove();
+});

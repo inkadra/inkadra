@@ -5,6 +5,7 @@ import { Avatar, Icon, kindStyle, ProjectGlyph, Tabs, useTabPanelFade } from '@i
 import type { TFunction } from 'i18next';
 import { type CSSProperties, type ReactNode, useContext, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatClock } from '../lib/datetime.ts';
 import { pickVariant, useAsset } from './assets.ts';
 import { type PreviewEntry, useBoardPreview } from './board-previews.ts';
 import { loadCardView, saveCardView } from './canvas-prefs.ts';
@@ -413,7 +414,9 @@ function DayPreview({ day, more }: { day: NonNullable<BoardPreview['nextDay']>; 
       <div className="board-card__day">
         <b>{[t('schedule.dayNumber', { n: day.number }), date].join(' · ')}</b>
         <span>
-          {[day.location, t('schedule.callAt', { time: day.callTime })].filter(Boolean).join(' · ')}
+          {[day.location, t('schedule.callAt', { time: formatClock(day.callTime) })]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
       </div>
       {day.blocks.length > 0 && (
@@ -429,7 +432,7 @@ function DayPreview({ day, more }: { day: NonNullable<BoardPreview['nextDay']>; 
               // Blocks carry no id in the preview: their order is their key.
               // biome-ignore lint/suspicious/noArrayIndexKey: the bounded list is never reordered
               <li key={i} className="board-card__block">
-                <span className="board-card__time">{block.start}</span>
+                <span className="board-card__time">{formatClock(block.start)}</span>
                 {block.boardId && (
                   <SourceDot
                     color={(source && dots.get(source.id)) || UNAVAILABLE_DOT}

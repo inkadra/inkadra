@@ -24,6 +24,7 @@ import { CopyButton } from '../board/ShareDialog.tsx';
 import { api, RequestError } from '../lib/api.ts';
 import { formatDateTime } from '../lib/datetime.ts';
 import { useSession } from '../lib/session.tsx';
+import { countMembers } from './member-count.ts';
 import { useMenu } from './ProjectAppearance.tsx';
 import { SettingsShell } from './SettingsShell.tsx';
 import { formatStorage } from './StorageCharts.tsx';
@@ -108,6 +109,7 @@ export function Team() {
       api.get<StorageLimits>('/instance/storage-limits').catch(() => null),
     ]);
     setMembers(people.items);
+    countMembers(people.items);
     setSettings(instanceSettings);
     setLimits(storageLimits);
     setInvitations(pending.items.filter((i) => i.projectId === null && i.boardId === null));

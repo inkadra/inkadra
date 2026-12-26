@@ -1,4 +1,5 @@
 import { useModules } from '../lib/modules.ts';
+import { createOptimisticObject } from '../lib/optimistic.ts';
 import { updatePreferences, usePreferences } from '../lib/preferences.ts';
 // SPDX-License-Identifier: AGPL-3.0-only
 
@@ -10,6 +11,7 @@ import {
   NotificationChannelType,
   type NotificationPreferences,
   notificationPath,
+  initials as personInitials,
   type UnreadCount,
 } from '@inkadra/shared';
 import {
@@ -353,17 +355,7 @@ export function NotificationBell({
 }
 
 export function initials(name: string | null | undefined): string {
-  // Words without their leading punctuation: "Carla (cliente)" is CC, not C(.
-  const parts = (name ?? '')
-    .trim()
-    .split(/\s+/)
-    .map((word) => word.replace(/^[^\p{L}\p{N}]+/u, ''))
-    .filter(Boolean);
-  if (!parts.length) return 'IN';
-  if (parts.length >= 2) {
-    return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase();
-  }
-  return (parts[0] ?? '').slice(0, 2).toUpperCase();
+  return personInitials(name) || 'IN';
 }
 
 export function avatarBg(name: string | null | undefined): string {
@@ -980,15 +972,22 @@ export function EmailNotifications({
   const { offers } = useModules();
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState<Required<NotificationPreferences> | null>(null);
+  const tracker = useRef(createOptimisticObject<Required<NotificationPreferences>>());
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let alive = true;
+    const since = tracker.current.version();
     api
       .get<NotificationPreferences>('/me/notification-preferences')
       .then((p) => {
         if (alive)
-          setPrefs({ email: p.email, inboxOff: p.inboxOff ?? [], emailOff: p.emailOff ?? [] });
+          setPrefs(
+            tracker.current.sync(
+              { email: p.email, inboxOff: p.inboxOff ?? [], emailOff: p.emailOff ?? [] },
+              since,
+            ),
+          );
       })
       .catch(() => {
         if (alive) setLoadError(true);
@@ -1000,12 +999,13 @@ export function EmailNotifications({
 
   async function change(patch: NotificationPreferences | Partial<NotificationPreferences>) {
     if (!prefs) return;
-    const previous = prefs;
-    setPrefs({ ...prefs, ...patch });
+    const staged = tracker.current.stage(prefs, patch);
+    setPrefs(staged.next);
     try {
       await trackSave(api.patch('/me/notification-preferences', patch));
+      setPrefs(staged.commit());
     } catch {
-      setPrefs(previous);
+      setPrefs(staged.rollback());
     }
   }
 

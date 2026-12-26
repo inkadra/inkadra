@@ -53,24 +53,30 @@ export function useMyTasks(): TaskList {
   const [items, setItems] = useState<MyTask[] | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
-    let alive = true;
-    const load = () =>
-      api
+    // Loads can overlap: only the latest one counts.
+    let latest = 0;
+    const load = () => {
+      latest += 1;
+      const mine = latest;
+      return api
         .get<{ items: MyTask[] }>('/me/tasks')
         .then((r) => {
-          if (alive) {
+          if (mine === latest) {
             setItems(r.items);
             setError(false);
           }
         })
         .catch(() => {
-          if (alive) setError(true);
+          if (mine === latest) setError(true);
         });
+    };
     void load();
     window.addEventListener('focus', load);
+    window.addEventListener('online', load);
     return () => {
-      alive = false;
+      latest = 0;
       window.removeEventListener('focus', load);
+      window.removeEventListener('online', load);
     };
   }, []);
   return { items, error };

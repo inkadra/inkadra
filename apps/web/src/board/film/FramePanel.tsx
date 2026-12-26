@@ -62,6 +62,7 @@ export function FramePanel({
   dropping = false,
   onClose,
   onDraw,
+  onDelete,
   onInserted,
 }: {
   store: BoardStore;
@@ -79,6 +80,7 @@ export function FramePanel({
   dropping?: boolean;
   onClose: () => void;
   onDraw: () => void;
+  onDelete: () => void;
   /** A picture has just become the frame's; `kept` when its card stayed on the board. */
   onInserted?: (result: 'moved' | 'kept') => void;
 }) {
@@ -362,8 +364,7 @@ export function FramePanel({
             variant="danger"
             className="film-panel__delete"
             onClick={() => {
-              store.undo.stopCapturing();
-              deleteElements(store.doc, [frame.id], LOCAL);
+              onDelete();
               onClose();
             }}
           >

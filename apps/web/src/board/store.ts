@@ -1,4 +1,5 @@
 import {
+  BoardUndo,
   canvasElements,
   childrenOf,
   estimateHeight,
@@ -17,7 +18,7 @@ import {
   UNSORTED,
   type ValidatedSnapshot,
 } from '@inkadra/doc-schema';
-import * as Y from 'yjs';
+import type * as Y from 'yjs';
 
 /** Transaction origin of edits made in this tab: the undo history tracks only these. */
 export const LOCAL = Symbol('local');
@@ -140,7 +141,7 @@ export class BoardStore {
     if (budgetMs !== undefined && (!Number.isFinite(budgetMs) || budgetMs <= 0))
       throw new RangeError('budgetMs must be positive and finite');
     const { elements } = roots(doc);
-    this.undo = new Y.UndoManager(elements, {
+    this.undo = new BoardUndo(elements, {
       trackedOrigins: new Set([LOCAL]),
       captureTimeout: 400,
     });

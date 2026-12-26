@@ -326,13 +326,16 @@ function storyboardCell(
   const labelSize = 11 * f;
   ops.push(text(shot.label, cell.x, top + labelSize, labelSize, 600, c['text-primary']));
   const labelW = m(shot.label, labelSize, 600);
+  const statusW = shot.status ? m(shot.status, 7.5 * f, 500) : 0;
   if (shot.scene) {
     const slug = [`${words.scene} ${shot.scene.number}`, ctx.slugline(shot.scene)]
       .filter(Boolean)
       .join(' · ');
+    // The status is at the right end of the same line.
+    const room = pic.w - labelW - 12 - (statusW && statusW + 10);
     ops.push(
       text(
-        ellipsize(slug, pic.w - labelW - 12, 8 * f, 500, m),
+        ellipsize(slug, room, 8 * f, 500, m),
         cell.x + labelW + 10,
         top + labelSize,
         8 * f,
@@ -342,9 +345,15 @@ function storyboardCell(
     );
   }
   if (shot.status) {
-    const sw = m(shot.status, 7.5 * f, 500);
     ops.push(
-      text(shot.status, cell.x + pic.w - sw, top + labelSize, 7.5 * f, 500, c['text-secondary']),
+      text(
+        shot.status,
+        cell.x + pic.w - statusW,
+        top + labelSize,
+        7.5 * f,
+        500,
+        c['text-secondary'],
+      ),
     );
   }
   top += labelSize + 6 * f;
@@ -400,13 +409,34 @@ const COLUMN_WEIGHT: Record<ShotColumn, number> = {
   status: 0.8,
 };
 
-/** Columns of the shot list table and their widths across `width`. */
-export function shotColumns(width: number, withStatus: boolean) {
+/**
+ * Columns of the shot list table and their widths across `width`: by weight, but none narrower
+ * than its `min`, which the others make room for.
+ */
+export function shotColumns(
+  width: number,
+  withStatus: boolean,
+  min: Partial<Record<ShotColumn, number>> = {},
+) {
   const keys = SHOT_COLUMNS.filter((k) => withStatus || k !== 'status');
-  const total = keys.reduce((s, k) => s + COLUMN_WEIGHT[k], 0);
+  const fixed = new Map<ShotColumn, number>();
+  const share = (key: ShotColumn) => {
+    const free = keys.filter((k) => !fixed.has(k));
+    const total = free.reduce((s, k) => s + COLUMN_WEIGHT[k], 0);
+    const rest = width - [...fixed.values()].reduce((s, w) => s + w, 0);
+    return (COLUMN_WEIGHT[key] / total) * rest;
+  };
+  // Each column held at its minimum leaves less for the others: look again until all fit.
+  for (;;) {
+    const tight = keys.find((k) => !fixed.has(k) && (min[k] ?? 0) > share(k));
+    if (!tight) break;
+    fixed.set(tight, min[tight] ?? 0);
+  }
+  // Minimums wider than the page together shrink alike.
+  const scale = Math.min(1, width / [...fixed.values()].reduce((s, w) => s + w, 0));
   let x = 0;
   return keys.map((key) => {
-    const w = (COLUMN_WEIGHT[key] / total) * width;
+    const w = fixed.has(key) ? (fixed.get(key) ?? 0) * scale : share(key);
     const col = { key, x, w };
     x += w;
     return col;
@@ -458,9 +488,22 @@ export function shotListPages(
 ): Page[] {
   const { width, height } = pageSize(setup.paper, setup.orientation);
   const box = contentBox(width, height);
-  const cols = shotColumns(box.w, withStatus);
   const c = ctx.colors;
   const m = ctx.measure;
+  // Ten columns are tight on a portrait page: less space between them there.
+  const pad = setup.orientation === 'portrait' ? 3 : CELL_PAD;
+  // The columns of short values fit their heading and their longest word, up to a seventh of the
+  // page; the picture and the action stay readable.
+  const min: Partial<Record<ShotColumn, number>> = { picture: box.w / 10, action: box.w / 7 };
+  for (const key of SHOT_COLUMNS) {
+    if (key === 'picture' || key === 'action') continue;
+    let widest = m(words.columns[key], 7.5, 600);
+    for (const shot of shots)
+      for (const word of cellText(shot, key, words).split(/\s+/))
+        widest = Math.max(widest, m(word, ROW_TEXT, key === 'shot' ? 600 : 400));
+    min[key] = Math.min(box.w / 7, widest + pad * 2 + 0.1);
+  }
+  const cols = shotColumns(box.w, withStatus, min);
   const rows: Row[] = [];
   let scene: Shot['scene'] | undefined;
   for (const shot of shots) {
@@ -477,22 +520,23 @@ export function shotListPages(
       const value = cellText(row.shot, col.key, words);
       const wrapped = wrapText(
         value,
-        col.w - CELL_PAD * 2,
+        col.w - pad * 2,
         ROW_TEXT,
         col.key === 'shot' ? 600 : 400,
         m,
-        col.key === 'action' ? 7 : 3,
+        col.key === 'action' ? 10 : 3,
       );
       cells.set(col.key, wrapped);
       lines = Math.max(lines, wrapped.length);
     }
     const picCol = cols.find((col) => col.key === 'picture');
-    const picH = picCol ? (picCol.w - CELL_PAD * 2) / ctx.frameAspect(row.shot.frame) : 0;
+    const picH = picCol ? (picCol.w - pad * 2) / ctx.frameAspect(row.shot.frame) : 0;
     return { row, h: Math.max(lines * ROW_LEADING, picH) + CELL_PAD * 2, cells };
   });
   const pages = paginateRows(
     layout.map((l) => l.h),
     box.h - HEAD_H,
+    layout.map((l) => l.row.kind === 'scene'),
   );
   return pages.map((indexes) => {
     const page: Page = { width, height, ops: [] };
@@ -500,8 +544,8 @@ export function shotListPages(
     for (const col of cols) {
       page.ops.push(
         text(
-          ellipsize(words.columns[col.key], col.w - CELL_PAD * 2, 7.5, 600, m),
-          box.x + col.x + CELL_PAD,
+          ellipsize(words.columns[col.key], col.w - pad * 2, 7.5, 600, m),
+          box.x + col.x + pad,
           box.y + 12,
           7.5,
           600,
@@ -552,9 +596,9 @@ export function shotListPages(
       } else {
         const cellOps: Op[] = [];
         for (const col of cols) {
-          const cx = box.x + col.x + CELL_PAD;
+          const cx = box.x + col.x + pad;
           if (col.key === 'picture') {
-            const pw = col.w - CELL_PAD * 2;
+            const pw = col.w - pad * 2;
             const ph = pw / ctx.frameAspect(row.shot.frame);
             const has =
               row.shot.frame.assetId ||
@@ -607,7 +651,7 @@ export function commentPages(
   const box = contentBox(width, height);
   const c = ctx.colors;
   const m = ctx.measure;
-  type Block = { h: number; draw: (top: number) => Op[] };
+  type Block = { h: number; keep?: boolean; draw: (top: number) => Op[] };
   const blocks: Block[] = [];
   const comment = (author: string, date: string, body: string, indent: number): Block => {
     const lines = wrapText(body, box.w - indent, 9, 400, m, 40);
@@ -615,9 +659,11 @@ export function commentPages(
     return {
       h,
       draw: (top) => {
-        const authorW = m(author, 9, 600);
+        const room = box.w - indent - m(date, 8, 400) - 8;
+        const name = ellipsize(author, room, 9, 600, m);
+        const authorW = m(name, 9, 600);
         return [
-          text(author, box.x + indent, top + 10, 9, 600, c['text-primary']),
+          text(name, box.x + indent, top + 10, 9, 600, c['text-primary']),
           text(date, box.x + indent + authorW + 8, top + 10, 8, 400, c['text-muted']),
           ...textBlock(lines, box.x + indent, top + 14, {
             size: 9,
@@ -632,6 +678,7 @@ export function commentPages(
   for (const entry of entries) {
     blocks.push({
       h: 22,
+      keep: true,
       draw: (top) => [
         {
           kind: 'line',
@@ -653,6 +700,7 @@ export function commentPages(
   const pages = paginateRows(
     blocks.map((b) => b.h),
     box.h - heading,
+    blocks.map((b) => !!b.keep),
   );
   return pages.map((indexes, n) => {
     const page: Page = { width, height, ops: [] };

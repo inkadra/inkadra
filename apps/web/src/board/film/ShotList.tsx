@@ -3,7 +3,6 @@
 import {
   addFrame,
   addScene,
-  deleteElements,
   duplicateElements,
   type FrameElement,
   moveFrames,
@@ -66,6 +65,7 @@ import {
 import { type ShotGroupBy, useShotGroupBy } from './group-by.ts';
 import { ShotlistKanban } from './ShotlistKanban.tsx';
 import { useSlugline, useStoryboard } from './storyboard-data.ts';
+import { useUndoableDelete } from './undoable-delete.tsx';
 import { ViewOptions } from './ViewOptions.tsx';
 
 type Patch = Partial<Omit<FrameElement, 'id' | 'type'>>;
@@ -152,6 +152,7 @@ export function ShotList({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<string | null>(null);
+  const { remove, toast } = useUndoableDelete(store, readOnly);
   const containerRef = useRef<HTMLDivElement>(null);
   useListMotion(containerRef, 'tbody > tr');
 
@@ -441,8 +442,7 @@ export function ShotList({
 
   const bulkDelete = () => {
     if (readOnly || visibleSelectedIds.length === 0) return;
-    store.undo.stopCapturing();
-    deleteElements(store.doc, new Set(visibleSelectedIds), LOCAL);
+    remove(visibleSelectedIds);
     setSelectedIds((prev) => {
       const next = new Set(prev);
       for (const id of visibleSelectedIds) next.delete(id);
@@ -1295,6 +1295,7 @@ export function ShotList({
             takeFocus={phone && cardOrigin.current === currentFrame.id}
             onClose={() => setSelected(null)}
             onDraw={() => setDrawing(currentFrame.id)}
+            onDelete={() => remove([currentFrame.id])}
           />
         )}
       </div>
@@ -1317,6 +1318,7 @@ export function ShotList({
           ))}
         </span>
       </footer>
+      {toast}
 
       {drawn && (
         <DrawingEditor

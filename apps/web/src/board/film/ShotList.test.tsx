@@ -171,6 +171,13 @@ it('supports row multi-selection and bulk actions (change status and delete)', a
 
   expect(elementsMap.has(f1.id)).toBe(false);
   expect(elementsMap.has(f2.id)).toBe(false);
+
+  // One notice takes them all back.
+  const notice = host.querySelector('.ink-toast');
+  expect(notice?.textContent).toContain('Deleted 2 items');
+  await act(async () => notice?.querySelector<HTMLButtonElement>('.ink-toast__action')?.click());
+  expect(elementsMap.has(f1.id)).toBe(true);
+  expect(elementsMap.has(f2.id)).toBe(true);
 });
 
 it('applies bulk actions only to visible rows, prunes selection on filter change, and shows affected count', async () => {

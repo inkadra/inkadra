@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api.ts';
 import './people-picker.css';
 
@@ -54,12 +55,14 @@ export function PeoplePicker({
   onBlur,
   ...props
 }: PeoplePickerProps) {
+  const { t } = useTranslation();
   const listId = useId();
   const [found, setFound] = useState<Person[]>([]);
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   /** The search for the current text has answered. */
   const [searched, setSearched] = useState(false);
+  const [failed, setFailed] = useState(false);
   const extra = useRef(include);
   extra.current = include;
   useEffect(() => {
@@ -77,6 +80,7 @@ export function PeoplePicker({
     setFound([]);
     setActive(0);
     setSearched(false);
+    setFailed(false);
     if (q.length < 2 || EMAIL.test(q)) return;
     const words = q.toLocaleLowerCase();
     const mine = (extra.current ?? []).filter((p) =>
@@ -95,7 +99,7 @@ export function PeoplePicker({
         .catch(() => {
           if (!current) return;
           setFound(mine);
-          setSearched(true);
+          setFailed(true);
         });
     }, 250);
     return () => {
@@ -185,6 +189,11 @@ export function PeoplePicker({
             </div>
           ))}
       </div>
+      {failed && open && !people.length && (
+        <p className="people-picker__list people-picker__empty ink-popover" role="alert">
+          {t('search.error')}
+        </p>
+      )}
       {empty && open && searched && !people.length && (
         <p className="people-picker__list people-picker__empty ink-popover" role="status">
           {empty}

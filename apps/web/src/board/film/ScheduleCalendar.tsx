@@ -13,7 +13,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatClock } from '../../lib/datetime.ts';
+import { formatClock, uses12h } from '../../lib/datetime.ts';
 import { ContextMenu } from '../chrome.tsx';
 import { focusBack, insideDialog, isMac, isTyping } from '../shortcuts.ts';
 import {
@@ -1158,7 +1158,7 @@ export function ScheduleCalendar({
       aria-label={t('schedule.calendarLabel')}
       // Takes the focus back from the New block menu when nothing else can.
       tabIndex={-1}
-      className="schedule__calendar"
+      className={`schedule__calendar${uses12h() ? ' schedule__calendar--12h' : ''}`}
       onPointerMove={move}
       onPointerUp={finish}
       onPointerCancel={cancel}

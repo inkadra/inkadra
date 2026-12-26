@@ -62,6 +62,33 @@ it('reads all history pages, lets viewers inspect, and restores only when editab
   }
 });
 
+it('says why a card made by a newer version is not restored', async () => {
+  await i18n.changeLanguage('en');
+  const doc = createBoardDoc(boardId);
+  const note = createElement(doc, 'note', { x: 10, y: 20 }, {}, { userId: null });
+  const update = Y.encodeStateAsUpdate(doc);
+  roots(doc).elements.get(note.id)!.set('type', 'hologram');
+  const store = new BoardStore(doc);
+  vi.spyOn(api, 'get').mockResolvedValue({
+    items: [{ id: 'saved', createdAt: new Date().toISOString() }],
+    nextCursor: null,
+  });
+  vi.spyOn(api, 'bytes').mockResolvedValue(update);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<TrashPanel boardId={boardId} store={store} editable />));
+    const restore = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Restore');
+    await act(async () => restore?.click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('newer version of Inkadra');
+    expect(roots(doc).elements.get(note.id)?.get('type')).toBe('hologram');
+  } finally {
+    await act(async () => root.unmount());
+    store.destroy();
+    doc.destroy();
+  }
+});
+
 it('reports failed reads and ignores a snapshot response after unmount', async () => {
   await i18n.changeLanguage('en');
   const doc = createBoardDoc(boardId);

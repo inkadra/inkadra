@@ -31,8 +31,9 @@ export function useAttendance(boardId: string | undefined, enabled: boolean) {
     if (!on) return;
     let live = true;
     setFailed(false);
+    const before = saves.current;
     api.get<ScheduleAttendance>(`${path}/attendance`).then(
-      (next) => live && setData(next),
+      (next) => live && before === saves.current && setData(next),
       () => live && setFailed(true),
     );
     const stop = whileVisible(() => {
@@ -80,6 +81,8 @@ export function useAttendance(boardId: string | undefined, enabled: boolean) {
             ],
           },
       );
+      // The server clears the answers of the people whose call moved.
+      setAttempt((n) => n + 1);
     },
     [path],
   );

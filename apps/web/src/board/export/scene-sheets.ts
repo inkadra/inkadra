@@ -273,7 +273,13 @@ const FOOT = 24;
 const GAP = 6;
 const LABEL_W = 120;
 
-type Block = { h: number; keep?: boolean; draw: (top: number) => Op[] };
+type Block = {
+  h: number;
+  keep?: boolean;
+  draw: (top: number) => Op[];
+  /** The same content in smaller blocks, for when it is taller than a page. */
+  parts?: Block[];
+};
 
 function text(
   value: string,
@@ -403,7 +409,7 @@ export function sceneSheetPages(
   };
 
   /** A label in a narrow column and its value: Location, Cast, Needed… */
-  const row = (label: string, values: readonly string[], boldFirst = false): Block => {
+  const row = (label: string, values: readonly string[], boldFirst = false, rule = true): Block => {
     const vw = w - LABEL_W - GAP;
     const parts = values.map((value, i) => {
       const weight: FontWeight = boldFirst && i === 0 ? 600 : 400;
@@ -413,9 +419,16 @@ export function sceneSheetPages(
       Math.max(
         14,
         parts.reduce((s, p) => s + p.lines.length * 13.5, 0),
-      ) + 10;
+      ) + (rule ? 10 : 0);
     return {
       h,
+      ...(values.length > 1
+        ? {
+            parts: values.map((value, i) =>
+              row(i === 0 ? label : '', [value], boldFirst && i === 0, i === values.length - 1),
+            ),
+          }
+        : {}),
       draw: (top) => {
         const ops: Op[] = [
           text(
@@ -438,15 +451,16 @@ export function sceneSheetPages(
           ops.push(...block.ops);
           y = block.bottom;
         }
-        ops.push({
-          kind: 'line',
-          x1: x,
-          y1: top + h,
-          x2: x + w,
-          y2: top + h,
-          color: c['border-default'],
-          width: 0.5,
-        });
+        if (rule)
+          ops.push({
+            kind: 'line',
+            x1: x,
+            y1: top + h,
+            x2: x + w,
+            y2: top + h,
+            color: c['border-default'],
+            width: 0.5,
+          });
         return ops;
       },
     };
@@ -735,6 +749,7 @@ export function sceneSheetPages(
     let page = newPage();
     pages.push(page);
     let top = header(page.ops, sheet);
+    let pageTop = top;
 
     const facts = SHEET_FACTS[department]
       .map((fact) => ({ label: words[fact], value: factValue(sheet, fact) }))
@@ -786,8 +801,9 @@ export function sceneSheetPages(
       top += lines.length * 14 + 8;
     }
 
-    const blocks = blocksOf(sheet);
-    let pageTop = top;
+    const blocks = blocksOf(sheet).flatMap((block) =>
+      block.parts && block.h > bottom - pageTop ? block.parts : [block],
+    );
     blocks.forEach((block, i) => {
       // A heading stays with what follows it; a block taller than a page starts one of its own.
       const next = block.keep ? (blocks[i + 1]?.h ?? 0) : 0;

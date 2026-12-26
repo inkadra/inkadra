@@ -437,9 +437,10 @@ describe.skipIf(!url)('the sheet routes (needs DATABASE_URL)', () => {
   };
   const config = loadConfig(env);
   const log = pino({ level: 'silent' });
-  const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
-  const auth = createAuth(config, db);
-  const deps = testDeps(db, log);
+  let db: ReturnType<typeof createDatabase>['db'];
+  let client: ReturnType<typeof createDatabase>['sql'];
+  let auth: ReturnType<typeof createAuth>;
+  let deps: ReturnType<typeof testDeps>;
   let app: Awaited<ReturnType<typeof createApp>>;
   const people: Record<string, { cookie: string; id: string }> = {};
   let projectId = '';
@@ -549,6 +550,9 @@ describe.skipIf(!url)('the sheet routes (needs DATABASE_URL)', () => {
   }
 
   beforeAll(async () => {
+    ({ db, sql: client } = createDatabase(config.DATABASE_URL, 4));
+    auth = createAuth(config, db);
+    deps = testDeps(db, log);
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     app = await createApp({ config, db, auth, log, ...deps });

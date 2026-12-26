@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import type * as Y from 'yjs';
 import { keysAt, updateElements } from '../board.ts';
-import { addScenes, type NewScene, type SceneElement } from '../film.ts';
+import { addScenes, highestNumber, type NewScene, type SceneElement } from '../film.ts';
 
 /**
  * A new draft of the script laid over the storyboard made from an older one (decision 0082).
@@ -301,12 +301,7 @@ export function applyRevision(
     const gaps = new Map<number, NewScene[]>();
     let gap = 0;
     // A new scene the draft gives no number continues from the highest one, whatever its gap.
-    let last = 0;
-    for (const { number } of [...scenes, ...draft]) {
-      const n = Number.parseInt(number ?? '', 10);
-      // The number after one of 12 digits would not fit in the field.
-      if (n > last && n < 1e11) last = n;
-    }
+    let last = highestNumber([...scenes, ...draft].map((s) => s.number));
     for (const row of rows) {
       if (row.draft === null) continue;
       const id = sceneOf.get(row.draft);

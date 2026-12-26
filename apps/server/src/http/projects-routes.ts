@@ -46,6 +46,7 @@ import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
 import {
   asset,
+  assetRendition,
   assetVariant,
   board,
   project,
@@ -247,51 +248,71 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
       throw new HttpError('forbidden', 'Only administrators can see instance storage.');
     reply.header('cache-control', 'private, no-store');
     // A member/grantee can see the owning project's label. Admin status alone grants no project access.
-    const visible = sql<boolean>`(exists(select 1 from project_member m
-      where m.project_id = ${asset.projectId} and m.user_id = ${actor.id} and ${live('m')})
-      or exists(select 1 from board_grant g join board b on b.id = g.board_id
-        where b.project_id = ${asset.projectId} and b.deleted_at is null and g.user_id = ${actor.id}
-          and ${live('g')}))`;
-    const rows = await db
+    const variantBytes = db
       .select({
-        mime: asset.mime,
-        bytes: sum(asset.size),
-        projectId: project.id,
-        projectName: project.name,
-        projectColor: project.iconColor,
-        visible,
-        userId: user.id,
-        userName: user.name,
-        userImage: user.image,
-        // shortcut: thumbnails written before `bytes` existed and animated copies count as 0;
-        // add them if the figure proves too low, by measuring the files once.
-        // The video rungs too (decision 0128): in the instance total and its breakdown, never
-        // in the per-person limits (storage-limits.ts).
-        derivedBytes: sql<string>`sum((select coalesce(sum(v.bytes), 0) from asset_variant v
-          where v.asset_id = ${asset.id}) + (select coalesce(sum(r.bytes), 0)
-          from asset_rendition r where r.asset_id = ${asset.id}))`,
+        assetId: assetVariant.assetId,
+        bytes: sql<number>`coalesce(sum(${assetVariant.bytes}), 0)`.as('v_bytes'),
       })
-      .from(asset)
-      .leftJoin(project, eq(project.id, asset.projectId))
-      .leftJoin(user, eq(user.id, asset.createdBy))
-      .where(inArray(asset.status, ['processing', 'ready', 'failed']))
-      .groupBy(
-        asset.mime,
-        asset.projectId,
-        project.id,
-        project.name,
-        project.iconColor,
-        user.id,
-        user.name,
-        user.image,
-      );
-    const people = await db
-      .select({ id: user.id, name: user.name, image: user.image })
-      .from(user)
-      .where(isNull(user.deactivatedAt));
+      .from(assetVariant)
+      .groupBy(assetVariant.assetId)
+      .as('v');
+    const renditionBytes = db
+      .select({
+        assetId: assetRendition.assetId,
+        bytes: sql<number>`coalesce(sum(${assetRendition.bytes}), 0)`.as('r_bytes'),
+      })
+      .from(assetRendition)
+      .groupBy(assetRendition.assetId)
+      .as('r');
+    const [rows, visibleProjects, people] = await Promise.all([
+      db
+        .select({
+          mime: asset.mime,
+          bytes: sum(asset.size),
+          projectId: project.id,
+          projectName: project.name,
+          projectColor: project.iconColor,
+          userId: user.id,
+          userName: user.name,
+          userImage: user.image,
+          // shortcut: thumbnails written before `bytes` existed and animated copies count as 0;
+          // add them if the figure proves too low, by measuring the files once.
+          // The video rungs too (decision 0128): in the instance total and its breakdown, never
+          // in the per-person limits (storage-limits.ts).
+          derivedBytes: sql<string>`sum(coalesce(${variantBytes.bytes}, 0) + coalesce(${renditionBytes.bytes}, 0))`,
+        })
+        .from(asset)
+        .leftJoin(project, eq(project.id, asset.projectId))
+        .leftJoin(user, eq(user.id, asset.createdBy))
+        .leftJoin(variantBytes, eq(variantBytes.assetId, asset.id))
+        .leftJoin(renditionBytes, eq(renditionBytes.assetId, asset.id))
+        .where(inArray(asset.status, ['processing', 'ready', 'failed']))
+        .groupBy(
+          asset.mime,
+          asset.projectId,
+          project.id,
+          project.name,
+          project.iconColor,
+          user.id,
+          user.name,
+          user.image,
+        ),
+      db.execute<{ project_id: string }>(sql`
+        select m.project_id from project_member m
+        where m.user_id = ${actor.id} and ${live('m')}
+        union
+        select b.project_id from board_grant g join board b on b.id = g.board_id
+        where b.deleted_at is null and g.user_id = ${actor.id} and ${live('g')}`),
+      db
+        .select({ id: user.id, name: user.name, image: user.image })
+        .from(user)
+        .where(isNull(user.deactivatedAt)),
+    ]);
+    const visibleSet = new Set(visibleProjects.map((p) => p.project_id));
     return storageUsage(
       rows.map((row) => ({
         ...row,
+        visible: row.projectId !== null && visibleSet.has(row.projectId),
         bytes: Number(row.bytes ?? 0),
         derivedBytes: Number(row.derivedBytes ?? 0),
       })),

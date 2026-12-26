@@ -1,10 +1,10 @@
-import { isRawImageType, StorageFull } from '@inkadra/shared';
+import { StorageFull } from '@inkadra/shared';
 import { API_PREFIX } from '@inkadra/shared/constants';
 import { useSyncExternalStore } from 'react';
 import { Upload } from 'tus-js-client';
 import { setBusy, setUnsaved } from '../pwa/busy.ts';
 import { whenPictured } from './assets.ts';
-import { isDesignFile } from './file-kinds.ts';
+import { isPicture } from './file-kinds.ts';
 
 export interface UploadItem {
   key: string;
@@ -173,8 +173,6 @@ export function startUpload({
       batchOpen = false;
     });
   }
-  const isImage =
-    file.type.startsWith('image/') && !isDesignFile(file.name) && !isRawImageType(file.type);
   items.push({
     key,
     name: file.name,
@@ -186,7 +184,7 @@ export function startUpload({
     reconnecting: false,
     fingerprint,
     assetId: null,
-    preview: isImage ? URL.createObjectURL(file) : null,
+    preview: isPicture(file) ? URL.createObjectURL(file) : null,
     batch,
   });
   const counts = batchCount(batch);

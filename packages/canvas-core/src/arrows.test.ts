@@ -14,7 +14,13 @@ import {
   refreshArrows,
   setArrowPath,
 } from './arrows.ts';
-import { copyElements, createElement, listElements, pasteElements } from './board.ts';
+import {
+  copyElements,
+  createElement,
+  duplicateElements,
+  listElements,
+  pasteElements,
+} from './board.ts';
 
 const opts = { userId: 'u1' };
 
@@ -94,6 +100,32 @@ describe('arrows', () => {
     expect(copy.from.elementId).not.toBe(a.id);
     expect(pasted).toContain(copy.from.elementId);
     expect(copy.to.elementId).toBe(b.id);
+  });
+
+  it('duplicates arrows attached to the copies of the cards duplicated with them', () => {
+    const doc = createBoardDoc('b1');
+    const a = createElement(doc, 'note', { x: 0, y: 0 }, {}, opts);
+    const b = createElement(doc, 'note', { x: 400, y: 0 }, {}, opts);
+    const ends = [
+      { elementId: a.id, x: 120, y: 30 },
+      { elementId: b.id, x: 400, y: 30 },
+    ] as const;
+    const joined = createArrow(doc, ends[0], ends[1], () => null, {}, opts);
+    const loose = createArrow(doc, ends[0], { x: 300, y: 200 }, () => null, {}, opts);
+    // The arrows first: their copies must know the copies of cards made after them.
+    const ids = duplicateElements(doc, [joined.id, loose.id, a.id], { x: 20, y: 40 }, opts);
+    const copies = listElements(doc).filter((e) => ids.includes(e.id));
+    const copyOfA = copies.find((e) => e.type === 'note')?.id;
+    expect(copies.filter((e) => e.type === 'arrow').map(({ from, to }) => ({ from, to }))).toEqual(
+      expect.arrayContaining([
+        // The card at the other end was not duplicated: that end stays on it.
+        {
+          from: { elementId: copyOfA, x: 140, y: 70 },
+          to: { elementId: b.id, x: 420, y: 70 },
+        },
+        { from: { elementId: copyOfA, x: 140, y: 70 }, to: { x: 320, y: 240 } },
+      ]),
+    );
   });
 });
 

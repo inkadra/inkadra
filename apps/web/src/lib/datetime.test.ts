@@ -13,7 +13,7 @@ describe('formatDateTime', () => {
 
   it('writes the chosen numeric date and time format', () => {
     const f = (dateFormat: 'dmy' | 'mdy' | 'ymd', timeFormat: '24h' | '12h') =>
-      formatDateTime(at, medium, { dateFormat, timeFormat }, 'en');
+      formatDateTime(at, medium, { dateFormat, timeFormat }, 'en-US');
     expect(f('dmy', '24h')).toBe('14/11/2026 07:30');
     expect(f('mdy', '12h')).toMatch(/^11\/14\/2026 7:30\sAM$/);
     expect(f('ymd', '24h')).toBe('2026-11-14 07:30');
@@ -35,7 +35,13 @@ describe('formatDateTime', () => {
 });
 
 describe('formatClock', () => {
-  it('turns call times into 12 h only when chosen', () => {
+  it('follows the clock of the language for Automatic', () => {
+    const auto = { dateFormat: 'auto', timeFormat: 'auto' } as const;
+    expect(formatClock('14:30', auto, 'en-US')).toBe('2:30 PM');
+    expect(formatClock('14:30', auto, 'it')).toBe('14:30');
+  });
+
+  it('turns call times into 12 h when chosen', () => {
     expect(formatClock('07:30', { dateFormat: 'auto', timeFormat: '12h' })).toBe('7:30 AM');
     expect(formatClock('00:05', { dateFormat: 'auto', timeFormat: '12h' })).toBe('12:05 AM');
     expect(formatClock('18:00', { dateFormat: 'auto', timeFormat: '12h' })).toBe('6:00 PM');

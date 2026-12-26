@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { CrewCharacter, CrewMember } from './crew.ts';
-import { castNameKey, clockMinutes, type ShootingDayInput, scheduleTimes } from './schedule.ts';
+import {
+  castNameKey,
+  clockMinutes,
+  type ScheduleBlock,
+  type ShootingDayInput,
+  scheduleTimes,
+} from './schedule.ts';
 
 /**
  * Who is called on a shooting day and when (decisions 0091, 0092): the rules every client shows
@@ -8,7 +14,62 @@ import { castNameKey, clockMinutes, type ShootingDayInput, scheduleTimes } from 
  * block past midnight goes on from 1440. Days have no time zone (decision 0022).
  */
 
-/** First scheduled appearance of each cast name, earliest first, then by name. */
+/**
+ * The part of a board card the call sheet reads: a `character` card of the board document
+ * (`@inkadra/doc-schema`), with its name, actor and contact, or a `frame` with its scene and cast.
+ * Any element of the board fits.
+ */
+export interface CallSheetCard {
+  type: string;
+  name?: string;
+  actor?: string | undefined;
+  contact?: string | undefined;
+  parent?: string | null;
+  cast?: readonly string[] | undefined;
+}
+
+/**
+ * The cast of a block: its own list, and for a scene block also the cast of the scene's frames,
+ * if it has any (decision 0123). Each name once.
+ */
+export function blockCast(
+  block: Pick<ScheduleBlock, 'type' | 'cast'> & { sceneId?: string | undefined },
+  elements: ReadonlyMap<string, CallSheetCard>,
+): string[] {
+  const names = new Map<string, string>();
+  // The first spelling of a name wins: the block's own.
+  const add = (cast: readonly string[]) => {
+    for (const name of cast)
+      if (name.trim() && !names.has(castNameKey(name))) names.set(castNameKey(name), name.trim());
+  };
+  add(block.cast);
+  if (block.type === 'scene' && block.sceneId)
+    for (const el of elements.values())
+      if (el.type === 'frame' && el.parent === block.sceneId) add(el.cast ?? []);
+  return [...names.values()];
+}
+
+/**
+ * A day whose scene blocks hold the cast of their scene's frames (`blockCast`): what every rule on
+ * who is called reads. Only to read: a day is saved with each block's own list.
+ */
+export function withSceneCast<D extends Pick<ShootingDayInput, 'blocks'>>(
+  day: D,
+  elements: ReadonlyMap<string, CallSheetCard>,
+): D {
+  if (!day.blocks.some((block) => block.type === 'scene' && block.sceneId)) return day;
+  return {
+    ...day,
+    blocks: day.blocks.map((block) =>
+      block.type === 'scene' ? { ...block, cast: blockCast(block, elements) } : block,
+    ),
+  };
+}
+
+/**
+ * First scheduled appearance of each cast name, earliest first, then by name. Of a day with scene
+ * blocks, pass `withSceneCast`; so for `castConflicts`.
+ */
 export function castCalls(day: ShootingDayInput): Array<{ name: string; start: number }> {
   const calls = new Map<string, { name: string; start: number }>();
   for (const { block, start } of scheduleTimes(day)) {
@@ -88,17 +149,6 @@ export function castConflicts(days: ShootingDayInput[]): Set<string> {
     }
   }
   return conflicts;
-}
-
-/**
- * The part of a board card the call sheet reads: a `character` card of the board document
- * (`@inkadra/doc-schema`), with its name, actor and contact. Any element of the board fits.
- */
-export interface CallSheetCard {
-  type: string;
-  name?: string;
-  actor?: string | undefined;
-  contact?: string | undefined;
 }
 
 /** A cast row: department or role "Cast". */
@@ -212,11 +262,12 @@ export interface DayCrewEntry {
 
 /** Every crew row on the day, in roster order: called or not, with their call and pick-up. */
 export function dayCrew(
-  day: ShootingDayInput,
+  planned: ShootingDayInput,
   crew: readonly CrewMember[],
   elements: ReadonlyMap<string, CallSheetCard> = new Map(),
   characters: readonly CrewCharacter[] = [],
 ): DayCrewEntry[] {
+  const day = withSceneCast(planned, elements);
   const dayCall = clockMinutes(day.callTime);
   const wrap = plannedWrap(day);
   const slots = scheduleTimes(day);
