@@ -240,7 +240,7 @@ export async function touchedProjects(
     .where(
       and(
         eq(projectMember.userId, actor.id),
-        inArray(projectMember.projectId, ids),
+        anyUuid(projectMember.projectId, ids),
         activeMember(),
       ),
     );
@@ -254,7 +254,7 @@ export async function touchedProjects(
       .where(
         and(
           eq(boardGrant.userId, actor.id),
-          inArray(board.projectId, remaining),
+          anyUuid(board.projectId, remaining),
           isNull(board.deletedAt),
           activeGrant(),
         ),
@@ -322,8 +322,16 @@ interface AssetAccessRow {
 }
 
 /** Single-parameter `col = any($1::uuid[])` avoids large `IN ($1, $2, …)` parameter lists. */
-const anyUuid = (col: SQLWrapper, ids: readonly string[]) =>
+export const anyUuid = (col: SQLWrapper, ids: readonly string[]) =>
   sql`${col} = any(${`{${ids.join(',')}}`}::uuid[])`;
+
+/** Single-parameter `$1::text[]` literal for variable-length text lists. */
+export const textArr = (values: readonly string[]) =>
+  sql`${`{${values.map((v) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',')}}`}::text[]`;
+
+/** Single-parameter `col = any($1::text[])` avoids large `IN ($1, $2, …)` parameter lists. */
+export const anyText = (col: SQLWrapper, values: readonly string[]) =>
+  sql`${col} = any(${textArr(values)})`;
 
 async function loadAssetRoles(
   db: Pick<Database, 'select' | 'execute'>,
@@ -468,7 +476,7 @@ async function loadAssetRoles(
           .innerJoin(board, eq(board.id, boardGrant.boardId))
           .where(
             and(
-              inArray(board.projectId, wideProjectIds),
+              anyUuid(board.projectId, wideProjectIds),
               isNull(board.deletedAt),
               eq(boardGrant.userId, actor.id),
               activeGrant(),
@@ -804,10 +812,7 @@ export async function boardRolesForPeople(
       select p.id, p.parent_board_id, up.project_id, up.depth + 1
       from board p join up on p.id = up.parent_board_id
     ), people as (
-      select unnest(array[${sql.join(
-        ids.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )}]) as id
+      select unnest(${`{${ids.join(',')}}`}::uuid[]) as id
     )
     select people.id as user_id,
       coalesce(

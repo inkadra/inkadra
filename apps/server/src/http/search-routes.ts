@@ -31,6 +31,7 @@ import {
   boardReadable,
   effectiveRoles,
   live,
+  textArr,
 } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import { readClassifications } from '../classifications.ts';
@@ -594,24 +595,15 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
                 }
               }
               if (words.length === 0) return null;
-              const wordsArr = sql`array[${sql.join(
-                words.map((w) => sql`${w}`),
-                sql`, `,
-              )}]::text[]`;
+              const wordsArr = textArr(words);
               // Avoid a correlated unnest() subplan per row so PostgreSQL can evaluate tag prefix
               // matches in a single scalar expression and parallelize when scanning.
               const useScalarPrefix = !prefixes.some((p) => p.includes('\x01'));
               if (useScalarPrefix) {
-                const linePrefArr = sql`array[${sql.join(
-                  prefixes.map((p) => sql`${`%\x01${p}`}`),
-                  sql`, `,
-                )}]::text[]`;
+                const linePrefArr = textArr(prefixes.map((p) => `%\x01${p}`));
                 return sql`or i.tags && ${wordsArr} or (cardinality(i.tags) > 0 and (chr(1) || array_to_string(i.tags, chr(1))) like any(${linePrefArr}))`;
               }
-              const prefArr = sql`array[${sql.join(
-                prefixes.map((p) => sql`${p}`),
-                sql`, `,
-              )}]::text[]`;
+              const prefArr = textArr(prefixes);
               return sql`or i.tags && ${wordsArr} or exists (select 1 from unnest(i.tags) as t where t like any(${prefArr}))`;
             })()
           : null;
@@ -640,14 +632,7 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
                 : sql`and i.text ilike ${like}`
               : sql``
           }
-          ${
-            tag
-              ? sql`and i.tags && array[${sql.join(
-                  tagBindings.map((v) => sql`${v}`),
-                  sql`, `,
-                )}]::text[]`
-              : sql``
-          }
+          ${tag ? sql`and i.tags && ${textArr(tagBindings)}` : sql``}
           ${query.type ? sql`and i.type = ${query.type}` : sql``}
           ${
             // A set plan is named by its place and scenes when it has no title of its own (as the

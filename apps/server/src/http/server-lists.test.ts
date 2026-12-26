@@ -834,6 +834,422 @@ describe.skipIf(!url)('server list queries and cached views (needs DATABASE_URL)
     ]);
   });
 
+  it('guest board snapshot invalidates ETag when video rendition progress or metadata changes', async () => {
+    const p = await makeProject(owner.cookie, 'Guest Rendition ETag Project');
+    const b = await makeBoard(owner.cookie, p.id, p.rootBoardId, 'Guest Video Board');
+    const [video] = await db
+      .insert(asset)
+      .values({
+        projectId: p.id,
+        boardId: b.id,
+        kind: 'video',
+        mime: 'video/mp4',
+        filename: 'clip.mp4',
+        size: 5000,
+        status: 'ready',
+        storageKey: `orig/${p.id}/clip.mp4`,
+        createdBy: owner.id,
+      })
+      .returning();
+    await db.insert(boardAsset).values({ boardId: b.id, assetId: video!.id });
+    const [rendition] = await db
+      .insert(assetRendition)
+      .values({
+        assetId: video!.id,
+        name: '720',
+        width: 1280,
+        height: 720,
+        bitrate: 2500,
+        status: 'processing',
+        progress: 5,
+        storageKey: `rend/${video!.id}/720p`,
+        playlist: 'index.m3u8',
+        recipe: 'v1',
+        bytes: 0,
+      })
+      .returning();
+
+    const doc = createBoardDoc(b.id);
+    addElement(doc, {
+      ...baseEl(),
+      id: 'guest_vid_1',
+      type: 'file',
+      assetId: video!.id,
+      x: 0,
+      y: 0,
+      w: 320,
+      h: 180,
+      z: 'a0',
+      parent: null,
+    });
+    await saveBoardDoc(b.id, doc, true);
+
+    const linkRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/boards/${b.id}/share-links`,
+      headers: { cookie: owner.cookie, origin: config.PUBLIC_URL },
+      payload: { role: 'guest_view' },
+    });
+    const linkId = linkRes.json().id as string;
+    const token = (linkRes.json().url as string).split('/s/')[1]!;
+    const sess = await app.inject({
+      method: 'POST',
+      url: `/api/v1/guest/links/${linkId}/session`,
+      headers: { origin: config.PUBLIC_URL },
+      payload: { token, name: 'Reviewer' },
+    });
+    const rawCookie = sess.headers['set-cookie'];
+    const guestCookie = (Array.isArray(rawCookie) ? rawCookie[0]! : String(rawCookie)).split(
+      ';',
+    )[0]!;
+
+    const first = await app.inject({
+      method: 'GET',
+      url: `/api/v1/guest/links/${linkId}/boards/${b.id}`,
+      headers: { cookie: guestCookie },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().assets[0]?.playback?.renditions[0]?.progress).toBe(5);
+    const etag1 = first.headers.etag as string;
+
+    await db
+      .update(assetRendition)
+      .set({ progress: 80 })
+      .where(
+        and(
+          eq(assetRendition.assetId, rendition!.assetId),
+          eq(assetRendition.name, rendition!.name),
+        ),
+      );
+
+    const afterProgress = await app.inject({
+      method: 'GET',
+      url: `/api/v1/guest/links/${linkId}/boards/${b.id}`,
+      headers: { cookie: guestCookie, 'if-none-match': etag1 },
+    });
+    expect(afterProgress.statusCode).toBe(200);
+    expect(afterProgress.headers.etag).not.toBe(etag1);
+    expect(afterProgress.json().assets[0]?.playback?.renditions[0]?.progress).toBe(80);
+  });
+
+  it('guest board snapshot invalidates ETag when an asset becomes shown or hidden after indexing', async () => {
+    const p = await makeProject(owner.cookie, 'Guest Shown ETag Project');
+    const b = await makeBoard(owner.cookie, p.id, p.rootBoardId, 'Parent Board');
+    const sub = await makeBoard(owner.cookie, p.id, b.id, 'Sub Board');
+    const [img] = await db
+      .insert(asset)
+      .values({
+        projectId: p.id,
+        boardId: null,
+        kind: 'image',
+        mime: 'image/png',
+        filename: 'still.png',
+        size: 1234,
+        status: 'ready',
+        storageKey: `orig/${p.id}/still.png`,
+        createdBy: owner.id,
+      })
+      .returning();
+    // Used as cover of sub-board (so already in coverIds / allAssetIds) before b indexes it.
+    await db.update(board).set({ coverAssetId: img!.id }).where(eq(board.id, sub.id));
+
+    const parentDoc = createBoardDoc(b.id);
+    addElement(parentDoc, {
+      ...baseEl(),
+      id: 'sub_link_card',
+      type: 'board',
+      boardId: sub.id,
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 120,
+      z: 'a0',
+      parent: null,
+    });
+    addElement(parentDoc, {
+      ...baseEl(),
+      id: 'img_card_1',
+      type: 'image',
+      assetId: img!.id,
+      x: 240,
+      y: 0,
+      w: 200,
+      h: 120,
+      z: 'a1',
+      parent: null,
+    });
+    await saveBoardDoc(b.id, parentDoc, false);
+    const subDoc = createBoardDoc(sub.id);
+    await saveBoardDoc(sub.id, subDoc, false);
+    // Mark filesIndexed = true on both boards without recording (b, img) in board_asset yet.
+    const t0 = new Date(Date.now() - 10_000);
+    await db
+      .update(boardDoc)
+      .set({ filesIndexed: true, indexedAt: t0 })
+      .where(eq(boardDoc.boardId, b.id));
+    await db
+      .update(boardDoc)
+      .set({ filesIndexed: true, indexedAt: t0 })
+      .where(eq(boardDoc.boardId, sub.id));
+
+    const linkRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/boards/${b.id}/share-links`,
+      headers: { cookie: owner.cookie, origin: config.PUBLIC_URL },
+      payload: { role: 'guest_view', includeSubBoards: true },
+    });
+    const linkId = linkRes.json().id as string;
+    const token = (linkRes.json().url as string).split('/s/')[1]!;
+    const sess = await app.inject({
+      method: 'POST',
+      url: `/api/v1/guest/links/${linkId}/session`,
+      headers: { origin: config.PUBLIC_URL },
+      payload: { token, name: 'Client' },
+    });
+    const rawCookie = sess.headers['set-cookie'];
+    const guestCookie = (Array.isArray(rawCookie) ? rawCookie[0]! : String(rawCookie)).split(
+      ';',
+    )[0]!;
+
+    expect(
+      sess
+        .json()
+        .boards.map((x: { id: string }) => x.id)
+        .sort(),
+    ).toEqual([b.id, sub.id].sort());
+    const beforeIndex = await app.inject({
+      method: 'GET',
+      url: `/api/v1/guest/links/${linkId}/boards/${b.id}`,
+      headers: { cookie: guestCookie },
+    });
+    expect(beforeIndex.statusCode).toBe(200);
+    expect(beforeIndex.json().assets).toEqual([]);
+    const etagBefore = beforeIndex.headers.etag as string;
+
+    // Indexing opens img on board b (same board_doc.updated_at, new indexed_at + board_asset row).
+    await db.insert(boardAsset).values({ boardId: b.id, assetId: img!.id });
+    await db.execute(
+      sql`update board_doc set indexed_at = ${new Date(Date.now() - 5_000).toISOString()}::timestamptz where board_id = ${b.id}`,
+    );
+
+    const afterShown = await app.inject({
+      method: 'GET',
+      url: `/api/v1/guest/links/${linkId}/boards/${b.id}`,
+      headers: { cookie: guestCookie, 'if-none-match': etagBefore },
+    });
+    expect(afterShown.statusCode).toBe(200);
+    expect(afterShown.headers.etag).not.toBe(etagBefore);
+    expect(afterShown.json().assets.map((a: { id: string }) => a.id)).toEqual([img!.id]);
+    const etagShown = afterShown.headers.etag as string;
+
+    // Reverse: removing (b, img) from board_asset hides it again and must also invalidate ETag.
+    await db
+      .delete(boardAsset)
+      .where(and(eq(boardAsset.boardId, b.id), eq(boardAsset.assetId, img!.id)));
+    await db.execute(sql`update board_doc set indexed_at = now() where board_id = ${b.id}`);
+
+    const afterHidden = await app.inject({
+      method: 'GET',
+      url: `/api/v1/guest/links/${linkId}/boards/${b.id}`,
+      headers: { cookie: guestCookie, 'if-none-match': etagShown },
+    });
+    expect(afterHidden.statusCode).toBe(200);
+    expect(afterHidden.headers.etag).not.toBe(etagShown);
+    expect(afterHidden.json().assets).toEqual([]);
+  });
+
+  it('guest board snapshot changes ETag whenever the response body changes across mutations', async () => {
+    const p = await makeProject(owner.cookie, 'Guest ETag Invariant Project');
+    const b = await makeBoard(owner.cookie, p.id, p.rootBoardId, 'Invariant Board');
+    const [video] = await db
+      .insert(asset)
+      .values({
+        projectId: p.id,
+        boardId: b.id,
+        kind: 'video',
+        mime: 'video/mp4',
+        filename: 'reel.mp4',
+        size: 4000,
+        status: 'ready',
+        storageKey: `orig/${p.id}/reel.mp4`,
+        createdBy: owner.id,
+      })
+      .returning();
+    await db.insert(boardAsset).values({ boardId: b.id, assetId: video!.id });
+    await db.insert(assetRendition).values({
+      assetId: video!.id,
+      name: '720',
+      width: 1280,
+      height: 720,
+      bitrate: 2000,
+      status: 'processing',
+      progress: 10,
+      storageKey: `rend/${video!.id}/720p`,
+      playlist: 'index.m3u8',
+      recipe: 'v1',
+      bytes: 0,
+    });
+    const doc = createBoardDoc(b.id);
+    addElement(doc, {
+      ...baseEl(),
+      id: 'inv_vid_1',
+      type: 'file',
+      assetId: video!.id,
+      x: 0,
+      y: 0,
+      w: 320,
+      h: 180,
+      z: 'a0',
+      parent: null,
+    });
+    await saveBoardDoc(b.id, doc, true);
+
+    const linkRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/boards/${b.id}/share-links`,
+      headers: { cookie: owner.cookie, origin: config.PUBLIC_URL },
+      payload: { role: 'guest_comment', proofing: true },
+    });
+    const linkId = linkRes.json().id as string;
+    const token = (linkRes.json().url as string).split('/s/')[1]!;
+    const sess = await app.inject({
+      method: 'POST',
+      url: `/api/v1/guest/links/${linkId}/session`,
+      headers: { origin: config.PUBLIC_URL },
+      payload: { token, name: 'Inspector' },
+    });
+    const rawCookie = sess.headers['set-cookie'];
+    const guestCookie = (Array.isArray(rawCookie) ? rawCookie[0]! : String(rawCookie)).split(
+      ';',
+    )[0]!;
+    const guestId = sess.json().guest.id as string;
+
+    const stableBody = (json: Record<string, unknown>) => {
+      const { version: _v, generatedAt: _g, ...rest } = json;
+      return JSON.stringify(rest);
+    };
+    const fetchState = async (prevEtag?: string) => {
+      const conditional = prevEtag
+        ? await app.inject({
+            method: 'GET',
+            url: `/api/v1/guest/links/${linkId}/boards/${b.id}`,
+            headers: { cookie: guestCookie, 'if-none-match': prevEtag },
+          })
+        : null;
+      const full = await app.inject({
+        method: 'GET',
+        url: `/api/v1/guest/links/${linkId}/boards/${b.id}`,
+        headers: { cookie: guestCookie },
+      });
+      expect(full.statusCode).toBe(200);
+      return {
+        conditionalStatus: conditional?.statusCode ?? null,
+        etag: full.headers.etag as string,
+        body: stableBody(full.json()),
+      };
+    };
+
+    let prev = await fetchState();
+    const steps: Array<{ name: string; mutate: () => Promise<void> }> = [
+      { name: 'no-op', mutate: async () => {} },
+      {
+        name: 'rendition progress',
+        mutate: async () => {
+          await db
+            .update(assetRendition)
+            .set({ progress: 55 })
+            .where(and(eq(assetRendition.assetId, video!.id), eq(assetRendition.name, '720')));
+        },
+      },
+      {
+        name: 'rendition ready with playlist and bitrate',
+        mutate: async () => {
+          await db
+            .update(assetRendition)
+            .set({ status: 'ready', progress: 100, bitrate: 3200, playlist: 'v2.m3u8', bytes: 999 })
+            .where(and(eq(assetRendition.assetId, video!.id), eq(assetRendition.name, '720')));
+        },
+      },
+      {
+        name: 'asset variant added',
+        mutate: async () => {
+          await db.insert(assetVariant).values({
+            assetId: video!.id,
+            size: '512',
+            width: 512,
+            height: 288,
+            storageKey: `var/${video!.id}/512.webp`,
+            bytes: 400,
+          });
+        },
+      },
+      {
+        name: 'pick set',
+        mutate: async () => {
+          await db.insert(sharePick).values({
+            guestId,
+            shareLinkId: linkId,
+            boardId: b.id,
+            elementId: 'inv_vid_1',
+            pick: 'picked',
+            stars: 4,
+          });
+        },
+      },
+      {
+        name: 'review set',
+        mutate: async () => {
+          await db.insert(elementReview).values({
+            projectId: p.id,
+            boardId: b.id,
+            elementId: 'inv_vid_1',
+            shareLinkId: linkId,
+            changedByGuest: guestId,
+            status: 'approved',
+            note: 'Looks great',
+          });
+        },
+      },
+      {
+        name: 'comment added',
+        mutate: async () => {
+          await db.insert(comment).values({
+            projectId: p.id,
+            boardId: b.id,
+            elementId: 'inv_vid_1',
+            authorId: owner.id,
+            body: 'First comment',
+            visibility: 'everyone',
+          });
+        },
+      },
+      {
+        name: 'board title renamed',
+        mutate: async () => {
+          await db
+            .update(board)
+            .set({ title: 'Renamed Invariant Board', updatedAt: new Date() })
+            .where(eq(board.id, b.id));
+        },
+      },
+    ];
+
+    for (const step of steps) {
+      await step.mutate();
+      const next = await fetchState(prev.etag);
+      const bodyChanged = next.body !== prev.body;
+      const etagChanged = next.etag !== prev.etag;
+      if (bodyChanged) {
+        expect(etagChanged, `ETag must change when body changes (${step.name})`).toBe(true);
+        expect(next.conditionalStatus, `Conditional GET must return 200 (${step.name})`).toBe(200);
+      } else if (step.name === 'no-op') {
+        expect(etagChanged).toBe(false);
+        expect(next.conditionalStatus).toBe(304);
+      }
+      prev = next;
+    }
+  });
+
   it('batches board-less project notification checks and skips daily digests not yet due', async () => {
     const pMember = await makeProject(owner.cookie, 'Notif Member Project');
     const pGrant = await makeProject(owner.cookie, 'Notif Grant Project');

@@ -30,7 +30,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { boardRolesForPeople } from '../access.ts';
+import { anyText, boardRolesForPeople } from '../access.ts';
 import { lockCardData } from '../card-moves.ts';
 import type { Database } from '../db/client.ts';
 import { comment, commentReaction, shareGuest, user } from '../db/schema.ts';
@@ -84,7 +84,7 @@ function readableThreads(linkId: string, boardId: string, visibleIds: string[]):
     eq(comment.visibility, 'everyone'),
     or(isNull(comment.shareLinkId), eq(comment.shareLinkId, linkId)),
     visibleIds.length > 0
-      ? or(isNull(comment.elementId), inArray(comment.elementId, visibleIds))
+      ? or(isNull(comment.elementId), anyText(comment.elementId, visibleIds))
       : isNull(comment.elementId),
     or(isNull(comment.deletedAt), hasReadableReply(linkId)),
   ) as SQL;
@@ -109,41 +109,34 @@ function decodeCursor(cursor: string): { at: string; id: string } {
   return { at, id };
 }
 
-/** Threads this guest can read, per visible card and for the board. */
-export async function guestCommentCounts(
+/**
+ * Thread counts per visible card/board and version entries for all readable threads and replies
+ * (edits, replies and author name changes), loaded in one query for guest board snapshots.
+ */
+export async function guestCommentSnapshot(
   db: Database,
   ctx: GuestContext,
   boardId: string,
   visibleIds: string[],
-): Promise<CommentCount[]> {
-  const rows = await db
-    .select({
-      elementId: comment.elementId,
-      open: sql<number>`count(*) filter (where ${comment.resolvedAt} is null)`.mapWith(Number),
-      resolved: sql<number>`count(*) filter (where ${comment.resolvedAt} is not null)`.mapWith(
-        Number,
-      ),
-    })
-    .from(comment)
-    .where(readableThreads(ctx.link.id, boardId, visibleIds))
-    .groupBy(comment.elementId);
-  return rows.sort((a, b) => (a.elementId ?? '').localeCompare(b.elementId ?? ''));
-}
-
-/** Includes edits and replies, even when the thread counts in the snapshot stay the same. */
-export async function guestCommentVersion(
-  db: Database,
-  ctx: GuestContext,
-  boardId: string,
-  visibleIds: string[],
-) {
+): Promise<{
+  counts: CommentCount[];
+  version: Array<{
+    id: string;
+    updatedAt: string;
+    userName: string | null;
+    guestName: string | null;
+  }>;
+}> {
   const threads = db
     .select({ id: comment.id })
     .from(comment)
     .where(readableThreads(ctx.link.id, boardId, visibleIds));
-  return db
+  const rows = await db
     .select({
       id: comment.id,
+      threadId: comment.threadId,
+      elementId: comment.elementId,
+      resolvedAt: comment.resolvedAt,
       updatedAt: sql<string>`${comment.updatedAt}::text`,
       userName: user.name,
       guestName: shareGuest.name,
@@ -158,6 +151,24 @@ export async function guestCommentVersion(
       ),
     )
     .orderBy(asc(comment.id));
+  const byElement = new Map<string | null, { open: number; resolved: number }>();
+  for (const row of rows) {
+    if (row.threadId !== null) continue;
+    const entry = byElement.get(row.elementId) ?? { open: 0, resolved: 0 };
+    if (row.resolvedAt === null) entry.open += 1;
+    else entry.resolved += 1;
+    byElement.set(row.elementId, entry);
+  }
+  const counts: CommentCount[] = [...byElement.entries()]
+    .map(([elementId, { open, resolved }]) => ({ elementId, open, resolved }))
+    .sort((a, b) => (a.elementId ?? '').localeCompare(b.elementId ?? ''));
+  const version = rows.map(({ id, updatedAt, userName, guestName }) => ({
+    id,
+    updatedAt,
+    userName,
+    guestName,
+  }));
+  return { counts, version };
 }
 
 /** Names guests may see on a page of comments. */

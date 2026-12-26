@@ -14,6 +14,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNotNull, min, sql } from 'dri
 import type { FastifyInstance } from 'fastify';
 import {
   type Actor,
+  anyUuid,
   assetRoles,
   atLeast,
   boardRolesForPeople,
@@ -138,12 +139,12 @@ export function registerShareLinkRoutes(app: FastifyInstance, deps: Deps) {
               deactivatedAt: user.deactivatedAt,
             })
             .from(user)
-            .where(inArray(user.id, creatorIds))
+            .where(anyUuid(user.id, creatorIds))
         : [],
       db
         .select({ shareLinkId: shareGuest.shareLinkId, n: count() })
         .from(shareGuest)
-        .where(inArray(shareGuest.shareLinkId, linkIds))
+        .where(anyUuid(shareGuest.shareLinkId, linkIds))
         .groupBy(shareGuest.shareLinkId),
     ]);
     const creatorById = new Map(creators.map((u) => [u.id, u]));

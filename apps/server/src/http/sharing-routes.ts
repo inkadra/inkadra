@@ -21,6 +21,7 @@ import {
   type Actor,
   activeGrant,
   activeMember,
+  anyUuid,
   atLeast,
   boardAccess,
   boardChains,
@@ -293,7 +294,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
               deactivatedAt: user.deactivatedAt,
             })
             .from(user)
-            .where(inArray(user.id, inviterIds))
+            .where(anyUuid(user.id, inviterIds))
         : [];
     const inviterById = new Map(inviters.map((u) => [u.id, u]));
     const activeInviter = (id: string | null) => {
@@ -327,8 +328,8 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
             .from(projectMember)
             .where(
               and(
-                inArray(projectMember.userId, projectUserIds),
-                inArray(projectMember.projectId, projectIds),
+                anyUuid(projectMember.userId, projectUserIds),
+                anyUuid(projectMember.projectId, projectIds),
                 activeMember(),
               ),
             )

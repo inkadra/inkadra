@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { API_PREFIX, Id, offered, readUserPreferences } from '@inkadra/shared';
-import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import * as Y from 'yjs';
-import { activeMember, boardRoles } from '../access.ts';
+import { activeMember, anyUuid, boardRoles } from '../access.ts';
 import type { OpenTask } from '../board-preview.ts';
 import {
   type CalendarEvent,
@@ -291,7 +291,7 @@ export function registerCalendarRoutes(
         const states = await db
           .select({ boardId: boardDoc.boardId, state: boardDoc.state })
           .from(boardDoc)
-          .where(inArray(boardDoc.boardId, staleIds.slice(at, at + FEED_DOC_BATCH)));
+          .where(anyUuid(boardDoc.boardId, staleIds.slice(at, at + FEED_DOC_BATCH)));
         for (const { boardId, state } of states) {
           const row = byId.get(boardId);
           if (!row) continue;

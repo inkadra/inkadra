@@ -15,7 +15,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import * as Y from 'yjs';
-import { boardRoles, requireBoardRole, requireProjectRole } from '../access.ts';
+import { anyUuid, boardRoles, requireBoardRole, requireProjectRole } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import { type BoardReader, docCharacters, storedCharacters } from '../board-content.ts';
 import type { Config } from '../config.ts';
@@ -225,11 +225,12 @@ export function registerCrewRoutes(
       }
       needStored.push(row.id);
     }
-    if (needStored.length > 0) {
+    const CHARACTER_DOC_BATCH = 50;
+    for (let at = 0; at < needStored.length; at += CHARACTER_DOC_BATCH) {
       const docs = await db
         .select({ boardId: boardDoc.boardId, state: boardDoc.state })
         .from(boardDoc)
-        .where(inArray(boardDoc.boardId, needStored));
+        .where(anyUuid(boardDoc.boardId, needStored.slice(at, at + CHARACTER_DOC_BATCH)));
       for (const { boardId, state } of docs) {
         const doc = new Y.Doc();
         try {

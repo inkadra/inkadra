@@ -26,6 +26,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle
 import type { FastifyInstance } from 'fastify';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
+  anyUuid,
   type BoardAccess,
   boardRoles,
   effectiveRole,
@@ -449,7 +450,7 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
             await db
               .select({ boardId: boardDoc.boardId, state: boardDoc.state })
               .from(boardDoc)
-              .where(inArray(boardDoc.boardId, staleIds))
+              .where(anyUuid(boardDoc.boardId, staleIds))
           ).map((d) => [d.boardId, d.state]),
         )
       : new Map<string, Uint8Array>();
