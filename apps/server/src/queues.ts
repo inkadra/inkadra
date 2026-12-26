@@ -923,6 +923,32 @@ export async function removeFilesLater(
   }
 }
 
+/**
+ * Queues files whose bytes are all stored for processing, never failing the request nor waiting
+ * long (#758). They leave `pending` first: they are served from now on, and the hourly sweep of
+ * files left `processing` (`sweepTransfers`) queues those the queue does not take here.
+ */
+export async function processFilesLater(
+  deps: { db: Pick<Database, 'update'>; jobs: Pick<Jobs, 'processAsset'> },
+  ids: string[],
+  log: Pick<Logger, 'error'>,
+) {
+  if (ids.length === 0) return;
+  try {
+    await deps.db
+      .update(asset)
+      .set({ status: 'processing' })
+      .where(and(inArray(asset.id, ids), eq(asset.status, 'pending')));
+    await within(
+      Promise.all(ids.map((id) => deps.jobs.processAsset(id))),
+      ENQUEUE_TIMEOUT_MS,
+      'The job queue did not answer.',
+    );
+  } catch (err) {
+    log.error({ err, ids }, 'files not queued for processing');
+  }
+}
+
 /** `promise`, or a rejection with `message` after `ms`. The work itself is not stopped. */
 export function within<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;

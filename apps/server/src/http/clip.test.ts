@@ -792,7 +792,11 @@ describe.skipIf(!url)('clip (needs DATABASE_URL)', () => {
         body: JSON.stringify({ projectId, boardId, url: `${siteUrl}/article` }),
       });
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ title: 'Sopralluogo al faro' });
+      const preview = (await res.json()) as { title: string; imageAssetId: string };
+      expect(preview.title).toBe('Sopralluogo al faro');
+      // Left to the hourly sweep of files being processed, not to the purge a day later.
+      const [image] = await db.select().from(asset).where(eq(asset.id, preview.imageAssetId));
+      expect(image?.status).toBe('processing');
     } finally {
       await other.app.close();
     }

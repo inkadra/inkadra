@@ -28,6 +28,7 @@ import { purgeUploads } from '../queues.ts';
 import { originalKey, proxyKey } from '../storage.ts';
 import { testDeps } from '../test-deps.ts';
 import { contractMismatch } from '../test-response-contract.ts';
+import { STALLED_MS, sweepTransfers } from '../transfers/service.ts';
 import { createApp } from './app.ts';
 
 const url = process.env.DATABASE_URL;
@@ -725,6 +726,29 @@ describe.skipIf(!url)('projects, boards, uploads and assets (needs DATABASE_URL)
       ).toBeNull();
       expect(await db.select().from(asset).where(eq(asset.id, id))).toEqual([]);
       expect(processed).toBe(0);
+    } finally {
+      deps.jobs.processAsset = processAsset;
+    }
+  });
+
+  it('serves a finished upload the queue did not take, and queues it within the hour', async () => {
+    const { id, post } = clientCreation();
+    expect((await post()).statusCode).toBe(201);
+    const processAsset = deps.jobs.processAsset;
+    const queued: string[] = [];
+    deps.jobs.processAsset = () => Promise.reject(new Error('queue down'));
+    try {
+      expect((await patchBytes(id, 0, Buffer.from('hello'))).statusCode).toBe(204);
+      const file = await call('owner', 'GET', `/api/v1/assets/${id}/file`);
+      expect(file.statusCode).toBe(200);
+      expect(file.rawPayload.toString()).toBe('hello');
+      deps.jobs.processAsset = async (assetId) => void queued.push(assetId);
+      await db
+        .update(asset)
+        .set({ createdAt: new Date(Date.now() - 2 * STALLED_MS) })
+        .where(eq(asset.id, id));
+      await sweepTransfers({ db, dataDir: config.DATA_DIR, jobs: deps.jobs });
+      expect(queued).toContain(id);
     } finally {
       deps.jobs.processAsset = processAsset;
     }
