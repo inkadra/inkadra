@@ -243,6 +243,10 @@ test.describe('while the pictures are measured', () => {
     await release();
     expect((await role('editor')).ok()).toBe(true);
     await expect(other.getByText('Il tuo ruolo è cambiato: ora puoi modificare')).toBeVisible();
+    // The page reads the role again before it offers its tools.
+    await expect(
+      other.locator('.canvas .toolbar').getByRole('button', { name: 'Nota', exact: true }),
+    ).toBeVisible();
     await addMore(other);
     expect(uploads()).toBe(2);
     await other.context().close();
