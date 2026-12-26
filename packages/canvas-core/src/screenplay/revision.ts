@@ -300,13 +300,19 @@ export function applyRevision(
     const sceneOf = new Map(rows.flatMap((r) => (r.draft !== null ? [[r.draft, r.sceneId]] : [])));
     const gaps = new Map<number, NewScene[]>();
     let gap = 0;
+    // A new scene the draft gives no number continues from the highest one, whatever its gap.
+    let last = Math.max(
+      0,
+      ...[...scenes, ...draft].map((s) => Number.parseInt(s.number ?? '', 10) || 0),
+    );
     for (const row of rows) {
       if (row.draft === null) continue;
       const id = sceneOf.get(row.draft);
       if (id) gap = (index.get(id) ?? scenes.length - 1) + 1;
       else if (row.status === 'new' && draft[row.draft]) {
         const list = gaps.get(gap) ?? [];
-        list.push(draft[row.draft] as NewScene);
+        const scene = draft[row.draft] as NewScene;
+        list.push(scene.number ? scene : { ...scene, number: String(++last) });
         gaps.set(gap, list);
       }
     }
