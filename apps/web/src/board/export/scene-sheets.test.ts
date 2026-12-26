@@ -322,6 +322,34 @@ describe('the printed sheet', () => {
     expect(texts(out[1]?.ops ?? [])).toContain('2 / 2');
   });
 
+  const slide = (department: Department, extra: Partial<SceneSheet>) =>
+    sceneSheetPages(
+      { paper: 'slide', orientation: 'landscape' },
+      [{ ...(build(['s12'])[0] as SceneSheet), ...extra }],
+      department,
+      ctx,
+      words,
+    );
+  const synopsis = 'Mara walks slowly past the fogged carriage windows. '.repeat(40);
+
+  it('moves the first heading to the next page with its set plan when only the heading fits', () => {
+    const [first, second] = slide('lighting', { synopsis }).map((page) => texts(page.ops));
+    expect(first).not.toContain('SET PLAN · KITCHEN A');
+    expect(second).toContain('SET PLAN · KITCHEN A');
+  });
+
+  it('flows a list longer than a page onto the next one, clear of the footer', () => {
+    const needed = Array.from({ length: 60 }, (_, i) => `Prop ${i}`);
+    const out = slide('production', { synopsis, needed });
+    expect(out.flatMap((page) => texts(page.ops)).filter((s) => s.startsWith('• '))).toEqual(
+      needed.map((item) => `• ${item}`),
+    );
+    // The rule of the footer is 12 points above the bottom margin.
+    for (const page of out)
+      for (const op of page.ops)
+        if (op.kind === 'text') expect(op.y).toBeLessThan(page.height - 36 - 12);
+  });
+
   it('says so when no scene is left', () => {
     expect(texts(pages('camera', [])[0]?.ops ?? [])).toContain('No scenes');
   });
