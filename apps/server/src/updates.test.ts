@@ -10,6 +10,7 @@ import { memoryMailer, noMailer } from './mailer.ts';
 import { EMAIL_GROUP_DELAY_MS, sendImmediateEmails } from './notifications.ts';
 import {
   availableRelease,
+  CHECK_NOW_MS,
   checkForUpdates,
   parseNotes,
   parseReleases,
@@ -321,5 +322,78 @@ describe.skipIf(!url)('the update check', () => {
     await sendImmediateEmails({ ...mailDeps, mailer }, due);
     expect(mailer.sent.filter((m) => mine(m.to))).toHaveLength(1);
     await db.delete(user).where(inArray(user.id, [quiet, gone]));
+  });
+
+  it('does not hold a database transaction or advisory lock open while fetching releases', async () => {
+    let openTxDuringFetch = -1;
+    let heldLockDuringFetch = -1;
+    const fetch = vi.spyOn(updateSource, 'fetchReleases').mockImplementation(async () => {
+      const txRows = await db.execute<{ n: string }>(
+        sql`select count(*)::text as n from pg_stat_activity where datname = current_database() and state = 'idle in transaction'`,
+      );
+      const lockRows = await db.execute<{ n: string }>(
+        sql`select count(*)::text as n from pg_locks where locktype = 'advisory' and classid = 377 and objid = 3 and granted`,
+      );
+      openTxDuringFetch = Number(txRows[0]?.n ?? -1);
+      heldLockDuringFetch = Number(lockRows[0]?.n ?? -1);
+      return [{ tag_name: 'v999.0.0', published_at: '2026-11-06T10:00:00Z', body }];
+    });
+    await checkForUpdates(db, 0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(openTxDuringFetch).toBe(0);
+    expect(heldLockDuringFetch).toBe(0);
+    // An active lease from another process prevents a second fetch when maxAge > 0.
+    fetch.mockClear();
+    await db.execute(
+      sql`update instance_setting
+        set value = jsonb_set(
+          jsonb_set(value, '{checkedAt}', 'null'::jsonb),
+          '{checkingUntil}',
+          to_jsonb(${new Date(Date.now() + 60_000).toISOString()}::text)
+        )
+        where key = 'updates'`,
+    );
+    await checkForUpdates(db);
+    expect(fetch).not.toHaveBeenCalled();
+    // "Check now" does not wait for that process nor answer with its old result: it asks itself.
+    await checkForUpdates(db, CHECK_NOW_MS);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(Date.parse((await readUpdates(db)).checkedAt!)).toBeGreaterThan(Date.now() - 60_000);
+    fetch.mockRestore();
+  });
+
+  const lease = async () =>
+    (
+      await db.execute<{ until: string | null }>(
+        sql`select value->>'checkingUntil' as until from instance_setting where key = 'updates'`,
+      )
+    )[0]?.until;
+
+  it('gives the check back when it fails, so the next one does not wait', async () => {
+    const fetch = vi.spyOn(updateSource, 'fetchReleases').mockRejectedValue(new Error('offline'));
+    await checkForUpdates(db, 0);
+    expect(await lease()).toBeNull();
+    // The answer arrives but cannot be stored.
+    fetch.mockResolvedValue([]);
+    const transaction = db.transaction.bind(db);
+    const broken = vi
+      .spyOn(db, 'transaction')
+      .mockImplementationOnce(transaction)
+      .mockRejectedValueOnce(new Error('database went away'));
+    await expect(checkForUpdates(db, 0)).rejects.toThrow('database went away');
+    broken.mockRestore();
+    expect(await lease()).toBeNull();
+  });
+
+  it('keeps the answer another check stored meanwhile when this one fails', async () => {
+    const fetch = vi.spyOn(updateSource, 'fetchReleases').mockImplementation(async () => {
+      await db.execute(sql`update instance_setting
+        set value = value || ${JSON.stringify({ checkedAt: new Date().toISOString(), failed: false })}::jsonb
+        where key = 'updates'`);
+      throw new Error('offline');
+    });
+    await checkForUpdates(db, 0);
+    expect((await readUpdates(db)).failed).toBe(false);
+    fetch.mockRestore();
   });
 });

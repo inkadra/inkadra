@@ -35,7 +35,14 @@ import {
 import type { Auth } from '../auth.ts';
 import { readClassifications } from '../classifications.ts';
 import type { Database } from '../db/client.ts';
-import { board, boardDoc, boardElementIndex, boardGrant, projectMember } from '../db/schema.ts';
+import {
+  board,
+  boardDoc,
+  boardElementIndex,
+  boardGrant,
+  project,
+  projectMember,
+} from '../db/schema.ts';
 import { RateLimiter } from '../rate-limits.ts';
 import { tokenScope } from '../token-scope.ts';
 import { requireActor } from './auth-routes.ts';
@@ -89,6 +96,8 @@ interface Readable {
   projectIds: string[];
   /** The person's role on each board of `boardIds`, and on each project (its root board). */
   roles: Map<string, ProjectRole>;
+  /** Kind of each board of `boardIds`. */
+  kinds: Map<string, BoardKind>;
 }
 
 /**
@@ -99,6 +108,7 @@ export async function readableBoards(
   db: Database,
   actor: Pick<Actor, 'id'>,
   onlyProject?: string,
+  opts: { activeProjectsOnly?: boolean } = {},
 ): Promise<Readable> {
   const scope = (col: typeof projectMember.projectId | typeof board.projectId) =>
     onlyProject ? eq(col, onlyProject) : undefined;
@@ -130,16 +140,34 @@ export async function readableBoards(
     grants.set(g.projectId, map);
   }
   const projects = [...new Set([...projectRoles.keys(), ...grants.keys()])];
-  if (projects.length === 0) return { boardIds: [], projectIds: [], roles: new Map() };
-  const boards = await db
-    .select({ id: board.id, parentBoardId: board.parentBoardId, projectId: board.projectId })
-    .from(board)
-    .where(and(inArray(board.projectId, projects), isNull(board.deletedAt)));
+  if (projects.length === 0)
+    return { boardIds: [], projectIds: [], roles: new Map(), kinds: new Map() };
+  const boards = opts.activeProjectsOnly
+    ? await db
+        .select({
+          id: board.id,
+          parentBoardId: board.parentBoardId,
+          projectId: board.projectId,
+          kind: board.kind,
+        })
+        .from(board)
+        .innerJoin(project, and(eq(project.id, board.projectId), isNull(project.archivedAt)))
+        .where(and(inArray(board.projectId, projects), isNull(board.deletedAt)))
+    : await db
+        .select({
+          id: board.id,
+          parentBoardId: board.parentBoardId,
+          projectId: board.projectId,
+          kind: board.kind,
+        })
+        .from(board)
+        .where(and(inArray(board.projectId, projects), isNull(board.deletedAt)));
   const byProject = new Map<string, typeof boards>();
   for (const b of boards) byProject.set(b.projectId, [...(byProject.get(b.projectId) ?? []), b]);
   const boardIds: string[] = [];
   const projectIds: string[] = [];
   const out = new Map<string, ProjectRole>();
+  const kinds = new Map<string, BoardKind>();
   for (const projectId of projects) {
     const tree = byProject.get(projectId) ?? [];
     const roles = effectiveRoles(
@@ -152,13 +180,14 @@ export async function readableBoards(
       if (!role) continue;
       boardIds.push(b.id);
       out.set(b.id, role);
+      kinds.set(b.id, b.kind);
       if (b.parentBoardId === null) {
         projectIds.push(projectId);
         out.set(projectId, role);
       }
     }
   }
-  return { boardIds, projectIds, roles: out };
+  return { boardIds, projectIds, roles: out, kinds };
 }
 
 /** What the project kit routes derive from one stored board document (decisions 0095, 0114). */
@@ -192,13 +221,15 @@ function kitOf<P extends Part>(state: Uint8Array, part: P): BoardKit[P] {
   }
 }
 
-/** Only the boards a clip may go to, with the rule of `POST /clip`: editor or owner. */
+/** Only the boards a clip may go to: editor or owner on a board with a canvas. */
 function clipDestinations(readable: Readable): Readable {
-  const can = (id: string) => atLeast(readable.roles.get(id) ?? null, 'editor');
+  const canEdit = (id: string) => atLeast(readable.roles.get(id) ?? null, 'editor');
   return {
     ...readable,
-    boardIds: readable.boardIds.filter(can),
-    projectIds: readable.projectIds.filter(can),
+    boardIds: readable.boardIds.filter(
+      (id) => canEdit(id) && readable.kinds.get(id) !== 'production',
+    ),
+    projectIds: readable.projectIds.filter(canEdit),
   };
 }
 
@@ -429,7 +460,7 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
     const words = { q: raw.q, ...(raw.limit === undefined ? {} : { limit: raw.limit }) };
     const query = SearchQuery.parse(clip ? words : raw);
     const readable = clip
-      ? clipDestinations(await readableBoards(db, actor))
+      ? clipDestinations(await readableBoards(db, actor, undefined, { activeProjectsOnly: true }))
       : await readableBoards(db, actor, query.projectId);
     if (readable.boardIds.length === 0) return { items: [] };
     const boardIn = uuids(readable.boardIds);
@@ -453,30 +484,32 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
     const hits: SearchHit[] = [];
 
     if (q && !tag && !query.type) {
-      const projects =
-        readable.projectIds.length > 0
-          ? await db.execute<Row>(sql`
+      if (!clip) {
+        const projects =
+          readable.projectIds.length > 0
+            ? await db.execute<Row>(sql`
         select p.id, p.name from project p
         where p.id = any(${uuids(readable.projectIds)}) and p.name ilike ${like}
         order by word_similarity(${q}, p.name) desc, p.name
         limit ${query.limit}`)
-          : [];
-      for (const r of projects) {
-        hits.push({
-          kind: 'project',
-          projectId: r.id as string,
-          projectName: r.name as string,
-          boardId: null,
-          boardTitle: null,
-          boardKind: null,
-          elementId: null,
-          elementType: null,
-          title: r.name as string,
-          snippet: null,
-          assetId: null,
-          tags: [],
-          myRole: readable.roles.get(r.id as string),
-        });
+            : [];
+        for (const r of projects) {
+          hits.push({
+            kind: 'project',
+            projectId: r.id as string,
+            projectName: r.name as string,
+            boardId: null,
+            boardTitle: null,
+            boardKind: null,
+            elementId: null,
+            elementType: null,
+            title: r.name as string,
+            snippet: null,
+            assetId: null,
+            tags: [],
+            myRole: readable.roles.get(r.id as string),
+          });
+        }
       }
       const boards = await db.execute<Row>(sql`
         select b.id, b.title, b.kind, b.cover_asset_id, p.id as project_id, p.name
@@ -502,73 +535,75 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
           myRole: readable.roles.get(r.id as string),
         });
       }
-      // People of the crew by name, role or department. The roster is the project members'
-      // (decision 0091): a grant on one board never finds it. They open the Troupe view of the
-      // Production board, so only while the project has a live one (decision 0123).
-      const crew = await db.execute<Row>(sql`
-        select c.id, c.name, c.role, c.department, p.id as project_id, p.name as project_name,
-               pb.id as root_id, pb.title as root_title, pb.kind as root_kind
-        from crew_member c
-        join project p on p.id = c.project_id
-        join project_member m on m.project_id = c.project_id and m.user_id = ${actor.id}
-          and ${live('m')}
-        join board pb on pb.project_id = c.project_id and pb.kind = 'production'
-          and pb.deleted_at is null
-        where pb.id = any(${boardIn})
-          and (c.name ilike ${like} or c.role ilike ${like} or c.department ilike ${like})
-        order by word_similarity(${q}, c.name) desc, c.name
-        limit ${query.limit}`);
-      for (const r of crew) {
-        hits.push({
-          kind: 'element',
-          projectId: r.project_id as string,
-          projectName: r.project_name as string,
-          boardId: r.root_id as string,
-          boardTitle: r.root_title as string,
-          boardKind: r.root_kind as BoardKind,
-          elementId: r.id as string,
-          elementType: 'crew',
-          title: r.name as string,
-          snippet: [r.role, r.department].filter(Boolean).join(' · ') || null,
-          assetId: null,
-          tags: [],
-          myRole: readable.roles.get(r.root_id as string),
-        });
-      }
-      // The location of a shooting day, on the Production boards whose schedule the person can
-      // open: only they show a schedule (decision 0123).
-      const days = await db.execute<Row>(sql`
-        select d.id, d.date, d.location, b.id as board_id, b.title as board_title,
-               b.kind as board_kind, p.id as project_id, p.name
-        from shooting_day d
-        join board b on b.id = d.board_id and b.kind = 'production'
-        join project p on p.id = d.project_id
-        where d.board_id = any(${boardIn}) and d.location ilike ${like}
-        order by d.date, d.id
-        limit ${query.limit}`);
-      for (const r of days) {
-        const location = r.location as string;
-        hits.push({
-          kind: 'element',
-          projectId: r.project_id as string,
-          projectName: r.name as string,
-          boardId: r.board_id as string,
-          boardTitle: r.board_title as string,
-          boardKind: r.board_kind as BoardKind,
-          elementId: r.id as string,
-          elementType: 'shootingDay',
-          // Its first line names the place; a map link is no title.
-          title:
-            location
-              .split('\n')
-              .map((line) => line.trim())
-              .find((line) => line && !/^https?:\/\//i.test(line)) ?? (r.date as string),
-          // The date of the day (YYYY-MM-DD): a search finds a place, then when it is shot.
-          snippet: r.date as string,
-          assetId: null,
-          tags: [],
-          myRole: readable.roles.get(r.board_id as string),
-        });
+      if (!clip) {
+        // People of the crew by name, role or department. The roster is the project members'
+        // (decision 0091): a grant on one board never finds it. They open the Troupe view of the
+        // Production board, so only while the project has a live one (decision 0123).
+        const crew = await db.execute<Row>(sql`
+          select c.id, c.name, c.role, c.department, p.id as project_id, p.name as project_name,
+                 pb.id as root_id, pb.title as root_title, pb.kind as root_kind
+          from crew_member c
+          join project p on p.id = c.project_id
+          join project_member m on m.project_id = c.project_id and m.user_id = ${actor.id}
+            and ${live('m')}
+          join board pb on pb.project_id = c.project_id and pb.kind = 'production'
+            and pb.deleted_at is null
+          where pb.id = any(${boardIn})
+            and (c.name ilike ${like} or c.role ilike ${like} or c.department ilike ${like})
+          order by word_similarity(${q}, c.name) desc, c.name
+          limit ${query.limit}`);
+        for (const r of crew) {
+          hits.push({
+            kind: 'element',
+            projectId: r.project_id as string,
+            projectName: r.project_name as string,
+            boardId: r.root_id as string,
+            boardTitle: r.root_title as string,
+            boardKind: r.root_kind as BoardKind,
+            elementId: r.id as string,
+            elementType: 'crew',
+            title: r.name as string,
+            snippet: [r.role, r.department].filter(Boolean).join(' · ') || null,
+            assetId: null,
+            tags: [],
+            myRole: readable.roles.get(r.root_id as string),
+          });
+        }
+        // The location of a shooting day, on the Production boards whose schedule the person can
+        // open: only they show a schedule (decision 0123).
+        const days = await db.execute<Row>(sql`
+          select d.id, d.date, d.location, b.id as board_id, b.title as board_title,
+                 b.kind as board_kind, p.id as project_id, p.name
+          from shooting_day d
+          join board b on b.id = d.board_id and b.kind = 'production'
+          join project p on p.id = d.project_id
+          where d.board_id = any(${boardIn}) and d.location ilike ${like}
+          order by d.date, d.id
+          limit ${query.limit}`);
+        for (const r of days) {
+          const location = r.location as string;
+          hits.push({
+            kind: 'element',
+            projectId: r.project_id as string,
+            projectName: r.name as string,
+            boardId: r.board_id as string,
+            boardTitle: r.board_title as string,
+            boardKind: r.board_kind as BoardKind,
+            elementId: r.id as string,
+            elementType: 'shootingDay',
+            // Its first line names the place; a map link is no title.
+            title:
+              location
+                .split('\n')
+                .map((line) => line.trim())
+                .find((line) => line && !/^https?:\/\//i.test(line)) ?? (r.date as string),
+            // The date of the day (YYYY-MM-DD): a search finds a place, then when it is shot.
+            snippet: r.date as string,
+            assetId: null,
+            tags: [],
+            myRole: readable.roles.get(r.board_id as string),
+          });
+        }
       }
     }
 

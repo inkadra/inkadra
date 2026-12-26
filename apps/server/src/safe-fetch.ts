@@ -33,6 +33,8 @@ for (const [net, prefix] of [
   // IPv4-compatible (::a.b.c.d) and the unspecified and loopback addresses.
   ['::', 96],
   ['::1', 128],
+  // IPv4-translated (RFC 2765 SIIT): reserved, not globally routable.
+  ['::ffff:0:0:0', 96],
   ['100::', 64],
   // Local-use NAT64 (RFC 8215): the network's own translator, to any IPv4 address it chooses.
   ['64:ff9b:1::', 48],
@@ -47,15 +49,58 @@ for (const [net, prefix] of [
 ] as const)
   blocked.addSubnet(net, prefix, 'ipv6');
 
-/** IPv4 carried inside an IPv6 address (mapped, compatible, NAT64), if any. */
-function embeddedV4(address: string): string | null {
-  const lower = address.toLowerCase();
-  const dotted = /^(?:::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
-  if (dotted) return dotted[1] ?? null;
-  const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
-  if (!hex) return null;
-  const hi = Number.parseInt(hex[1] ?? '0', 16);
-  const lo = Number.parseInt(hex[2] ?? '0', 16);
+/** Parses a validated IPv6 address (including trailing dotted IPv4) into eight 16-bit groups. */
+function parseIPv6(address: string): Uint16Array | null {
+  const parts = address.toLowerCase().split('::');
+  if (parts.length > 2) return null;
+  const parsePart = (part: string): number[] | null => {
+    if (!part) return [];
+    const tokens = part.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i] ?? '';
+      if (token.includes('.')) {
+        if (i !== tokens.length - 1 || isIP(token) !== 4) return null;
+        const octets = token.split('.').map((n) => Number.parseInt(n, 10));
+        out.push(
+          ((octets[0] ?? 0) << 8) | (octets[1] ?? 0),
+          ((octets[2] ?? 0) << 8) | (octets[3] ?? 0),
+        );
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+        out.push(Number.parseInt(token, 16));
+      }
+    }
+    return out;
+  };
+  const left = parsePart(parts[0] ?? '');
+  const right = parts.length === 2 ? parsePart(parts[1] ?? '') : [];
+  if (!left || !right) return null;
+  if (parts.length === 1) return left.length === 8 ? Uint16Array.from(left) : null;
+  const missing = 8 - left.length - right.length;
+  if (missing < 1) return null;
+  return Uint16Array.from([...left, ...Array<number>(missing).fill(0), ...right]);
+}
+
+/** IPv4 carried inside an IPv4-mapped (::ffff:0:0/96) or well-known NAT64 (64:ff9b::/96) address. */
+function embeddedV4(groups: Uint16Array): string | null {
+  const mapped =
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0xffff;
+  const nat64 =
+    groups[0] === 0x0064 &&
+    groups[1] === 0xff9b &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0;
+  if (!mapped && !nat64) return null;
+  const hi = groups[6] ?? 0;
+  const lo = groups[7] ?? 0;
   return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
 }
 
@@ -64,7 +109,9 @@ export function isPublicAddress(address: string): boolean {
   if (family === 4) return !blocked.check(address, 'ipv4');
   if (family === 6) {
     if (blocked.check(address, 'ipv6')) return false;
-    const v4 = embeddedV4(address);
+    const groups = parseIPv6(address);
+    if (!groups) return false;
+    const v4 = embeddedV4(groups);
     return v4 ? !blocked.check(v4, 'ipv4') : true;
   }
   return false;

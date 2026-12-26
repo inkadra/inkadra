@@ -15,6 +15,16 @@
       "break": "openapi: #/paths/~1api~1v1~1projects/get/responses/400: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
       "pr": 1139,
       "why": "Additive 400 ApiError already returned for invalid query parameters or cursors; installed clients handle ApiError."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1users~1search/get/parameters/1: (absent) → {\"in\":\"query\",\"name\":\"projectId\",\"required\":false,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}}",
+      "pr": 1164,
+      "why": "Additive: an optional filter of the people search for one project (the crew's account picker), and its 404 for a project the caller cannot open. Requests without it answer as before."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1users~1search/get/responses/404: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
+      "pr": 1164,
+      "why": "Additive: an optional filter of the people search for one project (the crew's account picker), and its 404 for a project the caller cannot open. Requests without it answer as before."
     }
   ]
 }

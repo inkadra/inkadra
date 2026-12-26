@@ -26,6 +26,8 @@ export interface PeoplePickerProps
   exclude?: (person: Person) => boolean;
   /** The latest suggestions, so a typed name can be matched to an account. */
   onResults?: (people: Person[]) => void;
+  /** Searches only the people with access to this project. */
+  projectId?: string;
   /** People the search never returns but who may be picked here, such as the one searching. */
   include?: Person[];
   /** Said under the field when the text matches nobody. */
@@ -46,6 +48,7 @@ export function PeoplePicker({
   onPick,
   exclude,
   onResults,
+  projectId,
   include,
   empty,
   className,
@@ -85,7 +88,9 @@ export function PeoplePicker({
     let current = true;
     const timer = setTimeout(() => {
       api
-        .get<{ items: Person[] }>(`/users/search?q=${encodeURIComponent(q)}`)
+        .get<{ items: Person[] }>(
+          `/users/search?q=${encodeURIComponent(q)}${projectId ? `&projectId=${projectId}` : ''}`,
+        )
         .then((r) => {
           if (!current) return;
           setFound([...mine, ...r.items.filter((p) => !mine.some((m) => m.id === p.id))]);
@@ -102,7 +107,7 @@ export function PeoplePicker({
       current = false;
       clearTimeout(timer);
     };
-  }, [value, supplied]);
+  }, [value, supplied, projectId]);
   const results = useRef(onResults);
   results.current = onResults;
   useEffect(() => {

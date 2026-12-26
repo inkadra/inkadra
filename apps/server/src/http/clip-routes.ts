@@ -8,7 +8,7 @@ import multipart from '@fastify/multipart';
 import { MAX_TAGS } from '@inkadra/doc-schema';
 import { API_PREFIX, ClipRequest, type ClipResult, type OutcomeUnknown } from '@inkadra/shared';
 import { Upload } from '@tus/utils';
-import { inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { type Actor, requireBoardRole } from '../access.ts';
@@ -22,7 +22,7 @@ import {
 import { rememberClipBoard } from '../clip-board-history.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
-import { asset } from '../db/schema.ts';
+import { asset, project } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
 import type { Jobs } from '../jobs.ts';
 import { sniffImage } from '../media/heic.ts';
@@ -376,7 +376,16 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
       const check = (boardId: string) => {
         let access = checked.get(boardId);
         if (!access) {
-          access = requireBoardRole(db, actor, boardId, 'editor');
+          access = requireBoardRole(db, actor, boardId, 'editor').then(async (a) => {
+            if (a.board.kind === 'production')
+              throw new HttpError('bad_request', 'Cannot clip to the Production board.');
+            const [active] = await db
+              .select({ id: project.id })
+              .from(project)
+              .where(and(eq(project.id, a.board.projectId), isNull(project.archivedAt)));
+            if (!active) throw new HttpError('bad_request', 'Cannot clip to an archived project.');
+            return a;
+          });
           checked.set(boardId, access);
         }
         return access;

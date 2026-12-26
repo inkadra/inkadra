@@ -22,7 +22,7 @@ import {
   UpdateBoard,
   z,
 } from '@inkadra/shared';
-import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
@@ -66,6 +66,7 @@ import {
   productionBoardOf,
   todayIn,
 } from '../production.ts';
+import { tokenScope } from '../token-scope.ts';
 import { iso } from './api-routes.ts';
 import { requireActor } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
@@ -368,7 +369,14 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
       .from(clipBoardUse)
       .innerJoin(board, eq(board.id, clipBoardUse.boardId))
       .innerJoin(project, and(eq(project.id, board.projectId), isNull(project.archivedAt)))
-      .where(and(eq(clipBoardUse.userId, actor.id), isNull(board.deletedAt)))
+      // `POST /clip` refuses the Production board, which has no canvas.
+      .where(
+        and(
+          eq(clipBoardUse.userId, actor.id),
+          isNull(board.deletedAt),
+          ne(board.kind, 'production'),
+        ),
+      )
       .orderBy(desc(clipBoardUse.usedAt), asc(board.id));
     const roles = await boardRoles(
       db,
@@ -518,6 +526,13 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
       projectGrants(db, actor, projectId),
     ]);
     if (!pRole && grants.size === 0) throw new HttpError('not_found', 'Project not found.');
+    if (tokenScope(req) === 'clip') {
+      const [proj] = await db
+        .select({ archivedAt: project.archivedAt })
+        .from(project)
+        .where(eq(project.id, projectId));
+      if (!proj || proj.archivedAt !== null) throw new HttpError('not_found', 'Project not found.');
+    }
     const rows = await db
       .select({
         board,
