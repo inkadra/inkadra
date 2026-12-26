@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createElement } from '@inkadra/canvas-core';
-import { createBoardDoc, roots } from '@inkadra/doc-schema';
+import {
+  CURRENT_SCHEMA_VERSION,
+  createBoardDoc,
+  hiddenFromGuests,
+  roots,
+  UNSORTED,
+} from '@inkadra/doc-schema';
 import type { BoardVersion } from '@inkadra/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -42,7 +48,7 @@ describe('snapshot trash', () => {
     roots(doc).elements.delete(note.id);
     doc.transact(() => store.map(column.id)!.set('title', 'Edited'), LOCAL);
     const item = found.get(note.id)!;
-    expect(restoreTrashItem(store, item, saved, boardId)).toBe(true);
+    expect(restoreTrashItem(store, item, saved, boardId)).toBe('restored');
     expect(store.getSnapshot().byId.get(note.id)).toMatchObject({
       id: note.id,
       x: 10,
@@ -52,7 +58,7 @@ describe('snapshot trash', () => {
     expect((store.map(note.id)!.get('body') as Y.XmlFragment).toString()).toContain(
       'Keep this content',
     );
-    expect(restoreTrashItem(store, item, saved, boardId)).toBe(false);
+    expect(restoreTrashItem(store, item, saved, boardId)).toBe('refused');
     store.undo.undo();
     expect(store.map(note.id)).toBeUndefined();
     expect(store.map(column.id)!.get('title')).toBe('Edited');
@@ -127,7 +133,7 @@ describe('snapshot trash', () => {
     const isLive = (id: string) => store.getSnapshot().byId.has(id);
     const found = new Map<string, TrashItem>();
     collectTrash(found, version, saved, boardId, isLive);
-    expect(restoreTrashItem(store, found.get(note.id)!, saved, boardId)).toBe(true);
+    expect(restoreTrashItem(store, found.get(note.id)!, saved, boardId)).toBe('restored');
     expect(store.getSnapshot().byId.get(note.id)).toMatchObject({
       x: 10,
       y: 20,
@@ -138,6 +144,115 @@ describe('snapshot trash', () => {
     expect(isLive(note.id)).toBe(false);
     store.destroy();
     doc.destroy();
+  });
+
+  describe('over a card stored but not readable', () => {
+    /** A note saved on the canvas or in a column, then changed on the live board by `change`. */
+    const setup = (
+      inColumn: boolean,
+      change: (note: Y.Map<unknown>, column: Y.Map<unknown>, doc: Y.Doc) => void,
+    ) => {
+      const doc = createBoardDoc(boardId);
+      const { elements } = roots(doc);
+      const by = { userId: null };
+      const column = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'C' }, by);
+      const parent = inColumn ? column.id : null;
+      const { id } = createElement(doc, 'note', { x: 10, y: 20 }, { parent }, by);
+      const saved = Y.encodeStateAsUpdate(doc);
+      const found = new Map<string, TrashItem>();
+      collectTrash(found, version, saved, boardId);
+      const map = elements.get(id)!;
+      change(map, elements.get(column.id)!, doc);
+      const store = new BoardStore(doc);
+      const restore = () => restoreTrashItem(store, found.get(id)!, saved, boardId);
+      const hidden = () =>
+        hiddenFromGuests(id, (key) => {
+          const el = store.getSnapshot().byId.get(key);
+          return el && { parent: el.parent, guestHidden: el.guestHidden === true };
+        });
+      return { doc, store, id, map, restore, hidden };
+    };
+
+    it.each<[string, boolean, Parameters<typeof setup>[1]]>([
+      [
+        'a hidden column',
+        false,
+        (note, column) => {
+          column.set('guestHidden', true);
+          note.set('parent', column.get('id'));
+        },
+      ],
+      ['Unsorted', false, (note) => note.set('parent', UNSORTED)],
+      [
+        'an unreadable column',
+        true,
+        (_note, column) => {
+          column.delete('x');
+        },
+      ],
+      ['a column that is gone', false, (note) => note.set('parent', 'gone-column')],
+      ['no parent at all', false, (note) => note.delete('parent')],
+    ])('keeps from guests a card hidden through %s', (_where, inColumn, change) => {
+      const { store, id, restore, hidden } = setup(inColumn, (note, column, doc) => {
+        change(note, column, doc);
+        note.delete('x');
+      });
+      expect(restore()).toBe('restored');
+      expect(store.getSnapshot().byId.has(id)).toBe(true);
+      expect(hidden()).toBe(true);
+    });
+
+    it('does not hide a card guests could see', () => {
+      const { restore, hidden } = setup(true, (note) => note.delete('x'));
+      expect(restore()).toBe('restored');
+      expect(hidden()).toBe(false);
+    });
+
+    it.each<[string, Parameters<typeof setup>[1]]>([
+      [
+        'on a board of a newer schema',
+        (note, _column, doc) => {
+          roots(doc).meta.set('schemaVersion', CURRENT_SCHEMA_VERSION + 1);
+          note.delete('x');
+        },
+      ],
+      ['of a type this build does not know', (note) => note.set('type', 'hologram')],
+      [
+        'with a value this build does not know',
+        (note) => {
+          note.set('type', 'frame');
+          note.set('status', 'dreamt');
+        },
+      ],
+    ])('never overwrites a card %s', (_what, change) => {
+      const { map, restore } = setup(false, change);
+      const before = map.toJSON();
+      expect(restore()).toBe('tooNew');
+      expect(map.toJSON()).toEqual(before);
+    });
+
+    it('asks the document, not a view of it that is behind', () => {
+      const { doc, store, map, restore } = setup(true, (note) => note.delete('x'));
+      let answer: unknown;
+      doc.transact(() => {
+        map.set('x', 77);
+        expect(store.getSnapshot().byId.has(map.get('id') as string)).toBe(false);
+        answer = restore();
+      });
+      expect(answer).toBe('refused');
+      expect(map.get('x')).toBe(77);
+    });
+
+    it('takes the column from the document too', () => {
+      const { doc, store, id, map, restore } = setup(true, (note) => note.delete('x'));
+      doc.transact(() => {
+        const column = map.get('parent') as string;
+        roots(doc).elements.delete(column);
+        expect(store.getSnapshot().byId.has(column)).toBe(true);
+        expect(restore()).toBe('restored');
+      });
+      expect(store.getSnapshot().byId.get(id)?.parent).toBeNull();
+    });
   });
 
   it('skips elements that are alive in the current document and keeps only the version id', () => {

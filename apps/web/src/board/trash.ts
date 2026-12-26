@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { isContainer } from '@inkadra/canvas-core';
-import { type Element, roots, UNSORTED } from '@inkadra/doc-schema';
+import {
+  CURRENT_SCHEMA_VERSION,
+  checkCard,
+  type Element,
+  getSchemaVersion,
+  hiddenFromGuests,
+  readElement,
+  roots,
+  UNSORTED,
+} from '@inkadra/doc-schema';
 import type { BoardVersion } from '@inkadra/shared';
+import * as Y from 'yjs';
 import { type BoardStore, LOCAL } from './store.ts';
 import { versionStore } from './versions.ts';
 
@@ -31,32 +41,64 @@ export function collectTrash(
   }
 }
 
-/** Clone CRDT fields, including rich text, rather than merging an old board into the live doc. */
+/** `refused`: the card is on the board, or not in the version. `tooNew`: a newer build wrote it. */
+export type TrashOutcome = 'restored' | 'refused' | 'tooNew';
+
+/**
+ * Clone CRDT fields, including rich text, rather than merging an old board into the live doc. A
+ * card still stored but damaged past reading is replaced; one a newer build wrote never is. Asks
+ * the document, as the store's snapshot can be behind it.
+ */
 export function restoreTrashItem(
   store: BoardStore,
   item: TrashItem,
   update: Uint8Array,
   boardId: string,
-): boolean {
+): TrashOutcome {
   const { elements } = roots(store.doc);
-  // A card stored on the board but no longer readable is listed too: the saved one replaces it.
-  if (store.getSnapshot().byId.has(item.element.id)) return false;
+  const { id } = item.element;
+  const read = (key: string) => {
+    const map = elements.get(key);
+    return map instanceof Y.Map ? readElement(map) : null;
+  };
+  if (getSchemaVersion(store.doc) > CURRENT_SCHEMA_VERSION) return 'tooNew';
+  if (read(id)) return 'refused';
+  const current: unknown = elements.get(id);
+  if (current instanceof Y.Map) {
+    const compat = checkCard(current);
+    // Damage alone leaves only `invalid` issues; a key, value or type unknown here is newer.
+    if (compat.status === 'foreign' && compat.issues.some((i) => i.kind !== 'invalid'))
+      return 'tooNew';
+  }
+  // Fails closed, as the server does: a container that cannot be read, or a parent that is no
+  // container's id, hides what is inside.
+  const hidden = () =>
+    hiddenFromGuests(id, (key) => {
+      const map: unknown = elements.get(key);
+      if (!(map instanceof Y.Map) || (key !== id && !readElement(map))) return undefined;
+      const parent: unknown = map.get('parent');
+      if (parent !== null && typeof parent !== 'string') return undefined;
+      return { parent, guestHidden: map.get('guestHidden') === true };
+    });
+  const wasHidden = elements.has(id) && hidden();
   const source = versionStore(update, boardId);
   try {
-    const original = source.map(item.element.id);
-    if (!original) return false;
+    const original = source.map(id);
+    if (!original) return 'refused';
     const copy = original.clone();
     const parent = item.element.parent;
-    const liveParent = parent ? store.getSnapshot().byId.get(parent) : undefined;
+    const liveParent = parent ? read(parent) : null;
     if (parent !== null && parent !== UNSORTED && (!liveParent || !isContainer(liveParent))) {
       copy.set('parent', null);
     }
-    // Hidden from guests now, it stays so (decision 0013).
-    if (elements.get(item.element.id)?.get('guestHidden') === true) copy.set('guestHidden', true);
     store.undo.stopCapturing();
-    store.doc.transact(() => elements.set(item.element.id, copy), LOCAL);
+    store.doc.transact(() => {
+      elements.set(id, copy);
+      // Hidden from guests until now, by itself or by where it was, it stays so (decision 0013).
+      if (wasHidden && !hidden()) copy.set('guestHidden', true);
+    }, LOCAL);
     store.undo.stopCapturing();
-    return true;
+    return 'restored';
   } finally {
     source.destroy();
     source.doc.destroy();
