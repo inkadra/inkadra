@@ -49,10 +49,21 @@ export function Checkbox({
 }
 
 /** An on/off setting that applies at once; in forms that submit later use a Checkbox. */
-export function Switch({ className, ...props }: ChoiceProps) {
+export function Switch({ className, onKeyDown, ...props }: ChoiceProps) {
   return (
     <span className={cx('ink-choice ink-switch', className)}>
-      <input {...props} type="checkbox" role="switch" aria-checked={props.checked} />
+      <input
+        {...props}
+        type="checkbox"
+        role="switch"
+        aria-checked={props.checked}
+        onKeyDown={(e) => {
+          onKeyDown?.(e);
+          if (e.defaultPrevented || e.key !== 'Enter') return;
+          e.preventDefault();
+          e.currentTarget.click();
+        }}
+      />
       <span className="ink-switch__track" aria-hidden="true" />
     </span>
   );

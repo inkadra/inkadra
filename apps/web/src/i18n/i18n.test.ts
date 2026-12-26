@@ -25,8 +25,8 @@ const flat = (messages: object) =>
 
 /** Not text: the kinds of element that take a feminine word, empty where no word changes. */
 const MAY_BE_EMPTY = ['board.added.feminine'];
-/** Phrases that read the same in every language: industry search words and the licence line. */
-const SAME_AS_ENGLISH = ['board.plan.synonyms.array', 'app.footer'];
+/** Phrases that read the same in every language: industry search words. */
+const SAME_AS_ENGLISH = ['board.plan.synonyms.array'];
 
 describe.each(LOCALES.filter((locale) => locale !== 'it'))('the %s catalogue', (locale) => {
   const reference = flat(itMessages);

@@ -382,9 +382,6 @@ importers:
       '@fontsource/ibm-plex-mono':
         specifier: 5.3.2
         version: 5.3.2
-      '@fontsource/inter':
-        specifier: 5.3.2
-        version: 5.3.2
       '@fontsource/space-grotesk':
         specifier: 5.3.1
         version: 5.3.1
@@ -406,9 +403,6 @@ importers:
       '@inkadra/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@pdf-lib/fontkit':
-        specifier: 1.1.1
-        version: 1.1.1
       '@tiptap/core':
         specifier: ^3.35.2
         version: 3.35.2(@tiptap/pm@3.35.2)

@@ -11,8 +11,7 @@
   "app": {
     "publicFooter": "Inkadra · AGPL-3.0",
     "name": "Inkadra",
-    "tagline": "Dall’idea all’inquadratura.",
-    "footer": "Open source · AGPL-3.0 · v{{version}}"
+    "tagline": "Dall’idea all’inquadratura."
   },
   "auth": {
     "subtitle": "Accedi allo spazio del tuo studio",
@@ -106,7 +105,6 @@
     "closeSheet": "Chiudi"
   },
   "nav": {
-    "modules": "Moduli",
     "navigation": "Navigazione",
     "home": "Home",
     "board": "Board",
@@ -115,14 +113,10 @@
     "inbox": "Inbox",
     "search": "Cerca",
     "settings": "Impostazioni",
-    "assigned": "Assegnati a me",
     "unsorted": "Non ordinati",
     "projects": "Progetti",
-    "pinned": "Fissati",
-    "archive": "Archivio",
     "newProject": "Nuovo progetto",
     "breadcrumb": "Percorso",
-    "synced": "Sincronizzato",
     "theme": {
       "toDark": "Passa al tema scuro",
       "toLight": "Passa al tema chiaro"
@@ -150,8 +144,6 @@
     },
     "recent": "Progetti recenti",
     "noProjects": "Nessun progetto",
-    "noProjectsBody": "Crea il primo progetto: un film, uno shooting, un cliente.",
-    "noPinned": "Niente di fissato",
     "shared": "Condivisi con te",
     "summary": {
       "shootingAt": "oggi si gira a {{location}}, convocazione alle {{time}}",
@@ -175,9 +167,6 @@
     "continue": "Continua",
     "recentBoardsHint": "ordinate per ultima modifica",
     "noRecentBoards": "Ancora nessuna board. Creane una.",
-    "kind": {
-      "project": "Board del progetto"
-    },
     "activity": {
       "title": "Attività",
       "hint": "ultime 24 ore",
@@ -214,7 +203,6 @@
   "project": {
     "dialogTitle": "Nuovo progetto",
     "name": "Nome del progetto",
-    "namePlaceholder": "Ultima corsa",
     "create": "Crea progetto",
     "cancel": "Annulla"
   },
@@ -737,7 +725,7 @@
       "retry": "Riprova",
       "offline": "In attesa di rete",
       "reconnecting": "Riconnessione…",
-      "transfer": "{{speed}} MB/s · {{seconds}} s rimanenti"
+      "transfer": "{{speed}}/s · {{seconds}} s rimanenti"
     },
     "palette": {
       "title": "Comandi",
@@ -3279,31 +3267,11 @@
     "noteWords_one": "{{count}} parola",
     "noteWords_other": "{{count}} parole",
     "editOnCanvas": "Modifica sulla board",
-    "demo": "Demo · non salvato",
     "callSheet": "Ordine del giorno",
-    "scheduleUnavailable": "La pianificazione non è ancora collegata a un servizio di salvataggio. Le prove di trascinamento sono locali e si perdono chiudendo la vista. Nessuna data è stata pianificata.",
     "noShots": "Nessuna inquadratura in questa board.",
-    "draftSlot": "Prova di pianificazione locale",
-    "reviewUnavailable": "Demo: invio, decisioni e commenti non sono ancora disponibili. Nessuna revisione viene salvata.",
     "approve": "Approva",
     "requestChanges": "Richiedi modifiche",
-    "comments": "Commenti",
-    "noComments": "Nessun commento disponibile.",
-    "noReferences": "Nessun riferimento disponibile.",
-    "referencesUnavailable": "La vista dei riferimenti è in preparazione. Le immagini della board restano accessibili nel canvas.",
-    "print": "Stampa / esporta",
-    "matrix": "Matrice permessi dei ruoli",
-    "role": "Ruolo",
-    "view": "Vedere",
-    "comment": "Commentare",
-    "edit": "Modificare",
-    "share": "Condividere",
-    "download": "Scaricare",
-    "owner": "Proprietario",
-    "editor": "Editor",
-    "commenter": "Commentatore",
-    "viewer": "Lettore",
-    "guest": "Ospite"
+    "print": "Stampa / esporta"
   },
   "schedule": {
     "addDay": "Aggiungi giorno di riprese",
@@ -3523,7 +3491,6 @@
     "open": "Apri {{name}}",
     "unavailable": "Anteprima non disponibile",
     "loading": "Caricamento anteprima…",
-    "navigation": "Navigazione galleria",
     "previous": "Precedente",
     "next": "Successiva",
     "usedIn": "Usata in · questa board",
@@ -4972,9 +4939,7 @@
     "off": "Su questa istanza i progetti li crea solo chi è autorizzato da un amministratore. Lavori nei progetti a cui sei invitato.",
     "emptyBody": "Quando qualcuno ti invita in un progetto, lo trovi qui.",
     "settings": {
-      "title": "Progetti",
-      "label": "I membri possono creare progetti",
-      "help": "Se è spento, solo gli amministratori creano e importano progetti; gli altri lavorano in quelli a cui sono invitati. Puoi fare eccezioni per singole persone qui sotto."
+      "label": "I membri possono creare progetti"
     },
     "column": "Crea progetti",
     "always": "Sempre",
@@ -5244,10 +5209,10 @@
     "attachedFiles": "File allegati",
     "removeFile": "Togli {{name}}",
     "dropHere": "Rilascia qui i file",
-    "dropLimits": "Fino a 5 file: 25 MB ciascuno, 100 MB per un video",
+    "dropLimits": "Fino a 5 file: {{file}} ciascuno, {{video}} per un video",
     "typeRefused": "Tipo di file non ammesso.",
-    "fileTooBig": "{{size}}: troppo grande, un file può arrivare a 25 MB.",
-    "videoTooBig": "{{size}}: troppo grande, un video può arrivare a 100 MB.",
+    "fileTooBig": "{{size}}: troppo grande, un file può arrivare a {{limit}}.",
+    "videoTooBig": "{{size}}: troppo grande, un video può arrivare a {{limit}}.",
     "oneVideo": "Si può allegare un solo video.",
     "tooMany": "Si possono allegare al massimo 5 file.",
     "refused": "{{name}} non è stato accettato: il suo tipo reale non è ammesso. Il resto può partire.",
@@ -5379,8 +5344,8 @@
     "shotPrivacy": "Dallo screenshot automatico togliamo la barra laterale, l’account, i compiti, i nomi dei progetti e delle persone nell’attività. Il resto della pagina parte com’è: coprilo a mano se serve.",
     "privacyRelay": "La segnalazione va agli sviluppatori di Inkadra nel repository GitHub privato inkadra/inkadra-feedback tramite il relay su Cloudflare, che vede l’indirizzo IP di questo server. Testo, screenshot, video, file e log selezionati lasciano questo server e sono letti dal team Inkadra. Non aggiungiamo nome, email o URL dell’istanza. Da foto e video del dispositivo togliamo GPS e altri metadati; i PDF partono interi, con i loro metadati. Controlla l’anteprima. Gli allegati su GitHub restano fino alla rimozione da parte del team; la conservazione locale non li elimina.",
     "relayNote": "Va agli sviluppatori di Inkadra: testo, screenshot e log selezionati lasciano questo server. Tutti i dettagli nell’anteprima.",
-    "relayLimits": "Relay: 10 MB per immagine o file, 25 MB per video, 32 MB totali.",
-    "relayFileTooBig": "{{size}}: il relay accetta immagini e file fino a 10 MB.",
+    "relayLimits": "Relay: {{file}} per immagine o file, {{video}} per video, {{total}} totali.",
+    "relayFileTooBig": "{{size}}: il relay accetta immagini e file fino a {{limit}}.",
     "relayNoDeviceVideo": "Questo server non può togliere GPS e altri metadati dai video del dispositivo, quindi non possono partire: registra dal dialogo.",
     "destinationChanged": "Un amministratore ha cambiato la destinazione delle segnalazioni. Rileggi dove va ora, poi riprova: non è partito niente.",
     "relayUncertainBanner_one": "Il relay non ha confermato {{count}} segnalazione: forse è arrivata, forse no. Il repository è privato e da qui non si può controllare, ma riprovare è sicuro: il relay riconosce una segnalazione già arrivata.",
@@ -5388,12 +5353,12 @@
     "relayUncertain_one": "{{count}} senza conferma dal relay",
     "relayUncertain_other": "{{count}} senza conferma dal relay",
     "relayUncertainBadge": "Senza conferma dal relay",
-    "relayRecordLimit": "Massimo 60 secondi e 25 MB; la registrazione si ferma automaticamente.",
-    "relayVideoTooBig": "{{size}}: il relay accetta video fino a 25 MB.",
+    "relayRecordLimit": "Massimo 60 secondi e {{limit}}; la registrazione si ferma automaticamente.",
+    "relayVideoTooBig": "{{size}}: il relay accetta video fino a {{limit}}.",
     "relayUnavailable": "Il relay non ha confermato l’invio e non sappiamo se sia arrivata. La segnalazione è salvata su questo server: un amministratore può riprovare dalle Impostazioni, senza rischio di doppioni.",
     "relayPending": "Non è ancora partita. La segnalazione è salvata su questo server e riprovo da solo: non devi fare altro.",
     "relayRefused": "Il relay ha rifiutato la segnalazione. È salvata su questo server: un amministratore può riprovare dalle Impostazioni.",
-    "relayTotalTooBig": "Gli allegati superano i 32 MB totali accettati dal relay: togline qualcuno per continuare.",
+    "relayTotalTooBig": "Gli allegati superano i {{limit}} totali accettati dal relay: togline qualcuno per continuare.",
     "relayWaitingBanner_one": "{{count}} segnalazione non è ancora partita: è salvata qui e riprovo da solo.",
     "relayWaitingBanner_other": "{{count}} segnalazioni non sono ancora partite: sono salvate qui e riprovo da solo.",
     "relayRefusedBanner_one": "Il relay ha rifiutato {{count}} segnalazione ({{reason}}): non riprovo da solo. È salva qui. Riprova dopo aver aggiornato Inkadra, oppure scegli un’altra destinazione.",
@@ -6758,8 +6723,6 @@
   },
   "updates": {
     "loadError": "Impossibile caricare gli aggiornamenti. Riprova più tardi.",
-    "newTitle": "Nuova versione",
-    "versionTitle": "La tua versione",
     "checking": "Controllo…",
     "checkNow": "Controlla ora",
     "offTitle": "Il controllo degli aggiornamenti è spento",

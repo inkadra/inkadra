@@ -2,6 +2,12 @@
 import * as Y from 'yjs';
 
 type Step = Y.UndoManager['undoStack'][number];
+type UndoOptions = ConstructorParameters<typeof Y.UndoManager>[1] & {
+  /** Maximum steps kept per stack; oldest are dropped first without touching the document (default 500). */
+  maxSteps?: number;
+};
+
+const DEFAULT_MAX_STEPS = 500;
 
 /**
  * The undo history of a board: a Yjs UndoManager whose steps never empty a field. Every client
@@ -16,6 +22,15 @@ type Step = Y.UndoManager['undoStack'][number];
 export class BoardUndo extends Y.UndoManager {
   /** `stack-item-popped`, held back until the step is whole and both stacks are right. */
   private popped: Parameters<Y.UndoManager['emit']> | null = null;
+  private readonly maxSteps: number;
+
+  constructor(typeScope: ConstructorParameters<typeof Y.UndoManager>[0], options?: UndoOptions) {
+    super(typeScope, options);
+    this.maxSteps =
+      options?.maxSteps !== undefined && Number.isFinite(options.maxSteps)
+        ? Math.max(0, Math.floor(options.maxSteps))
+        : DEFAULT_MAX_STEPS;
+  }
 
   override undo(): Step | null {
     return this.step('undoing', this.undoStack, () => super.undo());
@@ -26,6 +41,15 @@ export class BoardUndo extends Y.UndoManager {
   }
 
   override emit(...event: Parameters<Y.UndoManager['emit']>): void {
+    if (event[0] === 'stack-item-added') {
+      const detail = event[1][0];
+      if ('type' in detail) {
+        const stack = detail.type === 'undo' ? this.undoStack : this.redoStack;
+        // Drop oldest stack references only — never clear `keep` on items, because keepItem(..., false)
+        // walks parent maps and could allow GC of containers still needed by newer undo steps.
+        if (stack.length > this.maxSteps) stack.splice(0, stack.length - this.maxSteps);
+      }
+    }
     if (event[0] === 'stack-item-popped') this.popped = event;
     else super.emit(...event);
   }

@@ -1008,29 +1008,6 @@ html[data-view-direction]::view-transition-new(board-view) {
   padding: 0;
   border: 0;
 }
-.pen__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--ink-border-default);
-  border-radius: var(--ink-radius-sm);
-  background: transparent;
-  color: var(--ink-text-secondary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.pen__toggle[aria-pressed="true"] {
-  border-color: var(--ink-accent-primary);
-  background: var(--ink-accent-soft-bg);
-  color: var(--ink-accent-soft-fg);
-}
-.pen__toggle:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 .pen__zoom {
   display: inline-flex;
   align-items: center;
@@ -1338,61 +1315,6 @@ html[data-view-direction]::view-transition-new(board-view) {
   overflow: auto;
   color: var(--ink-text-primary);
 }
-.film-shell > header {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.film-shell__badge {
-  padding: 4px 8px;
-  border: 1px solid currentColor;
-  border-radius: var(--ink-radius-sm);
-}
-.film-shell__columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-}
-.film-shell__card,
-.film-shell__drop {
-  padding: 16px;
-  margin: 8px 0;
-  border: 1px solid var(--ink-border-default);
-  border-radius: var(--ink-radius-sm);
-}
-.film-shell__drop {
-  min-height: 120px;
-  border-style: dashed;
-}
-@media print {
-  .film-shell__print {
-    display: block;
-    color: black;
-    background: white;
-  }
-  .film-shell__print > strong {
-    display: block;
-    font-size: 24pt;
-  }
-}
-
-.film-shell button.film-shell__card {
-  display: block;
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  background: var(--ink-surface-1);
-}
-@media (max-width: 720px) {
-  .film-shell__columns {
-    grid-template-columns: 1fr;
-  }
-  .film-shell > header {
-    flex-wrap: wrap;
-  }
-}
-
 /* A quiet line under a list or a field; also used by the client review and the to-do roll-up. */
 .schedule__hint {
   margin: 0;
@@ -2149,12 +2071,6 @@ button.moodboard__card:focus-visible {
     width: 100%;
   }
 }
-.moodboard__navigation {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
 /* Review: frame list, the frame on stage and the decision panel -------------------- */
 
 .client-review__frames {
@@ -2615,24 +2531,6 @@ button.moodboard__card:focus-visible {
 }
 .story-panel__picture .story-picture--location {
   border-radius: var(--ink-radius-sm);
-}
-.story-panel__team {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ink-border-subtle);
-}
-.story-panel__team-title {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-text-secondary);
-}
-.story-panel__team-hint {
-  margin: -8px 0 0;
-  font-size: 11px;
-  color: var(--ink-text-muted);
 }
 .story-panel__map {
   font-size: 12px;

@@ -1,4 +1,4 @@
-import type { MyStorage, StorageFull } from '@inkadra/shared';
+import { formatBytes, type MyStorage, type StorageFull } from '@inkadra/shared';
 import { Button, Dialog, DialogActions, Toast } from '@inkadra/ui';
 import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +6,6 @@ import { useNavigate } from 'react-router';
 import { INSTALL_URL } from '../demo/demo.ts';
 import { api } from '../lib/api.ts';
 import { SessionContext } from '../lib/session-context.ts';
-import { formatStorage } from '../routes/StorageCharts.tsx';
 import { LargestFilesDialog, spaceTone } from '../routes/StorageSpace.tsx';
 import { batchCount, dismissRefused, type UploadItem, useUploads } from './uploads.ts';
 
@@ -88,7 +87,7 @@ function NoticeView({ notice, onClose: close }: { notice: Notice; onClose: () =>
   const [details, setDetails] = useState(notice.kind === 'refused' && notice.total > 1);
   const [files, setFiles] = useState(false);
   const [asked, setAsked] = useState<'sent' | 'already' | null>(null);
-  const size = (bytes: number) => formatStorage(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   if (notice.kind === 'near')
     return (
       <div className="storage-notice">

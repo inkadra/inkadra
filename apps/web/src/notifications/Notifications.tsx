@@ -6,6 +6,7 @@ import { updatePreferences, usePreferences } from '../lib/preferences.ts';
 import {
   type BoardDetail,
   type CommentThread,
+  formatBytes,
   INBOX_ALWAYS,
   type Notification,
   NotificationChannelType,
@@ -47,7 +48,6 @@ import { useListMotion } from '../lib/list-motion.ts';
 import { signedInId } from '../lib/me.ts';
 import { MyTasksTab } from '../routes/MyTasks.tsx';
 import { useProjects } from '../routes/projects-context.ts';
-import { formatStorage } from '../routes/StorageCharts.tsx';
 import { trackSave } from '../routes/settings-save.ts';
 import { Card, Row } from '../routes/settings-ui.tsx';
 import { InboxDetail, InboxSkeleton } from './InboxDetail.tsx';
@@ -271,15 +271,12 @@ export function describeNotification(
   }
   if (type === 'server_alert') {
     const alert = n.serverAlert;
-    const gb = (bytes: number | null) =>
-      bytes === null ? '' : `${Math.round(bytes / 1e9).toLocaleString(me?.locale)} GB`;
-    // Storage limits (decision 0081) can be small, as on a demo: sizes as Settings shows them.
     const size = (bytes: number | null) =>
-      bytes === null ? '' : formatStorage(bytes, me?.locale ?? 'en');
+      bytes === null ? '' : formatBytes(bytes, me?.locale ?? 'en', { exact: true });
     const used = alert?.total != null && alert.free !== null ? alert.total - alert.free : null;
     return t(`notifications.type.server_alert_${alert?.kind ?? 'unknown'}`, {
-      free: gb(alert?.free ?? null),
-      total: gb(alert?.total ?? null),
+      free: size(alert?.free ?? null),
+      total: size(alert?.total ?? null),
       used: size(used),
       limit: size(alert?.total ?? null),
       percent: used !== null && alert?.total ? String(Math.floor((used / alert.total) * 100)) : '',

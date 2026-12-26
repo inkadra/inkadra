@@ -268,5 +268,5 @@ instance, a default space for each person and, from **Members**, a limit of one'
 person. They count originals and the copies and previews Inkadra makes of them; past a limit only
 new files are refused, nothing is deleted. To fix them for an instance you host for someone
 else, set `STORAGE_LIMIT` and `STORAGE_LIMIT_PER_USER` (see [Configuration](configuration.md)):
-the fields are then read-only in Settings. See
+the fields are then read-only in Settings. Screens show sizes in decimal units (`1 GB = 1,000,000,000 B`), while `UPLOAD_MAX_SIZE` keeps its binary units (`20GB` appears as `21.47 GB`). See
 [decision 0081](../decisions/0081-storage-limits.md).

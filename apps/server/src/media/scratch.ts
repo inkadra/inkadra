@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, open, readdir, rm, stat, statfs, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { formatBytes } from '@inkadra/shared';
 
 /** Prefix of the scratch folder of one media job, in DATA_DIR/tmp. */
 const JOB_PREFIX = 'job-';
@@ -101,7 +102,7 @@ export async function ensureFreeSpace(dir: string, bytes: number, what: string) 
   const needed = bytes + 256 * 1024 * 1024;
   if (free !== null && free < needed)
     throw new NotEnoughSpace(
-      `Not enough free space for ${what}: ${Math.round(needed / 1024 ** 2)} MB needed, ` +
-        `${Math.round(free / 1024 ** 2)} MB free in ${dir}.`,
+      `Not enough free space for ${what}: ${formatBytes(needed, 'en', { exact: true })} needed, ` +
+        `${formatBytes(free, 'en', { exact: true })} free in ${dir}.`,
     );
 }

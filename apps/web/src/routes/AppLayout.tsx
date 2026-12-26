@@ -650,14 +650,13 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
         </p>
       )}
       <div className="ink-sidebar__user">
-        <button
-          type="button"
-          className="ink-btn ink-btn--ghost"
+        <Button
+          variant="ghost"
           aria-label={t('admin.account')}
           onClick={go('/settings?section=account')}
         >
           <Avatar image={user.image} name={user.name} />
-        </button>
+        </Button>
         <span className="ink-sidebar__who">
           <span>{user.name}</span>
           <small>{instance?.name}</small>
