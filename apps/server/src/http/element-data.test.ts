@@ -93,9 +93,10 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
     AUTH_SECRET: 'test-secret-test-secret-test-secret-0123',
     REGISTRATION: 'open',
   });
-  const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
-  const auth = createAuth(config, db);
-  const deps = testDeps(db, log);
+  let db: ReturnType<typeof createDatabase>['db'];
+  let client: ReturnType<typeof createDatabase>['sql'];
+  let auth: ReturnType<typeof createAuth>;
+  let deps: ReturnType<typeof testDeps>;
   const notices = { notify: vi.fn(), recheckAccess: vi.fn() };
   const people = {} as Record<Who, { id: string; cookie: string }>;
   let app: Awaited<ReturnType<typeof createApp>>;
@@ -229,6 +230,9 @@ describe.skipIf(!url)('POST /boards/{id}/element-data/move', () => {
   }
 
   beforeAll(async () => {
+    ({ db, sql: client } = createDatabase(config.DATABASE_URL, 4));
+    auth = createAuth(config, db);
+    deps = testDeps(db, log);
     await runMigrations(
       config.DATABASE_URL,
       fileURLToPath(new URL('../../drizzle', import.meta.url)),
