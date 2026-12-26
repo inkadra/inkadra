@@ -206,6 +206,14 @@ it('leaves the marks of a revised line out of its heading and number', () => {
   }
   expect(lineOf([['12A', 54], heading, ['*', 560]])).toEqual(read);
   expect(lineOf([['12A INT. KITCHEN - NIGHT 12A *', 54]])).toEqual(read);
+  // Only at the end of the line: one inside the heading is its text.
+  expect(
+    lineOf([
+      ['INT. BAR *', 108],
+      ['NOVA - NIGHT', 187],
+      ['*', 560],
+    ])[0]?.[1],
+  ).toBe('INT. BAR * NOVA - NIGHT');
 });
 
 it.each([0, -12])('keeps the number beside the text when runs are %i high', (height) => {

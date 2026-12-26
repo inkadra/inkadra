@@ -65,19 +65,14 @@ const textOf = (row: PdfItem[]) =>
  */
 function lineText(items: PdfItem[]): string {
   if (!LEFT_NUMBER.test(textOf(items)) && !HEADING.test(textOf(items))) return textOf(items);
-  const row = items.map((i) => ({
-    ...i,
-    str: i.str
-      .trim()
-      .replace(/\s\*+$/, '')
-      .trimEnd(),
-  }));
-  while (row.length > 1 && /^\**$/.test(row.at(-1)?.str ?? '')) row.pop();
+  const row = items.map((i) => ({ ...i, str: i.str.trim() }));
+  while (row.length > 1 && /^[\s*]+$/.test(row.at(-1)?.str ?? '')) row.pop();
+  const last = row.at(-1);
+  if (last) last.str = last.str.replace(/\s\*+$/, '').trimEnd();
   const text = textOf(row);
   const m = LEFT_NUMBER.exec(text);
   const left = m?.[2] && HEADING.test(m[2]) ? m[1] : undefined;
   if (!left && !HEADING.test(text)) return textOf(items);
-  const last = row.at(-1);
   const before = row.at(-2);
   if (last && before && ONLY_NUMBER.test(last.str)) {
     const end = before.x + (before.width ?? before.str.length * heightOf(before) * 0.6);

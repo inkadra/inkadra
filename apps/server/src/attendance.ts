@@ -8,11 +8,11 @@ import {
   withSceneCast,
 } from '@inkadra/shared';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
-import { projectRole } from './access.ts';
+import { activeMember } from './access.ts';
 import type { BoardReader } from './board-content.ts';
-import { cardBoards, characterCards, crewCastKeys, sceneCards } from './cast-crew.ts';
+import { castKeysFor, type characterCards, sceneBoards, sceneCards } from './cast-crew.ts';
 import type { Database } from './db/client.ts';
-import { crewMember, shootingDay, shootingDayAttendance } from './db/schema.ts';
+import { crewMember, projectMember, shootingDay, shootingDayAttendance } from './db/schema.ts';
 
 /**
  * What an answer stands for (decision 0075): the time a person was called on a day. When that
@@ -21,7 +21,9 @@ import { crewMember, shootingDay, shootingDayAttendance } from './db/schema.ts';
  */
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
-type PlannedDay = Pick<ShootingDayInput, 'callTime' | 'wrap' | 'blocks' | 'calls'>;
+type PlannedDay = Pick<ShootingDayInput, 'callTime' | 'wrap' | 'blocks' | 'calls'> & {
+  boardId: string;
+};
 
 /**
  * Whether a day is over everywhere: its answers are then the record of who came. A day has no time
@@ -50,63 +52,93 @@ export function firstCalls(
 }
 
 /**
- * Reads the crew as it is now and tells, for a day (`withSceneCast`), when each account is called:
- * its own call and its first scene, as one text to compare. `boards` keeps the character cards
- * read, for a second reading in the same request.
+ * Reads the crew as it is now and tells, for a day, when each account is called: its own call and
+ * its first scene, as one text to compare. People outside the project are called by what they may
+ * know of, as when they answer (`castKeysFor`, `sceneCards` with a viewer). `plan` holds the scenes
+ * of the days asked for and `cards` their boards' cards (`sceneCards`); `boards` keeps the
+ * character cards read, for a second reading in the same request.
  */
 export async function crewCalls(
   tx: Transaction,
   reader: BoardReader | undefined,
-  projectId: string,
-  boards?: Parameters<typeof characterCards>[3],
+  plan: Parameters<typeof sceneCards>[2],
+  cards: Awaited<ReturnType<typeof sceneCards>>,
+  boards: Parameters<typeof characterCards>[3] = new Map(),
 ): Promise<(day: PlannedDay) => Map<string, string>> {
+  const { projectId } = plan;
   const roster = await tx.select().from(crewMember).where(eq(crewMember.projectId, projectId));
-  const allowed = await cardBoards(
-    tx,
-    projectId,
-    roster.flatMap((row) => (row.character ? [row.character.boardId] : [])),
+  const linked = [...new Set(roster.flatMap((row) => row.userId ?? []))];
+  const members = new Set(
+    linked.length
+      ? (
+          await tx
+            .select({ id: projectMember.userId })
+            .from(projectMember)
+            .where(
+              and(
+                eq(projectMember.projectId, projectId),
+                inArray(projectMember.userId, linked),
+                activeMember(),
+              ),
+            )
+        ).map((row) => row.id)
+      : [],
   );
-  const keys = await crewCastKeys(roster, characterCards(tx, reader, allowed, boards));
-  // Somebody with a grant on one board only answers by their own rows (`castLinksOf`): a role that
-  // another row's name takes from them still calls them.
-  for (const row of roster) {
-    if (!row.userId || !row.role.trim() || castNameKey(row.department) !== 'cast') continue;
-    if (keys[roster.indexOf(row)]?.has(castNameKey(row.role))) continue;
-    if ((await projectRole(tx, { id: row.userId }, projectId)) !== null) continue;
-    const own = roster.filter((other) => other.userId === row.userId);
-    const ownKeys = await crewCastKeys(own, characterCards(tx, reader, allowed, boards));
-    for (const [i, other] of own.entries()) keys[roster.indexOf(other)] = ownKeys[i] ?? new Set();
-  }
-  const links = roster.flatMap(({ userId }, i) =>
-    userId ? [...(keys[i] ?? [])].map((castKey) => ({ castKey, userId })) : [],
-  );
-  return (day) => {
-    const scenes = firstCalls(day, links);
-    const wrap = plannedWrap(day);
-    // Match the crew's "Your call": the earliest called row for an account wins.
-    const calls = new Map<string, number>();
-    roster.forEach((row, i) => {
-      if (!row.userId) return;
-      const own = day.calls?.find((call) => call.crewMemberId === row.id);
-      const cast =
-        castNameKey(row.department) === 'cast' ||
-        castNameKey(row.role) === 'cast' ||
-        !!row.character;
-      const usual =
-        !cast ||
-        day.blocks.some((block) => block.cast.some((name) => keys[i]?.has(castNameKey(name))));
-      if (!(own?.absent === undefined ? usual : !own.absent)) return;
-      const time = own?.call
-        ? callTimeMinutes(own.call, day.callTime, wrap)
-        : clockMinutes(day.callTime);
-      calls.set(row.userId, Math.min(time, calls.get(row.userId) ?? Infinity));
-    });
-    return new Map(
-      [...new Set([...calls.keys(), ...scenes.keys()])].map((userId) => [
-        userId,
-        `${calls.get(userId)} ${scenes.get(userId)}`,
-      ]),
-    );
+  const also = sceneBoards(plan);
+  const views = [
+    { ...(await castKeysFor(tx, reader, projectId, roster, undefined, { boards })), all: true },
+  ];
+  for (const id of linked)
+    if (!members.has(id))
+      views.push({
+        ...(await castKeysFor(tx, reader, projectId, roster, { id }, { also, boards })),
+        all: false,
+      });
+  return (planned) => {
+    const out = new Map<string, string>();
+    for (const { rows, keys, seen, all } of views) {
+      const known = all
+        ? planned
+        : {
+            ...planned,
+            blocks: planned.blocks.map((block) =>
+              seen.has(block.sceneBoardId ?? planned.boardId)
+                ? block
+                : { ...block, sceneId: undefined },
+            ),
+          };
+      const day = withSceneCast(known, cards);
+      const called = (userId: string | null): userId is string =>
+        !!userId && (!all || members.has(userId));
+      const scenes = firstCalls(
+        day,
+        rows.flatMap(({ userId }, i) =>
+          called(userId) ? [...(keys[i] ?? [])].map((castKey) => ({ castKey, userId })) : [],
+        ),
+      );
+      const wrap = plannedWrap(day);
+      // Match the crew's "Your call": the earliest called row for an account wins.
+      const calls = new Map<string, number>();
+      rows.forEach((row, i) => {
+        if (!called(row.userId)) return;
+        const own = day.calls?.find((call) => call.crewMemberId === row.id);
+        const cast =
+          castNameKey(row.department) === 'cast' ||
+          castNameKey(row.role) === 'cast' ||
+          !!row.character;
+        const usual =
+          !cast ||
+          day.blocks.some((block) => block.cast.some((name) => keys[i]?.has(castNameKey(name))));
+        if (!(own?.absent === undefined ? usual : !own.absent)) return;
+        const time = own?.call
+          ? callTimeMinutes(own.call, day.callTime, wrap)
+          : clockMinutes(day.callTime);
+        calls.set(row.userId, Math.min(time, calls.get(row.userId) ?? Infinity));
+      });
+      for (const userId of new Set([...calls.keys(), ...scenes.keys()]))
+        out.set(userId, `${calls.get(userId)} ${scenes.get(userId)}`);
+    }
+    return out;
   };
 }
 
@@ -171,19 +203,19 @@ export async function clearingAnswers<T>(
   if (!answered.length) return write();
   const ids = new Set(answered.map((day) => day.id));
   const days = open.filter((day) => ids.has(day.id));
-  const cards = await sceneCards(tx, reader, {
+  const plan = {
     projectId,
     boardId: '',
     blocks: days.flatMap((day) =>
       day.blocks.map((block) => ({ ...block, sceneBoardId: block.sceneBoardId ?? day.boardId })),
     ),
-  });
+  };
+  const cards = await sceneCards(tx, reader, plan);
   const boards: Parameters<typeof characterCards>[3] = new Map();
-  const before = await crewCalls(tx, reader, projectId, boards);
-  const read = days.map((day) => withSceneCast(day, cards));
-  const was = read.map((day) => before(day));
+  const before = await crewCalls(tx, reader, plan, cards, boards);
+  const was = days.map((day) => before(day));
   const result = await write();
-  const after = await crewCalls(tx, reader, projectId, boards);
+  const after = await crewCalls(tx, reader, plan, cards, boards);
   const moved = movesCalls
     ? await tx
         .select({ id: shootingDay.id, calls: shootingDay.calls })
@@ -193,7 +225,7 @@ export async function clearingAnswers<T>(
   const calls = new Map(moved.map((day) => [day.id, day.calls]));
   await clearMoved(
     tx,
-    read.map((day, i) => ({
+    days.map((day, i) => ({
       id: day.id,
       was: was[i] ?? new Map(),
       now: after({ ...day, calls: calls.get(day.id) ?? day.calls }),

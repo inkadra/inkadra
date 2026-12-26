@@ -1110,6 +1110,139 @@ describe.skipIf(!url)('shooting schedule (needs DATABASE_URL)', () => {
       expect(await theirs()).toBe(false);
       expect(await answered()).toBe(true);
     });
+    describe('of a guest of one board, by what they may open', () => {
+      const cards = async (board: string, make: (doc: Y.Doc) => string) => {
+        const doc = createBoardDoc(board);
+        const id = make(doc);
+        const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+        await db
+          .insert(boardDoc)
+          .values({
+            boardId: board,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            size: state.length,
+            state,
+          })
+          .onConflictDoUpdate({ target: boardDoc.boardId, set: { state } });
+        return id;
+      };
+      const opts = { userId: null };
+      const at = { x: 0, y: 0 };
+      const stranger = () => people.stranger?.id;
+      let hidden = '';
+      let saved: { id: string; revision: number };
+      let blocks: ShootingDayInput['blocks'];
+      const start = async (first: Partial<ShootingDayInput['blocks'][number]>, who: string) => {
+        const [one, two] = plan.blocks as [(typeof blocks)[number], (typeof blocks)[number]];
+        blocks = [
+          { ...one, id: crypto.randomUUID(), start: '08:30', cast: [], ...first } as typeof one,
+          { ...two, id: crypto.randomUUID(), start: '10:00', cast: [who] },
+        ];
+        const made = await request('owner', 'POST', base(), {
+          ...plan,
+          date: '2099-12-10',
+          blocks,
+        });
+        expect(made.statusCode).toBe(201);
+        saved = made.json();
+      };
+      const move = async (i: number, to: string) => {
+        blocks = blocks.map((block, j) => (i === j ? { ...block, start: to } : block));
+        const res = await request('owner', 'PUT', `${base()}/${saved.id}`, {
+          ...plan,
+          date: '2099-12-10',
+          blocks,
+          revision: saved.revision,
+        });
+        expect(res.statusCode).toBe(200);
+        saved = res.json();
+      };
+      const confirm = async (as: string) => {
+        const path = `${base()}/${saved.id}/attendance`;
+        const res = await request(as, 'PUT', path, { status: 'confirmed' });
+        expect(res.statusCode).toBe(200);
+      };
+      const has = async (userId: string | undefined) =>
+        (await request('owner', 'GET', `${base()}/attendance`))
+          .json()
+          .responses.some(
+            (r: { dayId: string; userId: string }) => r.dayId === saved.id && r.userId === userId,
+          );
+      beforeEach(async () => {
+        const grant = await request('owner', 'PUT', `/boards/${boardId}/grants/${stranger()}`, {
+          role: 'viewer',
+        });
+        expect(grant.statusCode).toBe(200);
+        // A sibling of the granted board: the guest cannot open it.
+        const { rootBoardId } = (await request('owner', 'GET', `/projects/${projectId}`)).json();
+        const made = await request('owner', 'POST', `/projects/${projectId}/boards`, {
+          parentBoardId: rootBoardId,
+          title: 'Hidden',
+        });
+        expect(made.statusCode).toBe(201);
+        hidden = made.json().id;
+        expect((await request('stranger', 'GET', `/boards/${hidden}`)).statusCode).toBe(404);
+      });
+
+      it('leaves out a character on a board they cannot open', async () => {
+        const id = crypto.randomUUID().slice(0, 8);
+        const [character, name] = [`Elena ${id}`, `Hidden guest ${id}`];
+        const elementId = await cards(
+          hidden,
+          (doc) => createElement(doc, 'character', at, { name: character }, opts).id,
+        );
+        const row = await add({
+          name,
+          userId: stranger(),
+          character: { boardId: hidden, elementId },
+        });
+        await start({ cast: [character] }, name);
+        await confirm('stranger');
+        await move(0, '08:45');
+        expect(await has(stranger())).toBe(true);
+        await move(1, '14:00');
+        expect(await has(stranger())).toBe(false);
+        // A crew edit reads them the same way: their name goes, the character alone is not a call.
+        await confirm('stranger');
+        await edit(row, { name: `Renamed ${id}` });
+        expect(await has(stranger())).toBe(false);
+      });
+      it('leaves out the cast of a scene on a board they cannot open', async () => {
+        const name = `Scene guest ${crypto.randomUUID().slice(0, 8)}`;
+        const sceneId = await cards(hidden, (doc) => {
+          const scene = createElement(doc, 'scene', at, { number: '', title: '' }, opts);
+          createElement(doc, 'frame', at, { parent: scene.id, cast: [name] }, opts);
+          return scene.id;
+        });
+        await add({ name, userId: stranger() });
+        await start({ type: 'scene', shotId: null, sceneId, sceneBoardId: hidden }, name);
+        await confirm('stranger');
+        await move(0, '08:45');
+        expect(await has(stranger())).toBe(true);
+        await move(1, '14:00');
+        expect(await has(stranger())).toBe(false);
+      });
+      it('still calls a project member by a character on any board', async () => {
+        const id = crypto.randomUUID().slice(0, 8);
+        const [character, name] = [`Elena ${id}`, `Member ${id}`];
+        const elementId = await cards(
+          hidden,
+          (doc) => createElement(doc, 'character', at, { name: character }, opts).id,
+        );
+        await add({
+          name,
+          userId: people.actor?.id,
+          character: { boardId: hidden, elementId },
+        });
+        await start({ cast: [character] }, name);
+        await confirm('actor');
+        // The first call is the character's: the later one moves nothing.
+        await move(1, '14:00');
+        expect(await has(people.actor?.id)).toBe(true);
+        await move(0, '08:45');
+        expect(await has(people.actor?.id)).toBe(false);
+      });
+    });
     it('keeps them through a merge of two rows of the same person', async () => {
       const twin = await add({ name: nameOf(0) });
       const merged = await request('owner', 'POST', `${crew()}/${twin.id}/merge`, {

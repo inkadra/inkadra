@@ -414,14 +414,11 @@ export function registerScheduleRoutes(
       await tx.delete(shootingDayAttendance).where(ofDay);
       return updated;
     }
-    const cards = await sceneCards(tx, boardReader, {
-      projectId,
-      boardId,
-      blocks: [...before.blocks, ...updated.blocks],
-    });
-    const callsOf = await crewCalls(tx, boardReader, projectId);
-    const was = callsOf(withSceneCast(before, cards));
-    const now = callsOf(withSceneCast(updated, cards));
+    const plan = { projectId, boardId, blocks: [...before.blocks, ...updated.blocks] };
+    const cards = await sceneCards(tx, boardReader, plan);
+    const callsOf = await crewCalls(tx, boardReader, plan, cards);
+    const was = callsOf({ ...before, boardId });
+    const now = callsOf(updated);
     await clearMoved(tx, [{ id: dayId, was, now }]);
     return updated;
   };
