@@ -59,7 +59,7 @@ next to it:
 docker compose -f compose.yaml -f deploy/compose.office.yaml up -d
 ```
 
-It starts an `office-worker` service (command `worker`) on the same version as the other roles
+It starts an `office-worker` service (command `worker`, with `WORKER_QUEUES=office`) on the same version as the other roles
 with `-office` added (`INKADRA_TAG` stays without suffix, for example `0.10.0`; `INKADRA_IMAGE`
 works as usual), with the same database, Redis, storage and data volume, and sets
 `OFFICE_PREVIEWS=true` on it and on `inkadra`. The worker waits for `inkadra` to be healthy,
@@ -67,6 +67,18 @@ drops every capability, keeps `no-new-privileges`, and has its own limits and lo
 `INKADRA_OFFICE_MEM_LIMIT` (4g), `INKADRA_OFFICE_CPUS` (no limit) and
 `INKADRA_OFFICE_PIDS_LIMIT` (1024), and `LOG_MAX_SIZE`/`LOG_MAX_FILES` as in `compose.yaml`.
 The `inkadra` container keeps its ordinary image and makes every other preview.
+
+With `WORKER_QUEUES=office` the worker takes the `office` queue and nothing else: no thumbnails,
+video copies, encoder detection, backups, exports, email or recurring jobs, which need the mounts
+and the GPU of the other containers. Set it on this worker only, never in `.env`. The overlay of
+0.15 and earlier does not set it: that worker keeps converting documents after an update, and
+keeps sharing every other job as before. Take the new file, or add
+`WORKER_QUEUES: office` under its `environment`, above all if you use a GPU, a backup folder or a
+bucket: such a worker could turn hardware encoding off or write backups to the wrong folder.
+
+**Files in a bucket:** `deploy/compose.s3.yaml` and `deploy/compose.rustfs.yaml` do not reach this
+worker. Put the bucket's settings in `.env`, `STORAGE_DRIVER=s3` included:
+[what to add](storage.md#a-bucket-with-the-split-layout-or-the-office-worker).
 
 With the split layout, add both files that carry the worker role's variable:
 

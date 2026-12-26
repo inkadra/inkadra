@@ -4,6 +4,8 @@
 # shared by Inkadra and RustFS). Nothing is published on the host: RustFS sits on the internal
 # `backend` network of compose.yaml with the database, so only Inkadra reaches it and it has no
 # way out to the internet.
+# With deploy/compose.split.yaml or deploy/compose.office.yaml, put these settings in .env too:
+# docs/self-hosting/storage.md#a-bucket-with-the-split-layout-or-the-office-worker
 
 services:
   inkadra:

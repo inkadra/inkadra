@@ -1,6 +1,8 @@
 # Office document previews (DOCX, XLSX, PPTX, ODT, ODS, ODP): one more worker on the `-office`
 # image, next to your stack. Add it with -f, after compose.yaml:
 #   docker compose -f compose.yaml -f deploy/compose.office.yaml up -d
+# Files in a bucket (deploy/compose.s3.yaml or deploy/compose.rustfs.yaml): this worker reads the
+# bucket's settings from .env only, STORAGE_DRIVER=s3 included (docs/self-hosting/storage.md).
 # With the split layout (deploy/compose.split.yaml) add deploy/compose.office.split.yaml too.
 # Guide: docs/self-hosting/office.md
 #
@@ -33,6 +35,9 @@ services:
     ports: !reset []
     environment:
       OFFICE_PREVIEWS: "true"
+      # Converts Office documents and nothing else: backups, video copies, email and every other
+      # job stay with the container that has their mounts and GPU.
+      WORKER_QUEUES: office
     # no-new-privileges comes from compose.yaml with the rest of the settings.
     security_opt:
       # Docker's default profile plus the calls bubblewrap needs to build its namespaces

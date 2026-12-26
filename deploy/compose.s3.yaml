@@ -6,6 +6,8 @@
 # S3_ENDPOINT, S3_REGION, S3_FORCE_PATH_STYLE, S3_PUBLIC_REDIRECT and S3_PUBLIC_ENDPOINT come
 # from .env like every other setting.
 # The data volume is still mounted: Inkadra keeps temporary upload chunks there.
+# With deploy/compose.split.yaml or deploy/compose.office.yaml, put these settings in .env too:
+# docs/self-hosting/storage.md#a-bucket-with-the-split-layout-or-the-office-worker
 
 services:
   inkadra:

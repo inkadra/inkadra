@@ -50,6 +50,7 @@ in Settings override them.
 | `BACKUP_AGE_RECIPIENT`                                   |                      | An [age](https://age-encryption.org) public key (`age1…`): copies in the bucket are encrypted to it, as `….zip.age`. See [Encrypted copies](README.md#encrypted-copies-in-the-bucket) |
 | `BACKUP_AGE_IDENTITY_FILE`                               |                      | File with the matching private key (`AGE-SECRET-KEY-1…`), read only by `backup restore` to decrypt a copy from the bucket                                                             |
 | `OFFICE_PREVIEWS`                                        | off                  | Only the exact value `true` enables Office routing/conversion. Requires the [Office worker setup](office.md)                                                                          |
+| `WORKER_QUEUES`                                          | `all`                | `office`: a worker that only converts Office documents. Set by `deploy/compose.office.yaml` on its own worker, never in `.env`                                                        |
 
 Upload and import size units below use powers of 1024 (`1GB` = 1 GiB). Storage quota units
 use powers of 1000. Boolean settings accept `true` or `false` unless stated otherwise.
