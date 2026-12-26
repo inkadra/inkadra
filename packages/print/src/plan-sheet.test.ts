@@ -112,6 +112,18 @@ it('counts the power rows left out, and leaves none out when they all fit', () =
   }
 });
 
+it('draws the last light rather than "1 more" where the row fits', () => {
+  const include = { ...PLAN_SHEET_INCLUDE, kit: false, power: false };
+  for (let n = 25; n <= 45; n++) {
+    const plan = planWith(Array.from({ length: n }, (_, i) => lamp(i)));
+    const texts = sheet(plan, { include }).map((op) => op.text);
+    const drawn = texts.filter((text) => /^Lamp \d/.test(text)).length;
+    const more = texts.filter((text) => text.startsWith('more '));
+    expect(more).toEqual(drawn < n ? [`more ${n - drawn}`] : []);
+    expect(more).not.toContain('more 1');
+  }
+});
+
 it('never leaves the heading of the notes alone at the foot of the column', () => {
   for (let n = 1; n < 40; n++) {
     const icons = Array.from({ length: n }, (_, i) =>

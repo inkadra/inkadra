@@ -497,14 +497,10 @@ export function shotListPages(
   const min: Partial<Record<ShotColumn, number>> = { picture: box.w / 10, action: box.w / 7 };
   for (const key of SHOT_COLUMNS) {
     if (key === 'picture' || key === 'action') continue;
-    const widest = Math.max(
-      m(words.columns[key], 7.5, 600),
-      ...shots.flatMap((shot) =>
-        cellText(shot, key, words)
-          .split(/\s+/)
-          .map((word) => m(word, ROW_TEXT, key === 'shot' ? 600 : 400)),
-      ),
-    );
+    let widest = m(words.columns[key], 7.5, 600);
+    for (const shot of shots)
+      for (const word of cellText(shot, key, words).split(/\s+/))
+        widest = Math.max(widest, m(word, ROW_TEXT, key === 'shot' ? 600 : 400));
     min[key] = Math.min(box.w / 7, widest + pad * 2 + 0.1);
   }
   const cols = shotColumns(box.w, withStatus, min);

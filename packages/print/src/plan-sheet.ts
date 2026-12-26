@@ -350,7 +350,7 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
         const rows = foldIcons(list, icons);
         let drawn = 0;
         for (const { icon, count } of rows) {
-          if (!fits(ROW * 2)) break;
+          if (!fitsNext(rows.length - drawn)) break;
           const name = legendLine(icon, icons, t, locale);
           row(count > 1 ? `${name} ×${count}` : name, legendValue(icon), icon);
           drawn += 1;
@@ -389,7 +389,7 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
         if (!lines.length || !section(t(`board.plan.kitGroups.${group}`))) continue;
         let drawn = 0;
         for (const l of lines) {
-          if (!fits(ROW * 2)) break;
+          if (!fitsNext(lines.length - drawn)) break;
           row(l.name, `×${l.count}`);
           drawn += 1;
         }
