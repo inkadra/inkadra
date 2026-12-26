@@ -24,6 +24,7 @@ import {
 import type { TFunction } from 'i18next';
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatClock } from '../../lib/datetime.ts';
 import { FilterButton, FilterField, MenuButton, MenuChoices } from '../../lib/filter-bar.tsx';
 import { SetupChips } from '../plan/SetupChips.tsx';
 import { ScenePlanButton } from '../plan/scenes.tsx';
@@ -1087,7 +1088,9 @@ export function DayPanel({
     const end = plannedWrap(draft);
     const call = slots.length ? Math.min(...slots.map((s) => s.start)) : null;
     return [
-      end === null ? draft.callTime : `${draft.callTime} – ${clockLabel(end)}`,
+      end === null
+        ? formatClock(draft.callTime)
+        : `${formatClock(draft.callTime)} – ${clockLabel(end)}`,
       end !== null && call !== null && end > call ? minutesLabel(end - call) : '',
       t('schedule.blocks', { count: draft.blocks.length }),
     ]

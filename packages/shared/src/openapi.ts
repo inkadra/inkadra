@@ -1157,7 +1157,11 @@ registry.registerPath({
   security: [{ session: [] }],
   summary: 'Create a personal token, for scripts or a self-built app.',
   request: { body: json(CreatePersonalToken) },
-  responses: { 201: { description: 'Created', ...json(CreatedPersonalToken) }, ...errors },
+  responses: {
+    201: { description: 'Created', ...json(CreatedPersonalToken) },
+    409: { description: 'Too many tokens', ...json(ApiError) },
+    ...errors,
+  },
 });
 registry.registerPath({
   method: 'delete',
@@ -1245,6 +1249,7 @@ registry.registerPath({
   responses: {
     200: { description: 'Token', ...json(AppToken) },
     400: { description: 'Unknown, used or expired code, or wrong verifier', ...json(ApiError) },
+    409: { description: 'Too many tokens', ...json(ApiError) },
     429: { description: 'Too many requests', ...json(ApiError) },
   },
 });
@@ -1828,6 +1833,7 @@ registry.registerPath({
   request: { query: PageQuery.extend({ archived: z.enum(['true', 'false']).optional() }) },
   responses: {
     200: { description: 'Projects the user can see', ...json(page(Project)) },
+    400: errors[400],
     401: errors[401],
     403: errors[403],
   },

@@ -2,6 +2,7 @@ import { Id } from '@inkadra/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { HttpError } from './errors.ts';
+import { containsNul } from './nul-char.ts';
 
 /**
  * Opaque keyset cursors on `(created_at, id)` for the lists of decision 0013. The time is kept
@@ -40,6 +41,7 @@ export function decodeTextCursor(cursor: string): [string, string] {
       Array.isArray(value) &&
       value.length === 2 &&
       typeof value[0] === 'string' &&
+      !containsNul(value[0]) &&
       typeof value[1] === 'string' &&
       Id.safeParse(value[1]).success
     )

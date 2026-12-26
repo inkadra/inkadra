@@ -8,6 +8,7 @@ import {
 } from '@inkadra/shared';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api } from '../lib/api.ts';
+import { onSignedInChange } from '../lib/me.ts';
 
 /**
  * Board metadata from the REST API, cached per project. The sidebar tree, the breadcrumb and
@@ -27,27 +28,55 @@ const fetched = new Map<string, number>();
 /** How old a list may get while the tab is in view (#824). */
 export const BOARDS_STALE_MS = 60_000;
 const EMPTY: ProjectBoards = { items: null, error: false };
+let sessionVersion = 0;
 
 function emit() {
   for (const l of listeners) l();
 }
 
+onSignedInChange(() => {
+  sessionVersion += 1;
+  cache.clear();
+  fetched.clear();
+  loading.clear();
+  emit();
+});
+
 export const boardPath = (projectId: string, boardId: string, rootBoardId?: string) =>
   boardId === rootBoardId ? `/p/${projectId}` : `/p/${projectId}/b/${boardId}`;
+
+function isUnauthorized(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'status' in err &&
+    (err as { status?: unknown }).status === 401
+  );
+}
 
 export function refreshBoards(projectId: string): Promise<void> {
   const pending = loading.get(projectId);
   if (pending) return pending;
+  const version = sessionVersion;
   const request = (async () => {
     try {
       const page = await api.get<{ items: Board[] }>(`/projects/${projectId}/boards`);
+      if (version !== sessionVersion) return;
       cache.set(projectId, { items: page.items, error: false });
       fetched.set(projectId, Date.now());
-    } catch {
-      cache.set(projectId, { items: cache.get(projectId)?.items ?? null, error: true });
+    } catch (err) {
+      if (version !== sessionVersion) return;
+      if (isUnauthorized(err)) {
+        cache.delete(projectId);
+        fetched.delete(projectId);
+      } else {
+        cache.set(projectId, { items: cache.get(projectId)?.items ?? null, error: true });
+      }
     } finally {
-      loading.delete(projectId);
-      emit();
+      if (version === sessionVersion) {
+        loading.delete(projectId);
+        emit();
+      }
     }
   })();
   loading.set(projectId, request);
@@ -71,7 +100,8 @@ export function useProjectBoards(projectId: string | undefined): ProjectBoards {
   );
   useEffect(() => {
     if (!projectId) return;
-    if (!cache.has(projectId)) void refreshBoards(projectId);
+    const entry = cache.get(projectId);
+    if (!entry || entry.error) void refreshBoards(projectId);
     // Colleagues add, rename, move and delete boards too: a list in view is read again once it
     // is a minute old, and when the tab comes back (#824). One request serves every reader.
     const revalidate = () => {

@@ -51,7 +51,13 @@ import { newSecret, pkceChallenge, safeEqual, sha256 } from '../secrets.ts';
 import type { Storage } from '../storage.ts';
 import { largestFiles, myStorage } from '../storage-limits.ts';
 import { proofKeyFor, proveNonce } from '../token-proof.ts';
-import { issueToken, revokeTokens, toPersonalToken } from '../tokens.ts';
+import {
+  issueToken,
+  MAX_TOKENS_PER_ACCOUNT,
+  revokeAppAuthorizations,
+  revokeTokens,
+  toPersonalToken,
+} from '../tokens.ts';
 import { toUser } from './api-routes.ts';
 import { requireActor, requireSession, toHeaders } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
@@ -298,22 +304,27 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
     if (Date.now() - new Date(session.session.createdAt).getTime() >= FRESH_SIGN_IN_MS)
       throw new HttpError('forbidden', 'Sign in again to continue.', { reason: 'reauth_required' });
     const input = CreatePersonalToken.parse(req.body ?? {});
-    const [mine] = await db
-      .select({ n: count() })
-      .from(personalToken)
-      .where(eq(personalToken.userId, session.user.id));
-    if ((mine?.n ?? 0) >= 100) throw new HttpError('conflict', 'Too many tokens: revoke some.');
-    const { token, row } = await issueToken(db, session.user.id, {
-      name: input.name,
-      expiresAt: new Date(Date.now() + (input.expiresInDays ?? 90) * 86_400_000),
-    });
-    await recordAudit(db, {
-      action: 'token.created',
-      actorId: session.user.id,
-      targetType: 'token',
-      targetId: row.id,
-      ip: req.ip,
-      details: { name: row.name, expiresAt: row.expiresAt?.toISOString() ?? null },
+    const { token, row } = await db.transaction(async (tx) => {
+      await lockActiveAccount(tx, session.user.id);
+      const [mine] = await tx
+        .select({ n: count() })
+        .from(personalToken)
+        .where(eq(personalToken.userId, session.user.id));
+      if ((mine?.n ?? 0) >= MAX_TOKENS_PER_ACCOUNT)
+        throw new HttpError('conflict', 'Too many tokens: revoke some.');
+      const issued = await issueToken(tx, session.user.id, {
+        name: input.name,
+        expiresAt: new Date(Date.now() + (input.expiresInDays ?? 90) * 86_400_000),
+      });
+      await recordAudit(tx, {
+        action: 'token.created',
+        actorId: session.user.id,
+        targetType: 'token',
+        targetId: issued.row.id,
+        ip: req.ip,
+        details: { name: issued.row.name, expiresAt: issued.row.expiresAt?.toISOString() ?? null },
+      });
+      return issued;
     });
     securityNotification(
       deps.mailer,
@@ -455,19 +466,32 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
       !safeEqual(pkceChallenge(input.codeVerifier), pending.codeChallenge)
     )
       throw invalid;
-    const [owner] = await db.select().from(user).where(eq(user.id, pending.userId));
-    if (!owner || owner.deactivatedAt) throw invalid;
-    const { token, row: issued } = await issueToken(db, owner.id, {
-      name: pending.deviceName ?? CLIENT_NAMES[pending.clientId],
-      client: pending.clientId,
-    });
-    await recordAudit(db, {
-      action: 'token.created',
-      actorId: owner.id,
-      targetType: 'token',
-      targetId: issued.id,
-      ip: req.ip,
-      details: { name: issued.name, client: pending.clientId },
+    const { owner, token, issued } = await db.transaction(async (tx) => {
+      await lockActiveAccount(tx, pending.userId).catch((err) => {
+        if (err instanceof HttpError && err.code === 'unauthorized') throw invalid;
+        throw err;
+      });
+      const [owner] = await tx.select().from(user).where(eq(user.id, pending.userId));
+      if (!owner || owner.deactivatedAt) throw invalid;
+      const [mine] = await tx
+        .select({ n: count() })
+        .from(personalToken)
+        .where(eq(personalToken.userId, owner.id));
+      if ((mine?.n ?? 0) >= MAX_TOKENS_PER_ACCOUNT)
+        throw new HttpError('conflict', 'Too many tokens: revoke some.');
+      const { token, row: issued } = await issueToken(tx, owner.id, {
+        name: pending.deviceName ?? CLIENT_NAMES[pending.clientId],
+        client: pending.clientId,
+      });
+      await recordAudit(tx, {
+        action: 'token.created',
+        actorId: owner.id,
+        targetType: 'token',
+        targetId: issued.id,
+        ip: req.ip,
+        details: { name: issued.name, client: pending.clientId },
+      });
+      return { owner, token, issued };
     });
     securityNotification(
       deps.mailer,
@@ -607,7 +631,9 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
         targetId: opaque,
         details: { actor: opaque, projectsDeleted: alone.length, files: files.length },
       });
-      // Sessions, accounts, memberships, grants, tokens and two-factor data cascade.
+      // Sessions, accounts, memberships, grants, tokens and two-factor data cascade;
+      // pending app authorization codes in verification have no foreign key to user.
+      await revokeAppAuthorizations(tx, userId);
       await tx.delete(user).where(eq(user.id, userId));
       await recordDeletions(tx, files);
       return files;

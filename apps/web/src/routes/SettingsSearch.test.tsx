@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
-import { forgetSettingsData, SettingsSearch } from './SettingsSearch.tsx';
+import { SettingsSearch } from './SettingsSearch.tsx';
 
 const session = vi.hoisted(() => ({
   user: { id: 'me', role: 'admin' },
@@ -48,7 +48,6 @@ afterEach(async () => {
   session.capabilities = [];
   people.members = ANTONINO;
   get.mockClear();
-  forgetSettingsData();
   await act(async () => root.unmount());
   root = createRoot(host);
 });
@@ -125,7 +124,7 @@ it('is a combobox: arrows move, Enter opens the row, Escape clears then closes',
   expect(host.querySelector('[role="status"]')?.textContent).toBe('settingsUi.noResults');
 });
 
-it('finds people for administrators, loading the data once', async () => {
+it('finds people for administrators, loading the data once a search', async () => {
   const { type, options } = await render();
   await type('anto');
   // The person, then the space they use (#708), which opens Storage on their row.
@@ -153,6 +152,11 @@ it('finds people for administrators, loading the data once', async () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   expect(options()).toEqual([]);
+  // Someone invited since then is found by the next search.
+  people.members = [...ANTONINO, { id: 'u2', name: 'Bea', email: 'b@example.com', role: 'member' }];
+  await type('');
+  await type('bea');
+  expect(options()).toEqual(['Bea']);
 });
 
 it('says how many more a capped group leaves out, as the group description (#709)', async () => {

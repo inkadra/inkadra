@@ -10,6 +10,7 @@ import type {
 import { useEffect, useState } from 'react';
 import type { Page } from '../board/review-model.ts';
 import { api } from '../lib/api.ts';
+import { useRetryOnline } from '../lib/retry-online.ts';
 import { type ProjectOverview, projectOverviews } from './projects-overview.ts';
 
 /** Loaded items, or what the section shows instead: never placeholder content. */
@@ -51,6 +52,7 @@ export function editableProjects(projects: Project[] | null): Project[] {
 
 function useList<T>(path: string | null, pick: (body: unknown) => T[]): Loadable<T> {
   const [value, setValue] = useState<Loadable<T>>({ state: 'loading' });
+  const online = useRetryOnline(value.state !== 'ready');
   // biome-ignore lint/correctness/useExhaustiveDependencies: pick is a pure accessor.
   useEffect(() => {
     if (path === null) return;
@@ -63,7 +65,7 @@ function useList<T>(path: string | null, pick: (body: unknown) => T[]): Loadable
     return () => {
       alive = false;
     };
-  }, [path]);
+  }, [path, online]);
   return value;
 }
 
@@ -103,6 +105,7 @@ export function homeProjects(projects: Project[] | null): Project[] | null {
 /** Board counts and last activity of `projects`; null while the project list itself loads. */
 export function useProjectRows(projects: Project[] | null): Loadable<ProjectOverview> {
   const [value, setValue] = useState<Loadable<ProjectOverview>>({ state: 'loading' });
+  const online = useRetryOnline(value.state !== 'ready');
   const key = projects?.map((p) => `${p.id}:${p.updatedAt}`).join(',') ?? null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the projects.
   useEffect(() => {
@@ -117,6 +120,6 @@ export function useProjectRows(projects: Project[] | null): Loadable<ProjectOver
     return () => {
       alive = false;
     };
-  }, [key]);
+  }, [key, online]);
   return value;
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { createElement } from '@inkadra/canvas-core';
+import { addScenes, createElement } from '@inkadra/canvas-core';
 import {
   CURRENT_SCHEMA_VERSION,
   createBoardDoc,
@@ -64,6 +64,83 @@ describe('snapshot trash', () => {
     expect(store.map(column.id)!.get('title')).toBe('Edited');
     store.undo.redo();
     expect(store.map(note.id)).toBeDefined();
+    store.destroy();
+    doc.destroy();
+  });
+
+  it('gives a scene that lost its number (decision 0153) the saved one, and keeps the rest', () => {
+    const doc = createBoardDoc(boardId);
+    const store = new BoardStore(doc);
+    const [scene] = addScenes(doc, [{ number: '7', title: 'Old', frames: [] }], { userId: null });
+    const saved = Y.encodeStateAsUpdate(doc);
+    const map = store.map(scene!.id)!;
+    doc.transact(() => {
+      map.delete('number');
+      map.set('title', 'Edited');
+    });
+    doc.transact(() => map.set('title', 'Before'), LOCAL);
+    const found = new Map<string, TrashItem>();
+    const isLive = (id: string) => store.getSnapshot().byId.has(id);
+    collectTrash(found, version, saved, boardId, isLive);
+    expect(restoreTrashItem(store, found.get(scene!.id)!, saved, boardId)).toBe('restored');
+    expect(store.getSnapshot().byId.get(scene!.id)).toMatchObject({ number: '7', title: 'Before' });
+    expect(restoreTrashItem(store, found.get(scene!.id)!, saved, boardId)).toBe('refused');
+    // A step of its own: the edits right before and after it are others.
+    doc.transact(() => map.set('title', 'Later'), LOCAL);
+    store.undo.undo();
+    expect(map.toJSON()).toMatchObject({ number: '7', title: 'Before' });
+    store.undo.undo();
+    expect(map.has('number')).toBe(false);
+    expect(map.get('title')).toBe('Before');
+    store.undo.redo();
+    expect(map.get('number')).toBe('7');
+    store.destroy();
+    doc.destroy();
+  });
+
+  it('gives a lost scene its number and replaces a damaged card of the same trash', () => {
+    const doc = createBoardDoc(boardId);
+    const { elements } = roots(doc);
+    const by = { userId: null };
+    const [scene] = addScenes(doc, [{ number: '7', title: 'Old', frames: [] }], by);
+    const note = createElement(doc, 'note', { x: 10, y: 20 }, {}, by);
+    const saved = Y.encodeStateAsUpdate(doc);
+    const sceneMap = elements.get(scene!.id)!;
+    const noteMap = elements.get(note.id)!;
+    sceneMap.delete('number');
+    sceneMap.set('title', 'Edited');
+    noteMap.delete('x');
+    const store = new BoardStore(doc);
+    const found = new Map<string, TrashItem>();
+    collectTrash(found, version, saved, boardId, (id) => store.getSnapshot().byId.has(id));
+    expect(found.has(scene!.id) && found.has(note.id)).toBe(true);
+    for (const { id } of [note, scene!])
+      expect(restoreTrashItem(store, found.get(id)!, saved, boardId)).toBe('restored');
+    // The scene is the stored one, with its later edits; the note is the saved copy.
+    expect(elements.get(scene!.id)).toBe(sceneMap);
+    expect(store.getSnapshot().byId.get(scene!.id)).toMatchObject({ number: '7', title: 'Edited' });
+    expect(elements.get(note.id)).not.toBe(noteMap);
+    expect(store.getSnapshot().byId.get(note.id)).toMatchObject({ x: 10, y: 20 });
+    store.undo.undo();
+    expect(sceneMap.has('number')).toBe(false);
+    expect(store.getSnapshot().byId.has(note.id)).toBe(true);
+    store.destroy();
+    doc.destroy();
+  });
+
+  it('leaves a lost scene of a newer schema as it is', () => {
+    const doc = createBoardDoc(boardId);
+    const by = { userId: null };
+    const [scene] = addScenes(doc, [{ number: '7', title: 'Old', frames: [] }], by);
+    const saved = Y.encodeStateAsUpdate(doc);
+    const found = new Map<string, TrashItem>();
+    collectTrash(found, version, saved, boardId);
+    const map = roots(doc).elements.get(scene!.id)!;
+    map.delete('number');
+    roots(doc).meta.set('schemaVersion', CURRENT_SCHEMA_VERSION + 1);
+    const store = new BoardStore(doc);
+    expect(restoreTrashItem(store, found.get(scene!.id)!, saved, boardId)).toBe('tooNew');
+    expect(map.has('number')).toBe(false);
     store.destroy();
     doc.destroy();
   });

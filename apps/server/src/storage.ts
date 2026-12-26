@@ -31,7 +31,8 @@ import type { Database } from './db/client.ts';
  * Keys are relative paths: originals at `originals/<assetId>` (written by the tus store, which
  * names files after the upload id), thumbnails at `variants/<assetId>/<size>.webp`, and the
  * moving copies of animated pictures at `variants/<assetId>/<size>-animated.webp`, and the
- * playable MP4 copy of a video at `variants/<assetId>/proxy.mp4` (decision 0048).
+ * playable MP4 copy of a video at `variants/<assetId>/proxy-<gen>.mp4` (decision 0048; older
+ * ones are `proxy.mp4`): a copy's key is always read from its row.
  * Files never change once written, so they can be cached forever.
  */
 export interface Storage {
@@ -85,8 +86,14 @@ export const variantKey = (assetId: string, size: string) => `variants/${assetId
 export const animatedVariantKey = (assetId: string, size: string) =>
   `variants/${assetId}/${size}-animated.webp`;
 
-/** The playable H.264/AAC copy of a video browsers cannot play: the `proxy` variant row. */
-export const proxyKey = (assetId: string) => `variants/${assetId}/proxy.mp4`;
+/**
+ * The playable H.264/AAC copy of a video browsers cannot play: the `proxy` variant row. Each
+ * copy has a `generation` of its own, so a key recorded for removal is never written again;
+ * without one, the single key of older copies.
+ */
+export const proxyKey = (assetId: string, generation?: string) =>
+  `variants/${assetId}/proxy${generation ? `-${generation}` : ''}.mp4`;
+export const isProxyKey = (key: string) => /\/proxy(-[A-Za-z0-9_-]{6})?\.mp4$/.test(key);
 /** The peaks of an audio file as JSON (#327): the `waveform` variant row. */
 export const waveformKey = (assetId: string) => `variants/${assetId}/waveform.json`;
 

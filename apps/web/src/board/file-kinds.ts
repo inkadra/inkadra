@@ -49,6 +49,10 @@ export function splitName(filename: string): { stem: string; ext: string } {
 
 export const isDesignFile = (filename: string) => BY_EXTENSION[extensionOf(filename)] === 'design';
 
+/** Whether the browser may draw `file` itself: not a design file or a camera RAW, sent as `image/…`. */
+export const isPicture = (file: File) =>
+  file.type.startsWith('image/') && !isDesignFile(file.name) && !isRawImageType(file.type);
+
 type Kind = Pick<Asset, 'kind' | 'mime' | 'filename'>;
 
 export function isPdf(asset: Kind): boolean {

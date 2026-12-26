@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { isContainer } from '@inkadra/canvas-core';
+import { isContainer, recoverScenes } from '@inkadra/canvas-core';
 import {
   CURRENT_SCHEMA_VERSION,
   checkCard,
@@ -56,12 +56,20 @@ export function restoreTrashItem(
   boardId: string,
 ): TrashOutcome {
   const { elements } = roots(store.doc);
-  const { id } = item.element;
+  const { element } = item;
+  const { id } = element;
   const read = (key: string) => {
     const map = elements.get(key);
     return map instanceof Y.Map ? readElement(map) : null;
   };
   if (getSchemaVersion(store.doc) > CURRENT_SCHEMA_VERSION) return 'tooNew';
+  // A scene that lost its number is still on the board, unread: it only takes the number back.
+  if (element.type === 'scene') {
+    store.undo.stopCapturing();
+    const found = recoverScenes(store.doc, new Map([[id, element.number]]), LOCAL);
+    store.undo.stopCapturing();
+    if (found.length) return 'restored';
+  }
   if (read(id)) return 'refused';
   const current: unknown = elements.get(id);
   if (current instanceof Y.Map) {
@@ -86,7 +94,7 @@ export function restoreTrashItem(
     const original = source.map(id);
     if (!original) return 'refused';
     const copy = original.clone();
-    const parent = item.element.parent;
+    const parent = element.parent;
     const liveParent = parent ? read(parent) : null;
     if (parent !== null && parent !== UNSORTED && (!liveParent || !isContainer(liveParent))) {
       copy.set('parent', null);
