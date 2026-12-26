@@ -91,10 +91,13 @@ export function Projects() {
         else if (cached)
           setItems(
             (current) =>
-              current?.map((row) => ({
-                ...row,
-                project: cached.find((p) => p.id === row.project.id) ?? row.project,
-              })) ?? null,
+              current?.flatMap((row) => {
+                const project = cached.find((p) => p.id === row.project.id);
+                if (project) return [{ ...row, project }];
+                // The cache holds the active projects only: an archived one keeps its card, any
+                // other that left it was deleted, from the sidebar for one.
+                return row.project.archivedAt ? [row] : [];
+              }) ?? null,
           );
       }),
     [],
