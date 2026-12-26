@@ -223,6 +223,27 @@ export function createElement<T extends ElementType>(
 
 type Patch = Partial<Omit<Element, 'id' | 'type'>> & Record<string, unknown>;
 
+/**
+ * Required fields per element type, derived from the doc-schema union. Deleting any of them via
+ * `undefined` would make `readElement` reject the card and drop it from the board.
+ */
+const REQUIRED_FIELDS = new Map<unknown, ReadonlySet<string>>(
+  Element.options.map((option) => [
+    option.shape.type.value,
+    new Set(
+      Object.entries(option.shape)
+        .filter(([, schema]) => !schema.safeParse(undefined).success)
+        .map(([key]) => key),
+    ),
+  ]),
+);
+/** Base required fields shared by every card type, used as fallback for unknown/foreign types. */
+const COMMON_REQUIRED_FIELDS: ReadonlySet<string> = new Set(
+  [...(REQUIRED_FIELDS.values().next().value ?? [])].filter((key) =>
+    [...REQUIRED_FIELDS.values()].every((set) => set.has(key)),
+  ),
+);
+
 export function updateElement(doc: Y.Doc, id: string, patch: Patch, origin?: unknown): void {
   updateElements(doc, [{ id, patch }], origin);
 }
@@ -232,6 +253,20 @@ export function updateElements(
   changes: Array<{ id: string; patch: Patch }>,
   origin?: unknown,
 ): void {
+  // Validate the whole batch before mutating Yjs so a caller mistake throws loudly without
+  // corrupting any card or leaving a partial edit on the undo stack.
+  for (const { id, patch } of changes) {
+    const map = getMap(doc, id);
+    if (!map) continue;
+    const type = map.get('type');
+    const required = REQUIRED_FIELDS.get(type) ?? COMMON_REQUIRED_FIELDS;
+    for (const [key, value] of Object.entries(patch)) {
+      if (key === 'id' || key === 'type') continue;
+      if (value === undefined && required.has(key)) {
+        throw new RangeError(`Cannot remove required field "${key}" from ${String(type)} element.`);
+      }
+    }
+  }
   doc.transact(() => {
     for (const { id, patch } of changes) {
       const map = getMap(doc, id);

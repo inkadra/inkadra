@@ -142,10 +142,10 @@ export function addScene(
     'scene',
     at ?? { x: Number.isFinite(right) ? right + 40 : 0, y: 0 },
     {
+      ...fields,
       number:
         fields.number ?? String(Number.isFinite(lastNumber) ? lastNumber + 1 : scenes.length + 1),
       title: fields.title ?? '',
-      ...fields,
     },
     opts,
   ) as SceneElement;
@@ -174,8 +174,8 @@ export function addScenes(doc: Y.Doc, scenes: readonly NewScene[], opts: Opts): 
       const parsed = Number.parseInt(fields.number ?? '', 10);
       last = fields.number ? (Number.isFinite(parsed) ? parsed : last + 1) : last + 1;
       const scene = {
-        title: '',
         ...fields,
+        title: fields.title ?? '',
         number: fields.number ?? String(last),
         type: 'scene',
         id: newElementId(),

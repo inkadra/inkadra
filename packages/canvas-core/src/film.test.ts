@@ -111,6 +111,19 @@ describe('storyboards', () => {
     undo.undo();
     expect(listElements(doc)).toHaveLength(1);
   });
+
+  it('ignores explicit undefined number and title in addScene and addScenes', () => {
+    const doc = createBoardDoc(boardId);
+    addScene(doc, { number: '4', title: 'Station' }, opts);
+    const next = addScene(doc, { number: undefined, title: undefined }, opts);
+    expect(next.number).toBe('5');
+    expect(next.title).toBe('');
+    const [batch] = addScenes(doc, [{ number: undefined, title: undefined, frames: [] }], opts);
+    expect(batch?.number).toBe('6');
+    expect(batch?.title).toBe('');
+    expect(listElements(doc).map((e) => e.id)).toContain(next.id);
+    expect(listElements(doc).map((e) => e.id)).toContain(batch?.id);
+  });
 });
 
 describe('pen strokes', () => {

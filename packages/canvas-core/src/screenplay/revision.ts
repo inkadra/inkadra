@@ -69,8 +69,12 @@ const LOW = 0.2;
 const TEXT_MATCH = 0.3;
 const SURE = 0.6;
 
+/** Required SceneElement fields: omitted in a draft (`undefined`) means keep the scene's value. */
+const REQUIRED_SCENE_FIELDS: ReadonlySet<SceneField> = new Set(['number', 'title']);
+
 function changesOf(draft: SceneFields, scene: SceneElement): SceneField[] {
   return SCENE_FIELDS.filter((field) => {
+    if (REQUIRED_SCENE_FIELDS.has(field) && draft[field] === undefined) return false;
     const a = draft[field] ?? '';
     const b = scene[field] ?? '';
     return field === 'synopsis'
