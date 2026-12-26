@@ -631,13 +631,28 @@ export async function backfillIndex(db: Database, limit = 200, after?: string) {
       if (done) indexed += 1;
     } catch (err) {
       failed.push({ boardId: row.boardId, err });
-      // A document whose files cannot be read must not keep its project on the rule before
-      // decision 0148 for good: it counts as done, its board shows no files for now, and the
+      // A document that cannot be indexed must not keep its project on the rule before decision
+      // 0148 for good: its files are recorded as stored without the rest of the index, or, if
+      // they cannot be read either, its board shows none for now. It counts as done, and the
       // hourly run tries it again (indexed_at null), until it is fixed.
+      const done = (tx: Tx | Database) =>
+        tx
+          .update(boardDoc)
+          .set({ filesIndexed: true, indexedAt: null, updatedAt: sql`${boardDoc.updatedAt}` })
+          .where(and(eq(boardDoc.boardId, row.boardId), eq(boardDoc.filesIndexed, false)));
       await db
-        .update(boardDoc)
-        .set({ filesIndexed: true, indexedAt: null, updatedAt: sql`${boardDoc.updatedAt}` })
-        .where(and(eq(boardDoc.boardId, row.boardId), eq(boardDoc.filesIndexed, false)))
+        .transaction(async (tx) => {
+          const projectId = await lockBoardForIndex(tx, row.boardId);
+          const [due] = await tx
+            .select({ state: boardDoc.state })
+            .from(boardDoc)
+            .where(and(eq(boardDoc.boardId, row.boardId), eq(boardDoc.filesIndexed, false)));
+          if (!projectId || !due) return;
+          Y.applyUpdate(doc, due.state);
+          await writeBoardAssets(tx, projectId, row.boardId, docAssetIds(doc), true);
+          await done(tx);
+        })
+        .catch(() => done(db))
         .catch(() => undefined);
     } finally {
       doc.destroy();

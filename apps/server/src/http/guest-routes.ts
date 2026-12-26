@@ -293,7 +293,8 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
       db.select().from(assetVariant).where(inArray(assetVariant.assetId, ids)),
       renditionsOf(db, ids),
     ]);
-    const download = ctx.link.allowDownload;
+    // A sound track is only streamed, without its name (decision 0046).
+    const downloads = (id: string) => ctx.link.allowDownload && ctx.assets.shown.has(id);
     // Rungs offered live, by video (decision 0128).
     const live = new Map<string, { names: VideoRung[]; noLive: VideoNoLive | null }>();
     if (deps.live)
@@ -313,8 +314,8 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
         id: row.id,
         kind: row.kind,
         mime: row.mime,
-        filename: download ? row.filename : null,
-        size: download ? row.size : null,
+        filename: downloads(row.id) ? row.filename : null,
+        size: downloads(row.id) ? row.size : null,
         width: row.width,
         height: row.height,
         durationMs: row.durationMs,
@@ -333,7 +334,7 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
                   url: `${assetPath(ctx.link.id, row.id)}/variants/${v.size}`,
                 }))
             : [],
-        downloadUrl: download ? `${assetPath(ctx.link.id, row.id)}/file` : null,
+        downloadUrl: downloads(row.id) ? `${assetPath(ctx.link.id, row.id)}/file` : null,
         streamUrl: streamable(ctx, row) ? `${assetPath(ctx.link.id, row.id)}/stream` : null,
         waveformUrl:
           row.status === 'ready' &&
@@ -348,7 +349,7 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
               playback: toPlayback(
                 renditions.filter((r) => r.assetId === row.id),
                 `${assetPath(ctx.link.id, row.id)}/hls`,
-                download && row.proxyStatus === null,
+                downloads(row.id) && row.proxyStatus === null,
                 live.get(row.id)?.names ?? [],
                 live.get(row.id)?.noLive ?? null,
               ),
@@ -418,11 +419,14 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
     const shown = await guests.shown(ctx, boardId);
     const ids = shown.map((e) => e.id);
     const visible = new Set(ids);
-    const shownAssets = new Set([
-      ...shown.flatMap(elementAssetIds),
-      ...shown.flatMap((el) => bodyAssetIds(view.bodies.get(el.id) ?? {})),
-    ]);
-    const track = top.row.kind === 'storyboard' ? view.audio : null;
+    const shownAssets = new Set(
+      [
+        ...shown.flatMap(elementAssetIds),
+        ...shown.flatMap((el) => bodyAssetIds(view.bodies.get(el.id) ?? {})),
+      ].filter((id) => ctx.assets.shown.has(id)),
+    );
+    const audio = top.row.kind === 'storyboard' ? view.audio : null;
+    const track = audio && ctx.assets.audio.has(audio.assetId) ? audio : null;
     const assetIds = [...new Set([...shownAssets, ...(track ? [track.assetId] : [])])];
     const [boards, listed, reviews, commentCounts, picks, commentsVersion] = await Promise.all([
       guestBoards(ctx),
