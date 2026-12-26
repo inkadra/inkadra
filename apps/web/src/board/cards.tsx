@@ -95,8 +95,8 @@ export function contentSummary(
 interface CardProps {
   element: Element;
   selected: boolean;
-  /** Offset while being dragged, in world units. */
-  offset?: { dx: number; dy: number } | undefined;
+  /** Being dragged: the canvas moves its node (Canvas.tsx), without drawing the card again. */
+  moving?: boolean;
   /** Drawn inside a column or the "Non ordinati" drawer instead of on the canvas. */
   nested?: boolean;
   /** The source of a drag that shows a ghost elsewhere. */
@@ -132,7 +132,7 @@ export function cardLabel(element: Element, t: (key: string) => string): string 
 export const Card = memo(function Card({
   element,
   selected,
-  offset,
+  moving,
   nested,
   dimmed,
   resize,
@@ -183,7 +183,6 @@ export const Card = memo(function Card({
             ? undefined
             : h,
         minHeight: growsWithText(element) ? h : undefined,
-        transform: offset ? `translate(${offset.dx}px, ${offset.dy}px)` : undefined,
       };
   if (zoom !== undefined) (style as Record<string, unknown>)['--zoom'] = zoom;
   const className = [
@@ -193,7 +192,7 @@ export const Card = memo(function Card({
     selected && 'is-selected',
     isEditing && 'is-editing',
     isCropping && 'is-cropping',
-    offset && 'is-moving',
+    moving && 'is-moving',
     dimmed && 'is-dimmed',
     element.locked && 'is-locked',
     element.type === 'note' && element.color && `card--tint-${element.color}`,

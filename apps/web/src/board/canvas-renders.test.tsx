@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { keysAt } from '@inkadra/canvas-core';
+import { keysAt, updateElement } from '@inkadra/canvas-core';
 import { addElement, initBoardDoc } from '@inkadra/doc-schema';
 import { act, type ComponentProps, createElement, memo, Profiler } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -211,4 +211,55 @@ it('leaves the bar and the cards alone while the view moves or a marquee crosses
   expect(card(NEAR).className).toContain('is-selected');
   expect(new Set(renders.cards)).toEqual(new Set([NEAR, NEXT]));
   await pointer('pointerup', 60, 60);
+});
+
+it('moves dragged cards without drawing them, through a change from elsewhere, and lets go', async () => {
+  await pointer('pointerdown', 700, 600);
+  await pointer('pointermove', 60, 60);
+  await pointer('pointerup', 60, 60);
+  await pointer('pointerdown', 110, 110, card(NEAR));
+  await pointer('pointermove', 130, 310);
+  const shift = card(NEAR).style.transform;
+  expect(shift).toMatch(/^translate/);
+  forget();
+  await pointer('pointermove', 130, 410);
+  expect(renders.cards).toEqual([]);
+  expect(card(NEAR).style.transform).not.toBe(shift);
+  expect(card(NEXT).style.transform).toBe(card(NEAR).style.transform);
+
+  const held = card(NEAR).style.transform;
+  await act(async () => updateElement(doc, NEAR, { x: 140 }));
+  expect(card(NEAR).style).toMatchObject({ left: '140px', transform: held });
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await pointer('pointerup', 130, 410);
+  expect(card(NEAR).className).not.toContain('is-moving');
+  expect(card(NEAR).style.transform).toBe('');
+});
+
+it('leaves the other columns alone while a card is dragged out of one', async () => {
+  const column = { ...at, type: 'column', title: '', collapsed: false, x: 100, h: 200 } as const;
+  await act(async () =>
+    doc.transact(() => {
+      addElement(doc, { ...column, id: 'column_0001', y: 400, z: `${k6}W` });
+      addElement(doc, { ...column, id: 'column_0002', x: 500, y: 400, z: `${k6}X` });
+      addElement(doc, {
+        ...at,
+        id: 'note_in_0001',
+        type: 'note',
+        x: 0,
+        y: 0,
+        z: k1,
+        parent: 'column_0001',
+      });
+    }),
+  );
+  await pointer('pointerdown', 110, 420, card('note_in_0001'));
+  await pointer('pointermove', 300, 700);
+  expect(host.querySelector('.canvas__ghost')).not.toBeNull();
+  forget();
+  await pointer('pointermove', 320, 720);
+  expect(renders.cards.filter((id) => id.startsWith('column'))).toEqual([]);
+  await pointer('pointerup', 320, 720);
 });

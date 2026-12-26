@@ -3682,6 +3682,20 @@ export function Canvas({
     }
     return out;
   }, [arrows, restingEnds, moving, offset, resize, cardRect, snap.byId, shownRect]);
+  // Dragged cards follow the pointer by their nodes alone, so a move draws none of them again.
+  // Again when `visible` changes: a card may have come into the document during the drag.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: visible and moving say which nodes
+  useLayoutEffect(() => {
+    if (!offset) return;
+    const nodes = rootRef.current?.querySelectorAll<HTMLElement>(
+      '.canvas__world > .card.is-moving',
+    );
+    for (const node of nodes ?? [])
+      node.style.transform = `translate(${offset.dx}px, ${offset.dy}px)`;
+    return () => {
+      for (const node of nodes ?? []) node.style.transform = '';
+    };
+  }, [offset, moving, visible]);
   // Only the arrows near the view are drawn, as the cards; the same list while they are the same.
   const shownArrowsRef = useRef<readonly ArrowElement[]>([]);
   const shownArrows = useMemo(() => {
@@ -4407,7 +4421,8 @@ export function Canvas({
   const rectOf = useCallback((el: Element) => store.rectOf(el), [store, sizeVersion]);
   // The free part of the canvas, as the bounds of a board kept around its content use it (#324).
   const freeArea = freeSize(size, freeInset.current);
-  const draggingNested = overlay.ghost ? new Set([overlay.ghost.element.id]) : undefined;
+  const ghostId = overlay.ghost?.element.id;
+  const draggingNested = useMemo(() => (ghostId ? new Set([ghostId]) : undefined), [ghostId]);
   /** Cards with a selection outline or handles, their own or a nested card's. */
   /** Where a card someone else selected sits on the board; nested cards show their column. */
   const peerRect = (id: string) => {
@@ -4541,7 +4556,7 @@ export function Canvas({
                 key={el.id}
                 element={el}
                 selected={selection.has(el.id)}
-                offset={overlay.moving?.has(el.id) ? overlay.offset : undefined}
+                moving={!!offset && !!moving?.has(el.id)}
                 resize={overlay.resize?.get(el.id)}
                 childrenOf={isContainer(el) ? snap.columns.get(el.id) : undefined}
                 selection={isContainer(el) ? selection : undefined}
