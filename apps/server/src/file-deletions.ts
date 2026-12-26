@@ -2,8 +2,16 @@ import { BACKUP_RETENTION_MAX } from '@inkadra/shared';
 import { and, asc, eq, gt, inArray, isNull, lt, min } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Database } from './db/client.ts';
-import { asset, instanceBackup, pendingFileDeletion, projectTransfer } from './db/schema.ts';
-import type { Storage } from './storage.ts';
+import {
+  asset,
+  assetRendition,
+  assetVariant,
+  instanceBackup,
+  pendingFileDeletion,
+  projectTransfer,
+} from './db/schema.ts';
+import { generationOf } from './media/ladder.ts';
+import { isProxyKey, type Storage } from './storage.ts';
 
 /** How long a recorded removal waits before the sweep does it (#801). */
 export const DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
@@ -42,6 +50,48 @@ export async function clearDeletions(tx: Pick<Database, 'delete'>, keys: string[
 export async function removeFiles(db: Pick<Database, 'delete'>, storage: Storage, keys: string[]) {
   await storage.remove(keys);
   await clearDeletions(db, keys);
+}
+
+/**
+ * A new video copy is recorded for removal before it is written, so nothing is left behind if it
+ * never gets its row; this takes the record away in the transaction that saves the row. It
+ * throws well before the sweep may touch the record (DELETION_GRACE_MS): a write that took this
+ * long is not saved.
+ */
+export async function keepCopy(tx: Pick<Database, 'delete'>, key: string) {
+  const oldest = new Date(Date.now() - DELETION_GRACE_MS + 60 * 60 * 1000);
+  const [kept] = await tx
+    .delete(pendingFileDeletion)
+    .where(and(eq(pendingFileDeletion.key, key), gt(pendingFileDeletion.createdAt, oldest)))
+    .returning({ key: pendingFileDeletion.key });
+  if (!kept) throw new Error('The new video copy took too long to store.');
+}
+
+/**
+ * Removes the video copies among `keys` that no row uses, also one whose record a sweep already
+ * took: one whose row was saved, though its transaction seemed to fail, stays. The lock waits for
+ * that transaction to end. Never throws: what fails is left to the sweep.
+ */
+export async function removeCopies(
+  deps: {
+    db: Database;
+    storage: Storage;
+    log?: { warn: (fields: Record<string, unknown>, message: string) => void };
+  },
+  keys: string[],
+) {
+  if (keys.length === 0) return;
+  try {
+    // Only to wait: the lock ends with this statement.
+    await deps.db
+      .select({ key: pendingFileDeletion.key })
+      .from(pendingFileDeletion)
+      .where(inArray(pendingFileDeletion.key, keys))
+      .for('update');
+    await sweepChunk(deps.db, deps.storage, keys);
+  } catch (err) {
+    deps.log?.warn({ err, keys }, 'video copies left to the deletion sweep');
+  }
 }
 
 /**
@@ -101,7 +151,8 @@ export function assetIdOf(key: string): string | null {
 /**
  * Removes the files recorded over a day ago (and before every kept backup, #794) and still
  * there. Waits while an import runs: its files are recorded before its rows exist. A key whose
- * asset has a row again (an upload restarted with the same id) is dropped and its file kept.
+ * asset has a row again (an upload restarted with the same id) is dropped and its file kept, but
+ * for a video copy no row points at: one replaced by a regeneration (decision 0128).
  */
 export async function sweepDeletions(
   db: Database,
@@ -159,9 +210,31 @@ async function sweepChunk(db: Database, storage: Storage, keys: string[]) {
           (r) => r.id,
         ),
   );
+  const copies = keys.filter((k) => generationOf(k) || isProxyKey(k));
+  const used = new Set(
+    copies.length === 0
+      ? []
+      : (
+          await db
+            .select({ key: assetRendition.storageKey })
+            .from(assetRendition)
+            .where(
+              and(inArray(assetRendition.assetId, ids), inArray(assetRendition.storageKey, copies)),
+            )
+            .union(
+              db
+                .select({ key: assetVariant.storageKey })
+                .from(assetVariant)
+                .where(
+                  and(inArray(assetVariant.assetId, ids), inArray(assetVariant.storageKey, copies)),
+                ),
+            )
+        ).map((r) => r.key),
+  );
+  const replaced = new Set(copies.filter((k) => !used.has(k)));
   const gone = keys.filter((k) => {
     const id = assetIdOf(k);
-    return !id || !live.has(id);
+    return !id || !live.has(id) || replaced.has(k);
   });
   if (gone.length > 0) await storage.remove(gone);
   await clearDeletions(db, keys);
