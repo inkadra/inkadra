@@ -2761,7 +2761,7 @@
       "star_other": "{{count}} étoiles",
       "picked": "Choisir",
       "rejected": "Rejeter",
-      "summary": "Vous avez choisi {{picked}} images et rejeté {{rejected}} images de ce tableau."
+      "summary": "Images choisies dans ce tableau : {{picked}}, rejetées : {{rejected}}."
     },
     "review": {
       "title": "Approbation",
@@ -7152,7 +7152,7 @@
       "help": "Les copies actuelles restent jusqu’à ce que les nouvelles soient prêtes.",
       "noRoom": "Il faut environ {{size}} de plus : libérez de la place avant de régénérer.",
       "regenerate": "Régénérer les copies…",
-      "progress": "{{done}} sur {{total}} vidéos refaites",
+      "progress": "Vidéos refaites : {{done}} sur {{total}}",
       "running_one": "une en cours",
       "running_other": "{{count}} en cours",
       "stop": "Arrêter",

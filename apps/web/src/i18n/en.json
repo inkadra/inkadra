@@ -2761,7 +2761,7 @@
       "star_other": "{{count}} stars",
       "picked": "Pick",
       "rejected": "Reject",
-      "summary": "You picked {{picked}} and rejected {{rejected}} pictures on this board."
+      "summary": "Pictures picked on this board: {{picked}}, rejected: {{rejected}}."
     },
     "review": {
       "title": "Approval",
@@ -7152,7 +7152,7 @@
       "help": "Current copies stay until the new ones are ready.",
       "noRoom": "About {{size}} more is needed: free some space before regenerating.",
       "regenerate": "Regenerate copies…",
-      "progress": "{{done}} of {{total}} videos redone",
+      "progress": "Videos redone: {{done}} of {{total}}",
       "running_one": "one in progress",
       "running_other": "{{count}} in progress",
       "stop": "Stop",

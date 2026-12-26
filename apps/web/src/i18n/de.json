@@ -2761,7 +2761,7 @@
       "star_other": "{{count}} Sterne",
       "picked": "Wählen",
       "rejected": "Verwerfen",
-      "summary": "Du hast {{picked}} Bilder gewählt und {{rejected}} verworfen in diesem Board."
+      "summary": "Gewählte Bilder in diesem Board: {{picked}}, verworfen: {{rejected}}."
     },
     "review": {
       "title": "Freigabe",
@@ -7152,7 +7152,7 @@
       "help": "Die aktuellen Kopien bleiben, bis die neuen fertig sind.",
       "noRoom": "Es braucht etwa {{size}} mehr: Schaffe vorher Platz.",
       "regenerate": "Kopien neu erstellen…",
-      "progress": "{{done}} von {{total}} Videos neu erstellt",
+      "progress": "Neu erstellte Videos: {{done}} von {{total}}",
       "running_one": "eines läuft",
       "running_other": "{{count}} laufen",
       "stop": "Anhalten",

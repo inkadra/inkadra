@@ -2761,7 +2761,7 @@
       "star_other": "{{count}} stelle",
       "picked": "Scelgo",
       "rejected": "Scarto",
-      "summary": "Hai scelto {{picked}} e scartato {{rejected}} immagini in questa board."
+      "summary": "Immagini scelte in questa board: {{picked}}, scartate: {{rejected}}."
     },
     "review": {
       "title": "Approvazione",
@@ -3707,7 +3707,7 @@
     "breakdown": "{{changes}} con modifiche · {{pending}} in attesa"
   },
   "projectsPage": {
-    "counts": "{{active}} attivi, {{archived}} archiviati.",
+    "counts": "Attivi: {{active}}, archiviati: {{archived}}.",
     "search": "Cerca progetti",
     "status": "Stato",
     "all": "Tutti",
@@ -7152,7 +7152,7 @@
       "help": "Le copie attuali restano finché quelle nuove non sono pronte.",
       "noRoom": "Servono circa {{size}} in più: libera spazio prima di rigenerare.",
       "regenerate": "Rigenera le copie…",
-      "progress": "{{done}} di {{total}} video rifatti",
+      "progress": "Video rifatti: {{done}} di {{total}}",
       "running_one": "uno in corso",
       "running_other": "{{count}} in corso",
       "stop": "Interrompi",
