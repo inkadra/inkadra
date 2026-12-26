@@ -12,7 +12,14 @@ import {
 import { hashPassword } from 'better-auth/crypto';
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, min, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { type Actor, assetRoles, atLeast, requireBoardRole } from '../access.ts';
+import {
+  type Actor,
+  anyUuid,
+  assetRoles,
+  atLeast,
+  boardRolesForPeople,
+  requireBoardRole,
+} from '../access.ts';
 import { recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
 import type { Config } from '../config.ts';
@@ -20,7 +27,7 @@ import type { Database } from '../db/client.ts';
 import { assetVariant, board, shareGuest, shareLink, sharePick, user } from '../db/schema.ts';
 import { hourlyRetryAfter } from '../rate-limits.ts';
 import { newSecret, sealer, sha256 } from '../secrets.ts';
-import { DocViews, resolveLink, type ShareLinkRow } from '../share-links.ts';
+import { DocViews, resolveLink, type ShareLinkRow, storedStatus } from '../share-links.ts';
 import { iso } from './api-routes.ts';
 import { isThumbnail, variantUrl } from './assets-routes.ts';
 import { requireActor } from './auth-routes.ts';
@@ -57,6 +64,41 @@ export function registerShareLinkRoutes(app: FastifyInstance, deps: Deps) {
   const v1 = (path: string) => `${API_PREFIX}${path}`;
   const seal = shareLinkSealer(config.AUTH_SECRET, config.AUTH_SECRET_PREVIOUS);
 
+  function formatShareLink(
+    row: ShareLinkRow,
+    opts: {
+      boardTitle: string;
+      creator: { id: string; name: string; image: string | null } | null;
+      guestCount: number;
+      status: ShareLink['status'];
+      fresh?: string;
+    },
+  ): ShareLink {
+    const token =
+      opts.status === 'active' ? (opts.fresh ?? seal.open(row.tokenSealed) ?? null) : null;
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      boardId: row.boardId,
+      boardTitle: opts.boardTitle,
+      includeSubBoards: row.includeSubBoards,
+      role: row.role,
+      label: row.label,
+      hasPassword: row.passwordHash !== null,
+      allowDownload: row.allowDownload,
+      proofing: row.proofing,
+      url: token ? shareLinkUrl(config.PUBLIC_URL, token) : null,
+      status: opts.status,
+      createdBy: opts.creator,
+      createdAt: iso(row.createdAt),
+      expiresAt: row.expiresAt ? iso(row.expiresAt) : null,
+      revokedAt: row.revokedAt ? iso(row.revokedAt) : null,
+      guestCount: opts.guestCount,
+      viewCount: row.viewCount,
+      lastUsedAt: row.lastUsedAt ? iso(row.lastUsedAt) : null,
+    };
+  }
+
   async function toShareLink(row: ShareLinkRow, fresh?: string): Promise<ShareLink> {
     const [[b], [creator], [guests], resolved] = await Promise.all([
       db.select({ title: board.title }).from(board).where(eq(board.id, row.boardId)),
@@ -69,29 +111,82 @@ export function registerShareLinkRoutes(app: FastifyInstance, deps: Deps) {
       db.select({ n: count() }).from(shareGuest).where(eq(shareGuest.shareLinkId, row.id)),
       resolveLink(db, docs, row),
     ]);
-    const token =
-      resolved.status === 'active' ? (fresh ?? seal.open(row.tokenSealed) ?? null) : null;
-    return {
-      id: row.id,
-      projectId: row.projectId,
-      boardId: row.boardId,
+    return formatShareLink(row, {
       boardTitle: b?.title ?? '',
-      includeSubBoards: row.includeSubBoards,
-      role: row.role,
-      label: row.label,
-      hasPassword: row.passwordHash !== null,
-      allowDownload: row.allowDownload,
-      proofing: row.proofing,
-      url: token ? shareLinkUrl(config.PUBLIC_URL, token) : null,
-      status: resolved.status,
-      createdBy: creator ?? null,
-      createdAt: iso(row.createdAt),
-      expiresAt: row.expiresAt ? iso(row.expiresAt) : null,
-      revokedAt: row.revokedAt ? iso(row.revokedAt) : null,
+      creator: creator ?? null,
       guestCount: guests?.n ?? 0,
-      viewCount: row.viewCount,
-      lastUsedAt: row.lastUsedAt ? iso(row.lastUsedAt) : null,
-    };
+      status: resolved.status,
+      fresh,
+    });
+  }
+
+  /** Batched list formatting: resolves board status once for all links on the board. */
+  async function toShareLinks(
+    targetBoard: typeof board.$inferSelect,
+    rows: ShareLinkRow[],
+  ): Promise<ShareLink[]> {
+    if (rows.length === 0) return [];
+    const now = new Date();
+    const creatorIds = [...new Set(rows.flatMap((r) => (r.createdBy ? [r.createdBy] : [])))];
+    const linkIds = rows.map((r) => r.id);
+    const [creators, guestRows] = await Promise.all([
+      creatorIds.length > 0
+        ? db
+            .select({
+              id: user.id,
+              name: user.name,
+              image: user.image,
+              deactivatedAt: user.deactivatedAt,
+            })
+            .from(user)
+            .where(anyUuid(user.id, creatorIds))
+        : [],
+      db
+        .select({ shareLinkId: shareGuest.shareLinkId, n: count() })
+        .from(shareGuest)
+        .where(anyUuid(shareGuest.shareLinkId, linkIds))
+        .groupBy(shareGuest.shareLinkId),
+    ]);
+    const creatorById = new Map(creators.map((u) => [u.id, u]));
+    const guestCounts = new Map(guestRows.map((g) => [g.shareLinkId, g.n]));
+    // Only stored-active links with an active creator on a non-production board need role checks.
+    const activeCreatorIds =
+      targetBoard.kind === 'production'
+        ? []
+        : [
+            ...new Set(
+              rows.flatMap((r) => {
+                if (storedStatus(r, now) !== 'active' || !r.createdBy) return [];
+                const c = creatorById.get(r.createdBy);
+                return c && c.deactivatedAt === null ? [r.createdBy] : [];
+              }),
+            ),
+          ];
+    const roles =
+      activeCreatorIds.length > 0
+        ? await boardRolesForPeople(db, targetBoard.id, activeCreatorIds)
+        : new Map<
+            string,
+            ReturnType<typeof boardRolesForPeople> extends Promise<Map<string, infer R>> ? R : never
+          >();
+    return rows.map((row) => {
+      const creator = row.createdBy ? (creatorById.get(row.createdBy) ?? null) : null;
+      const stored = storedStatus(row, now);
+      let status: ShareLink['status'] = stored;
+      if (stored === 'active') {
+        const role =
+          targetBoard.kind !== 'production' && creator && creator.deactivatedAt === null
+            ? (roles.get(creator.id) ?? null)
+            : null;
+        status = atLeast(role, 'editor') ? 'active' : 'suspended';
+      }
+      return formatShareLink(row, {
+        boardTitle: targetBoard.title,
+        creator: creator ? { id: creator.id, name: creator.name, image: creator.image } : null,
+        guestCount: guestCounts.get(row.id) ?? 0,
+        status,
+      });
+    });
   }
 
   /** A link the actor manages: editor or owner on its board, else 404 or 403. */
@@ -112,13 +207,13 @@ export function registerShareLinkRoutes(app: FastifyInstance, deps: Deps) {
   app.get(v1('/boards/:boardId/share-links'), async (req) => {
     const actor = await requireActor(auth, req, db);
     const { boardId } = BoardParams.parse(req.params);
-    await requireBoardRole(db, actor, boardId, CAPABILITY_ROLE.share);
+    const access = await requireBoardRole(db, actor, boardId, CAPABILITY_ROLE.share);
     const rows = await db
       .select()
       .from(shareLink)
       .where(eq(shareLink.boardId, boardId))
       .orderBy(desc(shareLink.createdAt), desc(shareLink.id));
-    return { items: await Promise.all(rows.map((r) => toShareLink(r))) };
+    return { items: await toShareLinks(access.board, rows) };
   });
 
   app.post(v1('/boards/:boardId/share-links'), async (req, reply) => {

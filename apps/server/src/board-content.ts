@@ -226,6 +226,8 @@ export interface BoardReader {
   element(boardId: string, elementId: string): Promise<StoredElement | null>;
   columns(boardId: string): Promise<BoardColumn[]>;
   characters?(boardId: string): Promise<CrewCharacter[]>;
+  /** Characters of a live document when the collab server has it open; null otherwise. */
+  liveCharacters?(boardId: string): CrewCharacter[] | null;
   /** The live document when the collab server has it open; null otherwise. */
   scheduleSource?(boardId: string): Promise<ScheduleSourceContent | null>;
 }
@@ -239,6 +241,10 @@ export function directBoardReader(
     async scheduleSource(boardId) {
       const doc = collab.hocuspocus.documents.get(boardDocName(boardId));
       return doc ? docScheduleSource(doc) : null;
+    },
+    liveCharacters(boardId) {
+      const doc = collab.hocuspocus.documents.get(boardDocName(boardId));
+      return doc ? docCharacters(doc, boardId) : null;
     },
     async characters(boardId) {
       const doc = collab.hocuspocus.documents.get(boardDocName(boardId));

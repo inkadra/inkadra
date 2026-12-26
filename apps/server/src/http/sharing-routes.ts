@@ -21,9 +21,12 @@ import {
   type Actor,
   activeGrant,
   activeMember,
+  anyUuid,
   atLeast,
   boardAccess,
   boardChains,
+  boardRoles,
+  boardRolesForPeople,
   effectiveRole,
   higher,
   live,
@@ -237,13 +240,12 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
   }
   const joinUrl = (token: string) => `${config.PUBLIC_URL}/join/${token}`;
 
-  /** `fresh`: the token just made, for the answer that creates or resends an invitation. */
-  async function toInvitation(row: InvitationRow, fresh?: string): Promise<Invitation> {
-    const [inviter] = row.invitedBy
-      ? await db.select().from(user).where(eq(user.id, row.invitedBy))
-      : [];
-    // No link for one its inviter can no longer give: copying it would hand out a dead link.
-    const valid = (await currentStatus(db, row)) === 'valid';
+  function formatInvitation(
+    row: InvitationRow,
+    inviter: { id: string; name: string; image: string | null } | null,
+    valid: boolean,
+    fresh?: string,
+  ): Invitation {
     const token = !valid ? null : (fresh ?? (row.tokenSealed ? seal.open(row.tokenSealed) : null));
     return {
       id: row.id,
@@ -262,6 +264,124 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       lastSentAt: row.lastSentAt ? iso(row.lastSentAt) : null,
       accessExpiresAt: endOf(row.accessExpiresAt),
     };
+  }
+
+  /** `fresh`: the token just made, for the answer that creates or resends an invitation. */
+  async function toInvitation(row: InvitationRow, fresh?: string): Promise<Invitation> {
+    const [inviter] = row.invitedBy
+      ? await db
+          .select({ id: user.id, name: user.name, image: user.image })
+          .from(user)
+          .where(eq(user.id, row.invitedBy))
+      : [];
+    // No link for one its inviter can no longer give: copying it would hand out a dead link.
+    const valid = (await currentStatus(db, row)) === 'valid';
+    return formatInvitation(row, inviter ?? null, valid, fresh);
+  }
+
+  /** Batched list formatting: resolves inviters and their roles across all rows at once. */
+  async function toInvitations(rows: InvitationRow[], now: Date): Promise<Invitation[]> {
+    if (rows.length === 0) return [];
+    const inviterIds = [...new Set(rows.flatMap((r) => (r.invitedBy ? [r.invitedBy] : [])))];
+    const inviters =
+      inviterIds.length > 0
+        ? await db
+            .select({
+              id: user.id,
+              name: user.name,
+              image: user.image,
+              role: user.role,
+              deactivatedAt: user.deactivatedAt,
+            })
+            .from(user)
+            .where(anyUuid(user.id, inviterIds))
+        : [];
+    const inviterById = new Map(inviters.map((u) => [u.id, u]));
+    const activeInviter = (id: string | null) => {
+      if (!id) return null;
+      const u = inviterById.get(id);
+      return u && u.deactivatedAt === null ? u : null;
+    };
+    const needProject = rows.filter(
+      (r) =>
+        invitationStatus(r, now) === 'valid' &&
+        activeInviter(r.invitedBy) !== null &&
+        r.projectId !== null &&
+        r.boardId === null,
+    );
+    const needBoard = rows.filter(
+      (r) =>
+        invitationStatus(r, now) === 'valid' &&
+        activeInviter(r.invitedBy) !== null &&
+        r.boardId !== null,
+    );
+    const projectUserIds = [...new Set(needProject.map((r) => r.invitedBy as string))];
+    const projectIds = [...new Set(needProject.map((r) => r.projectId as string))];
+    const members =
+      projectUserIds.length > 0
+        ? await db
+            .select({
+              projectId: projectMember.projectId,
+              userId: projectMember.userId,
+              role: projectMember.role,
+            })
+            .from(projectMember)
+            .where(
+              and(
+                anyUuid(projectMember.userId, projectUserIds),
+                anyUuid(projectMember.projectId, projectIds),
+                activeMember(),
+              ),
+            )
+        : [];
+    const projectRoles = new Map(members.map((m) => [`${m.userId}:${m.projectId}`, m.role]));
+    const boardRoleMap = new Map<string, ProjectRole>();
+    if (needBoard.length > 0) {
+      const byInviter = new Map<string, Set<string>>();
+      const byBoard = new Map<string, Set<string>>();
+      for (const r of needBoard) {
+        const uid = r.invitedBy as string;
+        const bid = r.boardId as string;
+        const uSet = byInviter.get(uid) ?? new Set<string>();
+        uSet.add(bid);
+        byInviter.set(uid, uSet);
+        const bSet = byBoard.get(bid) ?? new Set<string>();
+        bSet.add(uid);
+        byBoard.set(bid, bSet);
+      }
+      if (byBoard.size < byInviter.size) {
+        await Promise.all(
+          [...byBoard].map(async ([bid, uids]) => {
+            const roles = await boardRolesForPeople(db, bid, [...uids]);
+            for (const [uid, role] of roles) boardRoleMap.set(`${uid}:${bid}`, role);
+          }),
+        );
+      } else {
+        await Promise.all(
+          [...byInviter].map(async ([uid, bids]) => {
+            const roles = await boardRoles(db, { id: uid }, [...bids]);
+            for (const [bid, role] of roles) boardRoleMap.set(`${uid}:${bid}`, role);
+          }),
+        );
+      }
+    }
+    return rows.map((row) => {
+      const inviter = row.invitedBy ? (inviterById.get(row.invitedBy) ?? null) : null;
+      let valid = invitationStatus(row, now) === 'valid';
+      if (valid) {
+        if (!inviter || inviter.deactivatedAt !== null) valid = false;
+        else if (row.boardId) {
+          const needed = invitedRole(row) ?? 'viewer';
+          valid = atLeast(boardRoleMap.get(`${inviter.id}:${row.boardId}`) ?? null, needed);
+        } else if (row.projectId) {
+          const needed = invitedRole(row) ?? 'viewer';
+          valid = atLeast(projectRoles.get(`${inviter.id}:${row.projectId}`) ?? null, needed);
+        } else {
+          valid = inviter.role === 'admin';
+        }
+      }
+      return formatInvitation(row, inviter, valid);
+    });
   }
 
   /** The role an actor has over what an invitation targets, or throws. */
@@ -622,7 +742,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       .from(invitation)
       .where(and(usable, where))
       .orderBy(asc(invitation.createdAt));
-    return { items: await Promise.all(rows.map((r) => toInvitation(r))) };
+    return { items: await toInvitations(rows, now) };
   });
 
   app.post(v1('/invitations'), async (req, reply) => {
