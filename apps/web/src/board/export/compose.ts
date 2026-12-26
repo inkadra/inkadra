@@ -326,13 +326,16 @@ function storyboardCell(
   const labelSize = 11 * f;
   ops.push(text(shot.label, cell.x, top + labelSize, labelSize, 600, c['text-primary']));
   const labelW = m(shot.label, labelSize, 600);
+  const statusW = shot.status ? m(shot.status, 7.5 * f, 500) : 0;
   if (shot.scene) {
     const slug = [`${words.scene} ${shot.scene.number}`, ctx.slugline(shot.scene)]
       .filter(Boolean)
       .join(' · ');
+    // The status is at the right end of the same line.
+    const room = pic.w - labelW - 12 - (statusW && statusW + 10);
     ops.push(
       text(
-        ellipsize(slug, pic.w - labelW - 12, 8 * f, 500, m),
+        ellipsize(slug, room, 8 * f, 500, m),
         cell.x + labelW + 10,
         top + labelSize,
         8 * f,
@@ -342,9 +345,15 @@ function storyboardCell(
     );
   }
   if (shot.status) {
-    const sw = m(shot.status, 7.5 * f, 500);
     ops.push(
-      text(shot.status, cell.x + pic.w - sw, top + labelSize, 7.5 * f, 500, c['text-secondary']),
+      text(
+        shot.status,
+        cell.x + pic.w - statusW,
+        top + labelSize,
+        7.5 * f,
+        500,
+        c['text-secondary'],
+      ),
     );
   }
   top += labelSize + 6 * f;

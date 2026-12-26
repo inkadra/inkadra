@@ -159,6 +159,22 @@ describe('storyboard pages', () => {
     }
   });
 
+  it('cuts the scene heading before the status of the shot', () => {
+    const long = { ...ctx, slugline: () => 'EXT. ABANDONED INDUSTRIAL TRAIN STATION, NIGHT' };
+    for (const perPage of [4, 6] as const) {
+      const [shot] = shots(1) as [Shot];
+      const team = [{ ...shot, status: 'Changes requested' }];
+      const ops = storyboardPages(a4, team, perPage, long, words, true)[0]?.ops ?? [];
+      const find = (start: string) =>
+        ops.find((op) => op.kind === 'text' && op.text.startsWith(start)) as Extract<
+          Op,
+          { kind: 'text' }
+        >;
+      const slug = find('Sc. 1');
+      expect(slug.x + ctx.measure(slug.text, slug.size, 500)).toBeLessThan(find('Changes').x - 4);
+    }
+  });
+
   it('centres a single frame on a 16:9 slide, clear of the header, and leaves paper pages as they were', () => {
     const border = (page: Page | undefined) =>
       (page?.ops ?? []).find(
