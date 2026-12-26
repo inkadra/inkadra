@@ -223,7 +223,12 @@ export function checkForUpdates(db: Database, maxAge = CHECK_EVERY_MS): Promise<
         await tx.execute(sql`select pg_advisory_xact_lock(377, 3)`);
         const stored = await readStored(tx);
         if (fresh(stored, maxAge)) return null;
-        if (maxAge > 0 && stored.checkingUntil && Date.parse(stored.checkingUntil) > Date.now())
+        // "Check now" asks GitHub itself: the other process has nothing to show yet.
+        if (
+          maxAge > CHECK_NOW_MS &&
+          stored.checkingUntil &&
+          Date.parse(stored.checkingUntil) > Date.now()
+        )
           return null;
         const leased: Stored = {
           ...stored,
@@ -251,50 +256,56 @@ export function checkForUpdates(db: Database, maxAge = CHECK_EVERY_MS): Promise<
       }
 
       // Persist the result and notify administrators in a second short transaction.
-      await db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(377, 3)`);
-        const [latest, currentSettings] = await Promise.all([readStored(tx), readSettings(tx)]);
-        const next: Stored = releases
-          ? {
-              ...latest,
-              checkedAt: new Date().toISOString(),
-              failed: false,
-              releases,
-              checkingUntil: null,
-            }
-          : {
-              ...latest,
-              checkedAt: new Date().toISOString(),
-              failed: true,
-              checkingUntil: null,
-            };
-        const available = availableRelease(next.releases, VERSION, currentSettings.channel);
-        // Newer than the last announced one: going back from previews to stable stays quiet.
-        if (
-          currentSettings.enabled &&
-          releases &&
-          available &&
-          (!latest.notified || newerRelease(available.version, latest.notified))
-        ) {
-          const admins = await tx
-            .select({ id: user.id })
-            .from(user)
-            .where(and(eq(user.role, 'admin'), isNull(user.deactivatedAt)));
-          // The notification emails send it too, by each administrator's email preference.
-          if (admins.length)
-            await tx
-              .insert(notification)
-              .values(admins.map((a) => ({ userId: a.id, type: 'update_available' as const })));
-          next.notified = available.version;
-        }
-        await tx
-          .insert(instanceSetting)
-          .values({ key: 'updates', value: next })
-          .onConflictDoUpdate({
-            target: instanceSetting.key,
-            set: { value: next, updatedAt: new Date() },
-          });
-      });
+      await db
+        .transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(377, 3)`);
+          const [latest, currentSettings] = await Promise.all([readStored(tx), readSettings(tx)]);
+          // Another process got an answer while this one failed: it stays.
+          const answered = latest.checkedAt !== claimed.checkedAt && !latest.failed;
+          const next: Stored = {
+            ...latest,
+            ...(releases || !answered
+              ? { checkedAt: new Date().toISOString(), failed: !releases }
+              : {}),
+            ...(releases ? { releases } : {}),
+            checkingUntil: null,
+          };
+          const available = availableRelease(next.releases, VERSION, currentSettings.channel);
+          // Newer than the last announced one: going back from previews to stable stays quiet.
+          if (
+            currentSettings.enabled &&
+            releases &&
+            available &&
+            (!latest.notified || newerRelease(available.version, latest.notified))
+          ) {
+            const admins = await tx
+              .select({ id: user.id })
+              .from(user)
+              .where(and(eq(user.role, 'admin'), isNull(user.deactivatedAt)));
+            // The notification emails send it too, by each administrator's email preference.
+            if (admins.length)
+              await tx
+                .insert(notification)
+                .values(admins.map((a) => ({ userId: a.id, type: 'update_available' as const })));
+            next.notified = available.version;
+          }
+          await tx
+            .insert(instanceSetting)
+            .values({ key: 'updates', value: next })
+            .onConflictDoUpdate({
+              target: instanceSetting.key,
+              set: { value: next, updatedAt: new Date() },
+            });
+        })
+        .catch(async (err) => {
+          // Nothing was stored: the next check must not wait for this one.
+          await db
+            .execute(
+              sql`update ${instanceSetting} set value = value - 'checkingUntil' where key = 'updates'`,
+            )
+            .catch(() => {});
+          throw err;
+        });
     } finally {
       running = null;
     }

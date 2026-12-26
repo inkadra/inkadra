@@ -65,7 +65,8 @@ never set it. No redirect address or user agent is stored on the token.
   in `token-scope.ts`. Sessions and `full` tokens get the same answers as before.
   - `GET /search` takes the words only (`projectId`, `tag` and `type` are ignored; without words
     it answers `400 bad_request`, as a search without parameters does) and looks only
-    in the boards a clip may go to: editor or owner, the rule of `POST /clip`. Each hit is one
+    in the boards a clip may go to, the rule of `POST /clip`: editor or owner, on a board with a
+    canvas, in a project that is not archived. Each hit is one
     board: board id and title, project id and name, the person's role, `kind: "board"`; no
     snippet, tags, element, asset or crew data, no board kind; project hits are left out. A hit
     still tells that one of those boards holds the words searched.
@@ -78,14 +79,19 @@ never set it. No redirect address or user agent is stored on the token.
     those boards here, once, with the role the grant gives. Sessions and `full` tokens still get
     them through the project and not in this list.
   - `GET /projects/{projectId}/boards` answers only for a project with a destination: at least
-    one board where the person is editor or owner. It then keeps every board the person can read
-    in that project, read-only ones included, because an editable board can sit below a
-    read-only one; covers, icons, views and edit times are left out. A project with no
+    one board where the person is editor or owner. It then keeps every board with a canvas that
+    the person can read in that project, read-only ones included, because an editable board can
+    sit below a read-only one; covers, icons, views and edit times are left out. *(Amended: the
+    Production board is left out, as it takes no clips and holds no boards, decision 0123, and a
+    project that is archived is not readable, as it is in no list.)* A project with no
     destination is not readable at all through a `clip` token: `404 not_found`, the answer to a
     project that does not exist. That 404 comes after the tree is read, later than for an
     unknown id, which is accepted: only a member or grantee of the project reaches that path,
     and its existence is no secret to them.
-  - `GET /me/clip-boards` and `GET /boards/{boardId}/columns` answer as before.
+  - `GET /me/clip-boards` and `GET /boards/{boardId}/columns` answer as before. *(Amended: the
+    recent boards leave out the Production board, for every caller.)*
+  - *(Amended)* `POST /clip` refuses with `400 bad_request`, whatever the token, what these lists
+    leave out: the Production board and the boards of an archived project.
 
   What stays readable is accepted: the names, order, roles and structure of the account's active
   editable projects, of the boards it can read in projects where it has a destination, column

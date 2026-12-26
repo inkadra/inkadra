@@ -13,8 +13,11 @@ place in the app that says which version runs and what changed (#515).
   version, name, address or count. The answer is cached in `instance_setting` (key `updates`),
   so every administrator and every reload read the cache. "Check now" asks again at most once a
   minute. A failed check is retried after 15 minutes (the job runs that often and does nothing
-  while the answer is fresh). Web and worker processes take a database lock before asking and
-  read the cache again under it, so one request goes out even in a split deployment.
+  while the answer is fresh). Web and worker processes take turns, so one periodic
+  request goes out even in a split deployment. *(Amended: the process that asks holds a lease of
+  two minutes in the same setting, given back when it ends or fails, instead of a database lock
+  held while GitHub answers. "Check now" does not wait for another process's lease: it asks
+  itself, so its answer is always that of a finished check.)*
 - **Off switch.** `InstanceSettings.updateCheck` (on by default) stops the requests, the
   notification and the pop-up.
 - **Channel.** `updateChannel` is `stable` (default, recommended) or `preview` (release

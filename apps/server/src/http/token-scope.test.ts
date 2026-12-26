@@ -17,6 +17,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAuth } from '../auth.ts';
+import { rememberClipBoard } from '../clip-board-history.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
 import {
@@ -474,6 +475,16 @@ describe.skipIf(!url)('token scopes (decision 0137)', () => {
     const full = (await issueToken(db, me, { name: 'Phone', client: 'mobile' })).token;
     expect((await call(full, 'GET', `/projects/${viewed}/boards`)).statusCode).toBe(200);
     expect((await call(full, 'GET', `/projects/${archived}/boards`)).statusCode).toBe(200);
+    // A board of an archived project is hidden from the pickers and refused, whatever the token.
+    for (const bearer of [token, full]) {
+      const toArchived = await call(bearer, 'POST', '/clip', { boardId: archived, text: 'Late' });
+      expect(toArchived.statusCode).toBe(400);
+      expect(toArchived.json().error.message).toContain('archived');
+    }
+    // A recent board that became none a clip can go to is not offered.
+    await rememberClipBoard(db, me, production);
+    const recent = (await call(token, 'GET', '/me/clip-boards')).json().items;
+    expect(recent.map((b: { id: string }) => b.id)).not.toContain(production);
     // Even a full token cannot clip to a Production board.
     expect(
       (await call(full, 'POST', '/clip', { boardId: production, text: 'Not a canvas' })).statusCode,

@@ -22,7 +22,7 @@ import {
   UpdateBoard,
   z,
 } from '@inkadra/shared';
-import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
@@ -369,7 +369,14 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
       .from(clipBoardUse)
       .innerJoin(board, eq(board.id, clipBoardUse.boardId))
       .innerJoin(project, and(eq(project.id, board.projectId), isNull(project.archivedAt)))
-      .where(and(eq(clipBoardUse.userId, actor.id), isNull(board.deletedAt)))
+      // `POST /clip` refuses the Production board, which has no canvas.
+      .where(
+        and(
+          eq(clipBoardUse.userId, actor.id),
+          isNull(board.deletedAt),
+          ne(board.kind, 'production'),
+        ),
+      )
       .orderBy(desc(clipBoardUse.usedAt), asc(board.id));
     const roles = await boardRoles(
       db,

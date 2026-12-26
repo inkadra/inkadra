@@ -10,6 +10,7 @@ import { memoryMailer, noMailer } from './mailer.ts';
 import { EMAIL_GROUP_DELAY_MS, sendImmediateEmails } from './notifications.ts';
 import {
   availableRelease,
+  CHECK_NOW_MS,
   checkForUpdates,
   parseNotes,
   parseReleases,
@@ -354,6 +355,45 @@ describe.skipIf(!url)('the update check', () => {
     );
     await checkForUpdates(db);
     expect(fetch).not.toHaveBeenCalled();
+    // "Check now" does not wait for that process nor answer with its old result: it asks itself.
+    await checkForUpdates(db, CHECK_NOW_MS);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(Date.parse((await readUpdates(db)).checkedAt!)).toBeGreaterThan(Date.now() - 60_000);
+    fetch.mockRestore();
+  });
+
+  const lease = async () =>
+    (
+      await db.execute<{ until: string | null }>(
+        sql`select value->>'checkingUntil' as until from instance_setting where key = 'updates'`,
+      )
+    )[0]?.until;
+
+  it('gives the check back when it fails, so the next one does not wait', async () => {
+    const fetch = vi.spyOn(updateSource, 'fetchReleases').mockRejectedValue(new Error('offline'));
+    await checkForUpdates(db, 0);
+    expect(await lease()).toBeNull();
+    // The answer arrives but cannot be stored.
+    fetch.mockResolvedValue([]);
+    const transaction = db.transaction.bind(db);
+    const broken = vi
+      .spyOn(db, 'transaction')
+      .mockImplementationOnce(transaction)
+      .mockRejectedValueOnce(new Error('database went away'));
+    await expect(checkForUpdates(db, 0)).rejects.toThrow('database went away');
+    broken.mockRestore();
+    expect(await lease()).toBeNull();
+  });
+
+  it('keeps the answer another check stored meanwhile when this one fails', async () => {
+    const fetch = vi.spyOn(updateSource, 'fetchReleases').mockImplementation(async () => {
+      await db.execute(sql`update instance_setting
+        set value = value || ${JSON.stringify({ checkedAt: new Date().toISOString(), failed: false })}::jsonb
+        where key = 'updates'`);
+      throw new Error('offline');
+    });
+    await checkForUpdates(db, 0);
+    expect((await readUpdates(db)).failed).toBe(false);
     fetch.mockRestore();
   });
 });

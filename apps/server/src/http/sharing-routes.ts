@@ -557,8 +557,9 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
 
   app.get(v1('/users/search'), async (req) => {
     const actor = await requireActor(auth, req, db);
-    const { q } = UserSearchQuery.parse(req.query ?? {});
+    const { q, projectId } = UserSearchQuery.parse(req.query ?? {});
     await searchLimiter.require(actor.id, 'Too many searches: wait a minute.');
+    if (projectId) await requireProjectRole(db, actor, projectId, 'editor');
     const [sharer] = await db.execute<{ ok: number }>(sql`
       select 1 as ok from ${projectMember} m
       where m.user_id = ${actor.id} and m.role in ('owner', 'editor') and ${live('m')}
@@ -568,6 +569,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       limit 1`);
     if (!sharer) throw new HttpError('forbidden', 'Only people who can share can search.');
     const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const matches = or(ilike(user.name, like), ilike(user.email, like));
     const rows = await db
       .select()
       .from(user)
@@ -575,18 +577,30 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
         and(
           ne(user.id, actor.id),
           notTestAccount,
-          or(
-            // Only a verified address is found by exact match: rights given through it reach
-            // the person who owns the mailbox (decision 0011).
-            and(eq(user.email, q.toLowerCase()), eq(user.emailVerified, true)),
-            and(
-              or(ilike(user.name, like), ilike(user.email, like)),
-              sql`exists (
+          projectId
+            ? // The people `touchesProject` lets a crew row link to.
+              and(
+                matches,
+                sql`(exists (
+                  select 1 from ${projectMember} m
+                  where m.project_id = ${projectId} and m.user_id = ${user.id} and ${live('m')})
+                or exists (
+                  select 1 from ${boardGrant} g join ${board} b on b.id = g.board_id
+                  where b.project_id = ${projectId} and b.deleted_at is null
+                    and g.user_id = ${user.id} and ${live('g')}))`,
+              )
+            : or(
+                // Only a verified address is found by exact match: rights given through it reach
+                // the person who owns the mailbox (decision 0011).
+                and(eq(user.email, q.toLowerCase()), eq(user.emailVerified, true)),
+                and(
+                  matches,
+                  sql`exists (
                 select 1 from ${projectMember} a join ${projectMember} b on a.project_id = b.project_id
                 where a.user_id = ${actor.id} and b.user_id = ${user.id}
                   and ${live('a')} and ${live('b')})`,
-            ),
-          ),
+                ),
+              ),
         ),
       )
       .orderBy(asc(user.name))
