@@ -88,8 +88,9 @@ adds the board, or brings back the one in the trash, with every day.
 Production, Moodboard, Client review and Set plan. The board itself (notes, images, links, files,
 to-dos, columns and comments) is always on. A module that is off leaves your menus, the dock, its
 settings, notifications, tutorials and export options; nothing is deleted. What exists stays
-visible and opens: a storyboard made by a colleague shows one line under its title, "Storyboard
-module off: you can read this board", with **Turn on**. In **Canvas**, a kind of board of a module
+visible and opens read-only, set plans included: you can look, comment and export, and a storyboard
+shows one line under its title, "Storyboard module off: read-only", with **Turn on**, which brings the
+editing back at once. Colleagues with the module on edit as before. In **Canvas**, a kind of board of a module
 that is off stays, dimmed, with **Turn on**. A screenplay dropped on a board while Storyboard is off
 brings its scenes as cards, and once a short notice says what Storyboard would do with them.
 

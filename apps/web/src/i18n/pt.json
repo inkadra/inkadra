@@ -3963,7 +3963,7 @@
       "server": "Como está o servidor: recursos, serviços, tarefas, problemas e alertas.",
       "serverSimple": "Como está o servidor, em palavras simples: espaço, backup, velocidade e problemas para acompanhar.",
       "updates": "A versão em uso, as novidades e um aviso quando sai uma nova. O Inkadra não se atualiza sozinho: quem atualiza é você, no servidor.",
-      "modules": "Escolha as partes do Inkadra que você usa. Um módulo desativado some dos seus menus, da barra, das notificações e dos tutoriais. Vale só para você e não apaga nada: o que existe continua visível e, se você reativar o módulo, encontra tudo de volta.",
+      "modules": "Escolha as partes do Inkadra que você usa. Um módulo desativado some dos seus menus, da barra, das notificações e dos tutoriais. Vale só para você e não apaga nada: o que existe continua visível, somente leitura, e, se você reativar o módulo, encontra tudo de volta.",
       "board": "Como seus quadros se comportam e quais ferramentas você tem na barra inferior. Vale só para você, em todos os dispositivos.",
       "apps": "O que se conecta à sua conta de fora: calendário, extensão do navegador, tokens.",
       "instance": "O nome da instância e o que falta para terminar a configuração.",
@@ -6188,7 +6188,7 @@
           },
           "1": {
             "title": "Nada se perde",
-            "text": "O que existe continua visível e pode ser aberto. Reative o módulo e está tudo lá."
+            "text": "Os quadros dele e as plantas do set abrem somente para leitura. Reative o módulo e está tudo lá."
           }
         }
       },
@@ -7064,9 +7064,10 @@
     "off": "Módulo desativado.",
     "kindOff": "{{name}}: módulo desativado, ativar",
     "notice": {
-      "storyboard": "{{scenes}} no quadro. Ative Storyboard e elas vão para um storyboard próprio."
+      "storyboard": "{{scenes}} no quadro. Ative Storyboard e elas vão para um storyboard próprio.",
+      "plan": "As plantas do set não são copiadas enquanto Planta do set estiver desativado."
     },
-    "offLine": "Módulo {{name}} desativado: você pode ler este quadro."
+    "offLine": "Módulo {{name}} desativado: somente leitura."
   },
   "production": {
     "storyboardLink_one": "Dias de filmagem: {{count}} · Abrir Produção",

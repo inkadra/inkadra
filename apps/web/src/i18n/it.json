@@ -3963,7 +3963,7 @@
       "server": "Come sta il server: risorse, servizi, lavori, problemi e avvisi.",
       "serverSimple": "Come sta il server, in parole semplici: spazio, backup, velocità e problemi da guardare.",
       "updates": "La versione in uso, le novità e un avviso quando ne esce una nuova. Inkadra non si aggiorna da solo: l’aggiornamento lo fai tu, sul server.",
-      "modules": "Scegli le parti di Inkadra che usi. Un modulo spento sparisce dai tuoi menu, dalla barra, dalle notifiche e dai tutorial. Vale solo per te e non cancella niente: quello che esiste resta visibile, e se lo riaccendi ritrovi tutto.",
+      "modules": "Scegli le parti di Inkadra che usi. Un modulo spento sparisce dai tuoi menu, dalla barra, dalle notifiche e dai tutorial. Vale solo per te e non cancella niente: quello che esiste resta visibile in sola lettura, e se lo riaccendi ritrovi tutto.",
       "board": "Come si comportano le tue board e quali strumenti hai nella barra in basso. Vale solo per te, su ogni dispositivo.",
       "apps": "Quello che si collega al tuo account da fuori: calendario, estensione del browser, token.",
       "instance": "Il nome dell’istanza e quanto manca per finire la configurazione.",
@@ -6188,7 +6188,7 @@
           },
           "1": {
             "title": "Non si perde niente",
-            "text": "Quello che esiste resta visibile e si apre. Riaccendi il modulo e ritrovi tutto."
+            "text": "Le sue board e le piante del set si aprono in sola lettura. Riaccendi il modulo e ritrovi tutto."
           }
         }
       },
@@ -7064,9 +7064,10 @@
     "off": "Modulo spento.",
     "kindOff": "{{name}}: modulo spento, accendi",
     "notice": {
-      "storyboard": "{{scenes}} sulla board. Accendi Storyboard e vanno in uno storyboard tutto loro."
+      "storyboard": "{{scenes}} sulla board. Accendi Storyboard e vanno in uno storyboard tutto loro.",
+      "plan": "Le piante del set non si copiano finché Pianta del set è spento."
     },
-    "offLine": "Modulo {{name}} spento: puoi leggere questa board."
+    "offLine": "Modulo {{name}} spento: sola lettura."
   },
   "production": {
     "storyboardLink_one": "Giornate di riprese: {{count}} · Apri Produzione",
