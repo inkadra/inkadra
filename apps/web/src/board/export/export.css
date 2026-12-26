@@ -454,6 +454,10 @@
   font-size: 12.5px;
   color: var(--ink-text-secondary);
 }
+.export__paper > .export__empty {
+  position: static;
+  min-height: 180px;
+}
 .export__empty strong {
   display: block;
   margin-bottom: 4px;

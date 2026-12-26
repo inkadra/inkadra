@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import {
   frameLabels,
+  listElements,
   PLAN_WORDS_EN,
   type PlanElement,
   planTitle,
@@ -19,7 +20,7 @@ import { PLAN_WORDS_ES, SHEET_WORDS_ES } from '@inkadra/canvas-core/plan-words/e
 import { PLAN_WORDS_FR, SHEET_WORDS_FR } from '@inkadra/canvas-core/plan-words/fr';
 import { PLAN_WORDS_IT, SHEET_WORDS_IT } from '@inkadra/canvas-core/plan-words/it';
 import { PLAN_WORDS_PT, SHEET_WORDS_PT } from '@inkadra/canvas-core/plan-words/pt';
-import { Element } from '@inkadra/doc-schema';
+import { Element, migrateBoardDoc, SchemaTooNewError } from '@inkadra/doc-schema';
 import {
   type Audience,
   audienceCards,
@@ -38,8 +39,28 @@ import { type PdfImage, renderPdf } from '@inkadra/print/pdf';
 import { PlanSheetLanguage, PlanSheetPart } from '@inkadra/shared';
 import { light } from '@inkadra/ui/tokens';
 import sharp from 'sharp';
+import * as Y from 'yjs';
 import { HttpError } from './http/errors.ts';
 import { type BoardView, guestElement } from './share-links.ts';
+
+/**
+ * Elements of a stored board document, migrated as the collab server and sibling routes migrate
+ * it on load (`board-content.ts:scheduleSource`). A newer document is read as it is.
+ */
+export function storedPlanElements(boardId: string, state: Uint8Array): Element[] {
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, state);
+    try {
+      migrateBoardDoc(doc, boardId);
+    } catch (err) {
+      if (!(err instanceof SchemaTooNewError)) throw err;
+    }
+    return listElements(doc);
+  } finally {
+    doc.destroy();
+  }
+}
 
 /**
  * The set plan's sheet as a PDF on the server (decision 0122): the web export's pipeline, from the
