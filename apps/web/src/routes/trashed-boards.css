@@ -19,8 +19,9 @@
 .trashed-boards p {
   margin: 0;
 }
+/* Out of the flow, so it takes no gap, yet still there for screen readers to announce. */
 .trashed-boards p:empty {
-  display: none;
+  position: absolute;
 }
 .trashed-boards__failed {
   display: flex;

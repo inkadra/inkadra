@@ -2,11 +2,12 @@ import { fileURLToPath } from 'node:url';
 import type { Board, ShootingDayInput, TrashedBoard } from '@inkadra/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import pino from 'pino';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
 import { board, boardGrant, projectMember, shareLink, shootingDay } from '../db/schema.ts';
+import { lockProduction } from '../production.ts';
 import { DocViews, resolveLink } from '../share-links.ts';
 import { testDeps } from '../test-deps.ts';
 import { createApp } from './app.ts';
@@ -31,7 +32,7 @@ describe.skipIf(!url)('boards in the trash (decision 0154, needs DATABASE_URL)',
 
   const request = (
     as: string,
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     payload?: object,
   ) =>
@@ -63,6 +64,33 @@ describe.skipIf(!url)('boards in the trash (decision 0154, needs DATABASE_URL)',
   /** The live children of a board, in order. */
   const children = async (parent: string) =>
     (await live()).filter((b) => b.parentBoardId === parent).map((b) => b.title);
+  const grantsOn = (boardId: string) =>
+    db
+      .select({ userId: boardGrant.userId, role: boardGrant.role, expiresAt: boardGrant.expiresAt })
+      .from(boardGrant)
+      .where(eq(boardGrant.boardId, boardId));
+  const hours = (n: number) => new Date(Date.now() + n * 3_600_000);
+  type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+  /** Sends a request while the project is locked, and changes the data before it goes on. */
+  const during = async (
+    send: () => ReturnType<typeof request>,
+    change: (tx: Tx) => Promise<unknown>,
+  ) => {
+    const sent = await db.transaction(async (tx) => {
+      await lockProduction(tx, projectId);
+      const response = send().then((r) => r);
+      const waiting = vi.waitFor(async () => {
+        const rows = await db.execute(
+          sql`select 1 from pg_locks where locktype = 'advisory' and not granted`,
+        );
+        expect(rows.length).toBeGreaterThan(0);
+      });
+      await Promise.race([response, waiting]);
+      await change(tx);
+      return { response };
+    });
+    return sent.response;
+  };
   const day = (date: string): ShootingDayInput => ({
     date,
     callTime: '08:00',
@@ -278,6 +306,188 @@ describe.skipIf(!url)('boards in the trash (decision 0154, needs DATABASE_URL)',
     }
   });
 
+  it('keeps the inherited role when the grant on the board itself has expired', async () => {
+    const container = await add('Limited');
+    const child = await add('Expired grant', container);
+    const editor = people.editor?.id as string;
+    const guest = people.guest?.id as string;
+    await db.insert(boardGrant).values([
+      { boardId: container, userId: editor, role: 'viewer' },
+      { boardId: container, userId: guest, role: 'commenter' },
+      { boardId: child, userId: editor, role: 'editor', expiresAt: hours(-1) },
+      { boardId: child, userId: guest, role: 'editor', expiresAt: hours(-1) },
+    ]);
+    const [link] = await db
+      .insert(shareLink)
+      .values({
+        projectId,
+        boardId: child,
+        tokenHash: 'restore-expired-grant',
+        tokenSealed: 'x',
+        role: 'guest_view',
+        createdBy: editor,
+      })
+      .returning();
+    if (!link) throw new Error('no link');
+    const roles = async () => [
+      (await ok(request('editor', 'GET', `/boards/${child}`))).myRole,
+      (await ok(request('guest', 'GET', `/boards/${child}`))).myRole,
+      (await resolveLink(db, new DocViews(), link)).status,
+    ];
+    expect(await roles()).toEqual(['viewer', 'commenter', 'suspended']);
+    await remove(container);
+    await restore(child);
+    expect(await roles()).toEqual(['viewer', 'commenter', 'suspended']);
+  });
+
+  it('never gives more than before when a temporary grant hid a longer one', async () => {
+    const container = await add('Longer grants');
+    const child = await add('Temporary grants', container);
+    const [editor, guest, stranger, viewer] = ['editor', 'guest', 'stranger', 'viewer'].map(
+      (name) => people[name]?.id as string,
+    ) as [string, string, string, string];
+    const [soon, later] = [hours(1), hours(2)];
+    await db.insert(boardGrant).values([
+      { boardId: child, userId: guest, role: 'editor', expiresAt: soon },
+      { boardId: container, userId: guest, role: 'viewer' },
+      { boardId: child, userId: editor, role: 'viewer', expiresAt: soon },
+      { boardId: container, userId: editor, role: 'commenter', expiresAt: later },
+      // The one on the board outlasts the other, which never applied.
+      { boardId: child, userId: stranger, role: 'editor', expiresAt: later },
+      { boardId: container, userId: stranger, role: 'viewer', expiresAt: soon },
+      { boardId: child, userId: viewer, role: 'editor' },
+      { boardId: container, userId: viewer, role: 'commenter' },
+    ]);
+    await remove(container);
+    // The answer has the role the person has now.
+    expect((await restore(child)).myRole).toBe('owner');
+    const rows = new Map((await grantsOn(child)).map((g) => [g.userId, g]));
+    expect(rows.get(guest)).toMatchObject({ role: 'viewer', expiresAt: null });
+    expect(rows.get(editor)).toMatchObject({ role: 'viewer', expiresAt: later });
+    expect(rows.get(stranger)).toMatchObject({ role: 'editor', expiresAt: later });
+    expect(rows.get(viewer)).toMatchObject({ role: 'editor', expiresAt: null });
+  });
+
+  it('answers a restore with the role the person has afterwards', async () => {
+    const container = await add('Role after');
+    const child = await add('Role after, inside', container);
+    const userId = people.editor?.id as string;
+    await db.insert(boardGrant).values([
+      { boardId: child, userId, role: 'editor', expiresAt: hours(1) },
+      { boardId: container, userId, role: 'viewer' },
+    ]);
+    await remove(container);
+    expect((await restore(child, 'editor')).myRole).toBe('viewer');
+  });
+
+  it('tells deletes apart by the whole time, in the list as in the restore', async () => {
+    const top = await add('Microseconds');
+    const child = await add('Earlier by one', top);
+    await remove(top);
+    await db.execute(sql`update board set deleted_at = date_trunc('milliseconds', deleted_at)
+      where id in (${top}, ${child})`);
+    await db.execute(sql`update board set deleted_at = deleted_at + interval '1 microsecond'
+      where id = ${top}`);
+    const rows = (await trash()).filter((b) => [top, child].includes(b.id));
+    expect(rows.map((b) => [b.id, b.subBoards])).toEqual([
+      [top, 0],
+      [child, 0],
+    ]);
+    await restore(top);
+    expect(await children(top)).toEqual([]);
+    await restore(child);
+  });
+
+  it('gives each delete a time later than every other in the project', async () => {
+    const top = await add('Clock');
+    const child = await add('Ahead', top);
+    await remove(child);
+    const ahead = hours(1);
+    await db.update(board).set({ deletedAt: ahead }).where(eq(board.id, child));
+    await remove(top);
+    const [row] = await db.execute<{ later: boolean }>(
+      sql`select t.deleted_at > c.deleted_at as later from board t, board c
+        where t.id = ${top} and c.id = ${child}`,
+    );
+    expect(row?.later).toBe(true);
+    await restore(top);
+    expect(await children(top)).toEqual([]);
+    await restore(child);
+  });
+
+  it('checks the parent again under the lock when a board is made or moved', async () => {
+    const trashNow = (id: string) => (tx: Tx) =>
+      tx.update(board).set({ deletedAt: new Date() }).where(eq(board.id, id));
+    const container = await add('Going');
+    const loose = await add('Loose');
+    for (const kind of ['board', 'production']) {
+      const made = await during(
+        () =>
+          request('owner', 'POST', `/projects/${projectId}/boards`, {
+            parentBoardId: container,
+            title: 'Too late',
+            kind,
+          }),
+        trashNow(container),
+      );
+      expect(made.statusCode, made.body).toBe(404);
+      await restore(container);
+    }
+    const moved = await during(
+      () => request('owner', 'PATCH', `/boards/${loose}`, { parentBoardId: container }),
+      trashNow(container),
+    );
+    expect(moved.statusCode, moved.body).toBe(404);
+    await restore(container);
+    // Two moves, each under the other: the second is refused.
+    const crossed = await during(
+      () => request('owner', 'PATCH', `/boards/${loose}`, { parentBoardId: container }),
+      (tx) => tx.update(board).set({ parentBoardId: loose }).where(eq(board.id, container)),
+    );
+    expect(crossed.statusCode, crossed.body).toBe(400);
+    expect(await children(loose)).toEqual(['Going']);
+    expect(await children(container)).toEqual([]);
+    // Only a new parent takes the lock.
+    await db.transaction(async (tx) => {
+      await lockProduction(tx, projectId);
+      await ok(request('owner', 'PATCH', `/boards/${loose}`, { title: 'Free' }));
+    });
+  });
+
+  it('goes under the root board when any board above its container is in the trash', async () => {
+    const top = await add('Above');
+    const container = await add('Between', top);
+    const child = await add('Below', container);
+    await remove(child);
+    await db.update(board).set({ deletedAt: new Date() }).where(eq(board.id, top));
+    expect((await restore(child)).parentBoardId).toBe(root);
+    await restore(top);
+  });
+
+  it('lists and restores with boards that hold each other in the data', async () => {
+    const one = await add('One');
+    const two = await add('Two', one);
+    const three = await add('Three', two);
+    await remove(three);
+    await remove(two);
+    await remove(one);
+    await db.update(board).set({ parentBoardId: two }).where(eq(board.id, one));
+    expect((await trash()).map((b) => b.id)).toEqual(expect.arrayContaining([one, two, three]));
+    expect((await restore(three)).parentBoardId).toBe(root);
+    expect((await restore(one)).parentBoardId).toBe(root);
+    expect((await restore(two)).parentBoardId).toBe(one);
+    // Also when they have the same time.
+    await remove(one);
+    await db.update(board).set({ parentBoardId: two }).where(eq(board.id, one));
+    await trash();
+    expect((await restore(one)).parentBoardId).toBe(root);
+    expect(await children(one)).toEqual(['Two']);
+  });
+
+  it('answers a board that is not in the trash as it is, the root board too', async () => {
+    expect(await restore(root)).toMatchObject({ id: root, parentBoardId: null });
+  });
+
   it('keeps one Production board, whichever way it comes back, with the days', async () => {
     const storyboard = await add('Act one', root, 'storyboard');
     await ok(request('owner', 'POST', `/boards/${storyboard}/schedule`, day('2026-11-02')), 201);
@@ -316,6 +526,21 @@ describe.skipIf(!url)('boards in the trash (decision 0154, needs DATABASE_URL)',
     expect([201, 409]).toContain(both[0]?.statusCode);
     expect((await live()).filter((b) => b.kind === 'production')).toHaveLength(1);
     expect(await days()).toEqual(['2026-11-02', '2026-11-03']);
+
+    // Added again somewhere else, it keeps the roles it had where it was.
+    const [from, to] = [await add('From'), await add('To')];
+    await ok(request('owner', 'PATCH', `/boards/${production}`, { parentBoardId: from }));
+    const userId = people.editor?.id as string;
+    await db.insert(boardGrant).values([
+      { boardId: from, userId, role: 'viewer' },
+      { boardId: production, userId, role: 'editor', expiresAt: hours(-1) },
+    ]);
+    await remove(production);
+    await add('Production', to, 'production');
+    expect(await ok(request('editor', 'GET', `/boards/${production}`))).toMatchObject({
+      parentBoardId: to,
+      myRole: 'viewer',
+    });
   });
 
   it('answers 404 for a board that was never there or went with its project', async () => {

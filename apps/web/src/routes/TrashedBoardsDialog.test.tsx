@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TrashedBoard } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -94,4 +96,14 @@ it('offers to load again when the list does not arrive', async () => {
   );
   expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(host.textContent).toContain('boardTrash.empty');
+});
+
+it('keeps the empty status line where screen readers follow it', async () => {
+  await show([trashed('A')]);
+  const line = host.querySelector('[role="status"]');
+  expect(line?.textContent).toBe('');
+  await press('boardTrash.restoreNamed(A)');
+  expect(host.querySelector('[role="status"]')).toBe(line);
+  const css = readFileSync(join(__dirname, 'trashed-boards.css'), 'utf8');
+  expect(css).not.toMatch(/display:\s*none/);
 });

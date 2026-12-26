@@ -17,23 +17,31 @@ that it could be restored.
   editor less than editor is neither listed nor restored for them. A person with a grant on a
   board and no role on the project may delete it, as before, but not restore it.
 - **Together.** Boards with the same `deleted_at`, each below the other, went in one delete: they
-  are one row and come back together. One deleted earlier on its own keeps its row. No schema change.
+  are one row and come back together. One deleted earlier on its own keeps its row. The database
+  compares the times, to the microsecond, and gives each delete one later than any other in the
+  project. No schema change.
 - **Where it goes.** Back under its parent, at its position; if a new board took that position,
-  right after it. If the parent is in the trash, last under the root board. Then it takes along the
-  grants it inherited from the boards it leaves, the nearest first, so that nobody gains or loses
-  access, and a share link whose creator could not edit there does not start working.
+  right after it. If the parent or any board above it is in the trash, last under the root board.
+- **Access.** Going under the root, it takes along the grants it inherited from the boards it
+  leaves, the nearest first, so that a share link whose creator could not edit there does not start
+  working. An expired grant on the board itself counts for nothing and is replaced. A person has one
+  grant on a board, so a temporary one there and a longer one further up (0041) cannot both be kept:
+  they become one with the lowest of those roles, until the last of them ends. That can give less
+  than before, never more; whoever manages the board can raise it again.
 - **Share links** of a board in the trash do not work. They work again after the restore, with
   the same address, password, options and end date; a revoked or expired one stays so.
 - **Production.** There is still one per project: the row is the same, whether it is restored or
-  added again. After any restore, with a live Production board, the shooting days left on boards
-  that were in the trash move to it (`adoptDays`): storyboards have no schedule to show them.
+  added again; added again under another board, it takes its grants along as above. After any
+  restore, with a live Production board, the shooting days left on boards that were in the trash
+  move to it (`adoptDays`): storyboards have no schedule to show them.
 - **Cards.** A restore changes no document. A card deleted with its board comes back from
   the Trash of the board that held it (0026).
 - **Modules** (0121). The list shows every kind of board: a module that is off hides ways to
   create, not data.
-- **Two at once.** Deletes and restores of a project wait for each other on the lock of 0123,
-  so a board never comes back under one that is being deleted. Restoring a board that is
-  already back answers it as it is.
+- **Two at once.** Creating a board, moving it to another parent, deleting and restoring wait for
+  each other on the project's lock of 0123, and check the parent again under it: a board never ends
+  up under one in the trash, or under itself. Restoring a board that is not in the trash answers it
+  as it is.
 - **No expiry, and no name.** The server does not record who deleted a board.
 
 `GET /projects/{projectId}/trashed-boards` and `POST /boards/{boardId}/restore` are additions to v1,
