@@ -8,6 +8,7 @@ import { loadTagsForProjects, normaliseTag } from '../board/tags.tsx';
 import { type PaletteAction, rankActions, useContextActions } from '../commands/actions.ts';
 import { api } from '../lib/api.ts';
 import { useClassifications } from '../lib/classifications.ts';
+import { useIsPhone } from '../lib/phone.ts';
 import { loadProjects } from './projects.ts';
 import './search.css';
 
@@ -78,6 +79,8 @@ export function SearchDialog({
 }) {
   const { tagLabel } = useClassifications();
   const { t } = useTranslation();
+  // The long placeholder does not fit a phone, and a focused field shows no ellipsis.
+  const phone = useIsPhone();
   const navigate = useNavigate();
   const [allProjects, setAllProjects] = useState<Project[] | null>(projects);
   const [availableTags, setAvailableTags] = useState<TagCount[]>([]);
@@ -248,7 +251,7 @@ export function SearchDialog({
             className="search__input"
             autoFocus
             value={input}
-            placeholder={t('search.placeholder')}
+            placeholder={t(phone ? 'search.title' : 'search.placeholder')}
             aria-label={t('search.title')}
             role="combobox"
             aria-expanded={true}
