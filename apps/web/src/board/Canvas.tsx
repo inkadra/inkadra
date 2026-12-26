@@ -5252,6 +5252,7 @@ export function Canvas({
                 dragging={overlay.moving !== undefined}
                 draggingIds={draggingNested}
                 editing={editing}
+                cropping={cropping}
               />
             </PlayingContext.Provider>
           )}

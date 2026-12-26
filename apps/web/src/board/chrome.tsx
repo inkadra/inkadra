@@ -1476,6 +1476,7 @@ export function UnsortedDrawer({
   dragging,
   draggingIds,
   editing,
+  cropping,
 }: {
   ref: Ref<HTMLDivElement>;
   items: readonly Element[];
@@ -1488,6 +1489,8 @@ export function UnsortedDrawer({
   draggingIds: ReadonlySet<string> | undefined;
   /** The card being edited, perhaps one of these. */
   editing: string | null;
+  /** The image being cropped, perhaps one of these. */
+  cropping: string | null;
 }) {
   const { t } = useTranslation();
   // One ring pulse each time something new arrives; the key restarts the animation.
@@ -1534,6 +1537,7 @@ export function UnsortedDrawer({
                     selected={selection.has(el.id)}
                     dimmed={draggingIds?.has(el.id)}
                     editing={editing === el.id ? el.id : undefined}
+                    cropping={cropping === el.id ? el.id : undefined}
                   />
                 ))}
               </div>
