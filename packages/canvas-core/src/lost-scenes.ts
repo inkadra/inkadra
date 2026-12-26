@@ -2,10 +2,10 @@
 import {
   CURRENT_SCHEMA_VERSION,
   compareZ,
-  Element,
   getSchemaVersion,
   readElement,
   roots,
+  SceneElement as SceneSchema,
 } from '@inkadra/doc-schema';
 import type * as Y from 'yjs';
 import { highestNumber, type SceneElement } from './film.ts';
@@ -24,18 +24,24 @@ export interface LostScene {
 }
 
 /**
- * The lost scenes in story order. Only this damage counts: a scene without the `number` key that
- * is valid in everything else. Reads only.
+ * The scene of a card that is a lost one, else null. Only this damage counts: a scene without the
+ * `number` key that is valid in everything else.
  */
+export function readLostScene(id: string, map: Y.Map<unknown>): SceneElement | null {
+  if (map.get('type') !== 'scene' || map.has('number')) return null;
+  const scene = SceneSchema.safeParse({ ...map.toJSON(), number: '' }).data;
+  return scene?.id === id ? scene : null;
+}
+
+/** The lost scenes in story order. Reads only. */
 export function lostScenes(doc: Y.Doc): LostScene[] {
   // A newer schema may have scenes without a number on purpose.
   if (getSchemaVersion(doc) > CURRENT_SCHEMA_VERSION) return [];
   const { elements } = roots(doc);
   const lost = new Map<string, LostScene>();
   for (const [id, map] of elements.entries()) {
-    if (map.get('type') !== 'scene' || map.has('number')) continue;
-    const scene = Element.safeParse({ ...map.toJSON(), number: '' }).data;
-    if (scene?.type === 'scene' && scene.id === id) lost.set(id, { scene, frames: 0 });
+    const scene = readLostScene(id, map);
+    if (scene) lost.set(id, { scene, frames: 0 });
   }
   if (lost.size === 0) return [];
   for (const map of elements.values()) {
@@ -73,19 +79,21 @@ export function recoveryNumbers(
 
 /**
  * Gives the lost scenes their numbers back in one transaction, and nothing else: other fields,
- * known or not, stay as stored. A scene recovered or deleted meanwhile is left alone. Returns the
- * ids of the scenes recovered.
+ * known or not, stay as stored. A scene recovered or deleted meanwhile is left alone, and so is
+ * one whose number is not valid. Returns the ids of the scenes recovered.
  */
 export function recoverScenes(
   doc: Y.Doc,
   numbers: ReadonlyMap<string, string>,
   origin?: unknown,
 ): string[] {
-  const lost = lostScenes(doc).filter(({ scene }) => numbers.has(scene.id));
-  if (lost.length === 0) return [];
+  const valid = lostScenes(doc).flatMap(({ scene: { id } }) => {
+    const number = SceneSchema.shape.number.safeParse(numbers.get(id));
+    return number.success ? [{ id, number: number.data }] : [];
+  });
+  if (valid.length === 0) return [];
   doc.transact(() => {
-    for (const { scene } of lost)
-      roots(doc).elements.get(scene.id)?.set('number', numbers.get(scene.id));
+    for (const { id, number } of valid) roots(doc).elements.get(id)?.set('number', number);
   }, origin);
-  return lost.map(({ scene }) => scene.id);
+  return valid.map(({ id }) => id);
 }

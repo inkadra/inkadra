@@ -24,8 +24,9 @@ The person recovers them; nothing is repaired on its own.
 - **What is written.** `number`, in one transaction that Undo takes back. No other field, no
   other card. A second run, or a second person, finds nothing to do.
 - **Which number.** The one in the newest saved version that has it. Without one, the next after
-  the board's highest, and the list says it is new. If the versions cannot be read, nothing is
-  recovered. A number another scene has by now is kept, and the list says so.
+  the board's highest, and the list says that the old one is not in the versions that can be read:
+  those a newer Inkadra saved are passed over. Any other failure, a 404 included, recovers nothing
+  and offers to try again. A number another scene has by now is kept, and the list says so.
 - **Where.** A notice to editors, once per person and device, opens the list; the board's ⋯ menu
   keeps it after "Not now". Restore in the versions' trash, which listed these scenes and did
   nothing, gives the number back too. It does not depend on the Storyboard module: it is existing
@@ -41,5 +42,5 @@ The person recovers them; nothing is repaired on its own.
 ## Consequences
 
 No change to the API, the database or the document schema. `canvas-core` exports `lostScenes`,
-`savedSceneNumbers`, `recoveryNumbers`, `recoverScenes` and `highestNumber`. Frames deleted or
+`readLostScene`, `savedSceneNumbers`, `recoveryNumbers`, `recoverScenes` and `highestNumber`. Frames deleted or
 moved since the loss stay as they are now.

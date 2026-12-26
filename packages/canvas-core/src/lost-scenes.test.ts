@@ -205,6 +205,19 @@ describe('what is not a lost scene', () => {
   });
 });
 
+it('writes no number a scene cannot have', () => {
+  const doc = board();
+  oldRevision(doc, draft(...PLACES));
+  const [long, missing, padded] = lostScenes(doc).map((l) => l.scene.id);
+  const numbers = new Map([
+    [long!, 'far too long for it'],
+    [padded!, ' 13 '],
+  ]);
+  expect(recoverScenes(doc, numbers)).toEqual([padded]);
+  expect(numbersOf(doc)).toEqual(['13']);
+  expect(roots(doc).elements.get(missing!)!.has('number')).toBe(false);
+});
+
 describe('recovering more than once', () => {
   it('does nothing the second time', () => {
     const doc = board();

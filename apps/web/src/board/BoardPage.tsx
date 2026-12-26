@@ -1513,7 +1513,6 @@ function BoardScreen({
       )}
       {versionable && !preview && conn.status === 'synced' && (
         <LostScenes
-          key={boardId}
           store={conn.store}
           boardId={boardId}
           userId={user.id}

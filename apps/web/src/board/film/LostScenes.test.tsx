@@ -98,7 +98,8 @@ it('recovers with the numbers of the newest version that has them, as one undo s
       : { items: [{ id: 'newer-build' }, { id: 'after' }], nextCursor: 'p2' },
   );
   const read = vi.spyOn(api, 'bytes').mockImplementation(async (path) => {
-    if (path.includes('newer-build')) throw new RequestError(409, 'conflict', 'newer');
+    if (path.includes('newer-build'))
+      throw new RequestError(409, 'conflict', '', { reason: 'newer_schema' });
     return path.includes('after') ? after : version;
   });
   await render(true);
@@ -126,7 +127,7 @@ it('says when a number is new, and when the board already has it', async () => {
   await render(true);
   expect(listed()).toEqual([
     '7|KitchenAnother scene on the board already has this number|2 frames',
-    '8|StreetNew number: no saved version has the old one|0 frames',
+    '8|StreetNew number: the old one is not in the saved versions that can be read|0 frames',
   ]);
 });
 
@@ -148,6 +149,133 @@ it('closes when somebody else recovers them first', async () => {
   await render(true);
   onClose.mockClear();
   await act(async () => Y.applyUpdate(store.doc, recoveredElsewhere()));
+  expect(onClose).toHaveBeenCalled();
+});
+
+/** An edit of another person: the scene with this title, in their copy of the board. */
+function elsewhere(title: string, edit: (map: Y.Map<unknown>, doc: Y.Doc, id: string) => void) {
+  const other = new Y.Doc();
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(store.doc));
+  const [id, map] = [...roots(other).elements.entries()].find(([, m]) => m.get('title') === title)!;
+  edit(map, other, id);
+  return act(async () => Y.applyUpdate(store.doc, Y.encodeStateAsUpdate(other)));
+}
+const oneVersion = () => {
+  const get = vi.spyOn(api, 'get').mockResolvedValue({ items: [{ id: 'v' }], nextCursor: null });
+  const read = vi.spyOn(api, 'bytes').mockResolvedValue(version);
+  return { get, read };
+};
+
+it('follows lost scenes that others edit, delete and lose', async () => {
+  lose();
+  oneVersion();
+  await render(false);
+  // Deleted, and nothing else in the same update.
+  await elsewhere('Street', (_, doc, id) => roots(doc).elements.delete(id));
+  expect(host.textContent).toContain('1 scene disappeared');
+  expect(onCount).toHaveBeenLastCalledWith(1);
+  await render(true);
+  await elsewhere('Kitchen', (map) => map.set('title', 'Pantry'));
+  expect(listed()).toEqual(['7|Pantry|2 frames']);
+  // A lost scene that arrives already lost.
+  await elsewhere('Pantry', (map, doc) => {
+    const more = map.clone();
+    more.set('id', 'arrived-scene');
+    more.set('title', 'Attic');
+    roots(doc).elements.set('arrived-scene', more);
+  });
+  expect(listed()).toHaveLength(2);
+  expect(onCount).toHaveBeenLastCalledWith(2);
+});
+
+it('counts the frames again while the dialog is open', async () => {
+  lose();
+  oneVersion();
+  await render(true);
+  const frames = [...store.getSnapshot().byId.values()].filter((e) => e.type === 'frame');
+  await act(async () => store.map(frames[0]!.id)!.set('parent', null));
+  expect(listed()[0]).toBe('7|Kitchen|1 frame');
+  await act(async () => void roots(store.doc).elements.delete(frames[1]!.id));
+  expect(listed()[0]).toBe('7|Kitchen|0 frames');
+});
+
+it('keeps the numbers it read when one scene is recovered elsewhere', async () => {
+  lose();
+  const { get, read } = oneVersion();
+  await render(true);
+  await elsewhere('Street', (map) => map.set('number', '8'));
+  expect(listed()).toEqual(['7|Kitchen|2 frames']);
+  expect(button('Recover scene').disabled).toBe(false);
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => button('Recover scene').click());
+  expect(numbers().sort()).toEqual(['7', '8']);
+});
+
+it.each([
+  ['a board that is gone', new RequestError(404, 'not_found', 'Board not found.')],
+  ['a proxy page', new RequestError(404, 'unknown', 'Not Found')],
+  ['another conflict', new RequestError(409, 'conflict', '', { reason: 'other' })],
+])('gives no new number after %s', async (_, error) => {
+  lose();
+  const { read } = oneVersion();
+  read.mockRejectedValue(error);
+  await render(true);
+  expect(button('Try again')).toBeDefined();
+  expect(button('Recover scenes').disabled).toBe(true);
+});
+
+it('does not read versions of a newer schema or without cards', async () => {
+  lose();
+  const { get, read } = oneVersion();
+  get.mockResolvedValue({
+    items: [
+      { id: 'newer', docSchemaVersion: 9999, elementCount: 4 },
+      { id: 'empty', docSchemaVersion: 1, elementCount: 0 },
+    ],
+    nextCursor: null,
+  });
+  await render(true);
+  expect(read).not.toHaveBeenCalled();
+  expect(listed()[0]).toContain('that can be read');
+});
+
+it('says a scene stays omitted, and that the list is busy until the versions are read', async () => {
+  lose();
+  for (const map of roots(store.doc).elements.values())
+    if (map.get('title') === 'Street') map.set('omitted', true);
+  const { read } = oneVersion();
+  let answer: (v: Uint8Array) => void = () => {};
+  read.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  await render(true);
+  const list = document.querySelector('.lost-scenes__list')!;
+  expect(list.getAttribute('aria-busy')).toBe('true');
+  await act(async () => answer(version));
+  expect(list.getAttribute('aria-busy')).toBe('false');
+  expect(listed()[1]).toBe('8|StreetStays omitted|0 frames');
+});
+
+it('gives focus to the board menu when the notice left with the dialog', async () => {
+  lose();
+  oneVersion();
+  const menu = document.createElement('button');
+  menu.id = 'board-header-menu';
+  document.body.append(menu);
+  await render(true);
+  await act(async () => button('Recover scenes').click());
+  (document.activeElement as HTMLElement | null)?.blur();
+  await render(false);
+  await act(() => new Promise((done) => requestAnimationFrame(() => done(undefined))));
+  expect(document.activeElement).toBe(menu);
+  menu.remove();
+});
+
+it('closes for good when it leaves the page, as when edit access is lost', async () => {
+  lose();
+  oneVersion();
+  await render(true);
+  onClose.mockClear();
+  await act(async () => root.render(null));
   expect(onClose).toHaveBeenCalled();
 });
 function recoveredElsewhere() {

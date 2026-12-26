@@ -72,12 +72,22 @@ describe('snapshot trash', () => {
       map.delete('number');
       map.set('title', 'Edited');
     });
+    doc.transact(() => map.set('title', 'Before'), LOCAL);
     const found = new Map<string, TrashItem>();
     const isLive = (id: string) => store.getSnapshot().byId.has(id);
     collectTrash(found, version, saved, boardId, isLive);
     expect(restoreTrashItem(store, found.get(scene!.id)!, saved, boardId)).toBe(true);
-    expect(store.getSnapshot().byId.get(scene!.id)).toMatchObject({ number: '7', title: 'Edited' });
+    expect(store.getSnapshot().byId.get(scene!.id)).toMatchObject({ number: '7', title: 'Before' });
     expect(restoreTrashItem(store, found.get(scene!.id)!, saved, boardId)).toBe(false);
+    // A step of its own: the edits right before and after it are others.
+    doc.transact(() => map.set('title', 'Later'), LOCAL);
+    store.undo.undo();
+    expect(map.toJSON()).toMatchObject({ number: '7', title: 'Before' });
+    store.undo.undo();
+    expect(map.has('number')).toBe(false);
+    expect(map.get('title')).toBe('Before');
+    store.undo.redo();
+    expect(map.get('number')).toBe('7');
     store.destroy();
     doc.destroy();
   });
