@@ -1,6 +1,6 @@
 # 0109 — A restore counts itself in the board document
 
-Status: accepted. Builds on [0013](0013-board-versions.md) and [0102](0102-min-writer-schema.md).
+Status: accepted. Builds on [0013](0013-review-and-sharing.md) and [0102](0102-min-writer-schema.md).
 
 ## Context
 

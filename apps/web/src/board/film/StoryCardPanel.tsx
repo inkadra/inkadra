@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { deleteElements, updateElement } from '@inkadra/canvas-core';
 import type { Element } from '@inkadra/doc-schema';
+import { initials } from '@inkadra/shared';
 import { Button, Icon, IconButton, Input, Select } from '@inkadra/ui';
 import {
   type KeyboardEvent,
@@ -230,16 +231,6 @@ export function StoryPicture({
       )}
     </div>
   );
-}
-
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .map((word) => word.replace(/^[^\p{L}\p{N}]+/u, ''))
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toLocaleUpperCase())
-    .join('');
 }
 
 /** Pictures already on the board: image cards and drawn-over frame references. */
