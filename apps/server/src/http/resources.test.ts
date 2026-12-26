@@ -1016,6 +1016,13 @@ describe.skipIf(!url)('projects, boards, uploads and assets (needs DATABASE_URL)
     expect(part.statusCode).toBe(206);
     expect(part.headers['content-range']).toBe(`bytes 0-9/${mp4.length}`);
     expect(part.rawPayload.toString()).toBe('0123456789');
+    // Made again, or a run that failed: the copy there is still plays.
+    for (const proxyStatus of ['queued', 'processing', 'failed', 'skipped'] as const) {
+      await db.update(asset).set({ proxyStatus, proxyProgress: null }).where(eq(asset.id, id));
+      const { proxy } = (await call('viewer', 'GET', `/api/v1/assets/${id}`)).json();
+      expect(proxy, proxyStatus).toEqual(body.proxy);
+      expect((await call('viewer', 'GET', proxy.url)).rawPayload).toEqual(mp4);
+    }
     // The original is still the original.
     expect((await call('owner', 'GET', `/api/v1/assets/${id}/file`)).rawPayload).toEqual(original);
     expect((await call('stranger', 'GET', body.proxy.url)).statusCode).toBe(404);

@@ -1619,7 +1619,8 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
 }
 .board-card__time {
   flex: none;
-  width: 3em;
+  min-width: 3em;
+  white-space: nowrap;
   color: var(--ink-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -5729,6 +5730,19 @@ button.card__play {
 @media (width < 768px) {
   .board-module-off {
     margin: 8px 12px;
+  }
+  /* In the flow here: a view that fills the page takes the room below the line, not over it. */
+  .view-stage:has(.board-module-off):not(:has(.moodboard, .canvas)) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .board-module-off ~ :is(.story, .shots, .client-review),
+  .board-module-off ~ div > :is(.schedule, .troupe) {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
   }
 }
 .board-update-notice {

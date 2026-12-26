@@ -7869,7 +7869,7 @@
               "string",
               "null"
             ],
-            "description": "Same-origin path, `/api/v1/assets/{assetId}/proxy`, once `ready`; null before. Supports `Range`. The original stays at `Asset.url`."
+            "description": "Same-origin path, `/api/v1/assets/{assetId}/proxy`, once `ready`, or as soon as a size of the copy plays; null before. Supports `Range`. The original stays at `Asset.url`."
           },
           "mime": {
             "type": "string",
@@ -19428,6 +19428,16 @@
               }
             }
           },
+          "409": {
+            "description": "Too many tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Unavailable: the database is unreachable or busy; retry after `Retry-After` seconds (code `unavailable`, capability `unavailable-errors`)",
             "content": {
@@ -19834,6 +19844,16 @@
           },
           "400": {
             "description": "Unknown, used or expired code, or wrong verifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Too many tokens",
             "content": {
               "application/json": {
                 "schema": {
@@ -23977,6 +23997,16 @@
                     "items",
                     "nextCursor"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }

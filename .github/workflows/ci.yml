@@ -271,7 +271,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           pnpm --filter @inkadra/canvas-core exec vitest run \
-            src/arrange.test.ts src/screenplay/bounds.test.ts src/screenplay/parse.test.ts
+            src/arrange.test.ts src/lost-scenes.test.ts src/screenplay/bounds.test.ts src/screenplay/parse.test.ts
           pnpm --filter @inkadra/web exec vitest run src/board/store.test.ts
       - name: Coverage stays above its floors
         run: node scripts/coverage-check.mjs apps/web apps/clipper packages/*

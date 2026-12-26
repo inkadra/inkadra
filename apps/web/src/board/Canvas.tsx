@@ -27,7 +27,6 @@ import {
   fitRect,
   frameLabels,
   freeSpot,
-  freeSpots,
   GRID,
   type GroupResizeItem,
   type Guide,
@@ -123,7 +122,7 @@ import { useSession } from '../lib/session.tsx';
 import { ProjectAppearanceDialog } from '../routes/ProjectAppearance.tsx';
 import { accessNotices } from './access-notices.ts';
 import { addedSummary } from './added-summary.ts';
-import { ArrowLayer, ArrowStyleButtons, onArrowStyleButton } from './arrows.tsx';
+import { ArrowLayer, ArrowStyleButtons } from './arrows.tsx';
 import { getCachedAsset, useAnimatedAssets } from './assets.ts';
 import { BOARD_CARD_SIZE, showsPreview } from './BoardCardPreview.tsx';
 import {
@@ -186,7 +185,7 @@ import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { isDoubleTap, stayedStill, type Tap } from './double-tap.ts';
 import { EmptyBoardStart } from './EmptyBoardStart.tsx';
 import { easeCards } from './ease-cards.ts';
-import { isContextualFocus, restoreEditingFocus } from './editing-focus.ts';
+import { isContextualFocus, isPressable, restoreEditingFocus } from './editing-focus.ts';
 import { isDesignFile } from './file-kinds.ts';
 import { frameRatio, useBoardAspect } from './film/aspect.ts';
 import { DrawingEditor } from './film/DrawingEditor.tsx';
@@ -213,6 +212,7 @@ import { detectScreenplay } from './film/screenplay/parse.ts';
 import { applyImport, type ImportPlan } from './film/screenplay/plan.ts';
 import { ScreenplayImportDialog } from './film/screenplay/ScreenplayImportDialog.tsx';
 import type { Script } from './film/screenplay/script.ts';
+import { deleteStep } from './film/undoable-delete.tsx';
 import { viewableInOrder } from './gallery.ts';
 import { toggleGuestHidden } from './guest-visibility.tsx';
 import { ImageCropToolbar, restoreOriginalImage } from './ImageCropEditor.tsx';
@@ -253,6 +253,7 @@ import {
 import { LOCAL } from './store.ts';
 import { clipboardGrid, tableMenu } from './table.ts';
 import { TagPopover } from './tags.tsx';
+import { cardHeights, groupSpots, NEW_HEIGHT } from './upload-spots.ts';
 import { startUpload } from './uploads.ts';
 import { canRecord, VoiceNoteRecorder } from './VoiceNote.tsx';
 import { MediaViewer } from './viewer.tsx';
@@ -264,8 +265,6 @@ const DRAG_THRESHOLD = 3;
 /** Controls inside cards, which take the pointer instead of the canvas. */
 const INTERACTIVE = 'input, textarea, select, button, a, [contenteditable="true"], [data-no-drag]';
 const SNAP_PX = 6;
-/** Room kept for a new card while its height is unknown: a link, an image or a map end up so tall. */
-const NEW_HEIGHT = 240;
 /** New cards that stay shorter, so they still fit between others. */
 const NEW_SHORT: Partial<Record<string, number>> = {
   board: 66,
@@ -1658,8 +1657,25 @@ export function Canvas({
     ],
   );
 
+  /** Read after a wait: the role may have changed meanwhile. */
+  const viewer = useRef(readOnly);
+  viewer.current = readOnly;
+  /** Heights of the cards made by uploads, by id: until its file is read a card shows as 4:3. */
+  const uploadHeights = useRef(new Map<string, number>());
+  /** A card and its rect, with the height it will have if its file is still being read. */
+  const futureRect = useCallback(
+    (el: Element) => {
+      const asset = 'assetId' in el && el.assetId ? getCachedAsset(el.assetId) : 'missing';
+      const reading =
+        !asset || (asset !== 'missing' && ['pending', 'processing'].includes(asset.status));
+      const rect = liveRect(el);
+      return { ...rect, h: (reading && uploadHeights.current.get(el.id)) || rect.h, id: el.id };
+    },
+    [liveRect],
+  );
+
   const uploadFiles = useCallback(
-    (files: File[], at: Point, verb?: 'added' | 'pasted') => {
+    async (files: File[], at: Point, verb?: 'added' | 'pasted', dropped = false) => {
       if (readOnly) return;
       const max = instance?.limits.uploadMaxBytes ?? 0;
       const tooBig = max > 0 ? files.filter((f) => f.size > max) : [];
@@ -1676,27 +1692,28 @@ export function Canvas({
       const created: string[] = [];
       let pending = accepted.length > 1 ? accepted.length : 0;
       const settled = () => {
-        if (--pending !== 0 || created.length === 0) return;
+        if (--pending !== 0 || created.length === 0 || viewer.current) return;
         summarize(created, verb, () => {
           store.undo.stopCapturing();
           deleteElements(doc, created, LOCAL);
           store.undo.stopCapturing();
         });
       };
-      // Several files: each card gets its own free spot near the first, never on another card.
+      const heights = await cardHeights(accepted);
+      // The board closed or the role changed meanwhile. Another view of the same board keeps the
+      // document open: the files still go in.
+      const closed = () => doc.isDestroyed || viewer.current;
+      if (closed()) return;
+      // Dropped at a point, they start there; added otherwise, they come into view.
+      const area = dropped ? undefined : onScreen();
       const spots =
         accepted.length > 1
-          ? freeSpots(
-              at,
-              accepted.map(() => ({ w: DEFAULT_WIDTH.image, h: NEW_HEIGHT })),
-              store.getSnapshot().canvas.map(liveRect),
-              onScreen(),
-            )
-          : [at];
+          ? groupSpots(at, heights, store.getSnapshot().canvas.map(futureRect), area, place)
+          : [place(at)];
       // The cards on the board now: a card made later in a planned spot is checked against them.
       const before = new Set(store.getSnapshot().canvas.map((el) => el.id));
       accepted.forEach((file, i) => {
-        const pos = place(spots[i] ?? at);
+        const pos = spots[i] ?? at;
         const type = file.type.startsWith('image/') && !isDesignFile(file.name) ? 'image' : 'file';
         const detection = type === 'file' ? detectScreenplay(file) : Promise.resolve(null);
         const rememberScript = (id: string) => {
@@ -1711,6 +1728,7 @@ export function Canvas({
           projectId,
           boardId,
           onAsset: (assetId) => {
+            if (closed()) return settled();
             // Resuming an upload from an earlier attempt: its card is already on the board.
             const card = listElements(doc).find(
               (e) => (e.type === 'image' || e.type === 'file') && e.assetId === assetId,
@@ -1722,10 +1740,8 @@ export function Canvas({
               return;
             }
             // Another upload or a collaborator may have taken the spot since it was planned.
-            const cards = store
-              .getSnapshot()
-              .canvas.map((card) => ({ ...liveRect(card), id: card.id }));
-            const size = { w: DEFAULT_WIDTH[type], h: NEW_HEIGHT };
+            const cards = store.getSnapshot().canvas.map(futureRect);
+            const size = { w: DEFAULT_WIDTH[type], h: heights[i] ?? NEW_HEIGHT };
             const spot = claimSpot(pos, size, cards, before, onScreen());
             const el = createElement(
               doc,
@@ -1737,6 +1753,7 @@ export function Canvas({
             store.undo.stopCapturing();
             if (i === 0) select([el.id]);
             created.push(el.id);
+            uploadHeights.current.set(el.id, size.h);
             rememberScript(el.id);
             settled();
           },
@@ -1773,7 +1790,7 @@ export function Canvas({
       instance,
       place,
       summarize,
-      liveRect,
+      futureRect,
       onScreen,
     ],
   );
@@ -1839,20 +1856,16 @@ export function Canvas({
   const deleteCards = useCallback(
     (ids: ReadonlySet<string>) => {
       if (readOnly || ids.size === 0) return;
-      const count = ids.size;
-      store.undo.stopCapturing();
-      const stayed = deleteElements(doc, ids, LOCAL);
-      store.undo.stopCapturing();
-      // A set plan whose setup keeps a list this client may not write: nothing was deleted at all
-      // (canvas-core), the selection stays, and the toast says why.
-      if (stayed.length) {
+      const count = deleteStep(store, ids);
+      // A set plan kept them all: the selection stays, and the toast says why.
+      if (count === null) {
         notify(t('board.planBaseKept'));
         return;
       }
       setSelection(EMPTY_SET);
-      setToast({ text: t('board.deleted', { count }), undo: true });
+      if (count > 0) setToast({ text: t('board.deleted', { count }), undo: true });
     },
-    [readOnly, store, doc, t, notify],
+    [readOnly, store, t, notify],
   );
 
   const removeSelection = useCallback(() => {
@@ -3164,13 +3177,8 @@ export function Canvas({
     if (e.type !== 'keydown' || isTyping(e.target) || palette) return;
     const cmd = commandFor(e);
     if (!cmd) return;
-    // Enter on the toast's buttons, a colour's copy button and a play button presses them (#310, #308).
-    const presses =
-      e.target instanceof HTMLElement &&
-      !!e.target.closest(
-        '.ink-toast, .card__copy, .screenplay-hint, .frame-upload, [data-play-link]',
-      );
-    if (cmd.kind === 'edit' && (onArrowStyleButton(e.target) || presses)) return;
+    // Enter belongs to the button or link that has the focus, wherever it is on the page.
+    if (cmd.kind === 'edit' && isPressable(e.target)) return;
     const single = selection.size === 1 ? snap.byId.get([...selection][0] ?? '') : undefined;
     switch (cmd.kind) {
       case 'tool':
@@ -3370,7 +3378,7 @@ export function Canvas({
     }
     const files = [...e.clipboardData.files];
     if (files.length > 0) {
-      uploadFiles(files, at, 'pasted');
+      void uploadFiles(files, at, 'pasted');
       return;
     }
     const grid = clipboardGrid(
@@ -3445,7 +3453,7 @@ export function Canvas({
           boardId,
           onInserted: () => frameInserted(frame.id, 'moved'),
         });
-      } else uploadFiles(files, at);
+      } else void uploadFiles(files, at, undefined, true);
       return;
     }
     const uri = e.dataTransfer
@@ -5028,6 +5036,7 @@ export function Canvas({
               readOnly={readOnly}
               onClose={() => setFramePanel(null)}
               onDraw={() => setDrawing(panelFrame.id)}
+              onDelete={() => deleteCards(new Set([panelFrame.id]))}
               onInserted={(result) => frameInserted(panelFrame.id, result)}
             />
           </div>
@@ -5249,7 +5258,7 @@ export function Canvas({
         )}
         {recording && !readOnly && (
           <VoiceNoteRecorder
-            onSave={(file) => uploadFiles([file], recording)}
+            onSave={(file) => void uploadFiles([file], recording)}
             onClose={() => setRecording(null)}
           />
         )}
@@ -5374,7 +5383,7 @@ export function Canvas({
           onChange={(e) => {
             const files = [...(e.target.files ?? [])];
             e.target.value = '';
-            uploadFiles(files, pendingImageAt.current ?? center());
+            void uploadFiles(files, pendingImageAt.current ?? center());
           }}
         />
       </div>

@@ -135,7 +135,10 @@ export function sunPosition(
 ): { azimuth: number; elevation: number } {
   const [y = 2000, mo = 1, d = 1] = date.split('-').map(Number);
   const wall = Date.UTC(y, mo - 1, d) + minutes * 60_000;
-  const at = wall - zoneOffset(wall, timeZone) * 60_000;
+  // The offset at the instant itself: read at `wall`, it is an hour off where the clocks change
+  // between the two.
+  const near = wall - zoneOffset(wall, timeZone) * 60_000;
+  const at = wall - zoneOffset(near, timeZone) * 60_000;
   const days = at / 86_400_000 + J1970 - J2000;
   const m = (357.5291 + 0.98560028 * days) * RAD;
   const centre = (1.9148 * Math.sin(m) + 0.02 * Math.sin(2 * m) + 0.0003 * Math.sin(3 * m)) * RAD;
@@ -235,7 +238,9 @@ export const SUN_FROM = [
 
 /** The point of the compass the sun shines from at `bearing` (degrees from the north). */
 export function sunFrom(bearing: number): (typeof SUN_FROM)[number] {
-  return SUN_FROM[Math.round(bearing / 45) % 8] as (typeof SUN_FROM)[number];
+  return SUN_FROM[
+    Math.round((((bearing % 360) + 360) % 360) / 45) % 8
+  ] as (typeof SUN_FROM)[number];
 }
 
 /** How high the sun is, as the plan says it: below the horizon, low, half way up or high. */
