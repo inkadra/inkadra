@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { asset, assetVariant } from '../db/schema.ts';
+import { clearDeletions } from '../file-deletions.ts';
 import { withToolLabel } from '../monitor/children.ts';
 import { proxyKey, readAll, type Storage } from '../storage.ts';
 import type { VideoEnv } from '../video-settings.ts';
@@ -135,21 +136,7 @@ async function transcode(
       .where(eq(asset.id, assetId));
   const plan = videoPlan(container, info, row.size, settings);
   if (plan.kind === 'ladder') {
-    const result = await makeLadder(
-      deps,
-      row,
-      container,
-      source,
-      dir,
-      info,
-      plan,
-      onProgress,
-      opts,
-    );
-    // The ladder is in: the single copy of before goes (decision 0128).
-    if (regenerate && !('skipped' in result && result.skipped === 'gone'))
-      await dropOldCopy(db, storage, assetId);
-    return result;
+    return makeLadder(deps, row, container, source, dir, info, plan, onProgress, opts);
   }
   // A regeneration of a copy that stays a single one changes nothing.
   if (regenerate && (plan.kind === 'remux' || plan.kind === 'audio')) {
@@ -238,6 +225,8 @@ async function transcode(
   const result = await probeVideo(ffprobe, out, info.videoCodec ? 'video/mp4' : 'audio/mp4');
   const bytes = (await stat(out)).size;
   const key = proxyKey(assetId);
+  // A copy of before at this address may still be recorded for removal: not this one.
+  await clearDeletions(db, [key]);
   await storage.writeStream(
     key,
     createReadStream(out),
@@ -323,15 +312,6 @@ async function saveProxy(
       bytes,
     });
   });
-}
-
-/** Removes the single copy of before the ladder, row then file. */
-async function dropOldCopy(db: Database, storage: Storage, assetId: string) {
-  const removed = await db
-    .delete(assetVariant)
-    .where(and(eq(assetVariant.assetId, assetId), eq(assetVariant.size, 'proxy')))
-    .returning({ key: assetVariant.storageKey });
-  if (removed.length > 0) await storage.remove(removed.map((r) => r.key));
 }
 
 /** Called when the last attempt failed: the card falls back to the poster and Download. */

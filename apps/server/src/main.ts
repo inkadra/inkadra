@@ -3,7 +3,6 @@
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { VideoRung } from '@inkadra/shared';
 import IORedis from 'ioredis';
 import pino, { type Logger } from 'pino';
 import { startInlineExpirySweep } from './access-expiry.ts';
@@ -48,7 +47,6 @@ import type { VideoEncoder } from './media/hwaccel.ts';
 import { detectVideoEncoder } from './media/hwaccel.ts';
 import { LiveSessions } from './media/live.ts';
 import { mapUserAgent } from './media/maps.ts';
-import { DEFAULT_VIDEO_QUALITY } from './media/quality.ts';
 import { sweepJobDirs } from './media/scratch.ts';
 import { mediaTools } from './media/tools.ts';
 import { checkHealth } from './monitor/health.ts';
@@ -73,7 +71,7 @@ import {
 } from './shutdown.ts';
 import { createStorage, redirectWarnings } from './storage.ts';
 import { directVersionWriter, type VersionWriter } from './versions.ts';
-import { cachedVideoSettings } from './video-settings.ts';
+import { cachedVideoSettings, envProxySettings } from './video-settings.ts';
 
 const COMMANDS = [
   'web',
@@ -322,18 +320,7 @@ async function main() {
     ...(config.MAPS
       ? { maps: { tileUrl: config.MAP_TILE_URL, userAgent: mapUserAgent(config.PUBLIC_URL) } }
       : {}),
-    proxies: {
-      enabled: config.VIDEO_PROXIES,
-      maxDurationS: config.VIDEO_PROXY_MAX_DURATION,
-      maxSourceBytes: config.VIDEO_PROXY_MAX_SOURCE_SIZE,
-      resolution: config.VIDEO_PROXY_RESOLUTION ?? 1080,
-      quality: DEFAULT_VIDEO_QUALITY,
-      bitrate: config.VIDEO_PROXY_BITRATE ?? null,
-      rungs: ['480', '720', '1080'] as VideoRung[],
-      playable: 'heavy' as const,
-      threads: config.VIDEO_PROXY_THREADS,
-      ...(encoder ? { encoder } : {}),
-    },
+    proxies: { ...envProxySettings(config), ...(encoder ? { encoder } : {}) },
     // Settings → Video (decision 0128), read by every job.
     videoEnv: config,
     // Advanced → "Rifai il test di prestazioni": detection and live benchmark again, saved for
@@ -531,7 +518,6 @@ async function main() {
           storage,
           tmpDir,
           encoder: hardware,
-          proxies: media.proxies,
           log,
         });
         await sessions.start();

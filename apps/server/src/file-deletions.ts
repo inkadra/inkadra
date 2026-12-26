@@ -2,8 +2,16 @@ import { BACKUP_RETENTION_MAX } from '@inkadra/shared';
 import { and, asc, eq, gt, inArray, isNull, lt, min } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Database } from './db/client.ts';
-import { asset, instanceBackup, pendingFileDeletion, projectTransfer } from './db/schema.ts';
-import type { Storage } from './storage.ts';
+import {
+  asset,
+  assetRendition,
+  assetVariant,
+  instanceBackup,
+  pendingFileDeletion,
+  projectTransfer,
+} from './db/schema.ts';
+import { generationOf } from './media/ladder.ts';
+import { proxyKey, type Storage } from './storage.ts';
 
 /** How long a recorded removal waits before the sweep does it (#801). */
 export const DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
@@ -101,7 +109,8 @@ export function assetIdOf(key: string): string | null {
 /**
  * Removes the files recorded over a day ago (and before every kept backup, #794) and still
  * there. Waits while an import runs: its files are recorded before its rows exist. A key whose
- * asset has a row again (an upload restarted with the same id) is dropped and its file kept.
+ * asset has a row again (an upload restarted with the same id) is dropped and its file kept, but
+ * for a video copy no row points at: one replaced by a regeneration (decision 0128).
  */
 export async function sweepDeletions(
   db: Database,
@@ -159,9 +168,27 @@ async function sweepChunk(db: Database, storage: Storage, keys: string[]) {
           (r) => r.id,
         ),
   );
+  const copies = keys.filter((k) => generationOf(k) || k === proxyKey(assetIdOf(k) ?? ''));
+  const used = new Set(
+    copies.length === 0
+      ? []
+      : (
+          await db
+            .select({ key: assetRendition.storageKey })
+            .from(assetRendition)
+            .where(inArray(assetRendition.storageKey, copies))
+            .union(
+              db
+                .select({ key: assetVariant.storageKey })
+                .from(assetVariant)
+                .where(inArray(assetVariant.storageKey, copies)),
+            )
+        ).map((r) => r.key),
+  );
+  const replaced = new Set(copies.filter((k) => !used.has(k)));
   const gone = keys.filter((k) => {
     const id = assetIdOf(k);
-    return !id || !live.has(id);
+    return !id || !live.has(id) || replaced.has(k);
   });
   if (gone.length > 0) await storage.remove(gone);
   await clearDeletions(db, keys);

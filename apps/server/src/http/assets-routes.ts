@@ -29,8 +29,20 @@ import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
 import { type asset, assetVariant, user } from '../db/schema.ts';
 import { officeKey } from '../media/office.ts';
-import { ensureFreeSpace, NotEnoughSpace, privateInput, withJobDir } from '../media/scratch.ts';
-import { extractVideoFrame, FRAME_MAX_BYTES, mediaTools, NoVideoFrame } from '../media/video.ts';
+import {
+  ensureFreeSpace,
+  NotEnoughSpace,
+  privateInput,
+  readPrefix,
+  withJobDir,
+} from '../media/scratch.ts';
+import {
+  extractVideoFrame,
+  FRAME_MAX_BYTES,
+  mediaTools,
+  NoVideoFrame,
+  sniffVideo,
+} from '../media/video.ts';
 import { RateLimiter } from '../rate-limits.ts';
 import { animatedVariantKey, readAll, type Storage } from '../storage.ts';
 import { iso } from './api-routes.ts';
@@ -384,9 +396,12 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
         );
         const copy = await storage.localCopy(row.storageKey, dir, stop.signal);
         try {
+          // The container from the file's bytes, as for every other ffmpeg input.
+          const container = sniffVideo(await readPrefix(copy.path, 256));
+          if (!container) throw new HttpError('not_found', 'Video frame unavailable.');
           const input = await privateInput(dir, copy.path);
           const out = join(dir, 'frame.png');
-          await extractVideoFrame(ffmpeg, input, out, time, row.mime, stop.signal);
+          await extractVideoFrame(ffmpeg, input, out, time, container, stop.signal);
           frame = await open(out);
         } finally {
           await copy.done();

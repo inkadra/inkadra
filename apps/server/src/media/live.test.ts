@@ -1,6 +1,6 @@
 import type { ChildProcess, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { DEFAULT_VIDEO_SETTINGS } from '@inkadra/shared';
@@ -33,6 +33,9 @@ const row = (over: Partial<typeof asset.$inferSelect> = {}) =>
     mediaInfo: { hdr: null, bits: 8, pixelFormat: 'yuv420p', interlaced: false, rotated: false },
     ...over,
   }) as typeof asset.$inferSelect;
+/** The videos with a copy in the source cache: each folder is `<asset id>-<random>`. */
+const copies = async (root: string) =>
+  (await readdir(root)).map((name) => name.replace(/-[^-]+$/, '')).sort();
 const qsv: VideoEncoder = { backend: 'qsv', label: '' };
 
 describe('live playback', () => {
@@ -193,13 +196,16 @@ describe('live playback', () => {
     const who = { id: 'user:anna', group: 'user:anna' };
     const limits = { maxSessions: 2, perViewer: 1 };
     const video = row({ storageKey: 'originals/a1', size: 1000 });
+    const settings = { ...DEFAULT_PROXY_SETTINGS, custom: { '720': { peak: 5_000_000 } } };
     const [init, first] = await Promise.all([
-      sessions.file(who, video, '720', 'init', limits),
-      sessions.file(who, video, '720', 0, limits),
+      sessions.file(who, video, '720', 'init', limits, settings),
+      sessions.file(who, video, '720', 0, limits, settings),
     ]);
     expect(init).toMatch(/init\.mp4$/);
     expect(first).toMatch(/seg-0\.m4s$/);
     expect(spawned).toHaveLength(1);
+    const args = spawned[0] ?? [];
+    expect(args[args.indexOf('-maxrate') + 1]).toBe('5000000');
     expect(sessions.sources.users('a1')).toBe(1);
     await sessions.close();
     expect(sessions.sources.users('a1')).toBe(0);
@@ -243,9 +249,63 @@ describe('live playback', () => {
     const a = await sessions.sources.acquire(row({ id: 'a', storageKey: 'a', size: 10 }));
     const b = await sessions.sources.acquire(row({ id: 'c', storageKey: 'c', size: 10 }));
     // Both in use: over the limit for now.
-    expect((await readdir(root)).sort()).toEqual(['a', 'c']);
+    expect(await copies(root)).toEqual(['a', 'c']);
     await a.release();
-    expect(await readdir(root)).toEqual(['c']);
+    expect(await copies(root)).toEqual(['c']);
     await b.release();
+  });
+
+  it('makes room for a source before copying it, and gives every copy its own folder', async () => {
+    const tmpDir = tempDir('inkadra-live-');
+    const root = join(tmpDir, 'live-src', 'p1');
+    const during: string[][] = [];
+    const folders: string[] = [];
+    const storage = {
+      copiesToLocal: true,
+      async localCopy(_key: string, dir: string) {
+        during.push(await copies(root));
+        folders.push(dir);
+        if (folders.length === 3) throw new Error('bucket unreachable');
+        const path = join(dir, 'source.mov');
+        await writeFile(path, 'x');
+        return { path, done: async () => {} };
+      },
+    } as unknown as Storage;
+    const { sources } = new LiveSessions({ storage, tmpDir, folder: 'p1', cacheBytes: 15 });
+    const video = (id: string) => row({ id, storageKey: id, size: 10 });
+    await (await sources.acquire(video('a'))).release();
+    // `a` is idle and there is no room for both: it goes before the copy of `b` starts.
+    await (await sources.acquire(video('b'))).release();
+    expect(during[1]).toEqual(['b']);
+    // A failed copy and the next one of the same video never share a folder.
+    await expect(sources.acquire(video('a'))).rejects.toThrow('bucket unreachable');
+    const again = await sources.acquire(video('a'));
+    expect(new Set(folders).size).toBe(4);
+    expect(await copies(root)).toEqual(['a']);
+    await again.release();
+  });
+
+  it('keeps an idle copy taken again while others are removed', async () => {
+    const tmpDir = tempDir('inkadra-live-');
+    const storage = {
+      copiesToLocal: true,
+      async localCopy(_key: string, dir: string) {
+        const path = join(dir, 'source.mov');
+        await writeFile(path, 'x');
+        return { path, done: async () => {} };
+      },
+    } as unknown as Storage;
+    const { sources } = new LiveSessions({ storage, tmpDir, folder: 'p1', cacheBytes: 25 });
+    const video = (id: string, size = 10) => row({ id, storageKey: id, size });
+    await (await sources.acquire(video('a'))).release();
+    await new Promise((r) => setTimeout(r, 5));
+    await (await sources.acquire(video('b'))).release();
+    // Room for a large one needs both gone, but `b` is taken before its turn.
+    const [large, b] = await Promise.all([
+      sources.acquire(video('large', 25)),
+      sources.acquire(video('b')),
+    ]);
+    expect((await stat(b.path)).isFile()).toBe(true);
+    await Promise.all([large.release(), b.release()]);
   });
 });

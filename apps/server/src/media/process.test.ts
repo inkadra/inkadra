@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { VideoRung } from '@inkadra/shared';
 import { eq, inArray, like, sql } from 'drizzle-orm';
 import pino from 'pino';
 import sharp from 'sharp';
@@ -943,6 +944,110 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
         expect(written).toHaveLength(1);
         expect(written[0]).toMatch(new RegExp(`^variants/${id}/r.+-480\\.mp4$`));
         expect(await storage.size(written[0] ?? '')).toBeNull();
+      });
+
+      describe('made again (decision 0128)', () => {
+        const old = (id: string, name: string) => `variants/${id}/rOLD_-1-${name}.mp4`;
+        /** A 720p video with an old 480 and 720, its single copy of before, and no 2160. */
+        const video = async (names: Array<'480' | '720' | '2160'>) => {
+          const source = join(root, `source-${randomUUID()}.mov`);
+          execFileSync(tools.ffmpeg ?? 'ffmpeg', [
+            ...['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=1280x720:r=12:d=0.5'],
+            ...['-c:v', 'prores', '-pix_fmt', 'yuv422p10le', source],
+          ]);
+          const id = await upload(readFileSync(source), 'video/quicktime', 'again.mov');
+          await processAsset(withQueue().deps, id);
+          for (const name of names) {
+            await storage.write(old(id, name), Buffer.from('old'), 'video/mp4');
+            await db.insert(assetRendition).values({
+              assetId: id,
+              name,
+              status: 'ready',
+              recipe: 'h264/light/1',
+              storageKey: old(id, name),
+              playlist: '#EXTM3U',
+            });
+          }
+          await storage.write(proxyKey(id), Buffer.from('old'), 'video/mp4');
+          await db.insert(assetVariant).values({
+            assetId: id,
+            size: 'proxy',
+            width: 1280,
+            height: 720,
+            storageKey: proxyKey(id),
+            mime: 'video/mp4',
+          });
+          return id;
+        };
+        const rungsOfRow = (id: string) =>
+          db
+            .select({ name: assetRendition.name, key: assetRendition.storageKey })
+            .from(assetRendition)
+            .where(eq(assetRendition.assetId, id))
+            .orderBy(assetRendition.name);
+        const recorded = async (id: string) =>
+          (
+            await db
+              .select({ key: pendingFileDeletion.key })
+              .from(pendingFileDeletion)
+              .where(like(pendingFileDeletion.key, `variants/${id}/%`))
+          )
+            .map((r) => r.key)
+            .sort();
+        const rungs: VideoRung[] = ['480', '720', '1080'];
+
+        it('stores every rung though old files are not removed, and records those', async () => {
+          const id = await video(['480', '720', '2160']);
+          const broken = {
+            ...storage,
+            remove: () => Promise.reject(new Error('bucket down')),
+          };
+          await runProxy(
+            { ...deps, storage: broken, proxies: { ...DEFAULT_PROXY_SETTINGS, rungs } },
+            id,
+            undefined,
+            { regenerate: true },
+          );
+          const rows = await rungsOfRow(id);
+          expect(rows.map((r) => r.name)).toEqual(['480', '720']);
+          for (const { key } of rows) {
+            expect(key).not.toMatch(/OLD/);
+            expect(await storage.size(key ?? '')).toBeGreaterThan(0);
+          }
+          expect(await recorded(id)).toEqual(
+            [proxyKey(id), old(id, '480'), old(id, '720'), old(id, '2160')].sort(),
+          );
+          expect((await load(id)).row?.proxyStatus).toBe('ready');
+        });
+
+        it('keeps the old copies until every new rung is stored', async () => {
+          const id = await video(['480', '2160']);
+          const full = {
+            ...storage,
+            writeStream: async (...args: Parameters<typeof storage.writeStream>) => {
+              if (args[0].endsWith('-720.mp4')) throw new Error('bucket full');
+              await storage.writeStream(...args);
+            },
+          };
+          const run = (over: object) =>
+            runProxy(
+              { ...deps, ...over, proxies: { ...DEFAULT_PROXY_SETTINGS, rungs } },
+              id,
+              undefined,
+              { regenerate: true },
+            );
+          await run({ storage: full });
+          expect((await rungsOfRow(id)).map((r) => r.name)).toEqual(['2160', '480', '720']);
+          expect(await storage.size(old(id, '2160'))).not.toBeNull();
+          expect(await storage.size(proxyKey(id))).not.toBeNull();
+          // The next run makes what is missing, then takes the old ones away.
+          await run({});
+          expect((await rungsOfRow(id)).map((r) => r.name)).toEqual(['480', '720']);
+          for (const key of [old(id, '480'), old(id, '2160'), proxyKey(id)])
+            expect(await storage.size(key)).toBeNull();
+          expect(await recorded(id)).toEqual([]);
+          expect(await storage.size(originalKey(id))).not.toBeNull();
+        });
       });
 
       it('only remuxes H.264 out of Matroska, with the sound as AAC', async () => {

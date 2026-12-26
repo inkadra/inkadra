@@ -2,9 +2,10 @@ import { createReadStream } from 'node:fs';
 import { stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { VideoRung } from '@inkadra/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, notInArray } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
-import { asset, assetRendition } from '../db/schema.ts';
+import { asset, assetRendition, assetVariant } from '../db/schema.ts';
+import { recordDeletions, removeFiles } from '../file-deletions.ts';
 import { withToolLabel } from '../monitor/children.ts';
 import { SOFTWARE_ENCODER, type VideoEncoder } from './hwaccel.ts';
 import {
@@ -65,7 +66,7 @@ export async function makeLadder(
   onProgress?: (percent: number) => void | Promise<void>,
   opts: { regenerate?: boolean; onStart?: () => Promise<void> } = {},
 ) {
-  const { db, storage } = deps;
+  const { db } = deps;
   const settings = deps.proxies ?? DEFAULT_PROXY_SETTINGS;
   const { ffmpeg, ffprobe } = await mediaTools();
   if (!ffmpeg || !ffprobe) throw new Error('ffmpeg is not there any more');
@@ -75,19 +76,10 @@ export async function makeLadder(
   const current = (name: VideoRung) =>
     rows.find((r) => r.name === name && r.status === 'ready' && r.recipe === recipes[name]);
   const todo = plan.rungs.filter((name) => !current(name));
-  // A regeneration also takes away the rungs no longer chosen, row then file.
-  if (opts.regenerate) {
-    const dropped = rows.filter((r) => !plan.rungs.includes(r.name));
-    for (const r of dropped) {
-      await db
-        .delete(assetRendition)
-        .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, r.name)));
-      if (r.storageKey) await storage.remove([r.storageKey]);
-    }
-  }
   // The original plays: the old copy status stays null, the rungs are read from Asset.playback.
   const aggregate = !plan.original;
   if (todo.length === 0) {
+    if (opts.regenerate) await dropOldCopies(deps, assetId, plan.rungs);
     if (aggregate) await setProxy(db, assetId, { proxyStatus: 'ready', proxyProgress: 100 });
     return { skipped: 'made' as const };
   }
@@ -147,7 +139,7 @@ export async function makeLadder(
       used.push(run.encoder);
       const generation = newGeneration();
       for (const name of runRungs) {
-        await storeRung(db, storage, row, info, name, join(dir, `${name}.mp4`), {
+        await storeRung(deps, row, info, name, join(dir, `${name}.mp4`), {
           generation,
           recipe: recipes[name],
           encoder: run.encoder,
@@ -171,10 +163,16 @@ export async function makeLadder(
   const [still] = await db.select({ id: asset.id }).from(asset).where(eq(asset.id, assetId));
   if (!still) return { skipped: 'gone' as const };
   const ready = await db
-    .select({ name: assetRendition.name })
+    .select({ name: assetRendition.name, recipe: assetRendition.recipe })
     .from(assetRendition)
     .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.status, 'ready')));
   if (ready.length === 0) throw lastError ?? new Error('no rung of the ladder was made');
+  // Only once every rung chosen is in: until then what is there keeps playing.
+  if (
+    opts.regenerate &&
+    plan.rungs.every((name) => ready.some((r) => r.name === name && r.recipe === recipes[name]))
+  )
+    await dropOldCopies(deps, assetId, plan.rungs);
   if (aggregate) await setProxy(db, assetId, { proxyStatus: 'ready', proxyProgress: 100 });
   await onProgress?.(100);
   return { rungs: made, encoder: used.join(',') };
@@ -249,8 +247,7 @@ async function encodeRun(
 
 /** Indexes, stores and records one rung; the file it replaces goes once the row points away. */
 async function storeRung(
-  db: Database,
-  storage: ProxyDeps['storage'],
+  deps: ProxyDeps,
   row: AssetRow,
   info: VideoInfo,
   name: VideoRung,
@@ -264,6 +261,7 @@ async function storeRung(
     ffprobe: string;
   },
 ) {
+  const { db, storage } = deps;
   const assetId = row.id;
   const result = await probeVideo(opts.ffprobe, path, 'video/mp4');
   const index = await readFragmentIndex(path);
@@ -272,40 +270,69 @@ async function storeRung(
   const width = result.width ?? 0;
   const height = result.height ?? 0;
   await storage.writeStream(key, createReadStream(path), 'video/mp4');
+  let stale: string | null;
   try {
-    await db
-      .update(assetRendition)
-      .set({
-        status: 'ready',
-        progress: 100,
-        width,
-        height,
-        codecs: renditionCodecs(width, height, info.frameRate),
-        bitrate: index.average,
-        peakBitrate: index.peak,
-        frameRate: info.frameRate,
-        bytes,
-        storageKey: key,
-        playlist: mediaPlaylist(index, `${name}.mp4?v=${opts.generation}`),
-        recipe: opts.recipe,
-        encoder: opts.encoder,
-        encodeMs: opts.encodeMs,
-      })
-      .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, name)));
+    stale = await db.transaction(async (tx) => {
+      await lockAsset(tx, assetId);
+      const [kept] = await tx
+        .update(assetRendition)
+        .set({
+          status: 'ready',
+          progress: 100,
+          width,
+          height,
+          codecs: renditionCodecs(width, height, info.frameRate),
+          bitrate: index.average,
+          peakBitrate: index.peak,
+          frameRate: info.frameRate,
+          bytes,
+          storageKey: key,
+          playlist: mediaPlaylist(index, `${name}.mp4?v=${opts.generation}`),
+          recipe: opts.recipe,
+          encoder: opts.encoder,
+          encodeMs: opts.encodeMs,
+        })
+        .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, name)))
+        .returning({ name: assetRendition.name });
+      // The file it replaces is no longer served; without a row the asset was deleted while
+      // ffmpeg ran, and the new file must not stay behind.
+      const old = kept ? opts.previous : key;
+      if (!old || !generationOf(old)) return null;
+      await recordDeletions(tx, [old]);
+      return old;
+    });
   } catch (err) {
     await storage.remove([key]);
     throw err;
   }
-  const [kept] = await db
-    .select({ key: assetRendition.storageKey })
-    .from(assetRendition)
-    .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, name)));
-  if (!kept) {
-    // The asset was deleted while ffmpeg ran: its file must not stay behind.
-    await storage.remove([key]);
-    return;
-  }
-  // The row points at the new file: the one it replaces is no longer served.
-  if (opts.previous && opts.previous !== key && generationOf(opts.previous))
-    await storage.remove([opts.previous]);
+  if (stale) await removeRecorded(deps, assetId, [stale]);
 }
+
+/** The file's row first, then its copies: the order of a deletion, so neither waits (#879). */
+const lockAsset = (tx: Pick<Database, 'select'>, assetId: string) =>
+  tx.select({ id: asset.id }).from(asset).where(eq(asset.id, assetId)).for('update');
+
+/** The ladder is in: the rungs no longer chosen and the single copy of before go (0128). */
+async function dropOldCopies(deps: ProxyDeps, assetId: string, rungs: VideoRung[]) {
+  const keys = await deps.db.transaction(async (tx) => {
+    await lockAsset(tx, assetId);
+    const dropped = await tx
+      .delete(assetRendition)
+      .where(and(eq(assetRendition.assetId, assetId), notInArray(assetRendition.name, rungs)))
+      .returning({ key: assetRendition.storageKey });
+    const single = await tx
+      .delete(assetVariant)
+      .where(and(eq(assetVariant.assetId, assetId), eq(assetVariant.size, 'proxy')))
+      .returning({ key: assetVariant.storageKey });
+    const old = [...dropped, ...single].flatMap((r) => (r.key ? [r.key] : []));
+    await recordDeletions(tx, old);
+    return old;
+  });
+  if (keys.length > 0) await removeRecorded(deps, assetId, keys);
+}
+
+/** Removes files already recorded for removal; what fails is left to the sweep. */
+const removeRecorded = (deps: ProxyDeps, assetId: string, keys: string[]) =>
+  removeFiles(deps.db, deps.storage, keys).catch((err) => {
+    deps.log?.warn({ err, assetId }, 'old video copies left to the deletion sweep');
+  });
