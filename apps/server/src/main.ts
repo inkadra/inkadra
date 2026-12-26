@@ -34,7 +34,12 @@ import {
 } from './collab.ts';
 import { CollabLeaseLostError, takeCollabEpoch } from './collab-epoch.ts';
 import { type Config, loadConfig, VERSION } from './config.ts';
-import { createDatabase, runMigrations, waitForMigrations } from './db/client.ts';
+import {
+  createDatabase,
+  requireCurrentSchema,
+  runMigrations,
+  waitForMigrations,
+} from './db/client.ts';
 import { startSandboxSweep } from './demo.ts';
 import { createApp } from './http/app.ts';
 import { sweepClipTemp } from './http/clip-routes.ts';
@@ -725,9 +730,9 @@ async function backupCommand(config: Config, log: Logger, args: string[]) {
   }
   if (action === 'create' && args.length === 1) {
     await checkBackupDir(dir);
-    await runMigrations(config.DATABASE_URL, migrationsFolder);
     const { db, sql } = createDatabase(config.DATABASE_URL, 2);
     try {
+      await requireCurrentSchema(sql, migrationsFolder);
       const row = await startBackup(db, 'manual', null);
       if (!row) throw new Error('A backup is already running.');
       const done = await runBackup(

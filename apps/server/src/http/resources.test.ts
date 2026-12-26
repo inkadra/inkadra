@@ -771,6 +771,36 @@ describe.skipIf(!url)('projects, boards, uploads and assets (needs DATABASE_URL)
     expect(head.headers['upload-offset']).toBe('0');
   });
 
+  it('keeps purging remaining stale uploads when one storage call fails', async () => {
+    const first = clientCreation('broken.txt', 'text/plain', '100');
+    const second = clientCreation('healthy.txt', 'text/plain', '100');
+    expect((await first.post()).statusCode).toBe(201);
+    expect((await second.post()).statusCode).toBe(201);
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60_000);
+    await db.update(asset).set({ createdAt: old }).where(eq(asset.id, first.id));
+    await db.update(asset).set({ createdAt: old }).where(eq(asset.id, second.id));
+
+    const failingKey = `originals/${first.id}`;
+    const flakyStorage = {
+      ...deps.storage,
+      size: async (key: string) => {
+        if (key === failingKey) throw new Error('S3 503');
+        return deps.storage.size(key);
+      },
+    };
+    const errors: Array<{ assetId?: string; err?: unknown }> = [];
+    const result = await purgeUploads(db, flakyStorage, deps.jobs, {
+      error: (obj: unknown) => errors.push(obj as { assetId?: string; err?: unknown }),
+    });
+    expect(result).toEqual({ removed: 1, requeued: 0, failed: 1 });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.assetId).toBe(first.id);
+    expect(await db.select().from(asset).where(eq(asset.id, second.id))).toEqual([]);
+    expect(await db.select().from(asset).where(eq(asset.id, first.id))).toHaveLength(1);
+    // Clean up the failing row so later tests see a clean state.
+    await db.delete(asset).where(eq(asset.id, first.id));
+  });
+
   it('validates a client-id retry like a creation and answers with the same tus headers', async () => {
     const { id, post } = clientCreation('same.txt', 'text/plain', '100');
     const first = await post();

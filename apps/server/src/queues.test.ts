@@ -9,6 +9,7 @@ import type { Storage } from './storage.ts';
 
 const harness = vi.hoisted(() => ({
   processors: new Map<string, (job: { name: string }) => Promise<unknown>>(),
+  workerOpts: new Map<string, Record<string, unknown>>(),
   schedule: vi.fn(),
   add: vi.fn(),
 }));
@@ -23,8 +24,13 @@ vi.mock('bullmq', () => ({
     close = vi.fn();
   },
   Worker: class {
-    constructor(name: string, process: (job: { name: string }) => Promise<unknown>) {
+    constructor(
+      name: string,
+      process: (job: { name: string }) => Promise<unknown>,
+      opts?: Record<string, unknown>,
+    ) {
       harness.processors.set(name, process);
+      if (opts) harness.workerOpts.set(name, opts);
     }
     on = vi.fn();
     close = vi.fn();
@@ -52,26 +58,32 @@ afterEach(() => {
 
 it('schedules anonymisation separately and isolates it from upload purge failures', async () => {
   const pendingUploads = vi.fn().mockResolvedValue([]);
+  const laterStepQueries = vi.fn().mockResolvedValue([]);
   const db = {
     // The stuck copies of videos are read with `.limit()` too (decision 0128): none here.
     select: () => ({
       from: () => ({
         where: (...args: unknown[]) =>
           Object.assign(pendingUploads(...args), {
-            limit: async () => [],
-            orderBy: () => ({ limit: async () => [] }),
+            limit: async () => laterStepQueries(),
+            orderBy: () => ({ limit: async () => laterStepQueries() }),
           }),
       }),
     }),
     delete: () => ({ where: vi.fn().mockResolvedValue(undefined) }),
   } as unknown as Database;
-  const workers = await startWorkers('redis://unused', pino({ level: 'silent' }), {
+  const log = pino({ level: 'silent' });
+  const logError = vi.spyOn(log, 'error');
+  const workers = await startWorkers('redis://unused', log, {
     db,
     storage: {} as Storage,
     tmpDir: '/unused',
     heic: false,
   });
   try {
+    expect(harness.workerOpts.get('maintenance')).toMatchObject({
+      lockDuration: 5 * 60 * 1000,
+    });
     expect(harness.schedule).toHaveBeenCalledWith(
       'anonymise-guests',
       { every: 3600_000 },
@@ -92,8 +104,17 @@ it('schedules anonymisation separately and isolates it from upload purge failure
       proxies: 0,
       deletions: 0,
     });
+    // A failure in purgeUploads still lets requeueStuckProxies and sweepDeletions run, then
+    // logs and surfaces the error.
+    laterStepQueries.mockClear();
+    logError.mockClear();
     pendingUploads.mockRejectedValueOnce(new Error('Purge failed'));
     await expect(run({ name: 'purge-uploads' })).rejects.toThrow('Purge failed');
+    expect(laterStepQueries).toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'purge-uploads' }),
+      'hourly maintenance step failed',
+    );
     vi.mocked(clearExpiredGuestNames).mockResolvedValueOnce(undefined);
     await expect(run({ name: 'anonymise-guests' })).resolves.toBeUndefined();
     expect(clearExpiredGuestNames).toHaveBeenCalledTimes(2);

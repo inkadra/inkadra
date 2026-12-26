@@ -264,7 +264,7 @@ export async function sweepTransfers(
   const { db, dataDir } = deps;
   const now = Date.now();
   // Files whose thumbnail job could not be queued (an import that finished while the queue
-  // was down): queue them again. A job still known to the queue makes this a no-op.
+  // was down): queue them again. A job still waiting or running makes this a no-op.
   let requeued = 0;
   if (deps.jobs) {
     const stuck = await db

@@ -31,7 +31,7 @@ import {
   z,
 } from '@inkadra/shared';
 import { Decrypter, Encrypter } from 'age-encryption';
-import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, not, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, like, lt, ne, not, or, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import postgres from 'postgres';
 import { recordAudit } from './audit.ts';
@@ -556,25 +556,54 @@ export async function runBackup(deps: BackupDeps, id: string): Promise<BackupRow
       .where(ours)
       .returning();
     if (!row) {
-      // No row will ever point to this archive: retention would never remove it.
-      log.warn({ backup: id, fileName }, 'backup written after it was marked over: removed');
-      await rm(join(dir, fileName), { force: true });
-      // The rotation of the copies below removes it, and tries again when the bucket refuses.
-      if (copied && deps.remote) {
-        await rememberCopy(db, id, deps.remote.destination);
-        await db
-          .update(instanceBackup)
-          .set({ fileName, removedAt: new Date() })
-          .where(eq(instanceBackup.id, id));
+      // Another run may have taken over and already finished or still be running: never
+      // overwrite its row or remove its archive.
+      const [current] = await db
+        .select({ fileName: instanceBackup.fileName })
+        .from(instanceBackup)
+        .where(eq(instanceBackup.id, id));
+      if (current?.fileName !== fileName) {
+        log.warn({ backup: id, fileName }, 'backup written after it was marked over: removed');
+        await rm(join(dir, fileName), { force: true });
+        if (copied && deps.remote) {
+          const gone = await removeBucketCopy(deps.remote, log, fileName);
+          if (!gone) {
+            const destination = deps.remote.destination;
+            const attached = await db.transaction(async (tx) => {
+              const [failed] = await tx
+                .update(instanceBackup)
+                .set({ fileName, removedAt: new Date() })
+                .where(
+                  and(
+                    eq(instanceBackup.id, id),
+                    eq(instanceBackup.status, 'failed'),
+                    isNull(instanceBackup.fileName),
+                  ),
+                )
+                .returning({ id: instanceBackup.id });
+              if (!failed) return false;
+              await rememberCopy(tx, id, destination);
+              return true;
+            });
+            // When another run owns the row, record our copy separately so retention retries it.
+            if (!attached)
+              await db
+                .insert(instanceSetting)
+                .values({ key: orphanKey(randomUUID()), value: { fileName, destination } })
+                .catch((err) =>
+                  log.warn({ err, backup: id, fileName }, 'orphaned backup copy not recorded'),
+                );
+          }
+        }
       }
-    } else {
-      log.info({ backup: id, fileName, size: result.size }, 'backup written');
-      // Not recorded, the copy is looked for before it is removed: no reason to fail the backup.
-      if (copied && deps.remote)
-        await rememberCopy(db, id, deps.remote.destination).catch((err) =>
-          log.warn({ err, backup: id }, 'bucket of the backup copy not recorded'),
-        );
+      return null;
     }
+    log.info({ backup: id, fileName, size: result.size }, 'backup written');
+    // Not recorded, the copy is looked for before it is removed: no reason to fail the backup.
+    if (copied && deps.remote)
+      await rememberCopy(db, id, deps.remote.destination).catch((err) =>
+        log.warn({ err, backup: id }, 'bucket of the backup copy not recorded'),
+      );
     // The backup is written and listed: a failure from here on is not a failed backup.
     await applyBackupRetention(deps).catch((err) =>
       log.error({ err, backup: id }, 'old backups not removed, tried again after the next one'),
@@ -655,6 +684,8 @@ export const COPY_NOT_REMOVED = 'copy_not_removed';
  */
 const copyKey = (id: string) => `backup-copy:${id}`;
 const COPY_KEY = sql`'backup-copy:' || ${instanceBackup.id}`;
+const ORPHAN_PREFIX = 'backup-orphan:';
+const orphanKey = (id: string) => `${ORPHAN_PREFIX}${id}`;
 
 const rememberCopy = (db: Pick<Database, 'insert'>, id: string, destination: string) =>
   db
@@ -743,6 +774,20 @@ async function rotateBucketCopies({ db, remote, log }: Pick<BackupDeps, 'db' | '
       if (backup.status === 'ready' && backup.failure !== failure)
         await tx.update(instanceBackup).set({ failure }).where(eq(instanceBackup.id, backup.id));
     });
+  }
+  if (remote) {
+    const orphans = await db
+      .select({ key: instanceSetting.key, value: instanceSetting.value })
+      .from(instanceSetting)
+      .where(like(instanceSetting.key, `${ORPHAN_PREFIX}%`));
+    for (const orphan of orphans) {
+      const fileName = typeof orphan.value?.fileName === 'string' ? orphan.value.fileName : null;
+      const destination =
+        typeof orphan.value?.destination === 'string' ? orphan.value.destination : null;
+      if (!fileName || destination !== remote.destination) continue;
+      if (await removeBucketCopy(remote, log, fileName))
+        await db.delete(instanceSetting).where(eq(instanceSetting.key, orphan.key));
+    }
   }
 }
 
@@ -1625,7 +1670,7 @@ async function partialMigrations(source: string, count: number, into: string) {
 
 /**
  * Restores a backup into an empty database: migrations of the backup, the data, then the
- * migrations this version adds. Refuses a database with accounts in it and backups from a
+ * migrations this version adds. Refuses a database that already holds rows and backups from a
  * newer version. The archive is read back whole first (`verifyBackup`, no time limit): a
  * corrupt one never touches the database. A backup with media puts its files back into
  * storage (#899); the files are then checked against the list. Files that failed are in
@@ -1662,12 +1707,12 @@ export async function restoreBackup(opts: {
 
     const { sql } = createDatabase(opts.databaseUrl, 1);
     try {
-      const [users] = await sql<{ n: number }[]>`
-        select count(*)::int as n from information_schema.tables
-        where table_schema = 'public' and table_name = 'user'`;
-      if ((users?.n ?? 0) > 0) {
-        const [people] = await sql<{ n: number }[]>`select count(*)::int as n from "user"`;
-        if ((people?.n ?? 0) > 0)
+      const existing = await sql<{ name: string }[]>`
+        select tablename as name from pg_tables where schemaname = 'public' order by tablename`;
+      for (const { name } of existing) {
+        const [nonEmpty] = await sql<{ hasRows: boolean }[]>`
+          select exists (select 1 from "public".${sql(name)}) as "hasRows"`;
+        if (nonEmpty?.hasRows)
           throw new Error('The database is not empty: restore into a new, empty database.');
       }
       const [applied] = await sql<{ n: number }[]>`

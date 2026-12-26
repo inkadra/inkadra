@@ -1315,6 +1315,105 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
     }
   });
 
+  it('never overwrites a takeover run or orphans its archive', async () => {
+    const at = await smallInstance('takeover_race');
+    try {
+      const storage = localStorage(join(tempDir('bucket-'), 'files'));
+      const remote: BackupRemote = {
+        storage,
+        prefix: BUCKET_PREFIX,
+        label: 'test',
+        destination: 'test',
+      };
+      // Keep 2 backups so a follow-up run does not evict Run 2's archive while retrying orphans.
+      await at.db
+        .update(instanceSetting)
+        .set({ value: { retention: 2 } })
+        .where(eq(instanceSetting.key, 'backup'));
+      const row = await startBackup(at.db, 'manual', null);
+      const id = row?.id as string;
+
+      let releaseRun1!: () => void;
+      const run1Paused = new Promise<void>((resolve) => {
+        releaseRun1 = resolve;
+      });
+      let signalEntered!: () => void;
+      const enteredBucket = new Promise<void>((resolve) => {
+        signalEntered = resolve;
+      });
+      let run1Key = '';
+      // Bucket refuses Run 1's immediate cleanup so the orphan fallback is exercised too.
+      const slowAndRefusing = {
+        ...storage,
+        async writeStream(key: string, body: Readable, contentType: string) {
+          run1Key = key;
+          signalEntered();
+          await run1Paused;
+          return storage.writeStream(key, body, contentType);
+        },
+        remove: () => Promise.reject(new Error('503 Slow Down')),
+      };
+
+      const run1 = runBackup(
+        {
+          db: at.db,
+          storage: at.storage,
+          backupDir: at.backupDir,
+          migrationsFolder: migrations,
+          remote: { ...remote, storage: slowAndRefusing },
+          databaseUrl: at.databaseUrl,
+          log: at.log,
+        },
+        id,
+      );
+      await enteredBucket;
+
+      // Heartbeat goes stale past TAKEOVER_MS, so Run 2 takes over and finishes first.
+      await at.db
+        .update(instanceBackup)
+        .set({ heartbeatAt: new Date(Date.now() - 120_000) })
+        .where(eq(instanceBackup.id, id));
+      await new Promise((r) => setTimeout(r, 1100));
+      const run2 = await runBackup(
+        {
+          db: at.db,
+          storage: at.storage,
+          backupDir: at.backupDir,
+          migrationsFolder: migrations,
+          remote,
+          databaseUrl: at.databaseUrl,
+          log: at.log,
+        },
+        id,
+      );
+      expect(run2).toMatchObject({ status: 'ready', copiedToBucket: true, removedAt: null });
+      const run2File = run2?.fileName as string;
+
+      releaseRun1();
+      expect(await run1).toBeNull();
+
+      // Run 2's row and archive on disk + in bucket stay intact; Run 1's local file is gone.
+      const after = await at.read(id);
+      expect(after).toMatchObject({ status: 'ready', fileName: run2File, removedAt: null });
+      const filesOnDisk = await readdir(at.backupDir);
+      expect(filesOnDisk).toEqual([run2File]);
+      expect(await storage.size(`${BUCKET_PREFIX}${run2File}`)).toBeGreaterThan(0);
+      expect(await storage.size(run1Key)).toBeGreaterThan(0);
+
+      // Next backup's retention cleans up Run 1's orphaned bucket copy without touching Run 2.
+      await at.run(remote);
+      expect(await storage.size(run1Key)).toBeNull();
+      expect(await storage.size(`${BUCKET_PREFIX}${run2File}`)).toBeGreaterThan(0);
+      expect(await at.read(id)).toMatchObject({
+        status: 'ready',
+        fileName: run2File,
+        removedAt: null,
+      });
+    } finally {
+      await at.close();
+    }
+  }, 60_000);
+
   it('keeps listing an archive it cannot remove, and goes on with the others', async () => {
     const at = await smallInstance('stuck_archive');
     try {
@@ -1355,6 +1454,25 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
         log,
       });
     await expect(restore(config.DATABASE_URL)).rejects.toThrow(/not empty/);
+
+    // A freshly started database with no users (only startup rows like videoEncoder) is also
+    // refused before anything is written instead of failing mid-COPY with a duplicate key error.
+    const started = await freshDatabase(config.DATABASE_URL, 'restore_started');
+    await runMigrations(started, migrations);
+    const { db: startedDb, sql: startedSql } = createDatabase(started, 1);
+    try {
+      await startedDb.insert(instanceSetting).values({
+        key: 'videoEncoder',
+        value: { backend: 'software', label: 'Software (libx264)' },
+      });
+      await expect(restore(started)).rejects.toThrow(/not empty/);
+      const [people] = await startedSql<{ n: number }[]>`select count(*)::int as n from "user"`;
+      expect(people?.n).toBe(0);
+      const settings = await startedDb.select().from(instanceSetting);
+      expect(settings.map((s) => s.key)).toEqual(['videoEncoder']);
+    } finally {
+      await startedSql.end({ timeout: 1 });
+    }
 
     const fresh = await freshDatabase(config.DATABASE_URL, 'restore');
     const report = await restore(fresh);
