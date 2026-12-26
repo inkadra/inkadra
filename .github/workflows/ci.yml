@@ -30,9 +30,189 @@ env:
 
 # Third-party actions are pinned to a commit; Dependabot keeps the pins and comments current.
 jobs:
+  # What this run may skip (decision 0152): on a push to main every gate, when the merge queue
+  # passed this very commit. If the lookup fails or finds nothing, nothing is skipped. On a pull
+  # request, the gates its diff cannot affect; and whether it changes the Office sandbox or its
+  # check: then office-sandbox runs on it, against the published edge-office image. Nothing is
+  # built or pushed for it.
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the merge queue's runs of this commit
+    outputs:
+      skip: ${{ steps.plan.outputs.skip }}
+      proven: ${{ steps.plan.outputs.proven }}
+      office: ${{ steps.plan.outputs.office }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A pull request is checked out as its merge commit: HEAD^1 is main.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-plan.mjs plan
+
+  # The checks that take seconds, on one runner: a job each cost a runner and its start (decision
+  # 0152). Every one reports, even after another failed.
+  quick:
+    name: Secrets, workflows, advisories, Compose files, relay
+    needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'quick') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PUBLIC_URL: http://localhost:3000
+      AUTH_SECRET: ci
+      POSTGRES_PASSWORD: ci
+      INKADRA_TAG: 0.9.0
+      # compose.yaml hands this file to the container (env_file, decision 0131): the example, as
+      # a release archive's .env starts from it.
+      INKADRA_ENV_FILE: .env.example
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Secret scan (gitleaks) of the history of this commit
+        if: ${{ !cancelled() }}
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL --retry 6 --retry-all-errors --retry-delay 10 -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar xzf gitleaks.tar.gz gitleaks
+          # Only the history of the commit under test: other branches have their own runs.
+          ./gitleaks git --redact --no-banner --exit-code 1 --log-opts="HEAD" .
+      - name: Workflow lint (actionlint)
+        if: ${{ !cancelled() }}
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl -sSfL --retry 6 --retry-all-errors --retry-delay 10 -o actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
+          tar xzf actionlint.tar.gz actionlint
+          ./actionlint -color
+      - name: Workflow security (zizmor)
+        if: ${{ !cancelled() }}
+        env:
+          ZIZMOR_VERSION: 1.31.1
+          GH_TOKEN: ${{ github.token }}
+        run: pipx run "zizmor==${ZIZMOR_VERSION}" --persona=regular --min-severity=low .github/workflows
+      # Advisories in the production dependencies, by the rule grype applies to the image: high or
+      # critical with a fix fails, so the fix is one lockfile bump away (Dependabot proposes it every
+      # week). The nightly run checks main again, so a new advisory opens an issue (red-main) even
+      # without a pull request. Accepted advisories: auditConfig.ignoreGhsas in pnpm-workspace.yaml.
+      # Both commands read the lockfiles only; nothing is installed.
+      - name: Dependency advisories of the workspace (pnpm)
+        if: ${{ !cancelled() }}
+        run: pnpm audit --prod --audit-level high --ignore-unfixable
+      - name: Dependency advisories of the report relay (npm)
+        if: ${{ !cancelled() }}
+        working-directory: relay
+        run: npm audit --omit=dev --audit-level=high
+      # Compose files and their overlays (#900): every combination must resolve, and the Office
+      # worker must come out on the -office tag with its seccomp profile, Docker's default plus the
+      # namespace calls.
+      - name: Compose files, every combination resolves
+        if: ${{ !cancelled() }}
+        run: |
+          set -e
+          docker compose -f compose.yaml config -q
+          docker compose -f compose.yaml -f deploy/compose.split.yaml config -q
+          docker compose -f compose.yaml -f deploy/compose.office.yaml config -q
+          docker compose -f compose.yaml -f deploy/compose.split.yaml -f deploy/compose.office.yaml \
+            -f deploy/compose.office.split.yaml config -q
+          S3_ACCESS_KEY_ID=ci S3_SECRET_ACCESS_KEY=ci docker compose -f compose.yaml -f deploy/compose.rustfs.yaml config -q
+      # With a bundled proxy, every Inkadra container is reached through it only, and believes it only.
+      - name: Compose files, behind a bundled proxy, no Inkadra port is published
+        if: ${{ !cancelled() }}
+        env:
+          INKADRA_DOMAIN: inkadra.example.com
+        run: |
+          set -e
+          for proxy in caddy nginx traefik; do
+            echo "== $proxy"
+            docker compose -f compose.yaml -f "deploy/proxy/$proxy/compose.yaml" config --format json |
+              jq -e '.services.inkadra.ports == null and .services.inkadra.environment.TRUST_PROXY == "10.212.47.2"'
+            docker compose -f compose.yaml -f deploy/compose.split.yaml -f "deploy/proxy/$proxy/compose.yaml" \
+              -f "deploy/proxy/$proxy/compose.split.yaml" config --format json |
+              jq -e '([.services.inkadra, .services.collab, .services.worker] | all(.ports == null))
+                and ([.services.inkadra, .services.collab] | all(.environment.TRUST_PROXY == "10.212.47.2"))'
+          done
+      # The worker overrides security_opt for its seccomp profile: no-new-privileges must survive.
+      - name: Compose files, the Office worker is on the -office image, with the base's restrictions
+        if: ${{ !cancelled() }}
+        run: |
+          set -e
+          docker compose -f compose.yaml -f deploy/compose.office.yaml config --format json > "$RUNNER_TEMP/office.json"
+          jq -e '.services["office-worker"].image == "ghcr.io/inkadra/inkadra:0.9.0-office"
+            and .services["office-worker"].command == ["worker"]
+            and .services["office-worker"].environment.OFFICE_PREVIEWS == "true"
+            and .services["office-worker"].user == "1000:1000"
+            and .services["office-worker"].cap_drop == ["ALL"]
+            and (.services["office-worker"].cap_add // []) == []
+            and (.services["office-worker"].security_opt | index("no-new-privileges:true")) != null
+            and (.services["office-worker"].security_opt | index("seccomp=./deploy/office-seccomp.json")) != null
+            and .services.inkadra.environment.OFFICE_PREVIEWS == "true"
+            and .services.inkadra.image == "ghcr.io/inkadra/inkadra:0.9.0"' "$RUNNER_TEMP/office.json"
+      # The bundled object store sits with the database on the internal network, without
+      # capabilities or a writable root, bounded like the services of compose.yaml; the bucket
+      # job never puts the keys on curl's command line.
+      - name: Compose files, the bundled RustFS is locked down
+        if: ${{ !cancelled() }}
+        env:
+          S3_ACCESS_KEY_ID: ci
+          S3_SECRET_ACCESS_KEY: ci
+        run: |
+          set -e
+          docker compose -f compose.yaml -f deploy/compose.rustfs.yaml config --format json > "$RUNNER_TEMP/rustfs.json"
+          jq -e '.networks.backend.internal == true
+            and ([.services.rustfs, .services["rustfs-bucket"]] | all(
+              (.networks | keys) == ["backend"]
+              and .cap_drop == ["ALL"] and (.cap_add // []) == []
+              and .read_only == true
+              and (.security_opt | index("no-new-privileges:true")) != null
+              and (.ports // []) == []
+              and .deploy.resources.limits.memory != null
+              and .deploy.resources.limits.pids != null))
+            and .services.rustfs.user == "10001:10001"
+            and (.services["rustfs-bucket"].command | join(" ") | test("--user|-u ") | not)
+            and (.services["rustfs-bucket"].command | join(" ") | test("curl -K - "))' "$RUNNER_TEMP/rustfs.json"
+      - name: Compose files, the seccomp profile is Docker's default plus the namespace calls
+        if: ${{ !cancelled() }}
+        run: |
+          set -e
+          curl -fsSL -o "$RUNNER_TEMP/default.json" \
+            https://raw.githubusercontent.com/moby/profiles/7b5ccfab2d6b4e0aa64c6cce401a2705788eafeb/seccomp/default.json
+          echo "15434cc9c9037d85b35027a60721bf45f381782b4283b01d94663366e71569f8  $RUNNER_TEMP/default.json" | sha256sum -c -
+          jq '.syscalls += [{"names": ["clone", "clone3", "unshare", "setns", "mount", "umount2",
+              "pivot_root", "sethostname", "setdomainname"], "action": "SCMP_ACT_ALLOW"}]' \
+            "$RUNNER_TEMP/default.json" | diff - deploy/office-seccomp.json
+      # Its own workflow deploys the relay; every pull request tests it here (#854).
+      - name: Report relay tests
+        if: ${{ !cancelled() }}
+        working-directory: relay
+        run: |
+          npm ci --ignore-scripts
+          npm test
+
   # The server's suite runs in its own job (server): only it needs a database and media tools.
   checks:
     name: Lint, types, package tests
+    needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'checks') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -46,7 +226,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm # zizmor: ignore[cache-poisoning] publishes nothing; publish jobs use no cache
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       - name: Lint and format
         run: pnpm biome ci .
       - name: OpenAPI document is current
@@ -75,16 +256,23 @@ jobs:
           test ! -s /tmp/drizzle-diff || { echo "Schema changed without a migration: run pnpm db:generate"; exit 1; }
       - name: Types
         run: pnpm turbo run typecheck
-      - name: Unit tests
-        run: pnpm turbo run test --filter='!@inkadra/server'
-      # Coverage of every workspace but the server, which the server-coverage job measures (#852).
-      # Measuring slows timed tests down: the step above decides whether the tests pass.
-      - name: Coverage
+      # One run, which measures coverage too, of every workspace but the server (the server-coverage
+      # job measures that, #852). Measuring slows the tests down: vitest's 5 s limit grows, and
+      # assertions on time wait for the next step.
+      - name: Unit tests, with coverage
         run: >-
           pnpm turbo run test --continue --filter='!@inkadra/server' --
-          --coverage.enabled --coverage.include='src/**' --coverage.reportOnFailure
+          --testTimeout=20000 --coverage.enabled --coverage.include='src/**' --coverage.reportOnFailure
           --coverage.reporter=json-summary --coverage.reporter=text-summary
-          || echo "::warning::A test failed while coverage was measured; Unit tests decides."
+        env:
+          INKADRA_COVERAGE: "1"
+      # Every test file that reads INKADRA_COVERAGE (ci-plan.test.mjs checks the list).
+      - name: Timed tests, not measured
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          pnpm --filter @inkadra/canvas-core exec vitest run \
+            src/arrange.test.ts src/screenplay/bounds.test.ts src/screenplay/parse.test.ts
+          pnpm --filter @inkadra/web exec vitest run src/board/store.test.ts
       - name: Coverage stays above its floors
         run: node scripts/coverage-check.mjs apps/web apps/clipper packages/*
       - if: ${{ !cancelled() }}
@@ -104,15 +292,22 @@ jobs:
   # the suites that need a database run against it too, the oldest supported, and against 19, the
   # one compose.yaml runs. Remove 16 with that file.
   server:
-    name: Server tests (PostgreSQL ${{ matrix.postgres }}, shard ${{ matrix.shard }}/2)
+    name: Server tests (PostgreSQL ${{ matrix.postgres }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
+    needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'server') }}
     runs-on: ubuntu-24.04
     # The nightly run simulates collaboration for five minutes instead of thirty seconds.
     timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        postgres: [19, 16]
-        shard: [1, 2]
+        # Files are dealt by duration (scripts/server-shards.mjs).
+        include:
+          - { postgres: 19, shard: 1, shards: 3 }
+          - { postgres: 19, shard: 2, shards: 3 }
+          - { postgres: 19, shard: 3, shards: 3 }
+          - { postgres: 16, shard: 1, shards: 2 }
+          - { postgres: 16, shard: 2, shards: 2 }
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
@@ -188,13 +383,16 @@ jobs:
           S3_TEST_ENDPOINT: http://127.0.0.1:9000
           S3_TEST_ACCESS_KEY_ID: inkadra-ci
           S3_TEST_SECRET_ACCESS_KEY: inkadra-ci-secret
-      # PostgreSQL 19 measures coverage; the server-coverage job merges the two shards (#852).
+      # PostgreSQL 19 measures coverage; the server-coverage job merges its shards (#852).
       - run: |
+          node scripts/server-shards.mjs "$SHARD" "$SHARDS" > "$RUNNER_TEMP/server-files"
+          mapfile -t files < "$RUNNER_TEMP/server-files"
           # shellcheck disable=SC2086 # COVERAGE holds several arguments
-          pnpm turbo run test --filter=@inkadra/server -- "--shard=$SHARD/2" $COVERAGE
+          pnpm turbo run test --filter=@inkadra/server -- "${files[@]}" $COVERAGE
         env:
           SHARD: ${{ matrix.shard }}
-          COVERAGE: ${{ matrix.postgres == 19 && '--reporter=default --reporter=blob --coverage.enabled --coverage.include=src/**' || '' }}
+          SHARDS: ${{ matrix.shards }}
+          COVERAGE: ${{ matrix.postgres == 19 && format('--reporter=default --reporter=blob --outputFile.blob=.vitest/blob/blob-{0}.json --coverage.enabled --coverage.include=src/**', matrix.shard) || '' }}
           # A missing variable or tool fails the run instead of skipping suites (#855).
           INKADRA_TEST_MEDIA_TOOLS: ${{ matrix.postgres == 19 && 'required' || '' }}
           INKADRA_TEST_S3: ${{ matrix.postgres == 19 && 'required' || '' }}
@@ -213,10 +411,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The two PostgreSQL 19 shards measured their part: one report, held to its floor (#852).
+  # The PostgreSQL 19 shards measured their part: one report, held to its floor (#852).
   server-coverage:
     name: Server coverage
-    needs: server
+    needs: [plan, server]
+    if: ${{ !cancelled() && needs.server.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'server-coverage') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -250,13 +449,11 @@ jobs:
 
   # Dates where the local day and the UTC day differ (#848); the other jobs run in UTC.
   web-time-zones:
-    name: Web unit tests (${{ matrix.tz }})
+    name: Web unit tests (other time zones)
+    needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'web-time-zones') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        tz: [Europe/Rome, Pacific/Auckland]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -267,53 +464,28 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm # zizmor: ignore[cache-poisoning] publishes nothing; publish jobs use no cache
       - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo run test --filter=@inkadra/web
+      - name: Europe/Rome
+        run: pnpm turbo run test --filter=@inkadra/web
         env:
-          TZ: ${{ matrix.tz }}
-
-  # Its own workflow deploys it; the tests run here so that every pull request reports them (#854).
-  relay:
-    name: Report relay tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: relay
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - run: npm ci --ignore-scripts
-      - run: npm test
-
-  # The check the ruleset of main requires: keep its name.
-  tests:
-    name: Lint, types, unit tests
-    if: ${{ !cancelled() }}
-    needs: [checks, server]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Every suite passed
+          TZ: Europe/Rome
+      - name: Pacific/Auckland
+        if: ${{ !cancelled() }}
+        run: pnpm turbo run test --filter=@inkadra/web
         env:
-          CHECKS: ${{ needs.checks.result }}
-          SERVER: ${{ needs.server.result }}
-        run: test "$CHECKS" = success && test "$SERVER" = success
+          TZ: Pacific/Auckland
 
   # The suite runs on one worker, so it is split across runners, each with its own database.
   # Playwright repeats the first-run project (the administrator) in every shard.
   e2e-shard:
-    name: End-to-end (shard ${{ matrix.shard }}/6)
+    name: End-to-end (shard ${{ matrix.shard }}/7)
+    needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-shard') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     services:
       postgres:
         image: postgres:19-alpine
@@ -391,7 +563,7 @@ jobs:
         run: *media-tools
       - name: Run duration-balanced end-to-end shard
         run: |
-          node scripts/e2e-shards.mjs "$SHARD" 6 > /tmp/e2e-files
+          node scripts/e2e-shards.mjs "$SHARD" 7 > /tmp/e2e-files
           mapfile -t files < /tmp/e2e-files
           pnpm test:e2e "${files[@]}"
         env:
@@ -405,44 +577,25 @@ jobs:
           path: e2e/playwright-report
           retention-days: 7
 
-  # The check the ruleset of main requires: keep its name.
-  e2e:
-    name: End-to-end (Playwright)
-    if: ${{ !cancelled() }}
-    needs: e2e-shard
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Every shard passed
-        env:
-          RESULT: ${{ needs.e2e-shard.result }}
-        run: test "$RESULT" = success
-
-  # A smoke subset in Firefox and WebKit, and the date-heavy specs in Los Angeles (#848), each on
-  # its own database: the main suite stays in Chromium.
+  # A smoke subset in Firefox and WebKit, the date-heavy specs in Los Angeles (#848), and the specs
+  # that need another server configuration: the main suite stays in Chromium. Two runners, since
+  # preparing one takes longer than the short projects.
   e2e-browsers:
-    name: End-to-end (${{ matrix.project }})
+    name: End-to-end (${{ matrix.name }})
+    needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-browsers') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - project: firefox-smoke
+          - name: Firefox, dates in Los Angeles
+            projects: firefox-smoke dates-los-angeles
             browsers: chromium firefox
-          - project: webkit-smoke
+          - name: WebKit, managed limits, sign-in
+            projects: webkit-smoke managed-limits auth-providers
             browsers: chromium webkit
-          - project: dates-los-angeles
-            browsers: chromium
-          # Limits set by the environment, as on a managed server (#850).
-          - project: managed-limits
-            browsers: chromium
-            storage-limit: 50GB
-          # Password reset by email and OIDC sign-in, with a local mail sink and OpenID
-          # provider (scripts in e2e/scripts) that only this job starts (audit F-20).
-          - project: auth-providers
-            browsers: chromium
-            auth-providers: "1"
     services:
       postgres:
         image: postgres:19-alpine
@@ -470,17 +623,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build
       - run: sudo chown "$USER" /var/cache/apt/archives
-      # Chromium only: the packages the end-to-end shards keep; this job only reads them.
-      - if: matrix.browsers == 'chromium'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /var/cache/apt/archives/*.deb
-          key: apt-e2e-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: apt-e2e-ubuntu-24.04-
       # Another browser needs its own system packages (WebKit's GStreamer and codecs): keep them
       # under their own key, outside the shards' prefix, or every run downloads them again.
-      - if: matrix.browsers != 'chromium'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] publishes nothing; apt checks the files
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] publishes nothing; apt checks the files
         with:
           path: /var/cache/apt/archives/*.deb
           key: apt-e2e-browsers-ubuntu-24.04-${{ matrix.browsers }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -495,21 +640,48 @@ jobs:
         run: *playwright-install
       - name: Media tools of the standard image
         run: *media-tools
-      - env:
-          PROJECT: ${{ matrix.project }}
-          STORAGE_LIMIT: ${{ matrix.storage-limit }}
-          STORAGE_LIMIT_PER_USER: ${{ matrix.storage-limit && '10GB' || '' }}
-          E2E_AUTH_PROVIDERS: ${{ matrix.auth-providers }}
-        run: pnpm --filter @inkadra/e2e exec playwright test "--project=$PROJECT"
+      # Each project gets a database, a pair of Valkey databases (the demo server takes the next
+      # one) and a data folder of its own, and runs even when one before it failed.
+      - name: Run each project on its own database
+        env:
+          PROJECTS: ${{ matrix.projects }}
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          failed=()
+          n=0
+          for project in $PROJECTS; do
+            n=$((n + 1))
+            settings=()
+            case "$project" in
+              # Limits set by the environment, as on a managed server (#850).
+              managed-limits) settings=(STORAGE_LIMIT=50GB STORAGE_LIMIT_PER_USER=10GB) ;;
+              # Password reset by email and OIDC sign-in, with a local mail sink and OpenID
+              # provider (scripts in e2e/scripts) that only this project starts (audit F-20).
+              auth-providers) settings=(E2E_AUTH_PROVIDERS=1) ;;
+            esac
+            docker exec "$POSTGRES" createdb -U inkadra "inkadra_$n"
+            echo "::group::$project"
+            env "${settings[@]}" \
+              DATABASE_URL="postgres://inkadra:inkadra@localhost:5432/inkadra_$n" \
+              REDIS_URL="redis://localhost:6379/$((n * 2))" \
+              E2E_DATA_DIR="$RUNNER_TEMP/data-$project" E2E_DEMO_DATA_DIR="$RUNNER_TEMP/demo-$project" \
+              PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/$project" \
+              pnpm --filter @inkadra/e2e exec playwright test "--project=$project" || failed+=("$project")
+            echo "::endgroup::"
+          done
+          for project in "${failed[@]}"; do echo "::error::End-to-end project $project failed"; done
+          test "${#failed[@]}" = 0
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-${{ matrix.project }}
+          name: playwright-report-browsers-${{ strategy.job-index }}
           path: e2e/playwright-report
           retention-days: 7
 
   perf:
     name: Canvas performance
+    needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'perf') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -576,76 +748,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  secrets:
-    name: Secret scan (gitleaks)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Run gitleaks on the history of this commit
-        env:
-          GITLEAKS_VERSION: 8.30.1
-          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-        run: |
-          curl -sSfL --retry 6 --retry-all-errors --retry-delay 10 -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
-          tar xzf gitleaks.tar.gz gitleaks
-          # Only the history of the commit under test: other branches have their own runs.
-          ./gitleaks git --redact --no-banner --exit-code 1 --log-opts="HEAD" .
-
-  workflows:
-    name: Workflow lint (actionlint, zizmor)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: actionlint
-        env:
-          ACTIONLINT_VERSION: 1.7.12
-          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-        run: |
-          curl -sSfL --retry 6 --retry-all-errors --retry-delay 10 -o actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
-          tar xzf actionlint.tar.gz actionlint
-          ./actionlint -color
-      - name: zizmor (workflow security)
-        env:
-          ZIZMOR_VERSION: 1.31.1
-          GH_TOKEN: ${{ github.token }}
-        run: pipx run "zizmor==${ZIZMOR_VERSION}" --persona=regular --min-severity=low .github/workflows
-
-  # Advisories in the production dependencies, by the rule grype applies to the image: high or
-  # critical with a fix fails, so the fix is one lockfile bump away (Dependabot proposes it every
-  # week). The nightly run checks main again, so a new advisory opens an issue (red-main) even
-  # without a pull request. Accepted advisories: auditConfig.ignoreGhsas in pnpm-workspace.yaml.
-  # Both commands read the lockfiles only; nothing is installed.
-  audit:
-    name: Dependency advisories
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - name: Workspace production dependencies (pnpm)
-        run: pnpm audit --prod --audit-level high --ignore-unfixable
-      - name: Report relay production dependencies (npm)
-        working-directory: relay
-        run: npm audit --omit=dev --audit-level=high
-
   # Builds the amd64 image once and hands it to the jobs that try it.
   image:
     name: Docker image
+    needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'image') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -660,14 +767,112 @@ jobs:
           context: .
           platforms: linux/amd64
           tags: ${{ env.IMAGE }}:ci
+          # The same revision every time: the layer of Debian packages comes after it in the
+          # Dockerfile, and a new value would build that layer again on every run.
           build-args: |
             VERSION=0.0.0-ci
-            REVISION=${{ github.sha }}
+            REVISION=ci
             APT_CACHE_DATE=${{ steps.apt-date.outputs.date }}
           outputs: type=docker,dest=${{ runner.temp }}/image.tar
           # Layers of earlier runs (#843): the dependency layer is rebuilt only with the lockfile.
           cache-from: type=gha,scope=image-amd64
           cache-to: type=gha,scope=image-amd64,mode=max,ignore-error=true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-amd64
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+
+  # Pull requests restore the caches of main, never those of the merge queue. A push that skips the
+  # gates still refreshes them, or a new lockfile would cost every pull request its downloads until
+  # the night. No gate, and nothing waits for it: the caches only save time.
+  main-caches:
+    name: Caches of main
+    needs: plan
+    if: needs.plan.outputs.proven == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm # zizmor: ignore[cache-poisoning] publishes nothing; publish jobs use no cache
+      - run: pnpm install --frozen-lockfile
+      - run: sudo chown "$USER" /var/cache/apt/archives
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] publishes nothing; apt checks the files
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: apt-e2e-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: apt-e2e-ubuntu-24.04-
+      - run: *apt-timeouts
+      - env:
+          BROWSERS: chromium
+        run: *playwright-install
+      - run: *media-tools
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: apt-date
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # The arguments of the image job, or its layers would not match.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: |
+            VERSION=0.0.0-ci
+            REVISION=ci
+            APT_CACHE_DATE=${{ steps.apt-date.outputs.date }}
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=image-amd64
+          cache-to: type=gha,scope=image-amd64,mode=max,ignore-error=true
+
+  # Both modes on one runner: loading the image costs as much as a test, and runners are shared.
+  proxy:
+    name: Reverse proxy (${{ matrix.proxy }})
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'proxy') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        proxy: [caddy, traefik, nginx]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-amd64
+          path: ${{ runner.temp }}
+      - run: docker load --input "$RUNNER_TEMP/image.tar"
+      - name: Inkadra behind ${{ matrix.proxy }}
+        env:
+          INKADRA_TAG: ci
+          PROXY: ${{ matrix.proxy }}
+        run: |
+          scripts/test-proxy.sh "$PROXY" all
+          scripts/test-proxy.sh "$PROXY" split
+
+  # Here and not in image, which every job below waits for.
+  data-dir:
+    name: Image contents, data folder owned by root
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'data-dir') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-amd64
+          path: ${{ runner.temp }}
       - run: docker load --input "$RUNNER_TEMP/image.tar"
       - name: Media tools run as the image user
         run: |
@@ -692,53 +897,6 @@ jobs:
           privileged "$base" > base.txt
           privileged "$IMAGE:ci" > standard.txt
           diff -u base.txt standard.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: image-amd64
-          path: ${{ runner.temp }}/image.tar
-          retention-days: 1
-
-  # Both modes on one runner: loading the image costs as much as a test, and runners are shared.
-  proxy:
-    name: Reverse proxy (${{ matrix.proxy }})
-    needs: image
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        proxy: [caddy, traefik, nginx]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: image-amd64
-          path: ${{ runner.temp }}
-      - run: docker load --input "$RUNNER_TEMP/image.tar"
-      - name: Inkadra behind ${{ matrix.proxy }}
-        env:
-          INKADRA_TAG: ci
-          PROXY: ${{ matrix.proxy }}
-        run: |
-          scripts/test-proxy.sh "$PROXY" all
-          scripts/test-proxy.sh "$PROXY" split
-
-  data-dir:
-    name: Data folder owned by root
-    needs: image
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: image-amd64
-          path: ${{ runner.temp }}
-      - run: docker load --input "$RUNNER_TEMP/image.tar"
       - name: Start on a root-owned bind mount
         env:
           INKADRA_TAG: ci
@@ -746,7 +904,8 @@ jobs:
 
   postgres-upgrade:
     name: PostgreSQL ${{ matrix.from }} to 19 (${{ matrix.mode }})
-    needs: image
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'postgres-upgrade') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -775,7 +934,8 @@ jobs:
   # and the rollback to it (#793, #792, #805).
   release-upgrade:
     name: Upgrade from the last release
-    needs: image
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'release-upgrade') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -797,7 +957,8 @@ jobs:
 
   scan:
     name: Image vulnerabilities (grype)
-    needs: image
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'scan') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -815,131 +976,38 @@ jobs:
           tar xzf grype.tar.gz grype
           ./grype "docker-archive:$RUNNER_TEMP/image.tar" --only-fixed --fail-on high
 
-  # main and tags only: build each architecture on its own runner (no emulation), push by
-  # digest, then join them under the version tags. A digest has no tag yet, so nobody pulls it
-  # until manifest: before that, this job starts and scans that very image (#835).
   # The one check that names every gate (#842): require it in the ruleset of main. It fails when any
-  # gate failed, was cancelled or was skipped, so a new gate counts as soon as it is listed here.
-  # Compose files and their overlays (#900): every combination must resolve, and the Office
-  # worker must come out on the -office tag with its seccomp profile, Docker's default plus the
-  # namespace calls.
-  compose:
-    name: Compose files
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    env:
-      PUBLIC_URL: http://localhost:3000
-      AUTH_SECRET: ci
-      POSTGRES_PASSWORD: ci
-      INKADRA_TAG: 0.9.0
-      # compose.yaml hands this file to the container (env_file, decision 0131): the example, as
-      # a release archive's .env starts from it.
-      INKADRA_ENV_FILE: .env.example
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Every combination resolves
-        run: |
-          set -e
-          docker compose -f compose.yaml config -q
-          docker compose -f compose.yaml -f deploy/compose.split.yaml config -q
-          docker compose -f compose.yaml -f deploy/compose.office.yaml config -q
-          docker compose -f compose.yaml -f deploy/compose.split.yaml -f deploy/compose.office.yaml \
-            -f deploy/compose.office.split.yaml config -q
-          S3_ACCESS_KEY_ID=ci S3_SECRET_ACCESS_KEY=ci docker compose -f compose.yaml -f deploy/compose.rustfs.yaml config -q
-      # With a bundled proxy, every Inkadra container is reached through it only, and believes it only.
-      - name: Behind a bundled proxy, no Inkadra port is published
-        env:
-          INKADRA_DOMAIN: inkadra.example.com
-        run: |
-          set -e
-          for proxy in caddy nginx traefik; do
-            echo "== $proxy"
-            docker compose -f compose.yaml -f "deploy/proxy/$proxy/compose.yaml" config --format json |
-              jq -e '.services.inkadra.ports == null and .services.inkadra.environment.TRUST_PROXY == "10.212.47.2"'
-            docker compose -f compose.yaml -f deploy/compose.split.yaml -f "deploy/proxy/$proxy/compose.yaml" \
-              -f "deploy/proxy/$proxy/compose.split.yaml" config --format json |
-              jq -e '([.services.inkadra, .services.collab, .services.worker] | all(.ports == null))
-                and ([.services.inkadra, .services.collab] | all(.environment.TRUST_PROXY == "10.212.47.2"))'
-          done
-      # The worker overrides security_opt for its seccomp profile: no-new-privileges must survive.
-      - name: The Office worker is on the -office image, with the base's restrictions
-        run: |
-          set -e
-          docker compose -f compose.yaml -f deploy/compose.office.yaml config --format json > "$RUNNER_TEMP/office.json"
-          jq -e '.services["office-worker"].image == "ghcr.io/inkadra/inkadra:0.9.0-office"
-            and .services["office-worker"].command == ["worker"]
-            and .services["office-worker"].environment.OFFICE_PREVIEWS == "true"
-            and .services["office-worker"].user == "1000:1000"
-            and .services["office-worker"].cap_drop == ["ALL"]
-            and (.services["office-worker"].cap_add // []) == []
-            and (.services["office-worker"].security_opt | index("no-new-privileges:true")) != null
-            and (.services["office-worker"].security_opt | index("seccomp=./deploy/office-seccomp.json")) != null
-            and .services.inkadra.environment.OFFICE_PREVIEWS == "true"
-            and .services.inkadra.image == "ghcr.io/inkadra/inkadra:0.9.0"' "$RUNNER_TEMP/office.json"
-      # The bundled object store sits with the database on the internal network, without
-      # capabilities or a writable root, bounded like the services of compose.yaml; the bucket
-      # job never puts the keys on curl's command line.
-      - name: The bundled RustFS is locked down
-        env:
-          S3_ACCESS_KEY_ID: ci
-          S3_SECRET_ACCESS_KEY: ci
-        run: |
-          set -e
-          docker compose -f compose.yaml -f deploy/compose.rustfs.yaml config --format json > "$RUNNER_TEMP/rustfs.json"
-          jq -e '.networks.backend.internal == true
-            and ([.services.rustfs, .services["rustfs-bucket"]] | all(
-              (.networks | keys) == ["backend"]
-              and .cap_drop == ["ALL"] and (.cap_add // []) == []
-              and .read_only == true
-              and (.security_opt | index("no-new-privileges:true")) != null
-              and (.ports // []) == []
-              and .deploy.resources.limits.memory != null
-              and .deploy.resources.limits.pids != null))
-            and .services.rustfs.user == "10001:10001"
-            and (.services["rustfs-bucket"].command | join(" ") | test("--user|-u ") | not)
-            and (.services["rustfs-bucket"].command | join(" ") | test("curl -K - "))' "$RUNNER_TEMP/rustfs.json"
-      - name: The seccomp profile is Docker's default plus the namespace calls
-        run: |
-          set -e
-          curl -fsSL -o "$RUNNER_TEMP/default.json" \
-            https://raw.githubusercontent.com/moby/profiles/7b5ccfab2d6b4e0aa64c6cce401a2705788eafeb/seccomp/default.json
-          echo "15434cc9c9037d85b35027a60721bf45f381782b4283b01d94663366e71569f8  $RUNNER_TEMP/default.json" | sha256sum -c -
-          jq '.syscalls += [{"names": ["clone", "clone3", "unshare", "setns", "mount", "umount2",
-              "pivot_root", "sethostname", "setdomainname"], "action": "SCMP_ACT_ALLOW"}]' \
-            "$RUNNER_TEMP/default.json" | diff - deploy/office-seccomp.json
-
+  # gate failed, was cancelled, or was skipped by anything but the plan; a new gate is listed here
+  # and in scripts/ci-plan.mjs.
   all:
     name: All checks
     if: always()
     needs:
-      - tests
+      - plan
+      - quick
+      - checks
+      - server
       - server-coverage
-      - e2e
-      - e2e-browsers
       - web-time-zones
-      - relay
+      - e2e-shard
+      - e2e-browsers
       - perf
-      - secrets
-      - audit
-      - workflows
       - image
       - proxy
       - data-dir
-      - compose
       - postgres-upgrade
       - release-upgrade
       - scan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every gate passed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every gate passed, or was skipped by the plan
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          test "$(jq '[.[] | select(.result != "success")] | length' <<< "$NEEDS")" = 0
+        run: node scripts/ci-plan.mjs gate
 
   # A red main or a red night opens an issue, or adds to the open one (#842). The first attempt is
   # retried once by main-retry.yml (flaky tests, a stuck mirror): only a red retry is reported.
@@ -976,7 +1044,10 @@ jobs:
   # A green main closes the open report, so the issue only stays open while main is red.
   green-main:
     name: Close the red-main report
-    if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+    # Not success(): it is false when a gate upstream was skipped, even by the plan.
+    if: >-
+      !cancelled() && needs.all.result == 'success' && github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || github.event_name == 'schedule')
     needs: all
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1004,13 +1075,18 @@ jobs:
           if [ "$EVENT" = push ] && [ "$night" = true ]; then exit 0; fi
           gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Green again at $GITHUB_SHA: $RUN"
 
+  # main and tags only: build each architecture on its own runner (no emulation), push by
+  # digest, then join them under the version tags. A digest has no tag yet, so nobody pulls it
+  # until manifest: before that, this job starts and scans that very image (#835).
   publish:
     name: Publish image (${{ matrix.variant }}, ${{ matrix.arch }})
     # Not for pull requests, the merge queue or the nightly run. A manual run publishes only from
     # main or a version tag (the Release workflow starts one on its tag): from any other branch
     # it would push a sha-<commit> image with a valid attestation for code that never merged.
+    # All checks is named because the implicit success() is false when a gate was skipped.
     if: >-
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      !cancelled() && needs.all.result == 'success'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: all
     runs-on: ${{ matrix.runner }}
@@ -1116,41 +1192,18 @@ jobs:
           path: ${{ runner.temp }}/digests/*
           retention-days: 1
 
-  # Whether a pull request changes the Office sandbox or its check: then office-sandbox also runs
-  # on it, against the published edge-office image. Nothing is built or pushed for it.
-  office-scope:
-    name: Office sandbox changed
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      changed: ${{ steps.diff.outputs.changed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: diff
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml scripts/test-office.sh \
-            scripts/bwrap-apparmor.sh deploy/office-seccomp.json apps/server/src/media/office.ts \
-            apps/server/src/media/seccomp.ts; then changed=false; else changed=true; fi
-          echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
-
   # A real conversion in each pushed -office image before anything is tagged (#900): the server's
   # convertOffice under the worker's security options of deploy/compose.office.yaml. On main and
   # tags it reuses the images publish just built on both architectures (the variant has no PR
-  # build: LibreOffice makes it slow); on a pull request that office-scope picks, the published
+  # build: LibreOffice makes it slow); on a pull request that plan picks, the published
   # edge-office image. A separate job, so the dependency install that bundles convertOffice never
   # runs next to a token that can push packages.
   office-sandbox:
     name: Office conversion (${{ matrix.arch }})
-    needs: [publish, office-scope]
+    needs: [publish, plan]
     if: >-
       !cancelled()
-      && (needs.publish.result == 'success' || needs.office-scope.outputs.changed == 'true')
+      && (needs.publish.result == 'success' || needs.plan.outputs.office == 'true')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     permissions:
@@ -1205,8 +1258,8 @@ jobs:
   manifest:
     name: Tag and attest image (${{ matrix.variant }})
     # Only images whose -office variant converted a document in its sandbox on both architectures
-    # are tagged. The condition names the two results: office-sandbox also needs office-scope,
-    # which is skipped outside pull requests, and a skipped ancestor would skip this job too.
+    # are tagged. The condition names the two results: the plan may skip the gates upstream, and
+    # a skipped ancestor would skip this job too.
     needs: [publish, office-sandbox]
     if: >-
       !cancelled()
@@ -1283,8 +1336,8 @@ jobs:
 
   release:
     name: GitHub release
-    # Not the implicit success(): office-scope is skipped on a tag, and a skipped job upstream
-    # would skip this one too, leaving the release a draft (0.11.0-rc.3).
+    # Not the implicit success(): a skipped job upstream would skip this one too, leaving the
+    # release a draft (0.11.0-rc.3).
     if: >-
       !cancelled() && needs.manifest.result == 'success'
       && startsWith(github.ref, 'refs/tags/v')
