@@ -278,6 +278,31 @@ it('leaves the frames of omitted scenes out of the sidebar total, as the shot li
   }
 });
 
+it('opens no empty presentation from the board menu when every scene is omitted', async () => {
+  const doc = new Y.Doc();
+  const store = new BoardStore(doc);
+  const scene = addScene(doc, { number: '1', omitted: true }, { userId: null });
+  addFrame(doc, scene.id, null, {}, { userId: null });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/?present=1']}>
+          <StoryboardView store={store} projectId="p" boardId="b" userId="u" readOnly ready />
+        </MemoryRouter>,
+      ),
+    );
+    expect(host.querySelector('[data-presented]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    store.destroy();
+    doc.destroy();
+  }
+});
+
 it('subscribes the frame panel picture picker to the board store only while open', async () => {
   const doc = new Y.Doc();
   const store = new BoardStore(doc);

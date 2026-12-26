@@ -46,6 +46,7 @@ import {
   retryAfterMs,
   rightsOf,
   type Stop,
+  shotsToReview,
 } from './model.ts';
 import { NameDialog } from './NameDialog.tsx';
 import { createPoller, type Poller, type PollOutcome } from './poller.ts';
@@ -396,8 +397,8 @@ export function GuestBoardScreen({
   // On a phone a storyboard opens as a review, one shot at a time (#110, mockup screen 9).
   const phone = useIsPhone();
   const [showBoard, setShowBoard] = useState(false);
-  const canReview =
-    phone && rights.review && (snapshot?.elements.some((e) => e.type === 'frame') ?? false);
+  const hasShots = useMemo(() => shotsToReview(snapshot?.elements ?? []).length > 0, [snapshot]);
+  const canReview = phone && rights.review && hasShots;
   const reviewing = canReview && !showBoard;
 
   const crumbs = snapshot

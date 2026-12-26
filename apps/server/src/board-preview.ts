@@ -77,7 +77,7 @@ const NOT_REVIEWED = new Set(['arrow', 'column', 'scene', 'section', 'frame', 'b
 
 export interface BoardProjection {
   preview: BoardPreview;
-  /** What the Review view lists: the frames, or the cards when there are none. */
+  /** What the Review view lists: the frames, or the cards on a board without any. */
   reviewable: string[];
 }
 
@@ -144,7 +144,8 @@ export function projectBoard(state?: Uint8Array): BoardProjection {
           drawing: i < 3 && map instanceof Y.Map ? drawingOf(map, 8, 48).slice(0, 12) : [],
         };
       });
-    const reviewable = frames.length
+    // With every scene omitted there is nothing to review: the cards are not its shots.
+    const reviewable = labels.size
       ? frames.map((f) => f.id)
       : valid.filter((el) => !NOT_REVIEWED.has(el.type)).map((el) => el.id);
     const projection = { preview: result, reviewable };

@@ -152,10 +152,15 @@ export function StoryboardView({
       .querySelector(`[data-story-${el.type}="${CSS.escape(el.id)}"]`)
       ?.scrollIntoView({ block: 'center' });
   }, [elParam, ready, store, setParams, takeElParam, sentToCanvas]);
+  // A scene deleted while it is the filter shows every scene again.
+  const filter = groups.some((g) => groupKey(g) === sceneFilter) ? sceneFilter : null;
+  const visible = filter ? groups.filter((g) => groupKey(g) === filter) : groups;
+  // Presenting leaves omitted scenes out, unless one was picked in the scene list.
+  const presented = filter ? visible : withoutOmitted(visible);
   const [present, setPresent] = useState(false);
   // The board menu links to ?present=1 from any view: start once, when there is something to show.
   const [presentParam, takePresentParam] = useTakeParam('present');
-  const hasFrames = frames.length > 0;
+  const hasFrames = presented.some((g) => g.frames.length);
   useEffect(() => {
     if (!presentParam || (!ready && !hasFrames)) return;
     takePresentParam();
@@ -171,11 +176,6 @@ export function StoryboardView({
   const closeToast = useCallback(() => setToast(null), []);
   const { instance } = useSession();
   const opts = { userId, origin: LOCAL };
-  // A scene deleted while it is the filter shows every scene again.
-  const filter = groups.some((g) => groupKey(g) === sceneFilter) ? sceneFilter : null;
-  const visible = filter ? groups.filter((g) => groupKey(g) === filter) : groups;
-  // Presenting leaves omitted scenes out, unless one was picked in the scene list.
-  const presented = filter ? visible : withoutOmitted(visible);
   const current = frames.find((f) => f.id === selected) ?? null;
   const drawn = frames.find((f) => f.id === drawing) ?? null;
 
@@ -372,7 +372,7 @@ export function StoryboardView({
           icon="play"
           className="film-compact-btn"
           aria-label={t('film.playback.present')}
-          disabled={!presented.some((g) => g.frames.length)}
+          disabled={!hasFrames}
           onClick={() => {
             setSelected(null);
             setPresent(true);

@@ -2956,6 +2956,28 @@ describe.skipIf(!url)('guest share links (needs DATABASE_URL)', () => {
     ).toBe(403);
   });
 
+  it('leaves decisions on shots of omitted scenes out of the summary', async () => {
+    const S = await insertBoard(P, 'Storyboard omitted', B.R);
+    const scene = { ...el, id: 'scene1____', type: 'scene', parent: null, number: '1', title: '' };
+    const shots = [
+      { ...el, id: 'shot1_____', type: 'frame', parent: scene.id },
+      { ...el, id: 'shot2_____', type: 'frame', parent: null },
+    ];
+    await saveDoc(S, [scene, ...shots] as Element[]);
+    const link = await createLink('editor', S, { role: 'guest_approve' });
+    const guest = (await open(link, { name: 'Cliente' })).cookie;
+    const send = () => call({ cookie: guest }, 'POST', g(link, `/boards/${S}/review-summary`));
+    const approve = async (id: string) => {
+      const path = g(link, `/boards/${S}/elements/${id}/review`);
+      expect((await call({ cookie: guest }, 'PUT', path, { status: 'approved' })).status).toBe(200);
+    };
+    await approve('shot1_____');
+    await saveDoc(S, [{ ...scene, omitted: true }, ...shots] as Element[]);
+    expect((await send()).body).toEqual({ approved: 0, changesRequested: 0, sent: false });
+    await approve('shot2_____');
+    expect((await send()).body).toEqual({ approved: 1, changesRequested: 0, sent: true });
+  });
+
   it('tells summaries from changes without the clock of the app server', async () => {
     const S = await insertBoard(P, 'Storyboard 3', B.R);
     const pic = await makeAsset(P, 'shot.jpg');

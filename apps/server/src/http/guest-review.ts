@@ -1,3 +1,4 @@
+import { storyboardOf, withoutOmitted } from '@inkadra/canvas-core';
 import {
   API_PREFIX,
   GUEST_VERSIONS_LIMIT,
@@ -149,7 +150,12 @@ export function registerGuestReviewRoutes(app: FastifyInstance, deps: Deps) {
     guests.requireBoard(ctx, boardId);
     guests.requireName(ctx);
     await guests.takeWrite(ctx, reply);
-    const visible = (await guests.shown(ctx, boardId)).map((el) => el.id);
+    const shown = await guests.shown(ctx, boardId);
+    // Shots of omitted scenes are not in the review (decision 0082).
+    const shots = new Set(
+      withoutOmitted(storyboardOf(shown)).flatMap((g) => g.frames.map((f) => f.id)),
+    );
+    const visible = shown.filter((el) => el.type !== 'frame' || shots.has(el.id)).map((e) => e.id);
     const decisions =
       visible.length === 0
         ? []

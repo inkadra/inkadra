@@ -138,6 +138,10 @@ describe('the preview of a board card (decision 0121)', () => {
     expect(left.preview.frames?.map((f) => f.label)).toEqual(['1A']);
     updateElement(doc, omitted.id, { omitted: undefined });
     expect(projectBoard(Y.encodeStateAsUpdate(doc)).reviewable).toEqual([a, b]);
+    // With every scene omitted there is nothing to review: the note does not take the shots' place.
+    createElement(doc, 'note', { x: 0, y: 0 }, {}, opts);
+    for (const { id } of [kept, omitted]) updateElement(doc, id, { omitted: true });
+    expect(projectBoard(Y.encodeStateAsUpdate(doc)).reviewable).toEqual([]);
     doc.destroy();
   });
   it('lists the cards for review when a board has no frames, and no frames field', () => {

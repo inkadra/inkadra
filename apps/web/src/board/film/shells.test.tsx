@@ -215,6 +215,19 @@ it('reviews no frame of an omitted scene, and finds its approval again when it i
   expect([progress()?.value, progress()?.max]).toEqual([1, 2]);
 });
 
+it('has nothing to review when every scene is omitted, not the other cards', async () => {
+  const { doc, store } = board();
+  const opts = { userId: null };
+  const at = { x: 0, y: 0 };
+  const scene = createElement(doc, 'scene', at, { number: '1', title: '', omitted: true }, opts);
+  createElement(doc, 'frame', at, { parent: scene.id }, opts);
+  createElement(doc, 'note', at, {}, opts);
+  const host = await mount(<ClientReviewView store={store} boardId="review-board" />);
+  expect(host.querySelector('.client-review__frame')).toBeNull();
+  expect(host.querySelector('.client-review--cards')).toBeNull();
+  expect(host.textContent).toContain('shells.noShots');
+});
+
 it('filters real review decisions, counts approval progress and respects viewer permissions', async () => {
   const { doc, store } = board();
   const approved = createElement(
