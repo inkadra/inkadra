@@ -41,9 +41,7 @@ it('turns the new item into an item and opens its people list on @', async () =>
     store,
     readOnly: false,
     projectId: 'project',
-    editing: todo.id,
     setEditing: vi.fn(),
-    scale: 1,
   } as unknown as BoardContextValue;
   const host = document.createElement('div');
   document.body.append(host);
@@ -52,7 +50,11 @@ it('turns the new item into an item and opens its people list on @', async () =>
     act(async () =>
       root.render(
         <BoardContext.Provider value={context}>
-          <Card element={readElement(roots(doc).elements.get(todo.id)!) as Element} selected />
+          <Card
+            element={readElement(roots(doc).elements.get(todo.id)!) as Element}
+            selected
+            editing={todo.id}
+          />
         </BoardContext.Provider>,
       ),
     );

@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { MapCard } from './MapCard.tsx';
 
-vi.mock('./context.ts', () => ({ useBoard: () => ({ scale: 1 }) }));
+vi.mock('./context.ts', async (original) => ({
+  ...(await original<object>()),
+  useBoard: () => ({}),
+}));
 vi.mock('./assets.ts', async (original) => ({
   ...(await original<object>()),
   useAsset: () => ({ status: 'ready', mime: 'image/png', url: '/map.png', variants: [] }),

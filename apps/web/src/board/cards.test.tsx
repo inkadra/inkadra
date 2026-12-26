@@ -1,7 +1,9 @@
 import type { Element } from '@inkadra/doc-schema';
+import type { BoardCount } from '@inkadra/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Card, naturalHeight } from './cards.tsx';
+import { BoardCountsContext } from './context.ts';
 
 const state = vi.hoisted(() => ({
   preview: null as string | null,
@@ -16,10 +18,11 @@ const state = vi.hoisted(() => ({
     { id: 'b2', title: 'Storyboard 1', kind: 'storyboard', myRole: 'editor' },
   ],
   projectId: 'p1',
+  boardCounts: null as ReadonlyMap<string, BoardCount> | null,
 }));
 vi.mock('./context.ts', async (original) => ({
   ...(await original<object>()),
-  useBoard: () => ({ ...state, scale: 1, store: { takeAdded: () => false }, setEditing: vi.fn() }),
+  useBoard: () => ({ ...state, store: { takeAdded: () => false }, setEditing: vi.fn() }),
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -82,7 +85,11 @@ const file = {
   createdAt: 0,
 } as const;
 const render = (element: Element) =>
-  renderToStaticMarkup(<Card element={element} selected={false} />);
+  renderToStaticMarkup(
+    <BoardCountsContext.Provider value={state.boardCounts}>
+      <Card element={element} selected={false} editing={state.editing ?? undefined} />
+    </BoardCountsContext.Provider>,
+  );
 
 describe('file card captions', () => {
   it('shows a plain-text caption below regular, video, loading and missing file cards', () => {

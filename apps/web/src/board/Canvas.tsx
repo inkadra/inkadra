@@ -1,7 +1,6 @@
 import {
   type ArrangeItem,
   type ArrowElement,
-  type ArrowGeometry,
   addScene,
   addVariant,
   alignRects,
@@ -98,6 +97,7 @@ import type { Editor } from '@tiptap/react';
 import {
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useContext,
@@ -176,9 +176,11 @@ import type { BoardConnection } from './connection.ts';
 import {
   BoardContext,
   type BoardContextValue,
+  BoardCountsContext,
   GuestModeContext,
   LARGE_BOARD,
   PlayingContext,
+  ScaleContext,
 } from './context.ts';
 import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { isDoubleTap, stayedStill, type Tap } from './double-tap.ts';
@@ -225,7 +227,7 @@ import { playingPictures, usePrefersReducedMotion } from './moving.tsx';
 import { NoteSideSheet } from './NoteSideSheet.tsx';
 import { fillFragment, isEmpty } from './note.tsx';
 import { selectedBlocks } from './note-format.ts';
-import { PresenceLayer } from './PresenceLayer.tsx';
+import { PeerCursors, PeerOutlines } from './PresenceLayer.tsx';
 import { PlanEditor } from './plan/PlanEditor.tsx';
 import { PlanViewer } from './plan/PlanViewer.tsx';
 import { useOtherKits } from './plan/project-kit.ts';
@@ -236,7 +238,7 @@ import {
   usePlanNav,
   useTakeParam,
 } from './plan/scenes.tsx';
-import { type PeerSource, useLocalPresence } from './presence.ts';
+import { type PeerSource, sameList, useLocalPresence } from './presence.ts';
 import { canvasElementId, ResizeHandles } from './ResizeHandles.tsx';
 import { openComments } from './review-store.ts';
 import {
@@ -254,7 +256,7 @@ import { TagPopover } from './tags.tsx';
 import { startUpload } from './uploads.ts';
 import { canRecord, VoiceNoteRecorder } from './VoiceNote.tsx';
 import { MediaViewer } from './viewer.tsx';
-import { loadViewport, saveViewport, shiftViewport } from './viewport.ts';
+import { arrowInArea, loadViewport, saveViewport, shiftViewport } from './viewport.ts';
 import { easeZoom, wheelZoomFactor } from './wheel-zoom.ts';
 import { isVideoLink } from './youtube.ts';
 
@@ -894,7 +896,6 @@ export function Canvas({
     noteEditor.current = editor;
     setEditorVersion((n) => n + 1);
     if (!editor) return;
-    editor.on('transaction', () => setEditorVersion((n) => n + 1));
     // Focus now rather than on the editor's own deferred autofocus, so no key falls in between.
     editor.commands.focus('end');
     if (pendingText.current) editor.commands.insertContent(pendingText.current);
@@ -2576,7 +2577,10 @@ export function Canvas({
       const rect = rectFromPoints(g.start, screenToWorld(v, p));
       const hit = new Set(g.base);
       for (const el of snap.canvas) if (intersects(rect, liveRect(el))) hit.add(el.id);
-      setSelection(hit);
+      // Unchanged while the rectangle crosses no card: nothing that shows the selection redraws.
+      setSelection((prev) =>
+        prev.size === hit.size && [...hit].every((id) => prev.has(id)) ? prev : hit,
+      );
       const a = worldToScreen(v, { x: rect.x, y: rect.y });
       setOverlay({ marquee: { x: a.x, y: a.y, w: rect.w * v.zoom, h: rect.h * v.zoom } });
       return;
@@ -3533,9 +3537,7 @@ export function Canvas({
       ),
     [snap],
   );
-  const closePicker = useCallback(() => setEditing(null), [setEditing]);
-  // Guests have no project to count in; versions show the counts of today.
-  const boardCounts = useBoardCounts(guest ? undefined : projectId, boards);
+  const stopEditing = useCallback(() => setEditing(null), [setEditing]);
   const ctx = useMemo<BoardContextValue>(
     () => ({
       store,
@@ -3544,11 +3546,7 @@ export function Canvas({
       boardId,
       userId,
       boards,
-      boardCounts,
-      scale,
-      editing,
       setEditing,
-      cropping,
       setCropping,
       openBoard: onOpenBoard,
       openElement,
@@ -3571,27 +3569,30 @@ export function Canvas({
       boardId,
       userId,
       boards,
-      boardCounts,
-      scale,
-      editing,
       setEditing,
-      cropping,
       onOpenBoard,
       setNoteEditor,
       openElement,
     ],
   );
 
+  /** The part of the board that is drawn: what is on screen and some more around it. */
+  const drawnArea = useMemo(
+    () =>
+      size.w === 0
+        ? null
+        : inflate(visibleWorld(viewport, size.w, size.h), OVERSCAN_PX / viewport.zoom),
+    [viewport, size],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
   const visible = useMemo(() => {
-    if (size.w === 0) return [];
-    const area = inflate(visibleWorld(viewport, size.w, size.h), OVERSCAN_PX / viewport.zoom);
+    if (!drawnArea) return [];
     return snap.canvas.filter(
       (el) =>
         el.type !== 'arrow' &&
-        (selection.has(el.id) || editing === el.id || intersects(store.rectOf(el), area)),
+        (selection.has(el.id) || editing === el.id || intersects(store.rectOf(el), drawnArea)),
     );
-  }, [snap, viewport, size, selection, editing, store, sizeVersion]);
+  }, [snap, drawnArea, selection, editing, store, sizeVersion]);
 
   // shortcut: only pictures placed on the canvas autoplay on a large board, not those inside a
   // column or group (no canvas rect without measuring the DOM); they still play on hover.
@@ -3643,12 +3644,23 @@ export function Canvas({
     () => snap.canvas.filter((e): e is ArrowElement => e.type === 'arrow'),
     [snap],
   );
-  // Where each arrow is drawn now, following the cards being dragged or resized.
+  // Where each arrow is with nothing being dragged or resized.
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
+  const restingEnds = useMemo(
+    () => new Map(arrows.map((arrow) => [arrow.id, arrowGeometry(arrow, cardRect)])),
+    [arrows, cardRect, sizeVersion],
+  );
+  // Where each arrow is drawn now, following the cards being dragged or resized; the same map
+  // while no arrow does, so the arrows are not drawn again.
+  const { moving, offset, resize } = overlay;
   const arrowEndsById = useMemo(() => {
-    const out = new Map<string, ArrowGeometry>();
-    if (arrows.length === 0) return out;
-    const { moving, offset, resize } = overlay;
+    const changes = (id: string | undefined) =>
+      !!id && ((offset && moving?.has(id)) || resize?.has(id));
+    const following = arrows.filter(
+      (a) => changes(a.id) || changes(a.from.elementId) || changes(a.to.elementId),
+    );
+    if (following.length === 0) return restingEnds;
+    const out = new Map(restingEnds);
     const shifted = (id: string) => {
       if (resize?.has(id)) {
         const el = snap.byId.get(id);
@@ -3657,7 +3669,7 @@ export function Canvas({
       const r = cardRect(id);
       return r && offset && moving?.has(id) ? { ...r, x: r.x + offset.dx, y: r.y + offset.dy } : r;
     };
-    for (const arrow of arrows) {
+    for (const arrow of following) {
       const moved = offset && moving?.has(arrow.id);
       const shift = (end: ArrowElement['from']) =>
         moved && !(end.elementId && cardRect(end.elementId))
@@ -3669,7 +3681,32 @@ export function Canvas({
       );
     }
     return out;
-  }, [arrows, overlay, cardRect, snap.byId, shownRect, sizeVersion]);
+  }, [arrows, restingEnds, moving, offset, resize, cardRect, snap.byId, shownRect]);
+  // Dragged cards follow the pointer by their nodes alone, so a move draws none of them again.
+  // Again when `visible` changes: a card may have come into the document during the drag.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: visible and moving say which nodes
+  useLayoutEffect(() => {
+    if (!offset) return;
+    const nodes = rootRef.current?.querySelectorAll<HTMLElement>(
+      '.canvas__world > .card.is-moving',
+    );
+    for (const node of nodes ?? [])
+      node.style.transform = `translate(${offset.dx}px, ${offset.dy}px)`;
+    return () => {
+      for (const node of nodes ?? []) node.style.transform = '';
+    };
+  }, [offset, moving, visible]);
+  // Only the arrows near the view are drawn, as the cards; the same list while they are the same.
+  const shownArrowsRef = useRef<readonly ArrowElement[]>([]);
+  const shownArrows = useMemo(() => {
+    const next = arrows.filter((arrow) => {
+      if (selection.has(arrow.id) || editing === arrow.id || moving?.has(arrow.id)) return true;
+      const end = arrowEndsById.get(arrow.id);
+      return !!end && !!drawnArea && arrowInArea(arrow, end, drawnArea);
+    });
+    if (!sameList(shownArrowsRef.current, next, Object.is)) shownArrowsRef.current = next;
+    return shownArrowsRef.current;
+  }, [arrows, arrowEndsById, drawnArea, selection, editing, moving]);
 
   const selectedEls = useMemo(
     () => [...selection].map((id) => snap.byId.get(id)).filter((e): e is Element => !!e),
@@ -4384,7 +4421,8 @@ export function Canvas({
   const rectOf = useCallback((el: Element) => store.rectOf(el), [store, sizeVersion]);
   // The free part of the canvas, as the bounds of a board kept around its content use it (#324).
   const freeArea = freeSize(size, freeInset.current);
-  const draggingNested = overlay.ghost ? new Set([overlay.ghost.element.id]) : undefined;
+  const ghostId = overlay.ghost?.element.id;
+  const draggingNested = useMemo(() => (ghostId ? new Set([ghostId]) : undefined), [ghostId]);
   /** Cards with a selection outline or handles, their own or a nested card's. */
   /** Where a card someone else selected sits on the board; nested cards show their column. */
   const peerRect = (id: string) => {
@@ -4392,6 +4430,29 @@ export function Canvas({
     if (el?.parent) el = snap.byId.get(el.parent);
     return el ? store.rectOf(el) : null;
   };
+
+  const worldTransform = `translate(${-viewport.x * viewport.zoom}px, ${-viewport.y * viewport.zoom}px) scale(${viewport.zoom})`;
+
+  // Kept the same while the view moves, so the bars around the board are not drawn again.
+  const jumpTo = useCallback(
+    (p: Point) => setViewport(centerOn(vp.current, p, size.w, size.h)),
+    [setViewport, size],
+  );
+  const snapControl = useMemo(
+    () => (readOnly ? undefined : { on: magnet, onToggle: toggleMagnet }),
+    [readOnly, magnet, toggleMagnet],
+  );
+  const productionId = production?.id;
+  const dockActions = useMemo(
+    () => ({
+      onAdd: (type: ToolType) => void add(type),
+      onCanvas: (kind?: BoardKind) => void insertCanvas(kind),
+      onProduction: productionId ? () => onOpenBoard(productionId) : undefined,
+      onScreenplay: () => setImportingScript(true),
+      onVoiceNote: canRecord() ? () => setRecording(center()) : undefined,
+    }),
+    [add, insertCanvas, productionId, onOpenBoard, center],
+  );
 
   // Roving focus (#825): Tab reaches one card, the focused, the selected or the first one.
   const focusBoxes = () =>
@@ -4404,6 +4465,10 @@ export function Canvas({
     (cardFocus && visible.some((el) => el.id === cardFocus) && cardFocus) ||
     (selection.size === 1 && visible.find((el) => selection.has(el.id))?.id) ||
     firstCard(focusBoxes());
+
+  /** Whether a card, or one inside it, is the one being edited or cropped. */
+  const holds = (el: Element, id: string | null): id is string =>
+    id !== null && (el.id === id || snap.byId.get(id)?.parent === el.id);
 
   // The card playing a video gets the zoom too: its controls keep their screen size.
   const drawsOutline = (el: Element) =>
@@ -4425,7 +4490,7 @@ export function Canvas({
       : null;
 
   return (
-    <BoardContext.Provider value={ctx}>
+    <CardContexts value={ctx} scale={scale}>
       <div
         ref={rootRef}
         tabIndex={-1}
@@ -4483,9 +4548,7 @@ export function Canvas({
           className={
             viewport.zoom < FAR_ZOOM ? 'canvas__world canvas__world--far' : 'canvas__world'
           }
-          style={{
-            transform: `translate(${-viewport.x * viewport.zoom}px, ${-viewport.y * viewport.zoom}px) scale(${viewport.zoom})`,
-          }}
+          style={{ transform: worldTransform }}
         >
           <PlayingContext.Provider value={playing}>
             {visible.map((el) => (
@@ -4493,11 +4556,13 @@ export function Canvas({
                 key={el.id}
                 element={el}
                 selected={selection.has(el.id)}
-                offset={overlay.moving?.has(el.id) ? overlay.offset : undefined}
+                moving={!!offset && !!moving?.has(el.id)}
                 resize={overlay.resize?.get(el.id)}
                 childrenOf={isContainer(el) ? snap.columns.get(el.id) : undefined}
                 selection={isContainer(el) ? selection : undefined}
                 draggingIds={isContainer(el) ? draggingNested : undefined}
+                editing={holds(el, editing) ? editing : undefined}
+                cropping={holds(el, cropping) ? cropping : undefined}
                 zoom={drawsOutline(el) ? viewport.zoom : undefined}
                 tabStop={el.id === tabStop}
               />
@@ -4532,7 +4597,7 @@ export function Canvas({
                     );
                   })()
                 : null)}
-          <PresenceLayer peers={peers} zoom={viewport.zoom} rectOf={peerRect} />
+          <PeerOutlines peers={peers} zoom={viewport.zoom} rectOf={peerRect} />
           {overlay.ghost && (
             <div
               className="canvas__ghost"
@@ -4549,12 +4614,12 @@ export function Canvas({
           {(arrows.length > 0 || overlay.arrow) && (
             <ArrowLayer
               doc={doc}
-              arrows={arrows}
+              arrows={shownArrows}
               ends={arrowEndsById}
               selection={selection}
               editing={editing}
               draft={overlay.arrow}
-              onDone={() => setEditing(null)}
+              onDone={stopEditing}
             />
           )}
           {overlay.guides?.map((g) => (
@@ -4578,6 +4643,9 @@ export function Canvas({
               }
             />
           ))}
+        </div>
+        <div className="canvas__peers" style={{ transform: worldTransform }}>
+          <PeerCursors peers={peers} zoom={viewport.zoom} />
         </div>
 
         {overlay.marquee && (
@@ -5096,7 +5164,7 @@ export function Canvas({
             used={usedColors}
             onChange={(hex) => updateElement(doc, pickingColor.id, { hex }, LOCAL)}
             onCopied={notify}
-            onClose={closePicker}
+            onClose={stopEditing}
           />
         )}
         {menu &&
@@ -5134,7 +5202,7 @@ export function Canvas({
             rectOf={rectOf}
             viewport={viewport}
             size={size}
-            onJump={(p) => setViewport(centerOn(vp.current, p, size.w, size.h))}
+            onJump={jumpTo}
           />
           <ZoomControls
             zoom={viewport.zoom}
@@ -5145,7 +5213,7 @@ export function Canvas({
               viewport.zoom <=
                 minZoomFor(panArea(content, freeArea.w, freeArea.h), freeArea.w, freeArea.h) + 1e-3
             }
-            snap={readOnly ? undefined : { on: magnet, onToggle: toggleMagnet }}
+            snap={snapControl}
           />
         </div>
         {!readOnly && (
@@ -5154,12 +5222,8 @@ export function Canvas({
             <Toolbar
               tool={tool}
               onTool={setTool}
-              onAdd={(type) => void add(type)}
-              onCanvas={(kind) => void insertCanvas(kind)}
-              onProduction={production ? () => onOpenBoard(production.id) : undefined}
-              onScreenplay={() => setImportingScript(true)}
+              {...dockActions}
               onModuleOn={turnOnModule}
-              onVoiceNote={canRecord() ? () => setRecording(center()) : undefined}
               phone={isPhone}
             />
           </div>
@@ -5187,6 +5251,8 @@ export function Canvas({
                 dropping={overlay.drop?.kind === 'unsorted'}
                 dragging={overlay.moving !== undefined}
                 draggingIds={draggingNested}
+                editing={editing}
+                cropping={cropping}
               />
             </PlayingContext.Provider>
           )}
@@ -5293,6 +5359,31 @@ export function Canvas({
           }}
         />
       </div>
+    </CardContexts>
+  );
+}
+
+/**
+ * What the cards read, beside their props. The boards' counts are asked for here, not in the
+ * canvas: they change with every card added, and only the board cards show them.
+ */
+function CardContexts({
+  value,
+  scale,
+  children,
+}: {
+  value: BoardContextValue;
+  scale: number;
+  children: ReactNode;
+}) {
+  // Guests have no project to count in; versions show the counts of today.
+  const guest = useContext(GuestModeContext);
+  const counts = useBoardCounts(guest ? undefined : value.projectId, value.boards);
+  return (
+    <BoardContext.Provider value={value}>
+      <ScaleContext.Provider value={scale}>
+        <BoardCountsContext.Provider value={counts}>{children}</BoardCountsContext.Provider>
+      </ScaleContext.Provider>
     </BoardContext.Provider>
   );
 }

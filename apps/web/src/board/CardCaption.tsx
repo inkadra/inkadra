@@ -9,9 +9,9 @@ import { LOCAL } from './store.ts';
 type CaptionedElement = Extract<Element, { type: 'file' | 'image' }>;
 
 /** Images and files share their caption display, editing and undo behaviour. */
-export function CardCaption({ element }: { element: CaptionedElement }) {
-  const { editing, readOnly } = useBoard();
-  if (editing === element.id && !readOnly && !element.locked) {
+export function CardCaption({ element, editing }: { element: CaptionedElement; editing: boolean }) {
+  const { readOnly } = useBoard();
+  if (editing && !readOnly && !element.locked) {
     return <CaptionEditor element={element} />;
   }
   return element.caption ? <div className="card__caption">{element.caption}</div> : null;

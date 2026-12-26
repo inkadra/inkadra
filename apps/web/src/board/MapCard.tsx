@@ -2,9 +2,10 @@
 import type { Element } from '@inkadra/doc-schema';
 import type { AssetTrack } from '@inkadra/shared';
 import { Icon } from '@inkadra/ui';
+import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pickVariant, useAsset } from './assets.ts';
-import { useBoard } from './context.ts';
+import { ScaleContext, useBoard } from './context.ts';
 import { MapSurface, useExploring } from './MapExplore.tsx';
 import { openInMapsUrl } from './maps.ts';
 
@@ -51,7 +52,7 @@ export function TrackLine({ track }: { track: AssetTrack }) {
  */
 export function MapCard({ element, width }: { element: MapElement; width: number }) {
   const { t } = useTranslation();
-  const { scale } = useBoard();
+  const scale = useContext(ScaleContext);
   const exploring = useExploring(element.id);
   const image = useAsset(element.imageAssetId);
   const ready = image && image !== 'missing' ? image : null;

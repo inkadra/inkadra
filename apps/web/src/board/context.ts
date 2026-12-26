@@ -12,13 +12,7 @@ export interface BoardContextValue {
   userId: string;
   /** Boards of the project, for the titles of board cards. */
   boards: Board[] | null;
-  /** What each board holds, for the counts on board cards; not for guests. */
-  boardCounts?: ReadonlyMap<string, BoardCount>;
-  /** Zoom rounded to a power of two, to pick image sizes without re-rendering on every step. */
-  scale: number;
-  editing: string | null;
   setEditing: (id: string | null) => void;
-  cropping?: string | null;
   setCropping?: (id: string | null) => void;
   openElement?: (element: Element) => void;
   openBoard: (boardId: string) => void;
@@ -34,7 +28,17 @@ export interface BoardContextValue {
   notify?: ((text: string) => void) | undefined;
 }
 
+/**
+ * What every card reads: only what stays the same while people work. What changes with the zoom,
+ * the other boards or the card being edited goes in a context or a prop of the cards it concerns.
+ */
 export const BoardContext = createContext<BoardContextValue | null>(null);
+
+/** Zoom rounded to a power of two, to pick image sizes without re-rendering on every step. */
+export const ScaleContext = createContext(1);
+
+/** What each board holds, for the counts on board cards; not for guests. */
+export const BoardCountsContext = createContext<ReadonlyMap<string, BoardCount> | null>(null);
 
 /**
  * Cards beyond which a board counts as large for pictures: only the moving pictures in view
