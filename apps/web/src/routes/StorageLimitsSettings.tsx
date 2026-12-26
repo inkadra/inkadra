@@ -7,7 +7,7 @@ import { api } from '../lib/api.ts';
 import { formatStorage } from './StorageCharts.tsx';
 import { SpaceMeter, spaceTone } from './StorageSpace.tsx';
 import { trackSave } from './settings-save.ts';
-import { Badge, Card, Row, Summary } from './settings-ui.tsx';
+import { Badge, Card, Row, Summary, useDraft } from './settings-ui.tsx';
 
 /** Sizes are powers of 1000, as formatStorage shows them. */
 const UNITS = [
@@ -49,15 +49,18 @@ export function SizeInput({
   value: number;
   label: string;
   readOnly?: boolean;
-  onCommit?: (bytes: number) => void;
+  /** Resolves to false when the size was refused. */
+  onCommit?: (bytes: number) => unknown;
 }) {
   const { t, i18n } = useTranslation();
-  const [draft, setDraft] = useState(() => splitSize(value, i18n.language));
-  useEffect(() => setDraft(splitSize(value, i18n.language)), [value, i18n.language]);
+  const { draft, setDraft, settle } = useDraft(
+    splitSize(value, i18n.language),
+    `${value}/${i18n.language}`,
+  );
   const commit = (next: { amount: string; unit: Unit }) => {
     const bytes = joinSize(next.amount, next.unit);
     if (bytes === null) setDraft(splitSize(value, i18n.language));
-    else if (bytes !== value) onCommit?.(bytes);
+    else if (bytes !== value) void settle(next, onCommit?.(bytes));
   };
   return (
     <>
@@ -110,8 +113,10 @@ export function useStorageLimits() {
   const save = useCallback(async (patch: UpdateStorageLimits) => {
     try {
       setLimits(await trackSave(api.patch<StorageLimits>('/instance/storage-limits', patch)));
+      return true;
     } catch {
       // The window's header says it was not saved; the page stays, to try again.
+      return false;
     }
   }, []);
   return { limits, error, save };
@@ -176,11 +181,7 @@ export function StorageLimitsCards({ usage }: { usage: StorageUsage | null }) {
           }
         />
         {value !== null && (
-          <SizeInput
-            value={value}
-            label={label}
-            onCommit={(bytes) => void save({ [key]: bytes })}
-          />
+          <SizeInput value={value} label={label} onCommit={(bytes) => save({ [key]: bytes })} />
         )}
       </>
     );

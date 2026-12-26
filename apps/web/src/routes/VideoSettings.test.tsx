@@ -387,6 +387,19 @@ it('saves a custom rung value in kbit/s, marks it personalizzato and resets it',
   });
 });
 
+it('puts refused live sessions and rung values back, with the reason in view', async () => {
+  await show(view());
+  vi.mocked(api.patch).mockRejectedValue(new Error('refused'));
+  const sessions = host.querySelector<HTMLInputElement>('#video-sessions');
+  await type(sessions, '6');
+  expect(sessions?.value).toBe('3');
+  const target = host.querySelector<HTMLInputElement>('.video-rtable tbody input');
+  await type(target, '1500');
+  expect(target?.value).toBe('1200');
+  expect(api.patch).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('.video-advanced__problem')?.textContent).toBe('refused');
+});
+
 it('shows inline errors and saves nothing out of range', async () => {
   await show(view());
   const [target, peak, quality] = [

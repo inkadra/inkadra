@@ -14,7 +14,7 @@ vi.mock('../lib/api.ts', async (load) => ({
 
 const running = { id: 't1', status: 'running', progress: 0.2 } as ProjectTransfer;
 const host = document.createElement('div');
-let root = createRoot(host);
+let root: ReturnType<typeof createRoot>;
 function Follow() {
   return useTransfer(running)?.status;
 }
@@ -46,7 +46,10 @@ it('keeps asking when the connection drops, and rests while the page is hidden',
   await seconds(3);
   expect(api.get).toHaveBeenCalledTimes(3);
   expect(host.textContent).toBe('running');
-  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
   await seconds(3);
   expect(api.get).toHaveBeenCalledTimes(3);
+  hidden.mockReturnValue(false);
+  await seconds(2);
+  expect(api.get).toHaveBeenCalledTimes(5);
 });
