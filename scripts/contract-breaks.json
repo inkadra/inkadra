@@ -1,20 +1,4 @@
 {
   "comment": "Changes to /api/v1 since the base release, and to what packages/* export since the parent commit, each accepted on purpose as the exact line scripts/contract-check.mjs prints, with the PR that made it and why installed clients are safe (or BREAKING). CI fails on any other line, and warns on an openapi line it no longer prints: remove those once a release containing them is the base.",
-  "accepted": [
-    {
-      "break": "openapi: #/paths/~1api~1v1~1app-authorizations~1token/post/responses/409: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
-      "pr": 1139,
-      "why": "Additive 409 ApiError when the account is at the 100-token limit; installed clients display the error message."
-    },
-    {
-      "break": "openapi: #/paths/~1api~1v1~1me~1tokens/post/responses/409: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
-      "pr": 1139,
-      "why": "Additive 409 ApiError already returned when the account is at the 100-token limit; installed clients display the error message."
-    },
-    {
-      "break": "openapi: #/paths/~1api~1v1~1projects/get/responses/400: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
-      "pr": 1139,
-      "why": "Additive 400 ApiError already returned for invalid query parameters or cursors; installed clients handle ApiError."
-    }
-  ]
+  "accepted": []
 }
