@@ -200,8 +200,9 @@ it('routes Office documents to the office queue, read only by workers with Libre
   await workers.close();
 });
 
-it('isolates daily maintenance step failures so remaining clean-up steps still run', async () => {
+it('isolates daily maintenance step failures and names failed steps in aggregate errors', async () => {
   let deleteCalls = 0;
+  let failOn = new Set([1]);
   const db = {
     select: () => ({
       from: () => ({
@@ -211,8 +212,7 @@ it('isolates daily maintenance step failures so remaining clean-up steps still r
     delete: () => ({
       where: async () => {
         deleteCalls += 1;
-        // Fail the first clean-up step (purgeNotifications); later steps should still run.
-        if (deleteCalls === 1) throw new Error('Notifications purge failed');
+        if (failOn.has(deleteCalls)) throw new Error(`Step ${deleteCalls} failed`);
         return { count: 0 };
       },
     }),
@@ -229,16 +229,24 @@ it('isolates daily maintenance step failures so remaining clean-up steps still r
   try {
     const run = harness.processors.get('maintenance');
     if (!run) throw new Error('Maintenance worker missing');
-    await expect(run({ name: 'purge-notifications' })).rejects.toThrow(
-      'Notifications purge failed',
-    );
-    // purgeNotifications (1) failed, then purgeAudit + 3 retention steps (4) all ran.
+    // One failing step still runs the remaining steps and rethrows that error.
+    await expect(run({ name: 'purge-notifications' })).rejects.toThrow('Step 1 failed');
     expect(deleteCalls).toBe(5);
-    expect(db.execute).toHaveBeenCalled();
+    expect(db.execute).toHaveBeenCalledTimes(1);
     expect(logError).toHaveBeenCalledWith(
       expect.objectContaining({ step: 'purge-notifications' }),
       'daily maintenance step failed',
     );
+    // Two or more failing steps name each failed step in the AggregateError message.
+    deleteCalls = 0;
+    failOn = new Set([1, 4]);
+    logError.mockClear();
+    vi.mocked(db.execute).mockClear();
+    await expect(run({ name: 'purge-notifications' })).rejects.toThrow(
+      'daily maintenance failed: purge-notifications, purge-sessions',
+    );
+    expect(deleteCalls).toBe(5);
+    expect(db.execute).toHaveBeenCalledTimes(1);
   } finally {
     await workers.close();
   }

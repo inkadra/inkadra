@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, runMigrations } from './db/client.ts';
 import {
   auditEvent,
@@ -15,7 +15,6 @@ import {
 import {
   INVITATION_RETENTION_DAYS,
   purgeExpiredInvitations,
-  purgeExpiredRows,
   purgeExpiredSessions,
   purgeExpiredVerifications,
   SESSION_RETENTION_DAYS,
@@ -257,7 +256,7 @@ describe.skipIf(!url)('daily expired-row cleanup and index migration (needs DATA
     expect(keptEvent).toHaveLength(1);
   });
 
-  it('purgeExpiredRows runs all three sweeps and purgeRevokedTokens batches at 30 days', async () => {
+  it('purgeRevokedTokens removes notices older than 30 days in bounded batches', async () => {
     const oldRevoked = new Date(+now - TOKEN_REASON_RETENTION_MS - 60_000);
     const recentRevoked = new Date(+now - 5 * DAY_MS);
     await db.insert(revokedToken).values([
@@ -267,25 +266,5 @@ describe.skipIf(!url)('daily expired-row cleanup and index migration (needs DATA
     expect(await purgeRevokedTokens(db, now)).toEqual({ removed: 1 });
     const left = await db.select({ hash: revokedToken.tokenHash }).from(revokedToken);
     expect(left.map((r) => r.hash)).toEqual(['rt-recent']);
-
-    expect(await purgeExpiredRows(db, now)).toEqual({
-      verifications: 0,
-      sessions: 0,
-      invitations: 0,
-    });
-  });
-
-  it('purgeExpiredRows isolates a failing sweep so the remaining sweeps still run', async () => {
-    const sessions = vi.fn().mockResolvedValue({ removed: 2 });
-    const invitations = vi.fn().mockResolvedValue({ removed: 3 });
-    await expect(
-      purgeExpiredRows(db, now, {
-        verifications: vi.fn().mockRejectedValue(new Error('verification step failed')),
-        sessions,
-        invitations,
-      }),
-    ).rejects.toThrow('verification step failed');
-    expect(sessions).toHaveBeenCalledTimes(1);
-    expect(invitations).toHaveBeenCalledTimes(1);
   });
 });

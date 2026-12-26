@@ -554,12 +554,14 @@ export async function startWorkers(
       }
       if (job.name === 'purge-notifications') {
         const errors: unknown[] = [];
+        const failed: string[] = [];
         const step = async <T>(name: string, work: () => Promise<T>, fallback: T): Promise<T> => {
           try {
             return await work();
           } catch (err) {
             log.error({ err, step: name }, 'daily maintenance step failed');
             errors.push(err);
+            failed.push(name);
             return fallback;
           }
         };
@@ -586,7 +588,8 @@ export async function startWorkers(
           { corrected: 0 },
         );
         if (errors.length === 1) throw errors[0];
-        if (errors.length > 1) throw new AggregateError(errors, 'daily maintenance failed');
+        if (errors.length > 1)
+          throw new AggregateError(errors, `daily maintenance failed: ${failed.join(', ')}`);
         return {
           ...notifications,
           audit: audit.removed,

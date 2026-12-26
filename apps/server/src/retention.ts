@@ -99,29 +99,3 @@ export async function purgeExpiredInvitations(db: Database, now = new Date()) {
   } while (count === BATCH);
   return { removed };
 }
-
-export async function purgeExpiredRows(
-  db: Database,
-  now = new Date(),
-  sweeps = {
-    verifications: purgeExpiredVerifications,
-    sessions: purgeExpiredSessions,
-    invitations: purgeExpiredInvitations,
-  },
-) {
-  const errors: unknown[] = [];
-  const step = async (work: () => Promise<{ removed: number }>) => {
-    try {
-      return (await work()).removed;
-    } catch (err) {
-      errors.push(err);
-      return 0;
-    }
-  };
-  const verifications = await step(() => sweeps.verifications(db, now));
-  const sessions = await step(() => sweeps.sessions(db, now));
-  const invitations = await step(() => sweeps.invitations(db, now));
-  if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) throw new AggregateError(errors, 'expired row clean-up failed');
-  return { verifications, sessions, invitations };
-}

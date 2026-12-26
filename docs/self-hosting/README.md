@@ -584,7 +584,7 @@ The worker removes expired and aged-out records on a schedule in bounded batches
 | Guest names on ended share links                                                                 | **90 days** after the link expired or was revoked | Hourly   |
 | Activity log (audit log)                                                                         | **365 days** after creation                       | Daily    |
 
-Personal and app tokens remain listed in **Settings** until removed so users can see expired tokens and clients can receive an expiry reason. In-app reports remain in the database until an administrator removes them (their attached files follow the attachment retention setting).
+Each account's newest session is kept until the person signs in again or returns with it (Better Auth removes an expired session then), so **Last active** stays populated; that session keeps its IP address and browser details with the account. Personal and app tokens remain listed in **Settings** until removed so users can see expired tokens and clients can receive an expiry reason. In-app reports remain in the database until an administrator removes them (their attached files follow the attachment retention setting).
 
 ## What leaves your server
 
