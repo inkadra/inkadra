@@ -49,7 +49,11 @@ function Root() {
 
 /** A page loaded when it is first opened: the first screen is Home, sign-in or a board. */
 const page = (load: () => Promise<ComponentType>) => ({
-  lazy: () => lazyRoute(async () => ({ Component: await load() }), navigationLeft(router)),
+  lazy: async () => {
+    // The first page is asked for while the router is still being created.
+    await null;
+    return lazyRoute(async () => ({ Component: await load() }), navigationLeft(router));
+  },
   errorElement: <PageError />,
 });
 const loadBoard = page(async () => (await import('./board/BoardPage.tsx')).BoardPage);

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { BoardKind, type Words } from '@inkadra/shared';
 import i18next from 'i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { localeBackend, withPluralForms } from './backend.ts';
+import { localeBackend, retryOnline, withPluralForms } from './backend.ts';
 import en from './en.json';
 import i18n, { detect, i18nReady, LOCALES } from './index.ts';
 import itMessages from './it.json';
@@ -133,6 +133,25 @@ describe('loading a language on demand', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     await changing;
     expect(instance.t('hello')).toBe('Hello');
+  });
+
+  it('asks again for a language that failed once the network is back', async () => {
+    const window = new EventTarget();
+    vi.stubGlobal('window', window);
+    const es = vi
+      .fn(async () => ({ default: { hello: 'Hola' } }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module'));
+    const instance = await app({ es });
+    retryOnline(instance);
+    await instance.changeLanguage('es');
+    expect(instance.t('hello')).toBe('Hello');
+    const shown = new Promise((resolve) => instance.on('languageChanged', resolve));
+    window.dispatchEvent(new Event('online'));
+    await shown;
+    expect(instance.t('hello')).toBe('Hola');
+    window.dispatchEvent(new Event('online'));
+    expect(es).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
   });
 
   it.each(LOCALES.filter((locale) => locale !== 'en'))('finds the %s chunk', async (locale) => {

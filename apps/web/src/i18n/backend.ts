@@ -67,7 +67,9 @@ export function retryOnline(i18n: I18n) {
         void i18n
           .reloadResources(language)
           // Shown only by a language change, even to the one already chosen.
-          .then(() => i18n.language === language && i18n.changeLanguage(language))
+          .then(async () => {
+            if (i18n.language === language) await i18n.changeLanguage(language);
+          })
           .catch(() => {}),
       { once: true },
     );

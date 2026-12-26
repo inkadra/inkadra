@@ -27,6 +27,7 @@ interface FetchEvent extends ExtendableEvent {
 interface Worker {
   location: Location;
   skipWaiting(): Promise<void>;
+  clients: { claim(): Promise<void> };
   addEventListener(type: 'install', listener: (event: InstallEvent) => void): void;
   addEventListener(type: 'activate', listener: (event: ExtendableEvent) => void): void;
   addEventListener(type: 'fetch', listener: (event: FetchEvent) => void): void;
@@ -112,6 +113,8 @@ worker.addEventListener('activate', (event) => {
       const used = await caches.open(USED);
       const gone = (await used.keys()).filter((r) => !onDemand.has(new URL(r.url).pathname));
       await Promise.all(gone.map((r) => used.delete(r)));
+      // The page of a first visit too: what it loads from here on is kept as it passes.
+      await worker.clients.claim();
     })(),
   );
 });

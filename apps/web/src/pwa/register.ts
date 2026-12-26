@@ -61,6 +61,11 @@ const reload = () => {
   cancel = whenIdle(() => window.location.reload());
 };
 
+/** Offers the reload that a part of the app missing after a deploy needs (lib/chunks.ts). */
+export function offerReload() {
+  if (!update) offer(reload);
+}
+
 /**
  * Whether `worker` knows every build file this page loaded, that is whether the page
  * already runs that version (it was opened after the deploy). Script and style names change
@@ -104,10 +109,14 @@ function skipWaiting(waiting: ServiceWorker) {
  * a worker that controls the page sees them pass and keeps them itself.
  */
 function reportUsedFiles(sw: ServiceWorkerContainer) {
+  let controlled = sw.controller ? 0 : Number.POSITIVE_INFINITY;
+  sw.addEventListener('controllerchange', () => {
+    controlled = Math.min(controlled, performance.now());
+  });
   new PerformanceObserver((list) => {
-    if (sw.controller) return;
     const paths = list
       .getEntries()
+      .filter((entry) => entry.startTime < controlled)
       .map(({ name }) => new URL(name, location.href))
       .filter((url) => url.origin === location.origin && url.pathname.startsWith('/assets/'))
       .map((url) => url.pathname);
@@ -126,7 +135,13 @@ export function registerServiceWorker() {
   let requested = false;
   let silent: ServiceWorker | null = null;
 
+  let controlled = !!sw.controller;
+
   sw.addEventListener('controllerchange', () => {
+    // The first worker takes this page as it is: nothing to reload.
+    const first = !controlled;
+    controlled = true;
+    if (first) return;
     const activatedSilently = sw.controller === silent;
     silent = null;
     if (activatedSilently) return;

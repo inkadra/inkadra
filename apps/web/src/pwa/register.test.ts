@@ -9,7 +9,7 @@ type Registration = typeof import('./register.ts');
 let register: Registration;
 let setBusy: typeof import('./busy.ts')['setBusy'];
 let sw: EventTarget & { controller: Worker | null; register: ReturnType<typeof vi.fn> };
-let used: (urls: string[]) => void;
+let used: (urls: string[], startTime?: number) => void;
 let registration: EventTarget & {
   active: Worker | null;
   waiting: Worker | null;
@@ -23,7 +23,7 @@ class Worker extends EventTarget {
   constructor(readonly matches: boolean) {
     super();
   }
-  postMessage = vi.fn((message: { type: string }, ports?: MessagePort[]) => {
+  postMessage = vi.fn((message: { type: string; paths: string[] }, ports?: MessagePort[]) => {
     if (message.type === 'has') ports?.[0]?.postMessage(this.matches);
   });
 }
@@ -81,8 +81,11 @@ beforeEach(async () => {
   vi.stubGlobal(
     'PerformanceObserver',
     class {
-      constructor(callback: (list: { getEntries: () => { name: string }[] }) => void) {
-        used = (urls) => callback({ getEntries: () => urls.map((name) => ({ name })) });
+      constructor(
+        callback: (list: { getEntries: () => { name: string; startTime: number }[] }) => void,
+      ) {
+        used = (urls, startTime = 0) =>
+          callback({ getEntries: () => urls.map((name) => ({ name, startTime })) });
       }
       observe() {}
     },
@@ -98,25 +101,50 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it('tells the worker which build files the page loads, and tells one that takes over again', async () => {
-  const first = new Worker(true);
-  registration.active = first;
-  used([
-    'https://inkadra.example/assets/it-1.js',
-    'https://inkadra.example/api/v1/me',
-    'https://elsewhere.example/assets/x.js',
-  ]);
-  await flush();
-  expect(first.postMessage).toHaveBeenCalledWith({ type: 'used', paths: ['/assets/it-1.js'] });
-  first.postMessage.mockClear();
-  used(['https://inkadra.example/assets/it-1.js']);
-  await flush();
-  expect(first.postMessage).not.toHaveBeenCalled();
-  const next = new Worker(true);
-  registration.active = next;
-  activate(next);
-  await flush();
-  expect(next.postMessage).toHaveBeenCalledWith({ type: 'used', paths: ['/assets/it-1.js'] });
+describe('a first visit', () => {
+  const file = 'https://inkadra.example/assets/it-1.js';
+  const visit = async () => {
+    vi.resetModules();
+    sw.controller = null;
+    register = await import('./register.ts');
+    register.registerServiceWorker();
+    await flush();
+  };
+
+  it('tells the worker what the page loaded before it, each time', async () => {
+    await visit();
+    const first = new Worker(true);
+    registration.active = first;
+    used([file, 'https://inkadra.example/api/v1/me', 'https://elsewhere.example/assets/x.js']);
+    await flush();
+    // Loaded again after a first try that failed.
+    used([file]);
+    await flush();
+    const told = { type: 'used', paths: ['/assets/it-1.js'] };
+    expect(first.postMessage.mock.calls).toEqual([[told], [told]]);
+
+    // The worker takes the page: nothing to reload, and it sees the next files pass.
+    first.postMessage.mockClear();
+    await vi.advanceTimersByTimeAsync(1000);
+    activate(first);
+    expect(register.useUpdate()).toBeNull();
+    used([file], performance.now() + 1);
+    await flush();
+    expect(
+      first.postMessage.mock.calls.filter(([m]) => m.type === 'used' && m.paths.length),
+    ).toEqual([]);
+    // One that started before it is still told.
+    used([file], 0);
+    await flush();
+    expect(first.postMessage).toHaveBeenCalledWith(told);
+  });
+});
+
+it('offers a reload for a missing part', async () => {
+  register.offerReload();
+  expect(register.useUpdate()).toEqual({ deferred: false });
+  register.applyUpdate();
+  expect(reload).toHaveBeenCalledOnce();
 });
 
 describe('service worker updates across tabs', () => {

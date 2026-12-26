@@ -115,10 +115,12 @@ describe('static routes', () => {
 });
 
 describe('kept files', () => {
-  it('keeps fingerprinted scripts, styles and woff2 fonts only', () => {
+  it('keeps fingerprinted scripts, styles and fonts only', () => {
     expect(isKept('assets/index-Bzm8OgW2.js')).toBe(true);
     expect(isKept('assets/BoardPage-MVUSs2IG.css')).toBe(true);
     expect(isKept('assets/inter-latin-400-normal-C38fXH4l.woff2')).toBe(true);
+    expect(isKept('assets/pdf.worker.min-MVUSs2IG.mjs')).toBe(true);
+    expect(isKept('assets/Inter_400Regular-C38fXH4l.ttf')).toBe(true);
     expect(isKept('assets/index-Bzm8OgW2.js.map')).toBe(false);
     expect(isKept('assets/inter-latin-400-normal-CyCys3Eg.woff')).toBe(false);
     expect(isKept('index.html')).toBe(false);

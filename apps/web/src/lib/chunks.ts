@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { hasTyped, hasUnsaved } from '../pwa/busy.ts';
+import { offerReload } from '../pwa/register.ts';
 import { isChunkError } from './chunk-error.ts';
 
 export { isChunkError };
@@ -15,7 +16,7 @@ let attempt: Promise<boolean> | null = null;
  * Reloads the page to pick up the new build, at most once a minute: if the reload does not
  * help, the error page says what happened instead of reloading in a loop. Answers whether the
  * page is going away. Never when a reload would lose something: without a server to answer it,
- * or with work or text that exists only on this page. Then the part says so, with a button.
+ * or with work or text that exists only on this page. Then the "new version" prompt offers it.
  */
 export function reloadForUpdate(): Promise<boolean> {
   attempt ??= tryReload().then((going) => {
@@ -32,9 +33,13 @@ async function tryReload(): Promise<boolean> {
     (response) => response.ok,
     () => false,
   );
-  if (!answers || hasUnsaved() || hasTyped()) return false;
+  if (!answers) return false;
   try {
     if (Date.now() - Number(sessionStorage.getItem(RELOADED)) < 60_000) return false;
+    if (hasUnsaved() || hasTyped()) {
+      offerReload();
+      return false;
+    }
     sessionStorage.setItem(RELOADED, String(Date.now()));
   } catch {
     return false;

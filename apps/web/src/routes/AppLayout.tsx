@@ -15,6 +15,8 @@ import {
   SidebarSection,
 } from '@inkadra/ui';
 import {
+  type ComponentProps,
+  type ComponentType,
   createContext,
   type FocusEvent,
   lazy,
@@ -120,10 +122,10 @@ const SettingsWindow = lazy(async () => ({
   default: (await import('./SettingsWindow.tsx')).SettingsWindow,
 }));
 // Like the feedback launcher: without its file there are no tours, and the app stays.
-const TutorialHost = lazy(() =>
+const TutorialHost = lazy<ComponentType<ComponentProps<typeof Host>>>(() =>
   import('../tutorial/TutorialHost.tsx').then(
     (m) => ({ default: m.TutorialHost }),
-    () => ({ default: (() => null) as typeof Host }),
+    () => ({ default: () => null }),
   ),
 );
 
