@@ -1101,3 +1101,43 @@ it('sends the offline edits of a closed tab from the tab still open', async () =
   );
   await act(async () => open.tab.unmount());
 });
+
+it('leaves no copy unsaved once the server confirmed the edits while it opened', async () => {
+  const provider = await openHeld('confirmed-early');
+  // Confirmed right after the copy was flagged, before the board is stored in it.
+  let flagged = false;
+  const { put } = IDBObjectStore.prototype;
+  const set = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    set.mockRestore();
+    flagged = args[0] === 1;
+    this.transaction.addEventListener('complete', () => provider.confirm());
+    return put.apply(this, args);
+  });
+  await act(async () => provider.letGo());
+  await settle();
+  expect(flagged).toBe(true);
+  await reload();
+  expect(await unsavedLocalBoards(person.id)).not.toContain('confirmed-early');
+  await sweepLocalBoards();
+  await open('confirmed-early');
+  expect(title()).toBeUndefined();
+});
+
+/** An edit made while the copy waits for its lock, as on a slow device, until `letGo`. */
+async function openHeld(id: string) {
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  void navigator.locks.request(`inkadra-copy:inkadra-board:${person.id}:${id}`, {}, () => held);
+  const provider = await open(id);
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    provider.document.getMap('meta').set('title', 'Confirmed');
+    provider.emit('unsyncedChanges', { number: 1 });
+  });
+  return { confirm: provider.confirm, letGo };
+}

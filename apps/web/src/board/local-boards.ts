@@ -107,8 +107,10 @@ export async function openLocalBoard(
     if (version > 0 && version < CURRENT_SCHEMA_VERSION) migrateBoardDoc(scratch, boardId);
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch), LOCAL_ORIGIN);
     scratch.destroy();
-    // Edits made before it opened are in the state stored below: the flag goes first.
-    if (flag !== 1 && edits.before()) await writeUnsaved(name, 1);
+    // Edits made before it opened are in the state stored below: the flag goes first, also when it
+    // was read as set: another tab may have cleared it since.
+    const early = edits.before();
+    if (early) await writeUnsaved(name, 1);
     // Stores the board as it now is, the migrated copy included, then follows its edits.
     const persistence = new IndexeddbPersistence(name, doc);
     let lost = false;
@@ -120,6 +122,12 @@ export async function openLocalBoard(
     let missed = false;
     /** The rows of `updates` written here since the copy was last read: the board has them. */
     const own = new Set<IDBValidKey>();
+    /** Adds a row. Undone with its transaction (a full disk): another tab may get its key then. */
+    const addRow = (tx: IDBTransaction, update: Uint8Array) => {
+      const added = tx.objectStore('updates').add(update);
+      added.onsuccess = () => own.add(added.result);
+      tx.addEventListener('abort', () => own.delete(added.result));
+    };
     /** How often edits another tab had left in the copy came into the board. */
     let brought = 0;
     /**
@@ -160,9 +168,8 @@ export async function openLocalBoard(
       try {
         const tx = (persistence.db as IDBDatabase).transaction('updates', 'readwrite');
         catchUp(tx, () => {
-          const updates = tx.objectStore('updates');
-          updates.delete(IDBKeyRange.upperBound(persistence._dbref, true));
-          updates.add(Y.encodeStateAsUpdate(doc));
+          tx.objectStore('updates').delete(IDBKeyRange.upperBound(persistence._dbref, true));
+          addRow(tx, Y.encodeStateAsUpdate(doc));
           persistence._dbsize = 1;
         });
       } catch {
@@ -182,8 +189,7 @@ export async function openLocalBoard(
       try {
         const tx = db.transaction(['updates', 'custom'], 'readwrite');
         if (edit) tx.objectStore('custom').put(1, 'unsaved');
-        const added = tx.objectStore('updates').add(update);
-        added.onsuccess = () => own.add(added.result);
+        addRow(tx, update);
         if (++persistence._dbsize < PREFERRED_TRIM_SIZE) return;
         clearTimeout(persistence._storeTimeoutId);
         persistence._storeTimeoutId = setTimeout(trim, persistence._storeTimeout);
@@ -206,9 +212,15 @@ export async function openLocalBoard(
     );
     await persistence.whenSynced;
     if (missed && !lost) void persistence.set('unsaved', 1).catch(() => {});
+    // Every open adds the whole board, and an empty row: past those of a first open, one row again.
+    if (!lost)
+      persistence._storeTimeoutId ??= setTimeout(() => {
+        if (persistence._dbsize > 2) trim();
+      }, persistence._storeTimeout);
     return {
       tooNew: false,
-      unsaved: flag === 1,
+      // Also as flagged above: the board takes it back if the server confirmed the edits meanwhile.
+      unsaved: flag === 1 || early,
       mark: (unsaved) => {
         if (lost || closed) return;
         // Opened at once, both ways: the last call is the last written.

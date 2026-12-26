@@ -138,6 +138,165 @@ it('keeps the copy of a long session small, with what another tab stored in it',
   expect(read.getMap('meta').get('author')).toBe('Other tab');
 });
 
+/** The copy as an earlier version left it: the whole board added at every open. */
+async function grownCopy(name: string, board: Y.Doc, opens: number) {
+  for (let i = 0; i < opens; i++) {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(board));
+    const old = new IndexeddbPersistence(name, doc);
+    await old.whenSynced;
+    await old.destroy();
+  }
+}
+const oneRow = (name: string) =>
+  vi.waitFor(async () => expect(await rows(name)).toBe(1), { timeout: 5000, interval: 100 });
+
+it('keeps one row of the board however often its copy opens', async () => {
+  const name = localBoardName('person', 'reopened');
+  const after: number[] = [];
+  for (let open = 1; open <= 6; open++) {
+    const doc = new Y.Doc();
+    if (open === 1) doc.getMap('meta').set('title', 'Board');
+    const copy = await openLocalBoard(name, 'reopened', doc, () => {}, typed);
+    expect(titleOf(doc)).toBe('Board');
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    await copy.close();
+    after.push(await rows(name));
+  }
+  // The first open leaves the empty row y-indexeddb adds, and the board.
+  expect(after).toEqual([2, 1, 1, 1, 1, 1]);
+  expect(titleOf(await stored(name))).toBe('Board');
+}, 20_000);
+
+it('makes a grown copy small, with the unsaved edit another tab stores before', async () => {
+  const name = localBoardName('person', 'grown');
+  const board = new Y.Doc();
+  board.getMap('meta').set('title', 'Board');
+  await grownCopy(name, board, 6);
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'grown', doc, () => {}, typed);
+  const tab = new Y.Doc();
+  const other = await openLocalBoard(name, 'grown', tab, () => {}, typed);
+  tab.getMap('meta').set('author', 'Other tab');
+  await turn();
+  await other.close();
+  expect(await rows(name)).toBeGreaterThan(6);
+  await oneRow(name);
+  // It came into this board, to send, and still counts as unsaved.
+  expect(doc.getMap('meta').get('author')).toBe('Other tab');
+  expect(await unsavedLocalBoards('person')).toContain('grown');
+  await copy.close();
+  await sweepLocalBoards();
+  const read = await stored(name);
+  expect(titleOf(read)).toBe('Board');
+  expect(read.getMap('meta').get('author')).toBe('Other tab');
+});
+
+it('leaves a grown copy as it is when it closes before making it small', async () => {
+  const name = localBoardName('person', 'closed-early');
+  const board = new Y.Doc();
+  board.getMap('meta').set('title', 'Board');
+  await grownCopy(name, board, 3);
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'closed-early', doc, () => {}, typed);
+  await turn();
+  await copy.close();
+  const before = await rows(name);
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  expect(await rows(name)).toBe(before);
+  expect(titleOf(await stored(name))).toBe('Board');
+});
+
+it('keeps what another tab stores in a long copy of an older schema it migrates', async () => {
+  for (const newer of [false, true]) {
+    const board = `migrated-${newer}`;
+    const name = localBoardName('person', board);
+    const old = new Y.Doc();
+    old.getMap('meta').set('schemaVersion', 25);
+    await grownCopy(name, old, 1);
+    for (let i = 0; i < 500; i++) await rows(name, Y.encodeStateAsUpdate(old));
+    const doc = new Y.Doc();
+    const copy = await openLocalBoard(name, board, doc, () => {}, typed);
+    const tab = new Y.Doc();
+    const other = await openLocalBoard(name, board, tab, () => {}, typed);
+    // Before either makes the copy small.
+    tab.getMap('meta').set('author', 'Other tab');
+    if (newer) tab.getMap('meta').set('schemaVersion', CURRENT_SCHEMA_VERSION + 1);
+    await turn();
+    await other.close();
+    if (newer) {
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      // Left there for the newer build, unread and unsaved.
+      expect(await rows(name)).toBeGreaterThan(500);
+      expect(doc.getMap('meta').get('schemaVersion')).toBe(CURRENT_SCHEMA_VERSION);
+    } else {
+      await oneRow(name);
+      expect(doc.getMap('meta').get('author')).toBe('Other tab');
+    }
+    expect(await unsavedLocalBoards('person')).toContain(board);
+    await copy.close();
+    await sweepLocalBoards();
+    expect(await unsavedLocalBoards('person')).toContain(board);
+    if (!newer) expect((await stored(name)).getMap('meta').get('author')).toBe('Other tab');
+  }
+}, 30_000);
+
+it('flags an edit made before the copy opened though another tab clears the flag meanwhile', async () => {
+  const name = localBoardName('person', 'cleared');
+  const first = await openLocalBoard(name, 'cleared', new Y.Doc(), () => {}, typed);
+  first.mark(true);
+  await turn();
+  await first.close();
+  const open = indexedDB.open(name);
+  await new Promise((resolve) => {
+    open.onsuccess = resolve;
+  });
+  const clear = () => {
+    open.result.transaction('custom', 'readwrite').objectStore('custom').put(0, 'unsaved');
+  };
+  // The copy holds something, so the board hears when it is merged: the flag was read as set.
+  await rows(name, Y.encodeStateAsUpdate(createBoardDoc('cleared')));
+  const doc = new Y.Doc();
+  doc.getMap('meta').set('title', 'Typed while it opened');
+  doc.once('update', clear);
+  const copy = await openLocalBoard(name, 'cleared', doc, () => {}, {
+    ...typed,
+    before: () => true,
+  });
+  await turn();
+  open.result.close();
+  await copy.close();
+  await sweepLocalBoards();
+  expect(titleOf(await stored(name))).toBe('Typed while it opened');
+});
+
+it('brings in the row of another tab that gets the key of one undone by a full disk', async () => {
+  const name = localBoardName('person', 'full-disk');
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'full-disk', doc, () => {}, typed);
+  await turn();
+  const before = await rows(name);
+  const full = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(function (
+    this: IDBObjectStore,
+    value,
+  ) {
+    const added = IDBObjectStore.prototype.add.call(this, value);
+    added.addEventListener('success', () => this.transaction.abort());
+    return added;
+  });
+  doc.getMap('meta').set('title', 'Not stored');
+  await turn();
+  full.mockRestore();
+  expect(await rows(name)).toBe(before);
+  const other = new Y.Doc();
+  other.getMap('meta').set('author', 'Other tab');
+  await rows(name, Y.encodeStateAsUpdate(other));
+  copy.mark(false);
+  await turn();
+  expect(doc.getMap('meta').get('author')).toBe('Other tab');
+  await copy.close();
+});
+
 it('leaves an edit of another tab unsaved when it came in while the copy was made smaller', async () => {
   const name = localBoardName('person', 'trimmed');
   const doc = new Y.Doc();
