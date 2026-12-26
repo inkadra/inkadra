@@ -6,6 +6,7 @@ import {
 import { API_PREFIX } from '@inkadra/shared/constants';
 import { useSyncExternalStore } from 'react';
 import { api } from './api.ts';
+import { createOptimisticObject } from './optimistic.ts';
 
 /**
  * Personal preferences (#302), kept on the account so they follow the person across devices.
@@ -22,6 +23,7 @@ function cached(): UserPreferences {
 }
 
 let current = cached();
+const tracker = createOptimisticObject<UserPreferences>(current);
 /** Whether the account's preferences have been read this session, not only the cache. */
 let loaded = false;
 const listeners = new Set<() => void>();
@@ -55,19 +57,21 @@ export function usePreferences(): UserPreferences {
 
 /** Reads the signed-in person's preferences; called with the session. */
 export async function loadPreferences() {
+  const since = tracker.version();
   const read = readUserPreferences(await api.get<UserPreferences>('/me/preferences'));
   loaded = true;
-  set(read);
+  set(tracker.sync(read, since));
 }
 
-/** Applies a change at once and saves it; a failed save puts the previous value back. */
+/** Applies a change at once and saves it; a failed save puts only its own keys back. */
 export async function updatePreferences(patch: UpdateUserPreferences) {
-  const previous = current;
-  set({ ...current, ...patch });
+  const staged = tracker.stage(current, patch);
+  set(staged.next);
   try {
-    set(readUserPreferences(await api.patch<UserPreferences>('/me/preferences', patch)));
+    const saved = readUserPreferences(await api.patch<UserPreferences>('/me/preferences', patch));
+    set(staged.commit(saved));
   } catch (err) {
-    set(previous);
+    set(staged.rollback());
     throw err;
   }
 }
@@ -77,7 +81,7 @@ export async function updatePreferences(patch: UpdateUserPreferences) {
  * (`keepalive`), with nothing to wait for or roll back. The cache keeps the value for this device.
  */
 export function savePreferencesOnLeave(patch: UpdateUserPreferences) {
-  set({ ...current, ...patch });
+  set(tracker.applyLocal(current, patch));
   try {
     void fetch(`${API_PREFIX}/me/preferences`, {
       method: 'PATCH',

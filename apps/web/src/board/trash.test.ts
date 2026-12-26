@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { createElement } from '@inkadra/canvas-core';
+import { addScenes, createElement } from '@inkadra/canvas-core';
 import { createBoardDoc, roots } from '@inkadra/doc-schema';
 import type { BoardVersion } from '@inkadra/shared';
 import { describe, expect, it } from 'vitest';
@@ -58,6 +58,36 @@ describe('snapshot trash', () => {
     expect(store.map(column.id)!.get('title')).toBe('Edited');
     store.undo.redo();
     expect(store.map(note.id)).toBeDefined();
+    store.destroy();
+    doc.destroy();
+  });
+
+  it('gives a scene that lost its number (decision 0153) the saved one, and keeps the rest', () => {
+    const doc = createBoardDoc(boardId);
+    const store = new BoardStore(doc);
+    const [scene] = addScenes(doc, [{ number: '7', title: 'Old', frames: [] }], { userId: null });
+    const saved = Y.encodeStateAsUpdate(doc);
+    const map = store.map(scene!.id)!;
+    doc.transact(() => {
+      map.delete('number');
+      map.set('title', 'Edited');
+    });
+    doc.transact(() => map.set('title', 'Before'), LOCAL);
+    const found = new Map<string, TrashItem>();
+    const isLive = (id: string) => store.getSnapshot().byId.has(id);
+    collectTrash(found, version, saved, boardId, isLive);
+    expect(restoreTrashItem(store, found.get(scene!.id)!, saved, boardId)).toBe(true);
+    expect(store.getSnapshot().byId.get(scene!.id)).toMatchObject({ number: '7', title: 'Before' });
+    expect(restoreTrashItem(store, found.get(scene!.id)!, saved, boardId)).toBe(false);
+    // A step of its own: the edits right before and after it are others.
+    doc.transact(() => map.set('title', 'Later'), LOCAL);
+    store.undo.undo();
+    expect(map.toJSON()).toMatchObject({ number: '7', title: 'Before' });
+    store.undo.undo();
+    expect(map.has('number')).toBe(false);
+    expect(map.get('title')).toBe('Before');
+    store.undo.redo();
+    expect(map.get('number')).toBe('7');
     store.destroy();
     doc.destroy();
   });

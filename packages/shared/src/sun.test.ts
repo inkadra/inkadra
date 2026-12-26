@@ -93,6 +93,23 @@ describe('coordinates in a location', () => {
 });
 
 describe('where the sun is, for a set plan', () => {
+  it('reads the clock after the change on the days the clocks change', () => {
+    const la = [34.0522, -118.2437] as const;
+    const at = (date: string, hour: number, zone: string) =>
+      sunPosition(date, hour * 60, ...la, zone);
+    // 8 March 2026: PDT from 10:00 UTC, so 08:00 is 15:00 UTC. 1 November: PST from 09:00 UTC.
+    expect(at('2026-03-08', 8, 'America/Los_Angeles')).toEqual(at('2026-03-08', 15, 'UTC'));
+    expect(at('2026-11-01', 8, 'America/Los_Angeles')).toEqual(at('2026-11-01', 16, 'UTC'));
+    // Before the change the old offset holds, and east of Greenwich too.
+    expect(at('2026-03-08', 1, 'America/Los_Angeles')).toEqual(at('2026-03-08', 9, 'UTC'));
+    expect(at('2026-03-29', 8, 'Europe/Rome')).toEqual(at('2026-03-29', 6, 'UTC'));
+  });
+  it('names the point of the compass of a bearing below zero', () => {
+    expect(sunFrom(-10)).toBe('north');
+    expect(sunFrom(-90)).toBe('west');
+    expect(sunFrom(350)).toBe('north');
+  });
+
   it('stands south and high at noon in June, north-west and on the horizon at sunset', () => {
     const noon = sunPosition('2026-06-21', 12 * 60 + 2, london.lat, london.lng, 'UTC');
     expect(Math.abs(noon.azimuth - 180)).toBeLessThanOrEqual(2);

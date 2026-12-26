@@ -70,6 +70,7 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(() => {
+  document.documentElement.lang = '';
   act(() => root.unmount());
   host.remove();
   vi.useRealTimers();
@@ -108,6 +109,8 @@ it('offers no templates to people who cannot create projects', async () => {
 });
 
 it('shows today’s shooting day, recent boards and the last day of activity', async () => {
+  // An American English page: the clock of the language is 12 h (Automatic).
+  document.documentElement.lang = 'en-US';
   vi.useFakeTimers({ now: new Date(2026, 9, 26, 9, 0), toFake: ['Date'] });
   const openInbox = vi.fn();
   context({ unread: 2, openInbox });
@@ -182,10 +185,10 @@ it('shows today’s shooting day, recent boards and the last day of activity', a
   const text = host.textContent ?? '';
   expect(api.get).toHaveBeenCalledWith('/me/shooting-days?from=2026-10-26&to=2026-10-26');
   // The first part of the sentence starts with a capital letter.
-  expect(text).toContain('Home.summary.shootingAt {"location":"Central station","time":"18:30"}');
+  expect(text).toContain('Home.summary.shootingAt {"location":"Central station","time":"6:30 PM"}');
   expect(text).toContain('home.summary.unread {"count":2}');
   const today = host.querySelector('[aria-labelledby="home-today"]');
-  expect(today?.textContent).toContain('18:30');
+  expect(today?.textContent).toContain('6:30 PM');
   expect(today?.querySelector('a')?.getAttribute('href')).toBe('/p/p1/b/plan?view=schedule');
   const board = host.querySelector<HTMLAnchorElement>('.home__boards a');
   expect(board?.getAttribute('href')).toBe('/p/p1/b/storyboard1');

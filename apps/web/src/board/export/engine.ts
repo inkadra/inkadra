@@ -5,6 +5,7 @@ import {
   listElements,
   type Rect,
   storyboardOf,
+  withoutOmitted,
 } from '@inkadra/canvas-core';
 import { aspectValue, type Element, getBoardAspect, hiddenFromGuests } from '@inkadra/doc-schema';
 import { planSheetInput, slugline as sceneSlugline } from '@inkadra/print';
@@ -100,7 +101,7 @@ import {
 } from './planning.ts';
 import { renderImages } from './render-canvas.ts';
 import { renderPdf } from './render-pdf.ts';
-import { chosenScenes, type Department, type SceneChoice, withoutOmitted } from './scene-choice.ts';
+import { chosenScenes, type Department, type SceneChoice } from './scene-choice.ts';
 import { sceneSheetPages, sceneSheets } from './scene-sheets.ts';
 import { logoUrl, teamPdf } from './settings.ts';
 import { missingGlyphs } from './text.ts';

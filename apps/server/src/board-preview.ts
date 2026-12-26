@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { frameLabels, listElements, storyboardOf } from '@inkadra/canvas-core';
+import { frameLabels, listElements, storyboardOf, withoutOmitted } from '@inkadra/canvas-core';
 import {
   aspectValue,
   contentCounts,
@@ -77,7 +77,7 @@ const NOT_REVIEWED = new Set(['arrow', 'column', 'scene', 'section', 'frame', 'b
 
 export interface BoardProjection {
   preview: BoardPreview;
-  /** What the Review view lists: the frames, or the cards when there are none. */
+  /** What the Review view lists: the frames, or the cards on a board without any. */
   reviewable: string[];
 }
 
@@ -130,7 +130,7 @@ export function projectBoard(state?: Uint8Array): BoardProjection {
     const valid = listElements(doc);
     const groups = storyboardOf(valid);
     const labels = frameLabels(groups);
-    const frames = groups.flatMap((g) => g.frames);
+    const frames = withoutOmitted(groups).flatMap((g) => g.frames);
     const boardAspect = getBoardAspect(doc) ?? '16:9';
     if (frames.length > 0)
       result.frames = frames.slice(0, 5).map((f, i) => {
@@ -144,7 +144,8 @@ export function projectBoard(state?: Uint8Array): BoardProjection {
           drawing: i < 3 && map instanceof Y.Map ? drawingOf(map, 8, 48).slice(0, 12) : [],
         };
       });
-    const reviewable = frames.length
+    // With every scene omitted there is nothing to review: the cards are not its shots.
+    const reviewable = labels.size
       ? frames.map((f) => f.id)
       : valid.filter((el) => !NOT_REVIEWED.has(el.type)).map((el) => el.id);
     const projection = { preview: result, reviewable };

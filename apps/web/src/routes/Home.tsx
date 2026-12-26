@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { pickVariant, useAsset } from '../board/assets.ts';
 import { api } from '../lib/api.ts';
+import { formatClock } from '../lib/datetime.ts';
 import { useIsPhone } from '../lib/phone.ts';
 import { useSession } from '../lib/session.tsx';
 import {
@@ -87,8 +88,11 @@ export function Home() {
   if (first)
     waiting.push({
       text: first.location.trim()
-        ? t('home.summary.shootingAt', { location: first.location.trim(), time: first.callTime })
-        : t('home.summary.shooting', { time: first.callTime }),
+        ? t('home.summary.shootingAt', {
+            location: first.location.trim(),
+            time: formatClock(first.callTime),
+          })
+        : t('home.summary.shooting', { time: formatClock(first.callTime) }),
       shooting: true,
     });
   if (unread > 0) waiting.push({ text: t('home.summary.unread', { count: unread }) });
@@ -466,9 +470,9 @@ function TodayDay({
   go: (to: string) => (e: MouseEvent) => void;
 }) {
   const { t } = useTranslation();
-  const facts: Array<[string, string]> = [[t('home.today.call'), day.callTime]];
+  const facts: Array<[string, string]> = [[t('home.today.call'), formatClock(day.callTime)]];
   if (day.location.trim()) facts.push([t('home.today.location'), day.location.trim()]);
-  if (day.wrap) facts.push([t('home.today.wrap'), day.wrap]);
+  if (day.wrap) facts.push([t('home.today.wrap'), formatClock(day.wrap)]);
   return (
     <div className="home__day">
       <div className="home__day-where">
