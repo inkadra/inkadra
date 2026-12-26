@@ -1,4 +1,4 @@
-import type { Board, BoardCount, BoardKind, Project } from '@inkadra/shared';
+import type { Board, BoardCount, BoardKind, Project, User } from '@inkadra/shared';
 import {
   AppShell,
   Avatar,
@@ -220,9 +220,21 @@ function UnderlayNavigation({ open, children }: { open: boolean; children: React
 }
 
 export function AppLayout({ home }: { home?: ReactNode }) {
+  const { user } = useSession();
+  const url = useLocation();
+  if (!user) {
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    return (
+      <Navigate to={next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`} replace />
+    );
+  }
+  return <SignedInLayout home={home} user={user} />;
+}
+
+function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   const setup = useInstanceSetup();
   const { t } = useTranslation();
-  const { user, instance } = useSession();
+  const { instance } = useSession();
   const { modulesOff } = usePreferences();
   const canCreate = canCreateProjects(user);
   const { theme, toggle } = useTheme();
@@ -379,14 +391,6 @@ export function AppLayout({ home }: { home?: ReactNode }) {
       document.title = instance?.name ?? 'Inkadra';
     };
   }, [pageTitle, instance?.name]);
-
-  if (!user)
-    return (
-      <Navigate
-        to={url.pathname === '/' ? '/login' : `/login?next=${encodeURIComponent(url.pathname)}`}
-        replace
-      />
-    );
 
   // A row of the navigation leaves the Inbox even when it leads to the page already underneath.
   const leaveInbox = () => {

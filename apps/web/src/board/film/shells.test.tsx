@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createElement } from '@inkadra/canvas-core';
+import { createElement, updateElement } from '@inkadra/canvas-core';
 import type { CommentThread } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -176,6 +176,56 @@ it('reviews the cards of a board without shots, in reading order, and leaves out
   expect(host.querySelector('progress')?.value).toBe(1);
   expect(host.querySelector('progress')?.max).toBe(2);
   expect(host.querySelector('.client-review__card h2')?.textContent).toBe('First card');
+});
+
+it('reviews no frame of an omitted scene, and finds its approval again when it is restored', async () => {
+  const { doc, store } = board();
+  const opts = { userId: null };
+  const omitted = createElement(
+    doc,
+    'scene',
+    { x: 0, y: 0 },
+    { number: '2', title: '', omitted: true },
+    opts,
+  );
+  const approved = createElement(doc, 'frame', { x: 0, y: 0 }, { parent: omitted.id }, opts);
+  createElement(doc, 'frame', { x: 100, y: 0 }, { action: 'Kept shot' }, opts);
+  resetReviews({
+    boardId: 'review-board',
+    role: 'viewer',
+    status: 'ready',
+    reviewsStatus: 'ready',
+    reviews: new Map([
+      [
+        approved.id,
+        {
+          elementId: approved.id,
+          status: 'approved',
+          note: null,
+          changedBy: { kind: 'deleted' },
+          changedAt: '2026-10-26T00:00:00Z',
+        },
+      ],
+    ]),
+  });
+  const host = await mount(<ClientReviewView store={store} boardId="review-board" />);
+  const progress = () => host.querySelector('progress');
+  expect([progress()?.value, progress()?.max]).toEqual([0, 1]);
+  await act(async () => updateElement(doc, omitted.id, { omitted: undefined }));
+  expect([progress()?.value, progress()?.max]).toEqual([1, 2]);
+});
+
+it('has nothing to review when every scene is omitted, not the other cards', async () => {
+  const { doc, store } = board();
+  const opts = { userId: null };
+  const at = { x: 0, y: 0 };
+  const scene = createElement(doc, 'scene', at, { number: '1', title: '', omitted: true }, opts);
+  createElement(doc, 'frame', at, { parent: scene.id }, opts);
+  createElement(doc, 'note', at, {}, opts);
+  const host = await mount(<ClientReviewView store={store} boardId="review-board" />);
+  expect(host.querySelector('.client-review__frame')).toBeNull();
+  expect(host.querySelector('.client-review--cards')).toBeNull();
+  expect(host.textContent).toContain('shells.noShots');
 });
 
 it('filters real review decisions, counts approval progress and respects viewer permissions', async () => {

@@ -442,6 +442,13 @@
       "when": 1796687900141,
       "tag": "0062_board_asset_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798286834767,
+      "tag": "0063_indexes_for_lists_and_cleanup",
+      "breakpoints": true
     }
   ]
 }

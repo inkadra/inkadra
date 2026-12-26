@@ -4,7 +4,7 @@ import { CURRENT_SCHEMA_VERSION, createBoardDoc, roots } from '@inkadra/doc-sche
 import { Schedule, ShootingDay, type ShootingDayInput } from '@inkadra/shared';
 import { eq, sql } from 'drizzle-orm';
 import pino from 'pino';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
@@ -894,6 +894,366 @@ describe.skipIf(!url)('shooting schedule (needs DATABASE_URL)', () => {
       }
     },
   );
+  describe('a scene planned as a whole (decision 0123)', () => {
+    /** A storyboard whose one scene has one frame with this cast. */
+    const storyboard = async (cast: string[]) => {
+      const doc = createBoardDoc(boardId);
+      const scene = createElement(
+        doc,
+        'scene',
+        { x: 0, y: 0 },
+        { number: '', title: '' },
+        { userId: null },
+      );
+      createElement(doc, 'frame', { x: 0, y: 0 }, { parent: scene.id, cast }, { userId: null });
+      const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+      await db
+        .insert(boardDoc)
+        .values({ boardId, schemaVersion: CURRENT_SCHEMA_VERSION, size: state.length, state })
+        .onConflictDoUpdate({ target: boardDoc.boardId, set: { state } });
+      return scene.id;
+    };
+    it('lets the cast of its frames answer, and reopens the question when it moves', async () => {
+      const link = { name: 'Whole', userId: people.actor?.id };
+      expect((await request('owner', 'PUT', `${base()}/cast-links`, link)).statusCode).toBe(204);
+      const block = {
+        ...(input.blocks[0] as ShootingDayInput['blocks'][number]),
+        id: crypto.randomUUID(),
+        type: 'scene' as const,
+        start: '09:00',
+        shotId: null,
+        sceneId: await storyboard(['Whole']),
+        cast: [],
+      };
+      const plan = { ...input, date: '2026-12-05', blocks: [block] };
+      let saved = (await request('owner', 'POST', base(), plan)).json();
+      const path = `${base()}/${saved.id}`;
+      const answer = { status: 'confirmed' };
+      expect((await request('actor', 'PUT', `${path}/attendance`, answer)).statusCode).toBe(200);
+      expect((await request('owner', 'PUT', `${path}/attendance`, answer)).statusCode).toBe(403);
+      const answers = async () =>
+        (await request('owner', 'GET', `${base()}/attendance`))
+          .json()
+          .responses.filter((r: { dayId: string }) => r.dayId === saved.id);
+      const save = async (patch: Partial<ShootingDayInput>) => {
+        const res = await request('owner', 'PUT', path, {
+          ...plan,
+          ...patch,
+          revision: saved.revision,
+        });
+        expect(res.statusCode).toBe(200);
+        saved = res.json();
+      };
+      await save({ notes: 'Rain' });
+      expect(await answers()).toHaveLength(1);
+      // The day is stored with the block's own list.
+      expect(saved.blocks[0].cast).toEqual([]);
+      await save({ blocks: [{ ...block, start: '11:00' }] });
+      expect(await answers()).toEqual([]);
+    });
+  });
+  describe('answers when the crew changes', () => {
+    const crew = () => `/projects/${projectId}/crew`;
+    const row = (patch: object) => ({
+      name: '',
+      department: 'Cast',
+      role: '',
+      phone: '',
+      email: '',
+      pickup: '',
+      notes: '',
+      character: null,
+      onSetContact: false,
+      position: 200,
+      userId: null,
+      ...patch,
+    });
+    const add = async (patch: object) => {
+      const made = await request('owner', 'POST', crew(), row(patch));
+      expect(made.statusCode).toBe(201);
+      return made.json() as { id: string; revision: number };
+    };
+    let plan: ShootingDayInput;
+    let dayId = '';
+    let early: { id: string; revision: number };
+    let late: { id: string; revision: number };
+    /** The early row played by the actor, who has confirmed; the late one by nobody. */
+    beforeEach(async () => {
+      const id = crypto.randomUUID().slice(0, 8);
+      const names = [`Early ${id}`, `Late ${id}`] as const;
+      const block = input.blocks[0] as ShootingDayInput['blocks'][number];
+      plan = {
+        ...input,
+        // Not over yet: answers of past days are kept.
+        date: '2099-12-08',
+        blocks: names.map((name, i) => ({
+          ...block,
+          id: crypto.randomUUID(),
+          start: i ? '14:00' : '09:00',
+          cast: [name],
+        })),
+      };
+      early = await add({ name: names[0], userId: people.actor?.id });
+      late = await add({ name: names[1] });
+      const made = await request('owner', 'POST', base(), plan);
+      expect(made.statusCode).toBe(201);
+      dayId = made.json().id;
+      const answer = { status: 'confirmed' };
+      const saved = await request('actor', 'PUT', `${base()}/${dayId}/attendance`, answer);
+      expect(saved.statusCode).toBe(200);
+    });
+    const answered = async () =>
+      (await request('owner', 'GET', `${base()}/attendance`))
+        .json()
+        .responses.some((r: { dayId: string }) => r.dayId === dayId);
+    const edit = async (who: typeof early, patch: object) => {
+      const { items } = (await request('owner', 'GET', crew())).json();
+      const {
+        id,
+        projectId: _p,
+        account,
+        createdAt,
+        updatedAt,
+        revision,
+        ...stored
+      } = items.find((r: { id: string }) => r.id === who.id);
+      const res = await request('owner', 'PUT', `${crew()}/${id}`, {
+        ...stored,
+        revision,
+        ...patch,
+      });
+      expect(res.statusCode).toBe(200);
+      who.revision = res.json().revision;
+    };
+    const nameOf = (i: number) => plan.blocks[i]?.cast[0] ?? '';
+
+    it('keeps them through edits that leave the call where it was', async () => {
+      await edit(early, { phone: '+39 02 000 0001', notes: 'Vegan', pickup: 'Hotel' });
+      await edit(early, { name: nameOf(0).toUpperCase(), role: 'Lead' });
+      await edit(late, { name: 'Somebody else' });
+      expect(await answered()).toBe(true);
+      // The same call through another row: nothing changed for the person.
+      const twin = await add({ name: nameOf(0), userId: people.actor?.id });
+      const { id, revision } = early;
+      const gone = await request('owner', 'DELETE', `${crew()}/${id}`, { revision });
+      expect(gone.statusCode).toBe(204);
+      expect(await answered()).toBe(true);
+      expect(twin.id).not.toBe(id);
+    });
+    it('clears them when the row is deleted', async () => {
+      const { id, revision } = early;
+      const gone = await request('owner', 'DELETE', `${crew()}/${id}`, { revision });
+      expect(gone.statusCode).toBe(204);
+      expect(await answered()).toBe(false);
+    });
+    it('clears them on every day when the account is taken off the row', async () => {
+      const first = dayId;
+      const made = await request('owner', 'POST', base(), {
+        ...plan,
+        date: '2099-12-09',
+        blocks: plan.blocks.map((block) => ({ ...block, id: crypto.randomUUID() })),
+      });
+      dayId = made.json().id;
+      await request('actor', 'PUT', `${base()}/${dayId}/attendance`, { status: 'confirmed' });
+      expect(await answered()).toBe(true);
+      await edit(early, { userId: null });
+      expect(await answered()).toBe(false);
+      dayId = first;
+      expect(await answered()).toBe(false);
+    });
+    it('clears them when the person plays somebody called at another time', async () => {
+      const link = (name: string, userId: string | null | undefined) =>
+        request('owner', 'PUT', `${base()}/cast-links`, { name, userId });
+      expect((await link(nameOf(0), null)).statusCode).toBe(204);
+      expect((await link(nameOf(1), people.actor?.id)).statusCode).toBe(204);
+      expect(await answered()).toBe(false);
+      const again = { status: 'confirmed' };
+      await request('actor', 'PUT', `${base()}/${dayId}/attendance`, again);
+      expect(await answered()).toBe(true);
+      // Playing the early one too moves their first call.
+      expect((await link(nameOf(0), people.actor?.id)).statusCode).toBe(204);
+      expect(await answered()).toBe(false);
+    });
+    it('keeps those of a day that is over: they say who came', async () => {
+      const date = (days: number) =>
+        new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      const move = (to: string) =>
+        db.update(shootingDay).set({ date: to }).where(eq(shootingDay.id, dayId));
+      await move(date(-3));
+      await edit(early, { userId: null });
+      expect(await answered()).toBe(true);
+      await edit(early, { userId: people.actor?.id });
+      // Yesterday may not be over everywhere.
+      await move(date(-1));
+      await edit(early, { userId: null });
+      expect(await answered()).toBe(false);
+    });
+    it('clears that of a guest of the board called by a role another row is named after', async () => {
+      const stranger = people.stranger?.id;
+      const granted = await request('owner', 'PUT', `/boards/${boardId}/grants/${stranger}`, {
+        role: 'viewer',
+      });
+      expect(granted.statusCode).toBeLessThan(300);
+      const guest = await add({ name: 'Guest actor', role: nameOf(1), userId: stranger });
+      const put = { status: 'confirmed' };
+      const saved = await request('stranger', 'PUT', `${base()}/${dayId}/attendance`, put);
+      expect(saved.statusCode).toBe(200);
+      const theirs = async () =>
+        (await request('owner', 'GET', `${base()}/attendance`))
+          .json()
+          .responses.some(
+            (r: { dayId: string; userId: string }) => r.dayId === dayId && r.userId === stranger,
+          );
+      await edit(guest, { phone: '+39 02 000 0002', department: 'cast' });
+      expect(await theirs()).toBe(true);
+      await edit(guest, { role: 'Nobody' });
+      expect(await theirs()).toBe(false);
+      expect(await answered()).toBe(true);
+    });
+    describe('of a guest of one board, by what they may open', () => {
+      const cards = async (board: string, make: (doc: Y.Doc) => string) => {
+        const doc = createBoardDoc(board);
+        const id = make(doc);
+        const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+        await db
+          .insert(boardDoc)
+          .values({
+            boardId: board,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            size: state.length,
+            state,
+          })
+          .onConflictDoUpdate({ target: boardDoc.boardId, set: { state } });
+        return id;
+      };
+      const opts = { userId: null };
+      const at = { x: 0, y: 0 };
+      const stranger = () => people.stranger?.id;
+      let hidden = '';
+      let saved: { id: string; revision: number };
+      let blocks: ShootingDayInput['blocks'];
+      const start = async (first: Partial<ShootingDayInput['blocks'][number]>, who: string) => {
+        const [one, two] = plan.blocks as [(typeof blocks)[number], (typeof blocks)[number]];
+        blocks = [
+          { ...one, id: crypto.randomUUID(), start: '08:30', cast: [], ...first } as typeof one,
+          { ...two, id: crypto.randomUUID(), start: '10:00', cast: [who] },
+        ];
+        const made = await request('owner', 'POST', base(), {
+          ...plan,
+          date: '2099-12-10',
+          blocks,
+        });
+        expect(made.statusCode).toBe(201);
+        saved = made.json();
+      };
+      const move = async (i: number, to: string) => {
+        blocks = blocks.map((block, j) => (i === j ? { ...block, start: to } : block));
+        const res = await request('owner', 'PUT', `${base()}/${saved.id}`, {
+          ...plan,
+          date: '2099-12-10',
+          blocks,
+          revision: saved.revision,
+        });
+        expect(res.statusCode).toBe(200);
+        saved = res.json();
+      };
+      const confirm = async (as: string) => {
+        const path = `${base()}/${saved.id}/attendance`;
+        const res = await request(as, 'PUT', path, { status: 'confirmed' });
+        expect(res.statusCode).toBe(200);
+      };
+      const has = async (userId: string | undefined) =>
+        (await request('owner', 'GET', `${base()}/attendance`))
+          .json()
+          .responses.some(
+            (r: { dayId: string; userId: string }) => r.dayId === saved.id && r.userId === userId,
+          );
+      beforeEach(async () => {
+        const grant = await request('owner', 'PUT', `/boards/${boardId}/grants/${stranger()}`, {
+          role: 'viewer',
+        });
+        expect(grant.statusCode).toBe(200);
+        // A sibling of the granted board: the guest cannot open it.
+        const { rootBoardId } = (await request('owner', 'GET', `/projects/${projectId}`)).json();
+        const made = await request('owner', 'POST', `/projects/${projectId}/boards`, {
+          parentBoardId: rootBoardId,
+          title: 'Hidden',
+        });
+        expect(made.statusCode).toBe(201);
+        hidden = made.json().id;
+        expect((await request('stranger', 'GET', `/boards/${hidden}`)).statusCode).toBe(404);
+      });
+
+      it('leaves out a character on a board they cannot open', async () => {
+        const id = crypto.randomUUID().slice(0, 8);
+        const [character, name] = [`Elena ${id}`, `Hidden guest ${id}`];
+        const elementId = await cards(
+          hidden,
+          (doc) => createElement(doc, 'character', at, { name: character }, opts).id,
+        );
+        const row = await add({
+          name,
+          userId: stranger(),
+          character: { boardId: hidden, elementId },
+        });
+        await start({ cast: [character] }, name);
+        await confirm('stranger');
+        await move(0, '08:45');
+        expect(await has(stranger())).toBe(true);
+        await move(1, '14:00');
+        expect(await has(stranger())).toBe(false);
+        // A crew edit reads them the same way: their name goes, the character alone is not a call.
+        await confirm('stranger');
+        await edit(row, { name: `Renamed ${id}` });
+        expect(await has(stranger())).toBe(false);
+      });
+      it('leaves out the cast of a scene on a board they cannot open', async () => {
+        const name = `Scene guest ${crypto.randomUUID().slice(0, 8)}`;
+        const sceneId = await cards(hidden, (doc) => {
+          const scene = createElement(doc, 'scene', at, { number: '', title: '' }, opts);
+          createElement(doc, 'frame', at, { parent: scene.id, cast: [name] }, opts);
+          return scene.id;
+        });
+        await add({ name, userId: stranger() });
+        await start({ type: 'scene', shotId: null, sceneId, sceneBoardId: hidden }, name);
+        await confirm('stranger');
+        await move(0, '08:45');
+        expect(await has(stranger())).toBe(true);
+        await move(1, '14:00');
+        expect(await has(stranger())).toBe(false);
+      });
+      it('still calls a project member by a character on any board', async () => {
+        const id = crypto.randomUUID().slice(0, 8);
+        const [character, name] = [`Elena ${id}`, `Member ${id}`];
+        const elementId = await cards(
+          hidden,
+          (doc) => createElement(doc, 'character', at, { name: character }, opts).id,
+        );
+        await add({
+          name,
+          userId: people.actor?.id,
+          character: { boardId: hidden, elementId },
+        });
+        await start({ cast: [character] }, name);
+        await confirm('actor');
+        // The first call is the character's: the later one moves nothing.
+        await move(1, '14:00');
+        expect(await has(people.actor?.id)).toBe(true);
+        await move(0, '08:45');
+        expect(await has(people.actor?.id)).toBe(false);
+      });
+    });
+    it('keeps them through a merge of two rows of the same person', async () => {
+      const twin = await add({ name: nameOf(0) });
+      const merged = await request('owner', 'POST', `${crew()}/${twin.id}/merge`, {
+        revision: twin.revision,
+        from: early.id,
+        fromRevision: early.revision,
+      });
+      expect(merged.statusCode).toBe(200);
+      expect(await answered()).toBe(true);
+    });
+  });
   it('invalidates an answer when only the personal call changes', async () => {
     const person = (
       await request('owner', 'POST', `/projects/${projectId}/crew`, {

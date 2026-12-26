@@ -65,12 +65,12 @@ export function useDemoSandbox(enabled: boolean) {
   return sandbox;
 }
 
-/** The clock of the pill: every second in the last minute, else every ten. */
+/** The clock of the pill: every second in the last minute, else every ten; it stops at the end. */
 export function useNow(until: number | null) {
   const [now, setNow] = useState(() => Date.now());
   const left = until === null ? Infinity : until - now;
   useEffect(() => {
-    if (until === null) return;
+    if (until === null || left <= 0) return;
     const timer = setTimeout(() => setNow(Date.now()), left <= 61_000 ? 1000 : 10_000);
     return () => clearTimeout(timer);
   }, [until, left]);

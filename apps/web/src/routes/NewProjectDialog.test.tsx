@@ -283,6 +283,8 @@ it('keeps a project and successful invites on failure; retries only missing invi
       ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
   );
   expect(host.textContent).toContain('onboarding.partialError');
+  // Cancelled here, the project is already in the sidebar.
+  expect(api.get).toHaveBeenCalledWith('/projects');
   expect(host.querySelector<HTMLInputElement>('input[readonly]')?.value).toBe(invitation.url);
   vi.mocked(api.post).mockResolvedValueOnce({
     status: 'added',

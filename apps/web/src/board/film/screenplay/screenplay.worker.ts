@@ -61,6 +61,7 @@ self.onmessage = async (event: MessageEvent<File>) => {
                   x: item.transform[4] ?? 0,
                   y: item.transform[5] ?? 0,
                   height: item.height,
+                  width: item.width,
                 },
               ]
             : [],

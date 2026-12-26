@@ -199,3 +199,55 @@ it('routes Office documents to the office queue, read only by workers with Libre
   );
   await workers.close();
 });
+
+it('isolates daily maintenance step failures and names failed steps in aggregate errors', async () => {
+  let deleteCalls = 0;
+  let failOn = new Set([1]);
+  const db = {
+    select: () => ({
+      from: () => ({
+        where: () => ({ limit: () => ({}) }),
+      }),
+    }),
+    delete: () => ({
+      where: async () => {
+        deleteCalls += 1;
+        if (failOn.has(deleteCalls)) throw new Error(`Step ${deleteCalls} failed`);
+        return { count: 0 };
+      },
+    }),
+    execute: vi.fn().mockResolvedValue([]),
+  } as unknown as Database;
+  const log = pino({ level: 'silent' });
+  const logError = vi.spyOn(log, 'error');
+  const workers = await startWorkers('redis://unused', log, {
+    db,
+    storage: {} as Storage,
+    tmpDir: '/unused',
+    heic: false,
+  });
+  try {
+    const run = harness.processors.get('maintenance');
+    if (!run) throw new Error('Maintenance worker missing');
+    // One failing step still runs the remaining steps and rethrows that error.
+    await expect(run({ name: 'purge-notifications' })).rejects.toThrow('Step 1 failed');
+    expect(deleteCalls).toBe(5);
+    expect(db.execute).toHaveBeenCalledTimes(1);
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'purge-notifications' }),
+      'daily maintenance step failed',
+    );
+    // Two or more failing steps name each failed step in the AggregateError message.
+    deleteCalls = 0;
+    failOn = new Set([1, 4]);
+    logError.mockClear();
+    vi.mocked(db.execute).mockClear();
+    await expect(run({ name: 'purge-notifications' })).rejects.toThrow(
+      'daily maintenance failed: purge-notifications, purge-sessions',
+    );
+    expect(deleteCalls).toBe(5);
+    expect(db.execute).toHaveBeenCalledTimes(1);
+  } finally {
+    await workers.close();
+  }
+});

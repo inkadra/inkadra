@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, RequestError } from '../../lib/api.ts';
-import { LoadTestCard } from './LoadTestCard.tsx';
+import { LoadTestCard, tomorrow } from './LoadTestCard.tsx';
 
 const t = (key: string, values?: Record<string, unknown>) =>
   values ? `${key}:${JSON.stringify(values)}` : key;
@@ -53,6 +53,17 @@ const page = (items: LoadTestRun[], available = true, separateWorker = true): Lo
   guard: { storeP95Ms: 2000, apiP95Ms: 2000, apiErrorRate: 0.05, editP95Ms: 3000 },
   items,
 });
+it('proposes tomorrow on the 25-hour day the clocks go back', () => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'Europe/Rome';
+  try {
+    expect(tomorrow(new Date(2026, 9, 25, 0, 30))).toBe('2026-10-26');
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
 const button = (label: string) =>
   [...host.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement;
 const limits = {

@@ -57,6 +57,8 @@ export interface LinkContents {
   boards: Map<string, LinkBoard>;
   views: Map<string, BoardView>;
   shown: Map<string, Element[]>;
+  /** Last stored timestamp of each board document in `boards`. */
+  docUpdatedAt: Map<string, Date>;
   /** `audio`: sound tracks of the link's storyboards, streamed only (decision 0046). */
   assets: { shown: Set<string>; covers: Set<string>; audio: Set<string> };
 }
@@ -211,7 +213,9 @@ export async function resolveLink(
     const { opened, missing } = await linkFileBoards(db, creatorId, link.projectId, boardsOf);
     for (const { to, assetId, boardId } of placed)
       if (opened.get(assetId.toLowerCase())?.has(boardId)) to.add(assetId);
-    return { contents: { boards: included, views, shown, assets }, missing };
+    const docUpdatedAt = new Map<string, Date>();
+    for (const s of stamps) if (included.has(s.id)) docUpdatedAt.set(s.id, s.at);
+    return { contents: { boards: included, views, shown, docUpdatedAt, assets }, missing };
   };
   // An upload can finish after its card was stored, which changes nothing in the key.
   const arrived = async ({ missing }: LoadedLink) =>

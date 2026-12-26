@@ -2,7 +2,7 @@
 // Runs after first-run.spec.ts in CI (the administrator exists); alone, it creates one.
 // QA 2026-11-02 round 2: the guest's card list reads in storyboard order. Set E2E_SHOTS to a
 // folder to also capture the open list on a desktop and on a phone, light and dark.
-import { addFrame, addScene } from '@inkadra/canvas-core';
+import { addFrame, addScene, updateElement } from '@inkadra/canvas-core';
 import { createBoardDoc } from '@inkadra/doc-schema';
 import { expect, type Page, test } from '@playwright/test';
 import { pushBoardDoc, signIn } from './perf/seed.ts';
@@ -90,5 +90,13 @@ test('the card list of a guest follows the storyboard, not the order the cards c
   await shoot(guest, 'guest-cards-phone');
   await shotList.getByRole('option').nth(3).click();
   await expect(guest.getByText('4 di 5')).toBeVisible();
+
+  // With every scene omitted there is no shot to review: the phone opens the board, not an empty
+  // review, and the guest still sees the omitted scenes (decision 0082).
+  for (const { id } of [s2, s8, s13]) updateElement(doc, id, { omitted: true });
+  await pushBoardDoc(base, cookie, project.rootBoardId, doc);
+  await guest.reload();
+  await expect(guest.locator('[data-el]').first()).toBeVisible({ timeout: 20_000 });
+  await expect(guest.getByRole('region', { name: 'Revisione' })).toHaveCount(0);
   await context.close();
 });

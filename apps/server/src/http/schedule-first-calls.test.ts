@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstCalls } from './schedule-routes.ts';
+import { firstCalls } from '../attendance.ts';
 
 const block = (id: string, start: string, cast: string[]) => ({
   id,

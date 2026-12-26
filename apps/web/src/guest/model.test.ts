@@ -22,6 +22,7 @@ import {
   rightsOf,
   SESSION_REFRESH_MS,
   shotLabels,
+  shotsToReview,
   shownStatus,
   storyboardOrder,
   togglePick,
@@ -326,5 +327,16 @@ describe('storyboard order', () => {
       'n0000001',
       'n0000002',
     ]);
+  });
+
+  it('leaves the shots of omitted scenes out of the review on a phone', () => {
+    const elements = [
+      el({ id: 's0000001', type: 'scene', number: '1', title: 'A', z: '1' }),
+      el({ id: 's0000002', type: 'scene', number: '2', title: 'B', z: '2', omitted: true }),
+      el({ id: 'f0000002', type: 'frame', parent: 's0000002', z: '1' }),
+      el({ id: 'f0000001', type: 'frame', parent: 's0000001', z: '2' }),
+      el({ id: 'f0000009', type: 'frame', parent: null, z: '3' }),
+    ];
+    expect(shotsToReview(elements).map((e) => e.id)).toEqual(['f0000001', 'f0000009']);
   });
 });

@@ -12,6 +12,7 @@ import {
   dialNumber,
   isCast,
   plannedWrap,
+  withSceneCast,
 } from './call-sheet.ts';
 import type { CrewMember } from './crew.ts';
 import type { ScheduleBlock, ShootingDayInput } from './schedule.ts';
@@ -98,6 +99,44 @@ describe('plannedWrap', () => {
   it('else ends with the last block, past midnight too', () => {
     const value = day({ callTime: '22:00', blocks: [block({ duration: 90 }), block()] });
     expect(plannedWrap(value)).toBe(24 * 60);
+  });
+});
+
+describe('a scene planned as a whole (decision 0123)', () => {
+  const frame = (parent: string, cast: string[]): CallSheetCard => ({
+    type: 'frame',
+    parent,
+    cast,
+  });
+  const cards = new Map<string, CallSheetCard>([
+    ['f1', frame('s1', ['Mara'])],
+    ['f2', frame('s1', [' mara ', 'Luca'])],
+    ['f3', frame('s2', ['Elena'])],
+  ]);
+  const whole = block({ type: 'scene', sceneId: 's1', cast: ['Bruno'] });
+  const clash = block({ start: '07:00', cast: ['Mara'] });
+  const value = day({ blocks: [whole, clash] });
+
+  it('calls the cast of its frames, once each, without changing the day', () => {
+    expect(castCalls(withSceneCast(value, cards)).map((c) => c.name)).toEqual([
+      'Bruno',
+      'Luca',
+      'Mara',
+    ]);
+    expect(whole.cast).toEqual(['Bruno']);
+    const shots = day({ blocks: [clash] });
+    expect(withSceneCast(shots, cards)).toBe(shots);
+  });
+
+  it('counts them in the day crew and in the double bookings', () => {
+    const [luca, elena] = dayCrew(
+      value,
+      [member({ name: 'Luca', department: 'Cast' }), member({ name: 'Elena', department: 'Cast' })],
+      cards,
+    );
+    expect(luca).toMatchObject({ called: true, names: ['Luca'], scene: { blockId: whole.id } });
+    expect(elena).toMatchObject({ called: false, names: [] });
+    expect(castConflicts([withSceneCast(value, cards)])).toEqual(new Set([whole.id, clash.id]));
   });
 });
 

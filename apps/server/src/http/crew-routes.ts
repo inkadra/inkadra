@@ -14,12 +14,28 @@ import {
 } from '@inkadra/shared';
 import { and, asc, desc, eq, inArray, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { boardRoles, requireBoardRole, requireProjectRole, touchesProject } from '../access.ts';
+import * as Y from 'yjs';
+import {
+  anyUuid,
+  boardRoles,
+  requireBoardRole,
+  requireProjectRole,
+  touchesProject,
+} from '../access.ts';
+import { clearingAnswers } from '../attendance.ts';
 import type { Auth } from '../auth.ts';
-import { type BoardReader, storedCharacters } from '../board-content.ts';
+import { type BoardReader, docCharacters, storedCharacters } from '../board-content.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
-import { board, crewMember, elementMove, shootingDay, user } from '../db/schema.ts';
+import {
+  board,
+  boardDoc,
+  boardElementIndex,
+  crewMember,
+  elementMove,
+  shootingDay,
+  user,
+} from '../db/schema.ts';
 import { checkDemoCrew } from '../demo-crew.ts';
 import { requireActor } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
@@ -37,6 +53,8 @@ const inputOf = ({
   updatedAt: _updated,
   ...input
 }: typeof crewMember.$inferSelect) => input;
+/** The fields that say who is called and when: an edit of the others leaves every answer. */
+const CALL_FIELDS = ['name', 'role', 'department', 'position', 'userId'] as const;
 /** The lock every write of a project's crew links takes: bulk pastes, cast links, card links. */
 const lockCrew = (tx: Transaction, projectId: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${projectId}, 0))`);
@@ -84,6 +102,11 @@ export function registerCrewRoutes(
           ),
         )
       : Promise.resolve([]);
+  const clearing = <T>(tx: Transaction, projectId: string, write: () => Promise<T>) =>
+    clearingAnswers(tx, boardReader, projectId, write);
+  /** A merge and a delete also rewrite the day calls of their rows. */
+  const clearingCalls = <T>(tx: Transaction, projectId: string, write: () => Promise<T>) =>
+    clearingAnswers(tx, boardReader, projectId, write, { movesCalls: true });
   const characters = (boardId: string) =>
     boardReader?.characters ? boardReader.characters(boardId) : storedCharacters(db, boardId);
   // Project membership is intentional: a grant on one board must not disclose project contacts.
@@ -169,9 +192,18 @@ export function registerCrewRoutes(
     const { projectId } = Params.parse(req.params);
     await requireProjectRole(db, actor, projectId, 'viewer');
     // A fixed order, storyboards first, so a client picking the card of a name picks the same one.
+    const fresh = sql<boolean>`coalesce(${boardDoc.indexedAt} >= ${boardDoc.updatedAt}, false)`;
     const boards = await db
-      .select({ id: board.id })
+      .select({
+        id: board.id,
+        hasDoc: sql<boolean>`${boardDoc.boardId} is not null`,
+        fresh,
+        hasCharacters: sql<boolean>`exists (select 1 from ${boardElementIndex}
+          where ${boardElementIndex.boardId} = ${board.id}
+            and ${boardElementIndex.type} = 'character')`,
+      })
       .from(board)
+      .leftJoin(boardDoc, eq(boardDoc.boardId, board.id))
       .where(and(eq(board.projectId, projectId), isNull(board.deletedAt)))
       .orderBy(desc(sql`${board.kind} = 'storyboard'`), asc(board.createdAt), asc(board.id));
     const roles = await boardRoles(
@@ -179,14 +211,52 @@ export function registerCrewRoutes(
       actor,
       boards.map((row) => row.id),
     );
+    const readable = boards.filter((row) => roles.has(row.id));
+    const byBoard = new Map<string, CrewCharacter[]>();
+    const needStored: string[] = [];
+    for (const row of readable) {
+      if (boardReader?.liveCharacters) {
+        const live = boardReader.liveCharacters(row.id);
+        if (live) {
+          byBoard.set(row.id, live);
+          continue;
+        }
+      } else if (boardReader?.characters) {
+        byBoard.set(row.id, await boardReader.characters(row.id));
+        continue;
+      }
+      if (!row.hasDoc || (row.fresh && !row.hasCharacters)) {
+        byBoard.set(row.id, []);
+        continue;
+      }
+      needStored.push(row.id);
+    }
+    const CHARACTER_DOC_BATCH = 50;
+    for (let at = 0; at < needStored.length; at += CHARACTER_DOC_BATCH) {
+      const docs = await db
+        .select({ boardId: boardDoc.boardId, state: boardDoc.state })
+        .from(boardDoc)
+        .where(anyUuid(boardDoc.boardId, needStored.slice(at, at + CHARACTER_DOC_BATCH)));
+      for (const { boardId, state } of docs) {
+        const doc = new Y.Doc();
+        try {
+          Y.applyUpdate(doc, state);
+          byBoard.set(boardId, docCharacters(doc, boardId));
+        } finally {
+          doc.destroy();
+        }
+      }
+    }
     const items: CrewCharacter[] = [];
-    for (const row of boards)
-      if (roles.has(row.id))
+    for (const row of readable) {
+      const found = byBoard.get(row.id);
+      if (found?.length)
         items.push(
-          ...(await characters(row.id)).sort((a, b) =>
+          ...[...found].sort((a, b) =>
             a.elementId < b.elementId ? -1 : a.elementId > b.elementId ? 1 : 0,
           ),
         );
+    }
     return { items };
   });
   app.get(base, async (req) => {
@@ -216,16 +286,18 @@ export function registerCrewRoutes(
         const error = await invalid;
         if (error) throw error;
         await checkCharacterFree(tx, projectId, input.character);
-        const [row] = await tx
-          .insert(crewMember)
-          .values({ ...input, projectId })
-          .returning();
+        const [row] = await clearing(tx, projectId, () =>
+          tx
+            .insert(crewMember)
+            .values({ ...input, projectId })
+            .returning(),
+        );
         if (!row) throw new Error('Crew member missing');
         if (demo) await checkDemoCrew(tx, projectId);
         return row;
       },
       // The crew lock first, as every lock before the account's (decision 0134).
-      input.character ? (tx) => lockCrew(tx, projectId).then(() => {}) : undefined,
+      (tx) => lockCrew(tx, projectId).then(() => {}),
     );
     // A retry is answered with the crew member as it is now: 404 once it is gone or merged.
     if ('replayed' in result) {
@@ -268,7 +340,9 @@ export function registerCrewRoutes(
           return true;
         })
         .map((input) => ({ ...input, projectId }));
-      const made = values.length ? await tx.insert(crewMember).values(values).returning() : [];
+      const made = values.length
+        ? await clearing(tx, projectId, () => tx.insert(crewMember).values(values).returning())
+        : [];
       if (demo) await checkDemoCrew(tx, projectId);
       return made;
     });
@@ -300,17 +374,21 @@ export function registerCrewRoutes(
         await lockCrew(tx, projectId);
         await checkCharacterFree(tx, projectId, input.character, [memberId]);
       }
-      return tx
-        .update(crewMember)
-        .set({ ...input, revision: revision + 1, updatedAt: sql`now()` })
-        .where(
-          and(
-            eq(crewMember.projectId, projectId),
-            eq(crewMember.id, memberId),
-            eq(crewMember.revision, revision),
-          ),
-        )
-        .returning();
+      const save = async () =>
+        tx
+          .update(crewMember)
+          .set({ ...input, revision: revision + 1, updatedAt: sql`now()` })
+          .where(
+            and(
+              eq(crewMember.projectId, projectId),
+              eq(crewMember.id, memberId),
+              eq(crewMember.revision, revision),
+            ),
+          )
+          .returning();
+      return relinked || CALL_FIELDS.some((field) => stored[field] !== input[field])
+        ? clearing(tx, projectId, save)
+        : save();
     });
     if (row) return (await readRows([row]))[0];
     const [current] = await readCrew(
@@ -325,56 +403,58 @@ export function registerCrewRoutes(
     await requireProjectRole(db, actor, projectId, 'editor');
     const { revision, from, fromRevision } = MergeCrewMember.parse(req.body);
     if (from === memberId) throw new HttpError('bad_request', 'A row cannot merge with itself.');
-    const row = await db.transaction(async (tx) => {
-      // Both rows are locked before the days are read: a day save holding them `for share`
-      // commits first and its call is moved below, or waits and then drops the removed row.
-      const rows = await tx
-        .select()
-        .from(crewMember)
-        .where(and(eq(crewMember.projectId, projectId), inArray(crewMember.id, [memberId, from])))
-        .orderBy(asc(crewMember.id))
-        .for('update');
-      const kept = rows.find((r) => r.id === memberId);
-      const other = rows.find((r) => r.id === from);
-      if (!kept || !other) throw new HttpError('not_found', 'Crew member not found.');
-      if (kept.revision !== revision || other.revision !== fromRevision)
-        throw new HttpError('conflict', 'Crew member changed by another person.');
-      if (!canMergeCrew(kept, other))
-        throw new HttpError('bad_request', 'The rows link different accounts or characters.');
-      const [merged] = await tx
-        .update(crewMember)
-        .set({
-          ...mergeCrewInputs(inputOf(kept), inputOf(other)),
-          revision: revision + 1,
-          updatedAt: sql`now()`,
-        })
-        .where(eq(crewMember.id, memberId))
-        .returning();
-      // The other row's day calls move here; on a day both rows have one, the kept row's wins.
-      const days = await tx
-        .select({ id: shootingDay.id, calls: shootingDay.calls })
-        .from(shootingDay)
-        .where(
-          and(
-            eq(shootingDay.projectId, projectId),
-            sql`${shootingDay.calls} @> ${JSON.stringify([{ crewMemberId: from }])}::jsonb`,
-          ),
-        )
-        .for('update');
-      for (const day of days) {
-        const keptHasCall = day.calls.some((c) => c.crewMemberId === memberId);
-        const calls = day.calls.flatMap((c) =>
-          c.crewMemberId !== from ? [c] : keptHasCall ? [] : [{ ...c, crewMemberId: memberId }],
-        );
-        await tx
-          .update(shootingDay)
-          .set({ calls, revision: sql`${shootingDay.revision} + 1` })
-          .where(eq(shootingDay.id, day.id));
-      }
-      await tx.delete(crewMember).where(eq(crewMember.id, from));
-      if (!merged) throw new Error('Crew member missing');
-      return merged;
-    });
+    const row = await db.transaction((tx) =>
+      clearingCalls(tx, projectId, async () => {
+        // Both rows are locked before the days are read: a day save holding them `for share`
+        // commits first and its call is moved below, or waits and then drops the removed row.
+        const rows = await tx
+          .select()
+          .from(crewMember)
+          .where(and(eq(crewMember.projectId, projectId), inArray(crewMember.id, [memberId, from])))
+          .orderBy(asc(crewMember.id))
+          .for('update');
+        const kept = rows.find((r) => r.id === memberId);
+        const other = rows.find((r) => r.id === from);
+        if (!kept || !other) throw new HttpError('not_found', 'Crew member not found.');
+        if (kept.revision !== revision || other.revision !== fromRevision)
+          throw new HttpError('conflict', 'Crew member changed by another person.');
+        if (!canMergeCrew(kept, other))
+          throw new HttpError('bad_request', 'The rows link different accounts or characters.');
+        const [merged] = await tx
+          .update(crewMember)
+          .set({
+            ...mergeCrewInputs(inputOf(kept), inputOf(other)),
+            revision: revision + 1,
+            updatedAt: sql`now()`,
+          })
+          .where(eq(crewMember.id, memberId))
+          .returning();
+        // The other row's day calls move here; on a day both rows have one, the kept row's wins.
+        const days = await tx
+          .select({ id: shootingDay.id, calls: shootingDay.calls })
+          .from(shootingDay)
+          .where(
+            and(
+              eq(shootingDay.projectId, projectId),
+              sql`${shootingDay.calls} @> ${JSON.stringify([{ crewMemberId: from }])}::jsonb`,
+            ),
+          )
+          .for('update');
+        for (const day of days) {
+          const keptHasCall = day.calls.some((c) => c.crewMemberId === memberId);
+          const calls = day.calls.flatMap((c) =>
+            c.crewMemberId !== from ? [c] : keptHasCall ? [] : [{ ...c, crewMemberId: memberId }],
+          );
+          await tx
+            .update(shootingDay)
+            .set({ calls, revision: sql`${shootingDay.revision} + 1` })
+            .where(eq(shootingDay.id, day.id));
+        }
+        await tx.delete(crewMember).where(eq(crewMember.id, from));
+        if (!merged) throw new Error('Crew member missing');
+        return merged;
+      }),
+    );
     return (await readRows([row]))[0];
   });
   /**
@@ -394,55 +474,59 @@ export function registerCrewRoutes(
       .where(and(eq(crewMember.projectId, projectId), eq(crewMember.id, memberId)));
     if (!stored) throw new HttpError('not_found', 'Crew member not found.');
     await validateLinks(actor, projectId, input, stored);
-    const done = await db.transaction(async (tx) => {
-      // The crew lock first (as every write of a character link), then both rows by id.
-      await lockCrew(tx, projectId);
-      const rows = await tx
-        .select()
-        .from(crewMember)
-        .where(and(eq(crewMember.projectId, projectId), inArray(crewMember.id, [memberId, from])))
-        .orderBy(asc(crewMember.id))
-        .for('update');
-      const row = rows.find((r) => r.id === memberId);
-      const other = rows.find((r) => r.id === from);
-      if (!row || !other) throw new HttpError('not_found', 'Crew member not found.');
-      const plays = (r: typeof row) =>
-        r.character?.boardId === input.character.boardId &&
-        r.character?.elementId === input.character.elementId;
-      const current = inputOf(row) as Record<string, unknown>;
-      // A retry after a lost answer: the edit is saved and `from` let the card go. Answered as
-      // the first time, with no write.
-      if (
-        !plays(other) &&
-        plays(row) &&
-        Object.entries(input).every(([key, value]) => key === 'character' || current[key] === value)
-      )
-        return [row, other] as const;
-      if (row.revision !== revision)
-        throw new HttpError('conflict', 'Crew member changed by another person.', {
-          current: (await readRows([row]))[0],
-        });
-      if (other.revision !== fromRevision)
-        throw new HttpError('conflict', 'Crew member changed by another person.', {
-          from: (await readRows([other]))[0],
-        });
-      if (!plays(other))
-        throw new HttpError('bad_request', 'The other row does not play this character.');
-      // Rows that already shared the card (old cast links) keep refusing: one row per card.
-      await checkCharacterFree(tx, projectId, input.character, [memberId, from]);
-      const [released] = await tx
-        .update(crewMember)
-        .set({ character: null, revision: fromRevision + 1, updatedAt: sql`now()` })
-        .where(eq(crewMember.id, from))
-        .returning();
-      const [saved] = await tx
-        .update(crewMember)
-        .set({ ...input, revision: revision + 1, updatedAt: sql`now()` })
-        .where(eq(crewMember.id, memberId))
-        .returning();
-      if (!saved || !released) throw new Error('Crew member missing');
-      return [saved, released] as const;
-    });
+    const done = await db.transaction((tx) =>
+      clearing(tx, projectId, async () => {
+        // The crew lock first (as every write of a character link), then both rows by id.
+        await lockCrew(tx, projectId);
+        const rows = await tx
+          .select()
+          .from(crewMember)
+          .where(and(eq(crewMember.projectId, projectId), inArray(crewMember.id, [memberId, from])))
+          .orderBy(asc(crewMember.id))
+          .for('update');
+        const row = rows.find((r) => r.id === memberId);
+        const other = rows.find((r) => r.id === from);
+        if (!row || !other) throw new HttpError('not_found', 'Crew member not found.');
+        const plays = (r: typeof row) =>
+          r.character?.boardId === input.character.boardId &&
+          r.character?.elementId === input.character.elementId;
+        const current = inputOf(row) as Record<string, unknown>;
+        // A retry after a lost answer: the edit is saved and `from` let the card go. Answered as
+        // the first time, with no write.
+        if (
+          !plays(other) &&
+          plays(row) &&
+          Object.entries(input).every(
+            ([key, value]) => key === 'character' || current[key] === value,
+          )
+        )
+          return [row, other] as const;
+        if (row.revision !== revision)
+          throw new HttpError('conflict', 'Crew member changed by another person.', {
+            current: (await readRows([row]))[0],
+          });
+        if (other.revision !== fromRevision)
+          throw new HttpError('conflict', 'Crew member changed by another person.', {
+            from: (await readRows([other]))[0],
+          });
+        if (!plays(other))
+          throw new HttpError('bad_request', 'The other row does not play this character.');
+        // Rows that already shared the card (old cast links) keep refusing: one row per card.
+        await checkCharacterFree(tx, projectId, input.character, [memberId, from]);
+        const [released] = await tx
+          .update(crewMember)
+          .set({ character: null, revision: fromRevision + 1, updatedAt: sql`now()` })
+          .where(eq(crewMember.id, from))
+          .returning();
+        const [saved] = await tx
+          .update(crewMember)
+          .set({ ...input, revision: revision + 1, updatedAt: sql`now()` })
+          .where(eq(crewMember.id, memberId))
+          .returning();
+        if (!saved || !released) throw new Error('Crew member missing');
+        return [saved, released] as const;
+      }),
+    );
     const [member, released] = await readRows([...done]).then((rows) =>
       done.map((d) => rows.find((r) => r.id === d.id)),
     );
@@ -453,37 +537,42 @@ export function registerCrewRoutes(
     const { projectId, memberId } = MemberParams.parse(req.params);
     await requireProjectRole(db, actor, projectId, 'editor');
     const { revision } = Revision.parse(req.body);
-    await db.transaction(async (tx) => {
-      const [row] = await tx
-        .delete(crewMember)
-        .where(
-          and(
-            eq(crewMember.projectId, projectId),
-            eq(crewMember.id, memberId),
-            eq(crewMember.revision, revision),
-          ),
-        )
-        .returning();
-      if (!row) {
-        const [current] = await tx
-          .select({ id: crewMember.id })
-          .from(crewMember)
-          .where(and(eq(crewMember.projectId, projectId), eq(crewMember.id, memberId)));
-        throw new HttpError(current ? 'conflict' : 'not_found', 'Crew member changed or removed.');
-      }
-      await tx
-        .update(shootingDay)
-        .set({
-          calls: sql`coalesce((select jsonb_agg(call) from jsonb_array_elements(${shootingDay.calls}) as call where call->>'crewMemberId' <> ${memberId}), '[]'::jsonb)`,
-          revision: sql`${shootingDay.revision} + 1`,
-        })
-        .where(
-          and(
-            eq(shootingDay.projectId, projectId),
-            sql`${shootingDay.calls} @> ${JSON.stringify([{ crewMemberId: memberId }])}::jsonb`,
-          ),
-        );
-    });
+    await db.transaction((tx) =>
+      clearingCalls(tx, projectId, async () => {
+        const [row] = await tx
+          .delete(crewMember)
+          .where(
+            and(
+              eq(crewMember.projectId, projectId),
+              eq(crewMember.id, memberId),
+              eq(crewMember.revision, revision),
+            ),
+          )
+          .returning();
+        if (!row) {
+          const [current] = await tx
+            .select({ id: crewMember.id })
+            .from(crewMember)
+            .where(and(eq(crewMember.projectId, projectId), eq(crewMember.id, memberId)));
+          throw new HttpError(
+            current ? 'conflict' : 'not_found',
+            'Crew member changed or removed.',
+          );
+        }
+        await tx
+          .update(shootingDay)
+          .set({
+            calls: sql`coalesce((select jsonb_agg(call) from jsonb_array_elements(${shootingDay.calls}) as call where call->>'crewMemberId' <> ${memberId}), '[]'::jsonb)`,
+            revision: sql`${shootingDay.revision} + 1`,
+          })
+          .where(
+            and(
+              eq(shootingDay.projectId, projectId),
+              sql`${shootingDay.calls} @> ${JSON.stringify([{ crewMemberId: memberId }])}::jsonb`,
+            ),
+          );
+      }),
+    );
     return reply.code(204).send();
   });
 }

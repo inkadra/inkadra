@@ -515,6 +515,10 @@
 .schedule--day .schedule__calendar {
   --schedule-column: minmax(240px, 1fr);
 }
+/* "12:00 PM" is wider than "12:00". */
+.schedule .schedule__calendar--12h {
+  --schedule-gutter: 64px;
+}
 .schedule__heads,
 .schedule__canvas {
   display: grid;

@@ -151,6 +151,60 @@ describe('board operations', () => {
     ]);
   });
 
+  describe('cards two people added at once, with the same order key', () => {
+    const tied = () => {
+      const doc = setup();
+      const col = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'A' }, opts);
+      const other = new Y.Doc();
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+      const add = (d: Y.Doc) => createElement(d, 'note', { x: 0, y: 0 }, { parent: col.id }, opts);
+      add(doc);
+      add(other);
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+      const last = add(doc);
+      const kids = childrenOf(listElements(doc), col.id);
+      expect(kids[0]?.z).toBe(kids[1]?.z);
+      expect(kids[2]?.id).toBe(last.id);
+      return { doc, col, kids: ids(kids) };
+    };
+
+    it('takes a card dropped between them right after the two', () => {
+      const { doc, col, kids } = tied();
+      const loose = createElement(doc, 'note', { x: 900, y: 0 }, {}, opts);
+      moveIntoParent(doc, [loose.id], col.id, 1);
+      expect(ids(childrenOf(listElements(doc), col.id))).toEqual([
+        kids[0],
+        kids[1],
+        loose.id,
+        kids[2],
+      ]);
+    });
+
+    it('duplicates the first of them', () => {
+      const { doc, col, kids } = tied();
+      const [copy] = duplicateElements(doc, [kids[0]!], { x: 0, y: 0 }, opts);
+      expect(ids(childrenOf(listElements(doc), col.id))).toEqual([kids[0], kids[1], copy, kids[2]]);
+    });
+  });
+
+  it('counts a sibling whose order key is not valid when it places a card', () => {
+    const doc = setup();
+    const col = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'A' }, opts);
+    const kids = [0, 1, 2].map(
+      () => createElement(doc, 'note', { x: 0, y: 0 }, { parent: col.id }, opts).id,
+    );
+    // Sorts before every valid key.
+    updateElement(doc, kids[0]!, { z: '!' });
+    const loose = createElement(doc, 'note', { x: 900, y: 0 }, {}, opts);
+    moveIntoParent(doc, [loose.id], col.id, 2);
+    expect(ids(childrenOf(listElements(doc), col.id))).toEqual([
+      kids[0],
+      kids[1],
+      loose.id,
+      kids[2],
+    ]);
+  });
+
   it('copies and pastes across documents', () => {
     const doc = setup();
     const a = createElement(doc, 'todo', { x: 100, y: 100 }, { items: [] }, opts);

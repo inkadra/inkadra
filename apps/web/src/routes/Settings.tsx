@@ -21,7 +21,7 @@ import {
   type ToolKind,
   toolStyle,
 } from '@inkadra/ui';
-import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 import { encode } from 'uqr';
@@ -45,6 +45,7 @@ import { formatClock } from '../lib/datetime.ts';
 import { useModules } from '../lib/modules.ts';
 import { updatePreferences, usePreferences } from '../lib/preferences.ts';
 import { useSession } from '../lib/session.tsx';
+import { clearDeviceAndReload } from '../lib/sign-out.ts';
 import { type ThemePreference, useTheme } from '../lib/theme.ts';
 import { CalendarSettings } from '../notifications/CalendarSettings.tsx';
 import { EmailNotifications } from '../notifications/Notifications.tsx';
@@ -685,12 +686,17 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [changed, setChanged] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const status = useStatus();
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (busyRef.current) return;
     status.clear();
     if (next.length < 10) return status.show(t('auth.errors.password'), true);
+    busyRef.current = true;
+    setBusy(true);
     try {
       await authApi.changePassword(current, next);
       setCurrent('');
@@ -699,6 +705,9 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
       status.show(t('settings.password.changed'));
     } catch (err) {
       status.fail(err);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
 
@@ -722,10 +731,10 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
       />
       {status.node}
       <DialogActions>
-        <Button variant="ghost" onClick={onDone}>
+        <Button variant="ghost" disabled={busy} onClick={onDone}>
           {t(changed ? 'settings.tokens.done' : 'project.cancel')}
         </Button>
-        <Button type="submit" variant="primary" disabled={!current || !next}>
+        <Button type="submit" variant="primary" disabled={busy || !current || !next}>
           {t('settings.password.change')}
         </Button>
       </DialogActions>
@@ -771,22 +780,33 @@ export function TwoFactor({
   }, []);
   const [setup, setSetup] = useState<{ totpURI: string; backupCodes: string[] } | null>(null);
   const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const status = useStatus();
   const enabled = user?.twoFactorEnabled ?? false;
   const secret = setup ? (new URL(setup.totpURI).searchParams.get('secret') ?? '') : '';
 
   async function start(e: FormEvent) {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     status.clear();
     try {
       setSetup(await authApi.enableTwoFactor(password));
       setPassword('');
     } catch (err) {
       status.fail(err);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
   async function confirm(e: FormEvent) {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     status.clear();
     try {
       await authApi.verifyTotp(code.replace(/\s/g, ''), false);
@@ -801,10 +821,16 @@ export function TwoFactor({
           : t('auth.errors.generic'),
         true,
       );
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
   async function disable(e: FormEvent) {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     status.clear();
     try {
       await authApi.disableTwoFactor(password);
@@ -813,6 +839,9 @@ export function TwoFactor({
       onDone();
     } catch (err) {
       status.fail(err);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
 
@@ -844,11 +873,11 @@ export function TwoFactor({
       {status.node}
       <DialogActions>
         {!mandatory && (
-          <Button variant="ghost" onClick={onDone}>
+          <Button variant="ghost" disabled={busy} onClick={onDone}>
             {t('project.cancel')}
           </Button>
         )}
-        <Button type="submit" variant="primary" disabled={code.trim().length < 6}>
+        <Button type="submit" variant="primary" disabled={busy || code.trim().length < 6}>
           {t('settings.twoFactor.confirm')}
         </Button>
       </DialogActions>
@@ -870,14 +899,14 @@ export function TwoFactor({
       {status.node}
       <DialogActions>
         {!mandatory && (
-          <Button variant="ghost" onClick={onDone}>
+          <Button variant="ghost" disabled={busy} onClick={onDone}>
             {t('project.cancel')}
           </Button>
         )}
         <Button
           type="submit"
           variant={enabled ? 'danger' : 'primary'}
-          disabled={hasPassword === null || (hasPassword && !password)}
+          disabled={busy || hasPassword === null || (hasPassword && !password)}
         >
           {enabled ? t('settings.twoFactor.disable') : t('settings.twoFactor.enable')}
         </Button>
@@ -917,14 +946,18 @@ const SESSIONS_SHOWN = 4;
 function Sessions() {
   const { t } = useTranslation();
   const [items, setItems] = useState<AccountSession[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const status = useStatus();
   const load = useCallback(async () => {
     const { items } = await api.get<{ items: AccountSession[] }>('/me/sessions');
     setItems([...items].sort((a, b) => Number(b.current) - Number(a.current)));
+    setLoadError(false);
   }, []);
   useEffect(() => {
-    void load().catch(() => setItems([]));
+    void load().catch(() => setLoadError(true));
   }, [load]);
 
   const when = (iso: string) => formatDateTime(iso, { dateStyle: 'medium', timeStyle: 'short' });
@@ -938,12 +971,19 @@ function Sessions() {
         (items?.length ?? 0) > 1 && (
           <Button
             variant="ghost"
+            disabled={busy}
             onClick={async () => {
+              if (busyRef.current) return;
+              busyRef.current = true;
+              setBusy(true);
               try {
                 await trackSave(authApi.revokeOtherSessions());
                 await load();
               } catch (err) {
                 status.fail(err);
+              } finally {
+                busyRef.current = false;
+                setBusy(false);
               }
             }}
           >
@@ -952,43 +992,56 @@ function Sessions() {
         )
       }
     >
-      <ul className="settings-list">
-        {(all ? items : items?.slice(0, SESSIONS_SHOWN))?.map((s) => (
-          <li key={s.id}>
-            <span className="settings-list__text" id={`session-${s.id}`}>
-              <span className="settings-row__label">{deviceName(s.userAgent, t)}</span>
-              <span className="settings-row__help">
-                {[
-                  !s.current && t('settings.sessions.since', { when: when(s.updatedAt) }),
-                  s.ipAddress,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+      {loadError && !items ? (
+        <p role="alert" className="settings-card__empty">
+          {t('auth.errors.generic')}
+        </p>
+      ) : (
+        <ul className="settings-list">
+          {(all ? items : items?.slice(0, SESSIONS_SHOWN))?.map((s) => (
+            <li key={s.id}>
+              <span className="settings-list__text" id={`session-${s.id}`}>
+                <span className="settings-row__label">{deviceName(s.userAgent, t)}</span>
+                <span className="settings-row__help">
+                  {[
+                    !s.current && t('settings.sessions.since', { when: when(s.updatedAt) }),
+                    s.ipAddress,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
               </span>
-            </span>
-            {s.current ? (
-              <Badge tone="accent">{t('settingsUi.account.here')}</Badge>
-            ) : (
-              <Button
-                variant="ghost"
-                // "Sign out" names the device it ends (#677): one name per row.
-                id={`session-end-${s.id}`}
-                aria-labelledby={`session-end-${s.id} session-${s.id}`}
-                onClick={async () => {
-                  try {
-                    await trackSave(api.delete(`/me/sessions/${s.id}`));
-                    await load();
-                  } catch (err) {
-                    status.fail(err);
-                  }
-                }}
-              >
-                {t('settings.sessions.end')}
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
+              {s.current ? (
+                <Badge tone="accent">{t('settingsUi.account.here')}</Badge>
+              ) : (
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  // "Sign out" names the device it ends (#677): one name per row.
+                  id={`session-end-${s.id}`}
+                  aria-labelledby={`session-end-${s.id} session-${s.id}`}
+                  onClick={async () => {
+                    if (busyRef.current) return;
+                    busyRef.current = true;
+                    setBusy(true);
+                    try {
+                      await trackSave(api.delete(`/me/sessions/${s.id}`));
+                      await load();
+                    } catch (err) {
+                      status.fail(err);
+                    } finally {
+                      busyRef.current = false;
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {t('settings.sessions.end')}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {!all && (items?.length ?? 0) > SESSIONS_SHOWN && (
         <button type="button" className="settings-list__more" onClick={() => setAll(true)}>
           {t('settingsUi.account.allSessions', { count: items?.length })}
@@ -1002,15 +1055,21 @@ function Sessions() {
 function Tokens() {
   const { t } = useTranslation();
   const [items, setItems] = useState<PersonalToken[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [name, setName] = useState('');
   const [open, setOpen] = useState(false);
   const [created, setCreated] = useState<CreatedPersonalToken | null>(null);
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
+  const [revoking, setRevoking] = useState(false);
+  const revokingRef = useRef(false);
   const status = useStatus();
   const load = useCallback(async () => {
     setItems((await api.get<{ items: PersonalToken[] }>('/me/tokens')).items);
+    setLoadError(false);
   }, []);
   useEffect(() => {
-    void load().catch(() => setItems([]));
+    void load().catch(() => setLoadError(true));
   }, [load]);
   const date = (iso: string) =>
     formatDateTime(iso, {
@@ -1019,6 +1078,7 @@ function Tokens() {
       year: 'numeric',
     });
   const close = () => {
+    if (creatingRef.current) return;
     setOpen(false);
     setCreated(null);
     setName('');
@@ -1035,8 +1095,16 @@ function Tokens() {
 
   async function create(e: FormEvent) {
     e.preventDefault();
+    if (creatingRef.current || !name.trim()) return;
+    creatingRef.current = true;
+    setCreating(true);
     status.clear();
-    await fresh.run(name);
+    try {
+      await fresh.run(name);
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
   }
 
   return (
@@ -1055,42 +1123,62 @@ function Tokens() {
           </Button>
         }
       >
-        <ul className="settings-list">
-          {items?.length === 0 && <li className="settings-muted">{t('settings.tokens.none')}</li>}
-          {items?.map((tk) => (
-            <li key={tk.id}>
-              <Tile icon="key" />
-              <span className="settings-list__text">
-                <span className="settings-row__label">{tk.name}</span>
-                <span className="settings-row__help">
-                  <code>{tk.prefix}…</code> ·{' '}
-                  {tk.client
-                    ? t(`settings.tokens.clients.${tk.client}`)
-                    : t('settings.tokens.manual')}{' '}
-                  ·{' '}
-                  {tk.lastUsedAt
-                    ? t('settings.tokens.used', { when: date(tk.lastUsedAt) })
-                    : t('settings.tokens.unused')}
+        {loadError && !items ? (
+          <p role="alert" className="settings-card__empty">
+            {t('auth.errors.generic')}
+          </p>
+        ) : (
+          <ul className="settings-list">
+            {items?.length === 0 && <li className="settings-muted">{t('settings.tokens.none')}</li>}
+            {items?.map((tk) => (
+              <li key={tk.id}>
+                <Tile icon="key" />
+                <span className="settings-list__text">
+                  <span className="settings-row__label">{tk.name}</span>
+                  <span className="settings-row__help">
+                    <code>{tk.prefix}…</code> ·{' '}
+                    {tk.client
+                      ? t(`settings.tokens.clients.${tk.client}`)
+                      : t('settings.tokens.manual')}{' '}
+                    ·{' '}
+                    {tk.lastUsedAt
+                      ? t('settings.tokens.used', { when: date(tk.lastUsedAt) })
+                      : t('settings.tokens.unused')}
+                  </span>
                 </span>
-              </span>
-              <Button
-                variant="ghost"
-                onClick={async () => {
-                  try {
-                    await trackSave(api.delete(`/me/tokens/${tk.id}`));
-                    await load();
-                  } catch (err) {
-                    status.fail(err);
-                  }
-                }}
-              >
-                {t('settings.tokens.revoke')}
-              </Button>
-            </li>
-          ))}
-        </ul>
+                <Button
+                  variant="ghost"
+                  disabled={revoking}
+                  onClick={async () => {
+                    if (revokingRef.current) return;
+                    revokingRef.current = true;
+                    setRevoking(true);
+                    try {
+                      await trackSave(api.delete(`/me/tokens/${tk.id}`));
+                      await load();
+                    } catch (err) {
+                      status.fail(err);
+                    } finally {
+                      revokingRef.current = false;
+                      setRevoking(false);
+                    }
+                  }}
+                >
+                  {t('settings.tokens.revoke')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
         {!open && status.node && <div className="settings-card__pad">{status.node}</div>}
-        <Dialog open={open} title={t('settings.tokens.create')} onClose={close}>
+        <Dialog
+          open={open}
+          title={t('settings.tokens.create')}
+          onCancel={(e) => {
+            if (creatingRef.current) e.preventDefault();
+          }}
+          onClose={close}
+        >
           {created ? (
             <div className="settings-form" role="status">
               <p>{t('settings.tokens.copyNow', { name: created.name })}</p>
@@ -1121,10 +1209,10 @@ function Tokens() {
               />
               {status.node}
               <DialogActions>
-                <Button variant="ghost" onClick={close}>
+                <Button variant="ghost" disabled={creating} onClick={close}>
                   {t('project.cancel')}
                 </Button>
-                <Button type="submit" variant="primary" disabled={!name.trim()}>
+                <Button type="submit" variant="primary" disabled={creating || !name.trim()}>
                   {t('settings.tokens.create')}
                 </Button>
               </DialogActions>
@@ -1201,25 +1289,37 @@ function ClipperRow({ connected }: { connected: boolean }) {
 
 function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
   const { t } = useTranslation();
-  const { refresh } = useSession();
+  const { user } = useSession();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [blocked, setBlocked] = useState<DeleteMeBlocked['soleOwnerOf'] | null>(null);
   const status = useStatus();
 
   async function remove(e: FormEvent) {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     status.clear();
     setBlocked(null);
+    let deleted = false;
     try {
       await api.delete('/me', hasPassword ? { password } : {});
-      await refresh();
+      deleted = true;
+      await clearDeviceAndReload(user?.id);
     } catch (err) {
       if (err instanceof RequestError && err.status === 409) {
         const projects = (err.details as DeleteMeBlocked | undefined)?.soleOwnerOf;
         if (projects) setBlocked(projects);
         else status.show(t('admin.lastAdmin'), true);
       } else status.fail(err);
+    } finally {
+      if (!deleted) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   }
 
@@ -1236,7 +1336,16 @@ function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
           </Button>
         </Row>
       </div>
-      <Dialog open={open} title={t('settings.delete.confirmTitle')} onClose={() => setOpen(false)}>
+      <Dialog
+        open={open}
+        title={t('settings.delete.confirmTitle')}
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+        onClose={() => {
+          if (!busy) setOpen(false);
+        }}
+      >
         <form className="settings-form" onSubmit={remove}>
           <p>{t('settings.delete.confirmBody')}</p>
           {hasPassword ? (
@@ -1264,10 +1373,10 @@ function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
           )}
           {status.node}
           <DialogActions>
-            <Button variant="ghost" onClick={() => setOpen(false)}>
+            <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
               {t('project.cancel')}
             </Button>
-            <Button type="submit" variant="danger" disabled={hasPassword && !password}>
+            <Button type="submit" variant="danger" disabled={busy || (hasPassword && !password)}>
               {t('settings.delete.confirm')}
             </Button>
           </DialogActions>

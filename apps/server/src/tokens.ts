@@ -158,10 +158,22 @@ export async function invalidTokenReason(
   return undefined;
 }
 
-export async function purgeRevokedTokens(db: Pick<Database, 'delete'>) {
-  await db
-    .delete(revokedToken)
-    .where(lt(revokedToken.revokedAt, new Date(Date.now() - TOKEN_REASON_RETENTION_MS)));
+const REVOKED_TOKEN_BATCH = 1000;
+
+export async function purgeRevokedTokens(db: Pick<Database, 'delete'>, now = new Date()) {
+  const cutoff = new Date(+now - TOKEN_REASON_RETENTION_MS);
+  let removed = 0;
+  let count: number;
+  do {
+    const result = await db
+      .delete(revokedToken)
+      .where(
+        sql`${revokedToken.tokenHash} in (select token_hash from revoked_token where revoked_at < ${cutoff.toISOString()}::timestamptz limit ${REVOKED_TOKEN_BATCH})`,
+      );
+    count = result?.count ?? 0;
+    removed += count;
+  } while (count === REVOKED_TOKEN_BATCH);
+  return { removed };
 }
 
 /** Clears pending app authorization codes for an account when its stored tokens are revoked. */

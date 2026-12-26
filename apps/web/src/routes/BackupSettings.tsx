@@ -5,9 +5,10 @@ import {
   type BackupSettings as Settings,
 } from '@inkadra/shared';
 import { Button, Select, Switch, TimeField } from '@inkadra/ui';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, RequestError } from '../lib/api.ts';
+import { createOptimisticObject } from '../lib/optimistic.ts';
 import { formatStorage } from './StorageCharts.tsx';
 import { trackSave } from './settings-save.ts';
 import { Badge, Card, Row, Summary } from './settings-ui.tsx';
@@ -21,6 +22,7 @@ const RETENTION_CHOICES = [3, 7, 14, 30, 60, BACKUP_RETENTION_MAX];
 export function BackupSettings() {
   const { t, i18n } = useTranslation();
   const [data, setData] = useState<InstanceBackups | null>(null);
+  const tracker = useRef(createOptimisticObject<Settings>());
   const [error, setError] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -28,8 +30,11 @@ export function BackupSettings() {
   const retentionId = useId();
 
   const load = useCallback(async () => {
+    const since = tracker.current.version();
     try {
-      setData(await api.get<InstanceBackups>('/instance/backups'));
+      const next = await api.get<InstanceBackups>('/instance/backups');
+      const settings = tracker.current.sync(next.settings, since);
+      setData({ ...next, settings });
       setError(false);
     } catch {
       setError(true);
@@ -47,13 +52,16 @@ export function BackupSettings() {
 
   const save = async (patch: Partial<Settings>) => {
     if (!data) return;
-    const previous = data;
-    setData({ ...data, settings: { ...data.settings, ...patch } });
+    const staged = tracker.current.stage(data.settings, patch);
+    setData((cur) => (cur ? { ...cur, settings: staged.next } : cur));
     try {
       await trackSave(api.patch<Settings>('/instance/backups/settings', patch));
+      const committed = staged.commit();
+      setData((cur) => (cur ? { ...cur, settings: committed } : cur));
       await load();
     } catch {
-      setData(previous);
+      const reverted = staged.rollback();
+      setData((cur) => (cur ? { ...cur, settings: reverted } : cur));
     }
   };
   const backUpNow = async () => {

@@ -375,6 +375,8 @@ test('on a computer an organiser gets the panel, outside the sheet and the print
   await page.unroute('**/schedule/cast-links');
   await chooseSelect(anna, { label: 'Attrice' });
   await expect(panel).toContainText('confermati 0 di 2');
+  // Off the day in between, the person is asked again (decision 0075).
+  await expect(panel).not.toContainText('Non può');
 
   // A refused choice says so in the panel.
   await page.route('**/schedule/cast-links', (route) => route.abort());
@@ -406,7 +408,8 @@ test('on a computer an organiser gets the panel, outside the sheet and the print
   await shots(page, 'desktop-organiser-load-error', [1280]);
   await page.unroute('**/schedule/attendance');
   await failure.getByRole('button', { name: 'Riprova' }).click();
-  await expect(panel).toContainText('Non può');
+  await expect(panel).toContainText('In attesa');
+  await expect(panel).not.toContainText('Non può');
   await page.context().close();
 });
 

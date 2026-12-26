@@ -1619,7 +1619,8 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
 }
 .board-card__time {
   flex: none;
-  width: 3em;
+  min-width: 3em;
+  white-space: nowrap;
   color: var(--ink-text-muted);
   font-variant-numeric: tabular-nums;
 }

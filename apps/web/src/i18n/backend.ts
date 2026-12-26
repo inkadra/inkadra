@@ -9,14 +9,19 @@ const LOAD_TIMEOUT_MS = 10_000;
  * Spanish, French, Portuguese and Italian have a CLDR `many` form (1 000 000), which i18next looks
  * for and does not find, so such a count would come out in English. It reads as `_other` unless
  * the catalogue writes its own.
+ * French and Portuguese read 0 as singular: a singular that does not show the number ("your
+ * video") would then say one where there is none, so 0 reads as `_other` there.
  */
-export function withManyForms(messages: Messages): Messages {
+export function withPluralForms(messages: Messages): Messages {
   const filled: Messages = {};
   for (const [key, value] of Object.entries(messages)) {
-    filled[key] = typeof value === 'string' ? value : withManyForms(value);
+    filled[key] = typeof value === 'string' ? value : withPluralForms(value);
     const stem = key.endsWith('_other') ? key.slice(0, -'_other'.length) : null;
     if (stem && typeof value === 'string' && !(`${stem}_many` in messages))
       filled[`${stem}_many`] = value;
+    const one = stem && messages[`${stem}_one`];
+    if (typeof one === 'string' && !one.includes('{{count}}') && !(`${stem}_zero` in messages))
+      filled[`${stem}_zero`] = value;
   }
   return filled;
 }
@@ -46,7 +51,7 @@ export function localeBackend(
       });
       void Promise.race([load(), stalled])
         .then(
-          (module) => callback(null, withManyForms(module.default as Messages)),
+          (module) => callback(null, withPluralForms(module.default as Messages)),
           (error: Error) => callback(error, false),
         )
         .finally(() => clearTimeout(timer));

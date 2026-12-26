@@ -12,7 +12,7 @@ export function clockLabel(minutes: number): string {
   const day = Math.floor(minutes / 1440);
   const local = minutes % 1440;
   const clock = `${String(Math.floor(local / 60)).padStart(2, '0')}:${String(local % 60).padStart(2, '0')}`;
-  // In the person's time format (#302): 24 h unless they chose 12 h.
+  // In the person's time format (#302).
   return `${formatClock(clock)}${day ? ` (+${day})` : ''}`;
 }
 
