@@ -264,6 +264,31 @@ const INTERACTIVE = 'input, textarea, select, button, a, [contenteditable="true"
 const SNAP_PX = 6;
 /** Room kept for a new card while its height is unknown: a link, an image or a map end up so tall. */
 const NEW_HEIGHT = 240;
+/**
+ * How tall the new cards of `files` will be: a picture as its card shows it once ready, any other
+ * file NEW_HEIGHT. One at a time: many large pictures must not all be in memory.
+ */
+async function cardHeights(files: readonly File[]): Promise<number[]> {
+  const heights: number[] = [];
+  for (const file of files) {
+    const img = new Image();
+    if (file.type.startsWith('image/')) {
+      const url = URL.createObjectURL(file);
+      await new Promise((done) => {
+        img.onload = done;
+        img.onerror = done;
+        img.src = url;
+      });
+      URL.revokeObjectURL(url);
+    }
+    heights.push(
+      img.naturalWidth > 0
+        ? (DEFAULT_WIDTH.image * img.naturalHeight) / img.naturalWidth
+        : NEW_HEIGHT,
+    );
+  }
+  return heights;
+}
 /** New cards that stay shorter, so they still fit between others. */
 const NEW_SHORT: Partial<Record<string, number>> = {
   board: 66,
@@ -1651,7 +1676,7 @@ export function Canvas({
   );
 
   const uploadFiles = useCallback(
-    (files: File[], at: Point, verb?: 'added' | 'pasted') => {
+    async (files: File[], at: Point, verb?: 'added' | 'pasted') => {
       if (readOnly) return;
       const max = instance?.limits.uploadMaxBytes ?? 0;
       const tooBig = max > 0 ? files.filter((f) => f.size > max) : [];
@@ -1675,12 +1700,15 @@ export function Canvas({
           store.undo.stopCapturing();
         });
       };
+      const heights = await cardHeights(accepted);
+      /** Heights of the cards made here, by id: until its asset is read a card shows as 4:3. */
+      const made = new Map<string, number>();
       // Several files: each card gets its own free spot near the first, never on another card.
       const spots =
         accepted.length > 1
           ? freeSpots(
               at,
-              accepted.map(() => ({ w: DEFAULT_WIDTH.image, h: NEW_HEIGHT })),
+              heights.map((h) => ({ w: DEFAULT_WIDTH.image, h })),
               store.getSnapshot().canvas.map(liveRect),
               onScreen(),
             )
@@ -1714,10 +1742,11 @@ export function Canvas({
               return;
             }
             // Another upload or a collaborator may have taken the spot since it was planned.
-            const cards = store
-              .getSnapshot()
-              .canvas.map((card) => ({ ...liveRect(card), id: card.id }));
-            const size = { w: DEFAULT_WIDTH[type], h: NEW_HEIGHT };
+            const cards = store.getSnapshot().canvas.map((card) => {
+              const rect = liveRect(card);
+              return { ...rect, h: made.get(card.id) ?? rect.h, id: card.id };
+            });
+            const size = { w: DEFAULT_WIDTH[type], h: heights[i] ?? NEW_HEIGHT };
             const spot = claimSpot(pos, size, cards, before, onScreen());
             const el = createElement(
               doc,
@@ -1729,6 +1758,7 @@ export function Canvas({
             store.undo.stopCapturing();
             if (i === 0) select([el.id]);
             created.push(el.id);
+            made.set(el.id, size.h);
             rememberScript(el.id);
             settled();
           },
@@ -3359,7 +3389,7 @@ export function Canvas({
     }
     const files = [...e.clipboardData.files];
     if (files.length > 0) {
-      uploadFiles(files, at, 'pasted');
+      void uploadFiles(files, at, 'pasted');
       return;
     }
     const grid = clipboardGrid(
@@ -3434,7 +3464,7 @@ export function Canvas({
           boardId,
           onInserted: () => frameInserted(frame.id, 'moved'),
         });
-      } else uploadFiles(files, at);
+      } else void uploadFiles(files, at);
       return;
     }
     const uri = e.dataTransfer
@@ -5166,7 +5196,7 @@ export function Canvas({
         )}
         {recording && !readOnly && (
           <VoiceNoteRecorder
-            onSave={(file) => uploadFiles([file], recording)}
+            onSave={(file) => void uploadFiles([file], recording)}
             onClose={() => setRecording(null)}
           />
         )}
@@ -5289,7 +5319,7 @@ export function Canvas({
           onChange={(e) => {
             const files = [...(e.target.files ?? [])];
             e.target.value = '';
-            uploadFiles(files, pendingImageAt.current ?? center());
+            void uploadFiles(files, pendingImageAt.current ?? center());
           }}
         />
       </div>
