@@ -18,7 +18,8 @@
   background: var(--ink-tag-yellow-bg);
 }
 .needed-kind--equipment {
-  color: var(--ink-tag-teal);
+  /* The plain tag is under 4.5:1 on its light background (teal-text.test.ts). */
+  color: color-mix(in srgb, var(--ink-tag-teal) 90%, var(--ink-text-primary));
   background: var(--ink-tag-teal-bg);
 }
 /* Kinds added in Settings → Classifications (decision 0136), by `kindTone`. */
