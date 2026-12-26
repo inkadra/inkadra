@@ -426,8 +426,10 @@ test('the bell polls once a minute and on focus, and keeps paging short pages', 
     polls++;
     return route.fulfill({ json: { unread: 1 } });
   });
-  await page.route('**/api/v1/me/notifications?cursor=next', (route) =>
-    route.fulfill({
+  await page.route('**/api/v1/me/notifications?cursor=next', async (route) => {
+    // The page's clock runs a minute ahead below: near midnight its day is not this one.
+    const createdAt = await page.evaluate(() => new Date().toISOString());
+    return route.fulfill({
       json: {
         items: [
           {
@@ -443,13 +445,13 @@ test('the bell polls once a minute and on focus, and keeps paging short pages', 
             excerpt: 'Attività futura',
             reviewStatus: null,
             readAt: null,
-            createdAt: new Date().toISOString(),
+            createdAt,
           },
         ],
         nextCursor: null,
       },
-    }),
-  );
+    });
+  });
   await page.route('**/api/v1/me/notifications', (route) =>
     route.fulfill({ json: { items: [], nextCursor: 'next' } }),
   );
