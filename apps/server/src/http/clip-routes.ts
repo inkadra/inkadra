@@ -39,6 +39,7 @@ import {
   RateLimiter,
   saveFetchedImage,
 } from './link-previews.ts';
+import { containsNul } from './nul-char.ts';
 import { cleanMime, kindOf } from './uploads.ts';
 
 interface Deps {
@@ -153,6 +154,10 @@ async function readForm(
         part.file.resume();
         throw new HttpError('bad_request', 'Send the boardId field before the file.');
       }
+      if (containsNul(part.filename)) {
+        part.file.resume();
+        throw new HttpError('bad_request', 'Text cannot contain a NUL character.');
+      }
       try {
         await check(fields.boardId);
       } catch (err) {
@@ -169,6 +174,8 @@ async function readForm(
       continue;
     }
     const value = typeof part.value === 'string' ? part.value : '';
+    if (containsNul(value))
+      throw new HttpError('bad_request', 'Text cannot contain a NUL character.');
     // Forms send empty fields for inputs left blank: they count as missing.
     if (value === '') continue;
     if (part.fieldname === 'tags' || part.fieldname === 'tags[]') tags.push(value);

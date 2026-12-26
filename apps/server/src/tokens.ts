@@ -1,13 +1,14 @@
 import type { AppClient, InvalidTokenReason, PersonalToken } from '@inkadra/shared';
-import { and, eq, gt, isNull, lt, or, type SQL } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { Actor } from './access.ts';
 import type { Database } from './db/client.ts';
-import { personalToken, revokedToken, user } from './db/schema.ts';
+import { personalToken, revokedToken, user, verification } from './db/schema.ts';
 import { newSecret, sha256 } from './secrets.ts';
 import { scopeFor, type TokenScope } from './token-scope.ts';
 
 type RevokedToken = typeof revokedToken.$inferSelect;
 export const TOKEN_PREFIX = 'ink_';
+export const MAX_TOKENS_PER_ACCOUNT = 100;
 
 export function isToken(value: string): boolean {
   return value.startsWith(TOKEN_PREFIX) && value.length > TOKEN_PREFIX.length + 20;
@@ -161,4 +162,13 @@ export async function purgeRevokedTokens(db: Pick<Database, 'delete'>) {
   await db
     .delete(revokedToken)
     .where(lt(revokedToken.revokedAt, new Date(Date.now() - TOKEN_REASON_RETENTION_MS)));
+}
+
+/** Clears pending app authorization codes for an account when its stored tokens are revoked. */
+export async function revokeAppAuthorizations(db: Pick<Database, 'delete'>, userId: string) {
+  await db
+    .delete(verification)
+    .where(
+      sql`case when ${verification.identifier} like 'app-code:%' then (${verification.value})::jsonb ->> 'userId' = ${userId} else false end`,
+    );
 }
