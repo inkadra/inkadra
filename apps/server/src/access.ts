@@ -404,15 +404,14 @@ export async function assetRoles(
  * boards among those that open it (decisions 0013, 0148, 0150). The link's creator must be able
  * to download it under `assetRoles`; then a board opens it when `board_asset` or its cover holds
  * it, when it is approved there, or when it was uploaded there and no board shows it yet. Every
- * board opens it while the project keeps the rule before 0148, and a board not indexed yet a
- * file that belongs to no board. `missing`: ids that are no file yet (an upload on its way).
+ * board opens it while the project keeps the rule before 0148. `missing`: ids that are no file
+ * yet (an upload on its way).
  */
 export async function linkFileBoards(
   db: Pick<Database, 'select' | 'execute'>,
   creatorId: string,
   projectId: string,
   placed: ReadonlyMap<string, ReadonlySet<string>>,
-  indexedBoardIds: ReadonlySet<string>,
 ): Promise<{ opened: Map<string, Set<string>>; missing: string[] }> {
   const ids = [...placed.keys()].filter((id) => Id.safeParse(id).success);
   const loaded = await loadAssetRoles(db, { id: creatorId }, ids);
@@ -423,10 +422,7 @@ export async function linkFileBoards(
     const on = [...(placed.get(id) ?? [])];
     const unclaimed = r.shownOn.length === 0 && r.trashedOn.length === 0;
     const opens = on.filter(
-      (b) =>
-        r.projectWide ||
-        r.shownOn.includes(b) ||
-        (unclaimed && (r.uploadedTo ? r.uploadedTo === b : !indexedBoardIds.has(b))),
+      (b) => r.projectWide || r.shownOn.includes(b) || (unclaimed && r.uploadedTo === b),
     );
     opened.set(id, new Set(opens));
     if (opens.length < on.length) waiting.push(id);
@@ -745,7 +741,11 @@ export async function rolesOnProjectBoards(
   db: Pick<Database, 'select' | 'execute'>,
   userId: string,
   projectId: string,
-): Promise<{ boards: Array<typeof board.$inferSelect>; roles: Map<string, Effective> }> {
+): Promise<{
+  boards: Array<typeof board.$inferSelect>;
+  roles: Map<string, Effective>;
+  projectRole: ProjectRole | null;
+}> {
   // A deactivated person has no role here, like one who is gone: both role queries leave out
   // their rows.
   const [boards, grants, [member]] = await Promise.all([
@@ -786,5 +786,6 @@ export async function rolesOnProjectBoards(
   return {
     boards: boards.filter((b) => b.deletedAt === null),
     roles,
+    projectRole: member?.role ?? null,
   };
 }

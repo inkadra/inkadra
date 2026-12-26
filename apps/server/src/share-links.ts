@@ -11,7 +11,7 @@ import {
   toGuestElement,
 } from '@inkadra/doc-schema';
 import type { ShareLinkStatus } from '@inkadra/shared';
-import { and, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
 import { atLeast, linkFileBoards, rolesOnProjectBoards } from './access.ts';
 import type { Database } from './db/client.ts';
@@ -85,7 +85,11 @@ export async function resolveLink(
   const stored = storedStatus(link, now);
   if (stored !== 'active') return { status: stored };
   if (!link.createdBy) return { status: 'suspended' };
-  const { boards, roles } = await rolesOnProjectBoards(db, link.createdBy, link.projectId);
+  const { boards, roles, projectRole } = await rolesOnProjectBoards(
+    db,
+    link.createdBy,
+    link.projectId,
+  );
   const byId = new Map(boards.map((b) => [b.id, b]));
   const editable = (id: string) => atLeast(roles.get(id)?.role ?? null, 'editor');
   const top = byId.get(link.boardId);
@@ -104,28 +108,23 @@ export async function resolveLink(
   };
 
   // One metadata query for the project, rather than one per board per thumbnail. Roles
-  // and board metadata remain fresh on every request, including trash, covers, grants and
-  // file-indexing state.
+  // and board metadata remain fresh on every request, including trash, covers and grants, and
+  // so does what decides who opens a file (`linkFileBoards`): the files each board has recorded
+  // (`indexed_at`, the trash included) or approved, and the export logo.
   const stamps = await db
     .select({
       id: boardDoc.boardId,
       at: boardDoc.updatedAt,
       indexedAt: boardDoc.indexedAt,
       filesIndexed: boardDoc.filesIndexed,
+      approvals: sql<number>`(select count(*)::int from board_asset_approval a
+        where a.board_id = "board_doc"."board_id")`,
+      logo: sql<string | null>`(select s.logo_asset_id from project_export_settings s
+        where s.project_id = ${link.projectId})`,
     })
     .from(boardDoc)
-    .where(
-      inArray(
-        boardDoc.boardId,
-        boards.map((b) => b.id),
-      ),
-    );
+    .where(inArray(boardDoc.boardId, [...roles.keys()]));
   const stampById = new Map(stamps.map((r) => [r.id, r.at.getTime()]));
-  const indexedBoardIds = new Set(
-    stamps
-      .filter((r) => r.filesIndexed && r.indexedAt !== null && r.indexedAt >= r.at)
-      .map((r) => r.id),
-  );
   const key = createHash('sha256')
     .update(
       JSON.stringify({
@@ -142,9 +141,12 @@ export async function resolveLink(
         ],
         boards: [...boards].sort((a, b) => a.id.localeCompare(b.id)),
         roles: [...roles].sort(([a], [b]) => a.localeCompare(b)),
-        stamps: [...stamps]
-          .map((r) => [r.id, r.at.getTime(), r.indexedAt?.getTime() ?? null, r.filesIndexed])
-          .sort(([a], [b]) => String(a).localeCompare(String(b))),
+        projectRole,
+        // Only the documents the link can reach are read; what other boards record still decides
+        // who opens a file.
+        stamps: stamps
+          .map(({ at, ...r }) => ({ ...r, at: r.id === top.id || isBelowTop(r.id) ? at : null }))
+          .sort((a, b) => a.id.localeCompare(b.id)),
       }),
     )
     .digest('hex');
@@ -206,13 +208,7 @@ export async function resolveLink(
       if (at) at.add(boardId);
       else boardsOf.set(assetId.toLowerCase(), new Set([boardId]));
     }
-    const { opened, missing } = await linkFileBoards(
-      db,
-      creatorId,
-      link.projectId,
-      boardsOf,
-      indexedBoardIds,
-    );
+    const { opened, missing } = await linkFileBoards(db, creatorId, link.projectId, boardsOf);
     for (const { to, assetId, boardId } of placed)
       if (opened.get(assetId.toLowerCase())?.has(boardId)) to.add(assetId);
     return { contents: { boards: included, views, shown, assets }, missing };

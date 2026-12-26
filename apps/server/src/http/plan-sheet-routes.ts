@@ -14,7 +14,7 @@ import {
 import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as Y from 'yjs';
-import { type Actor, assetRoles, requireBoardRole } from '../access.ts';
+import { type Actor, assetRoles, atLeast, requireBoardRole } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import { VERSION } from '../config.ts';
 import type { Database } from '../db/client.ts';
@@ -101,7 +101,7 @@ export function createPlanSheets(deps: Deps) {
         return found &&
           found.asset.projectId === projectId &&
           found.asset.status === 'ready' &&
-          found.role !== null
+          atLeast(found.role, 'viewer')
           ? [found.asset]
           : [];
       });

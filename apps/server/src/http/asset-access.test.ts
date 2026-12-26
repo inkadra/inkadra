@@ -787,22 +787,24 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     for (const [name, storageKey] of [
       ['plain.pdf', pdfKey],
       ['plain.otf', fontKey],
+      ['design.ai', pdfKey],
     ] as const)
       await file(name, {
         projectId,
         kind: 'file',
-        mime: 'application/octet-stream',
+        mime: name === 'design.ai' ? 'application/pdf' : 'application/octet-stream',
         filename: name,
         storageKey,
         size: 8,
       });
     const shown = ['pdfOnB', 'fontOnB', 'plain.pdf', 'plain.otf'];
-    for (const name of ['zipOnB', ...shown])
+    for (const name of ['zipOnB', 'design.ai', ...shown])
       addElement(docB, { ...base(), type: 'file', assetId: files[name] as string });
     await index('B');
 
     // The project editor is a viewer on B.
-    expect((await request(`/assets/${files.zipOnB}/file`, 'editor')).statusCode).toBe(403);
+    for (const name of ['zipOnB', 'design.ai'])
+      expect((await request(`/assets/${files[name]}/file`, 'editor')).statusCode).toBe(403);
     for (const name of shown)
       expect((await request(`/assets/${files[name]}/file`, 'editor')).statusCode).toBe(200);
     // owner can download the archive.
@@ -867,6 +869,19 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     await storeDoc(below, belowDoc);
     expect(await status()).toEqual([200, 200, 200]);
     expect((await guest(`/assets/${files.sound}/file`)).statusCode).toBe(404);
+    // Each snapshot says the same: no card for it above, a track to play without a download below.
+    const snapshot = async (boardId: string) => (await guest(`/boards/${boardId}`)).json();
+    const soundIn = (body: { assets: Array<{ id: string }> }) =>
+      body.assets.find((a) => a.id === files.sound);
+    expect(soundIn(await snapshot(top))).toBeUndefined();
+    const track = await snapshot(below);
+    expect(track.board.animaticAudio).toEqual({ assetId: files.sound, volume: 1 });
+    expect(soundIn(track)).toMatchObject({
+      filename: null,
+      size: null,
+      downloadUrl: null,
+      streamUrl: expect.stringContaining('/stream'),
+    });
   });
 
   it('serves a file to guests as soon as its upload finishes, after its card was stored', async () => {
@@ -883,5 +898,73 @@ describe.skipIf(!url)('file access by board (needs DATABASE_URL)', () => {
     expect((await guest(`/assets/${id}/file`)).statusCode).toBe(200);
     roots(docs.A as Y.Doc).elements.delete(String(card.get('id')));
     await index('A');
+  });
+
+  /** A board under A with a card for a new file, neither stored nor indexed. */
+  async function boardWith(name: string, over: object = {}) {
+    const res = await send('POST', `/projects/${projectId}/boards`, 'owner', {
+      parentBoardId: boards.A,
+      title: name,
+    });
+    const boardId = res.json().id as string;
+    const storageKey = `originals/${randomUUID()}`;
+    await storage.write(storageKey, Buffer.from('file'), 'image/png');
+    await file(name, { projectId, storageKey, size: 4 });
+    const doc = createBoardDoc(boardId);
+    addElement(doc, { ...image(files[name] as string), ...over } as Element);
+    return { boardId, doc };
+  }
+  const sharing = { role: 'guest_view', allowDownload: true };
+
+  it('follows the export logo and approvals in a link already open', async () => {
+    const { boardId, doc } = await boardWith('changing');
+    await storeDoc(boardId, doc);
+    await db.transaction((tx) => writeBoardIndex(tx, boardId, doc));
+    const guest = await openLink('owner', boardId, sharing);
+    const status = async () => (await guest(`/assets/${files.changing}/file`)).statusCode;
+    const logo = (logoAssetId: string | null) =>
+      db
+        .update(projectExportSettings)
+        .set({ logoAssetId })
+        .where(eq(projectExportSettings.projectId, projectId));
+    try {
+      await logo(files.changing as string);
+      expect(await status()).toBe(200);
+      await logo(null);
+      expect(await status()).toBe(404);
+      expect((await guest(`/boards/${boardId}`)).json().assets).toEqual([]);
+    } finally {
+      await logo(null);
+    }
+    await approvePlacements(db, boardId, [
+      { actors: [people.owner?.id as string], ids: [files.changing as string] },
+    ]);
+    expect(await status()).toBe(200);
+  });
+
+  it('answers the same before and after a stored board is indexed', async () => {
+    const { boardId, doc } = await boardWith('stored');
+    await storeDoc(boardId, doc);
+    const guest = await openLink('owner', boardId, sharing);
+    const status = async () => (await guest(`/assets/${files.stored}/file`)).statusCode;
+    expect(await status()).toBe(404);
+    await db.transaction((tx) => writeBoardIndex(tx, boardId, doc));
+    expect(await status()).toBe(404);
+  });
+
+  it('records the files of a document stored before it that cannot be indexed', async () => {
+    // Postgres refuses this caption in the search index.
+    const { boardId, doc } = await boardWith('unsearchable', { caption: 'a\u0000b' });
+    await storeDoc(boardId, doc);
+    await db.update(boardDoc).set({ filesIndexed: false }).where(eq(boardDoc.boardId, boardId));
+    try {
+      expect((await backfillIndex(db)).failed.map((f) => f.boardId)).toEqual([boardId]);
+      const [row] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
+      expect(row).toMatchObject({ filesIndexed: true, indexedAt: null });
+      const guest = await openLink('owner', boardId, sharing);
+      expect((await guest(`/assets/${files.unsearchable}/file`)).statusCode).toBe(200);
+    } finally {
+      await db.delete(boardDoc).where(eq(boardDoc.boardId, boardId));
+    }
   });
 });

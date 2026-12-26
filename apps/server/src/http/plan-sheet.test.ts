@@ -37,6 +37,7 @@ import {
   sheetPicture,
   sheetWords,
 } from '../plan-sheet.ts';
+import { writeBoardIndex } from '../search/index-doc.ts';
 import { linkElements, viewOf } from '../share-links.ts';
 import { testDeps } from '../test-deps.ts';
 import { createApp } from './app.ts';
@@ -450,11 +451,19 @@ describe.skipIf(!url)('the sheet routes (needs DATABASE_URL)', () => {
     const state = Y.encodeStateAsUpdate(doc);
     await db
       .insert(boardDoc)
-      .values({ boardId: board, state, schemaVersion: 3, size: state.byteLength })
+      .values({
+        boardId: board,
+        state,
+        schemaVersion: 3,
+        size: state.byteLength,
+        filesIndexed: false,
+      })
       .onConflictDoUpdate({
         target: boardDoc.boardId,
-        set: { state, size: state.byteLength, updatedAt: new Date() },
+        set: { state, size: state.byteLength, updatedAt: new Date(), filesIndexed: false },
       });
+    // Its files are recorded with the index, as for an imported project (decision 0150).
+    await db.transaction((tx) => writeBoardIndex(tx, board, doc));
   }
 
   /** A ready picture with a 512 and a 2048 px thumbnail, the one the sheet picks. */

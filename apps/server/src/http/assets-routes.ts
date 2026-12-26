@@ -119,7 +119,7 @@ export const hlsBase = (assetId: string) => v1(`/assets/${assetId}/hls`);
 
 /** PDFs and fonts, by type or extension as the web app tells them: it shows the original. */
 const isShownFile = (row: Pick<typeof asset.$inferSelect, 'mime' | 'filename'>) =>
-  row.mime === 'application/pdf' ||
+  (row.mime === 'application/pdf' && !/\.ai$/i.test(row.filename)) ||
   row.mime.startsWith('font/') ||
   /\.(pdf|otf|ttf|woff2?)$/i.test(row.filename);
 

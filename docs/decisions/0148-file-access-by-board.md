@@ -56,8 +56,9 @@ with grants see only the granted subtrees, and a lower grant limits what a perso
   that project keeps the rule before this decision (any role in the project reads its files), so
   nobody loses a file while the backfill runs. Documents of boards in the trash do not hold a
   project back: their files go by the project role meanwhile. A document the backfill cannot
-  read counts as done, so it never holds its project on the old rule: its board shows no files
-  until it is read (people with grants only on it do not open them), it is tried again every
+  index counts as done, so it never holds its project on the old rule. Its files are recorded as
+  stored, without the rest of the index; if the document cannot be read at all, its board shows
+  no files until it is (people with grants only on it do not open them). It is tried again every
   hour, and the Server page shows it (`board_index_failed`), as it does for a failed index at a
   store. A document that crashes the process while it is read would also crash it when the board
   is opened; it is not handled further here.
