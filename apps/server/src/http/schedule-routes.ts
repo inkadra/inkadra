@@ -1,11 +1,13 @@
 import {
   API_PREFIX,
+  callTimeMinutes,
   castNameKey,
   clockMinutes,
   EditSchedule,
   Id,
   MyScheduleQuery,
   type PlannedShootingDay,
+  plannedWrap,
   type ScheduleBlock,
   SetCastLink,
   SetDayAttendance,
@@ -405,6 +407,7 @@ export function registerScheduleRoutes(
       .select({
         date: shootingDay.date,
         callTime: shootingDay.callTime,
+        wrap: shootingDay.wrap,
         blocks: shootingDay.blocks,
         calls: shootingDay.calls,
       })
@@ -442,8 +445,9 @@ export function registerScheduleRoutes(
       roster.flatMap((row) => (row.character ? [row.character.boardId] : [])),
     );
     const keys = await crewCastKeys(roster, characterCards(tx, boardReader, allowed));
-    const effective = (day: Pick<ShootingDayInput, 'callTime' | 'blocks' | 'calls'>) => {
+    const effective = (day: Pick<ShootingDayInput, 'callTime' | 'wrap' | 'blocks' | 'calls'>) => {
       const result = firstCalls(day, links);
+      const wrap = plannedWrap(day);
       // Match the crew's "Your call": the earliest called row for an account wins.
       for (const row of roster) if (row.userId) result.delete(row.userId);
       roster.forEach((row, i) => {
@@ -457,7 +461,9 @@ export function registerScheduleRoutes(
           !cast ||
           day.blocks.some((block) => block.cast.some((name) => keys[i]?.has(castNameKey(name))));
         if (!(own?.absent === undefined ? usual : !own.absent)) return;
-        const time = clockMinutes(own?.call ?? day.callTime);
+        const time = own?.call
+          ? callTimeMinutes(own.call, day.callTime, wrap)
+          : clockMinutes(day.callTime);
         result.set(row.userId, Math.min(time, result.get(row.userId) ?? Infinity));
       });
       return result;
