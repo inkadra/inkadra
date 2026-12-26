@@ -4,6 +4,7 @@ import { type Asset, OfficePreview as OfficePreviewSchema } from '@inkadra/share
 import { Button, Tabs, useTabPanelFade } from '@inkadra/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '../lib/datetime.ts';
 import { fileBadge, fileFamily } from './file-kinds.ts';
 import { isNumeric, type OfficePreview, officeUrl, SHEET_PREVIEW, tableable } from './office.ts';
 
@@ -263,9 +264,7 @@ export function OfficeInfo({
             <dt>{t('office.uploaded')}</dt>
             <dd>
               {data.uploadedBy ? `${data.uploadedBy} · ` : ''}
-              {new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(
-                new Date(data.uploadedAt),
-              )}
+              {formatDateTime(data.uploadedAt, { day: 'numeric', month: 'short' })}
             </dd>
           </>
         )}

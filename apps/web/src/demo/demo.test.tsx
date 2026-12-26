@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
-import { forgetSandbox, rememberSandbox, sandboxEnded, timeLeft } from './demo.ts';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { forgetSandbox, rememberSandbox, sandboxEnded, timeLeft, useNow } from './demo.ts';
+
+function Clock({ until }: { until: number }) {
+  return useNow(until);
+}
 
 describe('the demo clock (decision 0084)', () => {
   it('counts minutes, rounded up, and seconds in the last minute', () => {
@@ -10,6 +16,17 @@ describe('the demo clock (decision 0084)', () => {
     expect(timeLeft(60_000)).toEqual({ unit: 's', value: 60 });
     expect(timeLeft(1500)).toEqual({ unit: 's', value: 2 });
     expect(timeLeft(-5000)).toEqual({ unit: 's', value: 0 });
+  });
+
+  it('ticks to the end of the sandbox, then rests', async () => {
+    vi.useFakeTimers();
+    const root = createRoot(document.createElement('div'));
+    const until = Date.now() + 2000;
+    await act(async () => root.render(<Clock until={until} />));
+    for (let i = 0; i < 3; i++) await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => root.unmount());
+    vi.useRealTimers();
   });
 });
 

@@ -69,12 +69,19 @@ export function formatDateTime(
 }
 
 /** A wall-clock time kept as "HH:MM" (call times, wrap), in the chosen time format. */
-export function formatClock(value: string, formats: Formats = getPreferences()): string {
+export function formatClock(
+  value: string,
+  formats: Formats = getPreferences(),
+  language?: string,
+): string {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value);
-  if (!match || formats.timeFormat !== '12h') return value;
+  if (!match || !uses12h(formats, language)) return value;
   const hours = Number(match[1]);
   return `${hours % 12 || 12}:${match[2]} ${hours < 12 ? 'AM' : 'PM'}`;
 }
+
+/** The clock of each locale: a calendar asks for every time it draws. */
+const localeClocks = new Map<string, boolean>();
 
 /**
  * Whether times show in 12 h (AM/PM): the person's time format, or for Automatic the clock of
@@ -85,8 +92,11 @@ export function uses12h(
   language: string = (typeof document !== 'undefined' && document.documentElement.lang) || 'en',
 ): boolean {
   if (formats.timeFormat !== 'auto') return formats.timeFormat === '12h';
-  return (
-    new Intl.DateTimeFormat(autoLocale(language), { hour: 'numeric' }).resolvedOptions().hour12 ===
-    true
-  );
+  const locale = autoLocale(language);
+  let hour12 = localeClocks.get(locale);
+  if (hour12 === undefined) {
+    hour12 = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hour12 === true;
+    localeClocks.set(locale, hour12);
+  }
+  return hour12;
 }

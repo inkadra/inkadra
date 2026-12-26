@@ -83,6 +83,21 @@ it('marks every hour past midnight with (+1)', async () => {
   expect(hours).toContain('01:00(+1)');
 });
 
+it('widens the hours for a 12-hour clock only', async () => {
+  const night = shootingDay('night', '2026-11-02', '22:00', [block('Notte', 60)]);
+  vi.spyOn(api, 'get').mockResolvedValue({ items: [night], nextCursor: null });
+  const calendar = (await mount()).querySelector('.schedule__calendar');
+  expect(calendar?.className).not.toContain('schedule__calendar--12h');
+  const { lang } = document.documentElement;
+  document.documentElement.lang = 'en-US';
+  try {
+    const host = await mount();
+    expect(host.querySelector('.schedule__calendar--12h .schedule__hour')).not.toBeNull();
+  } finally {
+    document.documentElement.lang = lang;
+  }
+});
+
 it('gives each day’s "N conflicts" its own accessible name', async () => {
   const both = () => [block('A', 60, '09:00'), block('B', 60, '09:00')];
   const days = [
