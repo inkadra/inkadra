@@ -361,7 +361,8 @@ function play(seed: number) {
 }
 
 it('never throws nor leaves a card without its fields, whatever three people undo', () => {
-  for (let seed = 1; seed <= 200; seed++) {
+  // With the undo of Yjs alone 13 of these 60 games fail. More only make CI slower.
+  for (let seed = 1; seed <= 60; seed++) {
     const { docs, errors } = play(seed);
     expect(errors, `seed ${seed}`).toEqual([]);
     for (const doc of docs) {
