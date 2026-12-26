@@ -77,7 +77,9 @@ without peers): numbers from a busy machine do not tell the peers' cost.
 What they say: the drawings (3654 strokes) add about 300 ms to the open. With three moving cursors,
 the mean zoom frame time showed an observed increase of about 2 to 8 ms over the rounds without
 them on the same page, on CI and on the quiet dev machine, after that change; there is no
-systematic difference in pan. Why the zoom still pays for them is not pinned down. Three runs are too few for bars that gate merges,
+systematic difference in pan. Part of the zoom's cost was the pointers moving inside
+the layer the zoom scales; they have since had a layer of their own, and the table has not been
+measured again. Three runs are too few for bars that gate merges,
 which is why the measurement only reports.
 
 The load on the server of many people on one heavy board is the load test's `dense` scenario

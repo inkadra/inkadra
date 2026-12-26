@@ -201,6 +201,11 @@ it('starts editing by drawing that card alone, and draws none for a card added o
 it('leaves the bar and the cards alone while the view moves or a marquee crosses no card', async () => {
   await pan(20, 10);
   expect(renders.bars).toBe(0);
+  // The pointers of other people sit in a layer of their own, over the same place.
+  const layer = (name: string) =>
+    host.querySelector<HTMLElement>(`.canvas__${name}`)?.style.transform;
+  expect(layer('peers')).toBe('translate(-20px, -10px) scale(1)');
+  expect(layer('peers')).toBe(layer('world'));
   await pointer('pointerdown', 700, 600);
   await pointer('pointermove', 690, 590);
   forget();

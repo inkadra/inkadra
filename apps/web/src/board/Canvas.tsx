@@ -227,7 +227,7 @@ import { playingPictures, usePrefersReducedMotion } from './moving.tsx';
 import { NoteSideSheet } from './NoteSideSheet.tsx';
 import { fillFragment, isEmpty } from './note.tsx';
 import { selectedBlocks } from './note-format.ts';
-import { PresenceLayer } from './PresenceLayer.tsx';
+import { PeerCursors, PeerOutlines } from './PresenceLayer.tsx';
 import { PlanEditor } from './plan/PlanEditor.tsx';
 import { PlanViewer } from './plan/PlanViewer.tsx';
 import { useOtherKits } from './plan/project-kit.ts';
@@ -4431,6 +4431,8 @@ export function Canvas({
     return el ? store.rectOf(el) : null;
   };
 
+  const worldTransform = `translate(${-viewport.x * viewport.zoom}px, ${-viewport.y * viewport.zoom}px) scale(${viewport.zoom})`;
+
   // Kept the same while the view moves, so the bars around the board are not drawn again.
   const jumpTo = useCallback(
     (p: Point) => setViewport(centerOn(vp.current, p, size.w, size.h)),
@@ -4546,9 +4548,7 @@ export function Canvas({
           className={
             viewport.zoom < FAR_ZOOM ? 'canvas__world canvas__world--far' : 'canvas__world'
           }
-          style={{
-            transform: `translate(${-viewport.x * viewport.zoom}px, ${-viewport.y * viewport.zoom}px) scale(${viewport.zoom})`,
-          }}
+          style={{ transform: worldTransform }}
         >
           <PlayingContext.Provider value={playing}>
             {visible.map((el) => (
@@ -4597,7 +4597,7 @@ export function Canvas({
                     );
                   })()
                 : null)}
-          <PresenceLayer peers={peers} zoom={viewport.zoom} rectOf={peerRect} />
+          <PeerOutlines peers={peers} zoom={viewport.zoom} rectOf={peerRect} />
           {overlay.ghost && (
             <div
               className="canvas__ghost"
@@ -4643,6 +4643,9 @@ export function Canvas({
               }
             />
           ))}
+        </div>
+        <div className="canvas__peers" style={{ transform: worldTransform }}>
+          <PeerCursors peers={peers} zoom={viewport.zoom} />
         </div>
 
         {overlay.marquee && (

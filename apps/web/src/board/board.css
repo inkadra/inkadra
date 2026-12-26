@@ -117,7 +117,8 @@
   cursor: default;
 }
 
-.canvas__world {
+.canvas__world,
+.canvas__peers {
   position: absolute;
   left: 0;
   top: 0;
