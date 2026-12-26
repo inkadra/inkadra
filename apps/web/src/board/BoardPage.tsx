@@ -776,14 +776,20 @@ function BoardScreen({
     conn,
     detail ? canEdit(detail.myRole) : null,
   );
-  // Opened without a network: Share and the role come back with it.
-  const online = useRetryOnline(!detail);
+  // Opened without a network: Share and the role come back with it. The browser can say online
+  // before the server answers, so a failed read (not a refusal) is tried again once synced.
+  const [unread, setUnread] = useState(false);
+  const online = useRetryOnline(!detail, !detail && unread && conn?.status === 'synced');
   useEffect(() => {
     let alive = true;
     void roleCheck;
     void online;
     fetchBoard(boardId)
-      .then((d) => alive && setDetail(d))
+      .then((d) => {
+        if (!alive) return;
+        setDetail(d);
+        setUnread(false);
+      })
       .catch((err) => {
         if (!alive) return;
         // A refusal means the board is no longer ours to read; anything else (offline, a 503)
@@ -791,6 +797,7 @@ function BoardScreen({
         // again.
         const refused = err instanceof RequestError && err.status >= 400 && err.status < 500;
         setDetail((prev) => (!refused && prev?.id === boardId ? prev : null));
+        setUnread(!refused);
         if (!refused) roleCheckFailed();
       });
     return () => {

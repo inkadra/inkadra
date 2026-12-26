@@ -52,7 +52,7 @@ export function editableProjects(projects: Project[] | null): Project[] {
 
 function useList<T>(path: string | null, pick: (body: unknown) => T[]): Loadable<T> {
   const [value, setValue] = useState<Loadable<T>>({ state: 'loading' });
-  const online = useRetryOnline(value.state === 'error');
+  const online = useRetryOnline(value.state !== 'ready');
   // biome-ignore lint/correctness/useExhaustiveDependencies: pick is a pure accessor.
   useEffect(() => {
     if (path === null) return;
@@ -105,7 +105,7 @@ export function homeProjects(projects: Project[] | null): Project[] | null {
 /** Board counts and last activity of `projects`; null while the project list itself loads. */
 export function useProjectRows(projects: Project[] | null): Loadable<ProjectOverview> {
   const [value, setValue] = useState<Loadable<ProjectOverview>>({ state: 'loading' });
-  const online = useRetryOnline(value.state === 'error');
+  const online = useRetryOnline(value.state !== 'ready');
   const key = projects?.map((p) => `${p.id}:${p.updatedAt}`).join(',') ?? null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the projects.
   useEffect(() => {

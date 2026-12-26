@@ -28,7 +28,6 @@ import {
   fitRect,
   frameLabels,
   freeSpot,
-  freeSpots,
   GRID,
   type GroupResizeItem,
   type Guide,
@@ -211,6 +210,7 @@ import { detectScreenplay } from './film/screenplay/parse.ts';
 import { applyImport, type ImportPlan } from './film/screenplay/plan.ts';
 import { ScreenplayImportDialog } from './film/screenplay/ScreenplayImportDialog.tsx';
 import type { Script } from './film/screenplay/script.ts';
+import { deleteStep } from './film/undoable-delete.tsx';
 import { viewableInOrder } from './gallery.ts';
 import { toggleGuestHidden } from './guest-visibility.tsx';
 import { ImageCropToolbar, restoreOriginalImage } from './ImageCropEditor.tsx';
@@ -251,6 +251,7 @@ import {
 import { LOCAL } from './store.ts';
 import { clipboardGrid, tableMenu } from './table.ts';
 import { TagPopover } from './tags.tsx';
+import { cardHeights, groupSpots, NEW_HEIGHT } from './upload-spots.ts';
 import { startUpload } from './uploads.ts';
 import { canRecord, VoiceNoteRecorder } from './VoiceNote.tsx';
 import { MediaViewer } from './viewer.tsx';
@@ -262,33 +263,6 @@ const DRAG_THRESHOLD = 3;
 /** Controls inside cards, which take the pointer instead of the canvas. */
 const INTERACTIVE = 'input, textarea, select, button, a, [contenteditable="true"], [data-no-drag]';
 const SNAP_PX = 6;
-/** Room kept for a new card while its height is unknown: a link, an image or a map end up so tall. */
-const NEW_HEIGHT = 240;
-/**
- * How tall the new cards of `files` will be: a picture as its card shows it once ready, any other
- * file NEW_HEIGHT. One at a time: many large pictures must not all be in memory.
- */
-async function cardHeights(files: readonly File[]): Promise<number[]> {
-  const heights: number[] = [];
-  for (const file of files) {
-    const img = new Image();
-    if (file.type.startsWith('image/')) {
-      const url = URL.createObjectURL(file);
-      await new Promise((done) => {
-        img.onload = done;
-        img.onerror = done;
-        img.src = url;
-      });
-      URL.revokeObjectURL(url);
-    }
-    heights.push(
-      img.naturalWidth > 0
-        ? (DEFAULT_WIDTH.image * img.naturalHeight) / img.naturalWidth
-        : NEW_HEIGHT,
-    );
-  }
-  return heights;
-}
 /** New cards that stay shorter, so they still fit between others. */
 const NEW_SHORT: Partial<Record<string, number>> = {
   board: 66,
@@ -1675,6 +1649,23 @@ export function Canvas({
     ],
   );
 
+  /** Read after a wait: the role may have changed meanwhile. */
+  const viewer = useRef(readOnly);
+  viewer.current = readOnly;
+  /** Heights of the cards made by uploads, by id: until its file is read a card shows as 4:3. */
+  const uploadHeights = useRef(new Map<string, number>());
+  /** A card and its rect, with the height it will have if its file is still being read. */
+  const futureRect = useCallback(
+    (el: Element) => {
+      const asset = 'assetId' in el && el.assetId ? getCachedAsset(el.assetId) : 'missing';
+      const reading =
+        !asset || (asset !== 'missing' && ['pending', 'processing'].includes(asset.status));
+      const rect = liveRect(el);
+      return { ...rect, h: (reading && uploadHeights.current.get(el.id)) || rect.h, id: el.id };
+    },
+    [liveRect],
+  );
+
   const uploadFiles = useCallback(
     async (files: File[], at: Point, verb?: 'added' | 'pasted') => {
       if (readOnly) return;
@@ -1693,7 +1684,7 @@ export function Canvas({
       const created: string[] = [];
       let pending = accepted.length > 1 ? accepted.length : 0;
       const settled = () => {
-        if (--pending !== 0 || created.length === 0) return;
+        if (--pending !== 0 || created.length === 0 || viewer.current) return;
         summarize(created, verb, () => {
           store.undo.stopCapturing();
           deleteElements(doc, created, LOCAL);
@@ -1701,22 +1692,18 @@ export function Canvas({
         });
       };
       const heights = await cardHeights(accepted);
-      /** Heights of the cards made here, by id: until its asset is read a card shows as 4:3. */
-      const made = new Map<string, number>();
-      // Several files: each card gets its own free spot near the first, never on another card.
+      // The board closed or the role changed meanwhile. Another view of the same board keeps the
+      // document open: the files still go in.
+      const closed = () => doc.isDestroyed || viewer.current;
+      if (closed()) return;
       const spots =
         accepted.length > 1
-          ? freeSpots(
-              at,
-              heights.map((h) => ({ w: DEFAULT_WIDTH.image, h })),
-              store.getSnapshot().canvas.map(liveRect),
-              onScreen(),
-            )
-          : [at];
+          ? groupSpots(at, heights, store.getSnapshot().canvas.map(futureRect), onScreen(), place)
+          : [place(at)];
       // The cards on the board now: a card made later in a planned spot is checked against them.
       const before = new Set(store.getSnapshot().canvas.map((el) => el.id));
       accepted.forEach((file, i) => {
-        const pos = place(spots[i] ?? at);
+        const pos = spots[i] ?? at;
         const type = file.type.startsWith('image/') && !isDesignFile(file.name) ? 'image' : 'file';
         const detection = type === 'file' ? detectScreenplay(file) : Promise.resolve(null);
         const rememberScript = (id: string) => {
@@ -1731,6 +1718,7 @@ export function Canvas({
           projectId,
           boardId,
           onAsset: (assetId) => {
+            if (closed()) return settled();
             // Resuming an upload from an earlier attempt: its card is already on the board.
             const card = listElements(doc).find(
               (e) => (e.type === 'image' || e.type === 'file') && e.assetId === assetId,
@@ -1742,10 +1730,7 @@ export function Canvas({
               return;
             }
             // Another upload or a collaborator may have taken the spot since it was planned.
-            const cards = store.getSnapshot().canvas.map((card) => {
-              const rect = liveRect(card);
-              return { ...rect, h: made.get(card.id) ?? rect.h, id: card.id };
-            });
+            const cards = store.getSnapshot().canvas.map(futureRect);
             const size = { w: DEFAULT_WIDTH[type], h: heights[i] ?? NEW_HEIGHT };
             const spot = claimSpot(pos, size, cards, before, onScreen());
             const el = createElement(
@@ -1758,7 +1743,7 @@ export function Canvas({
             store.undo.stopCapturing();
             if (i === 0) select([el.id]);
             created.push(el.id);
-            made.set(el.id, size.h);
+            uploadHeights.current.set(el.id, size.h);
             rememberScript(el.id);
             settled();
           },
@@ -1795,7 +1780,7 @@ export function Canvas({
       instance,
       place,
       summarize,
-      liveRect,
+      futureRect,
       onScreen,
     ],
   );
@@ -1861,20 +1846,16 @@ export function Canvas({
   const deleteCards = useCallback(
     (ids: ReadonlySet<string>) => {
       if (readOnly || ids.size === 0) return;
-      const count = ids.size;
-      store.undo.stopCapturing();
-      const stayed = deleteElements(doc, ids, LOCAL);
-      store.undo.stopCapturing();
-      // A set plan whose setup keeps a list this client may not write: nothing was deleted at all
-      // (canvas-core), the selection stays, and the toast says why.
-      if (stayed.length) {
+      const count = deleteStep(store, ids);
+      // A set plan kept them all: the selection stays, and the toast says why.
+      if (count === null) {
         notify(t('board.planBaseKept'));
         return;
       }
       setSelection(EMPTY_SET);
-      setToast({ text: t('board.deleted', { count }), undo: true });
+      if (count > 0) setToast({ text: t('board.deleted', { count }), undo: true });
     },
-    [readOnly, store, doc, t, notify],
+    [readOnly, store, t, notify],
   );
 
   const removeSelection = useCallback(() => {

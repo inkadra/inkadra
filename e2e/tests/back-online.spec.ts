@@ -51,3 +51,33 @@ test('a board shows Share', async ({ page, baseURL }) => {
   await page.context().setOffline(false);
   await expect(share).toBeVisible();
 });
+
+test('a board shows Share when the server comes back after the network', async ({
+  page,
+  baseURL,
+}) => {
+  const name = await newProject(page, baseURL as string);
+  await page.goto('/');
+  const link = page.getByRole('link', { name, exact: true }).first();
+  await link.click();
+  await expect(page.getByTestId('canvas')).toBeVisible();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByTestId('canvas')).toHaveCount(0);
+  await page.context().setOffline(true);
+  await link.click();
+  await expect(page.getByTestId('canvas')).toBeVisible();
+  const share = page.getByRole('button', { name: 'Condividi', exact: true });
+  await expect(share).toHaveCount(0);
+  // The browser is online, the server not yet: the read made then fails.
+  let refused = 0;
+  await page.route(/\/api\/v1\/boards\/[^/]+$/, async (route) => {
+    refused += 1;
+    if (refused > 1) return route.fallback();
+    await route.fulfill({ status: 503, json: {} });
+  });
+  await page.context().setOffline(false);
+  await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
+  await expect(share).toBeVisible();
+  // Once is enough: no loop.
+  expect(refused).toBe(2);
+});
