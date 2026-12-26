@@ -776,7 +776,7 @@ export function ShotList({
         <span className="shots__group-pills">
           {countStatuses(g.frames.map(getFrameStatus)).map(({ key, count }) => (
             <span key={key} className={`shots__group-pill shots__group-pill--${key}`}>
-              {count} {t(`film.status.${key}`).toLowerCase()}
+              {t(`film.statusCount.${key}`, { count })}
             </span>
           ))}
         </span>
@@ -1326,7 +1326,7 @@ export function ShotList({
           {statusCounts.map(({ key, count }) => (
             <span key={key} className="shots__footer-dot-item">
               <span className={`shots__footer-dot shots__footer-dot--${key}`} />
-              {count} {t(`film.status.${key}`).toLowerCase()}
+              {t(`film.statusCount.${key}`, { count })}
             </span>
           ))}
         </span>

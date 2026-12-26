@@ -538,6 +538,8 @@ export function ScheduleView({
       ? date
       : new Intl.DateTimeFormat(i18n.language, { ...options, timeZone: 'UTC' }).format(time);
   };
+  const pendingEntry =
+    pendingDelete?.kind === 'day' && drafted.find((d) => d.day.id === pendingDelete.id);
   const dayName = (entry: CalendarDay) =>
     `${t('schedule.dayNumber', { n: entry.index + 1 })} · ${dayLong(entry.draft.date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
 
@@ -1952,7 +1954,9 @@ export function ScheduleView({
           {pendingDelete?.kind === 'block'
             ? t('schedule.removeBlockBody')
             : t('schedule.deleteDayBody', {
-                date: days.find((d) => d.id === pendingDelete?.id)?.date ?? '',
+                date: pendingEntry
+                  ? `${pendingEntry.index + 1} (${dayLong(pendingEntry.draft.date, { weekday: 'long', day: 'numeric', month: 'long' })})`
+                  : '',
               })}
         </p>
         <DialogActions>

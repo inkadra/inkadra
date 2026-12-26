@@ -4,6 +4,21 @@
 .ink-shell--collapsed.ink-shell--peek .project-navigation__options {
   display: inline-block;
 }
+/* The account's name has two lines beside the three buttons; a longer one is cut there. */
+.ink-shell .ink-sidebar__user {
+  gap: 4px;
+}
+.ink-sidebar__user > .ink-btn {
+  padding: 0 3px;
+}
+.ink-sidebar__user .ink-sidebar__who > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .mobile-bottom-nav,
 .mobile-header-actions,
 .mobile-view-picker {
@@ -270,7 +285,7 @@
     right: 8px;
     padding: 1px 4px;
     border-radius: var(--ink-radius-sm);
-    background: var(--ink-accent-primary);
+    background: var(--ink-accent-button);
     color: white;
   }
   /* The drawer itself, not a dialog opened from the menus inside it. */

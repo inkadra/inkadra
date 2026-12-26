@@ -167,6 +167,7 @@
     "continue": "Continue",
     "recentBoardsHint": "by last edit",
     "noRecentBoards": "No boards yet. Create one.",
+    "noBoardsYet": "Your boards will appear here.",
     "activity": {
       "title": "Activity",
       "hint": "last 24 hours",
@@ -2304,6 +2305,20 @@
       "shot": "Shot",
       "retake": "Retake",
       "approved": "Approved"
+    },
+    "statusCount": {
+      "draft_one": "{{count}} draft",
+      "draft_other": "{{count}} drafts",
+      "todo_one": "{{count}} to shoot",
+      "todo_other": "{{count}} to shoot",
+      "ready_one": "{{count}} ready",
+      "ready_other": "{{count}} ready",
+      "shot_one": "{{count}} shot",
+      "shot_other": "{{count}} shot",
+      "retake_one": "{{count}} retake",
+      "retake_other": "{{count}} retakes",
+      "approved_one": "{{count}} approved",
+      "approved_other": "{{count}} approved"
     },
     "pen": {
       "title": "Drawing · {{label}}",

@@ -102,6 +102,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -219,7 +220,7 @@ import { toggleGuestHidden } from './guest-visibility.tsx';
 import { ImageCropToolbar, restoreOriginalImage } from './ImageCropEditor.tsx';
 import { hasImageTransform } from './image-crop.ts';
 import { useInlineActive } from './inline-player.ts';
-import { fillLinkPreview, webUrl } from './links.ts';
+import { fillLinkPreview, typedUrl, webUrl } from './links.ts';
 import { useBoardCounts } from './live-counts.ts';
 import { MapDraft, type MapSource } from './MapDraft.tsx';
 import { MapDialog } from './MapExplore.tsx';
@@ -5561,6 +5562,7 @@ function LinkDraft({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const id = useId();
   const [value, setValue] = useState('');
   const [error, setError] = useState(false);
   return (
@@ -5570,9 +5572,7 @@ function LinkDraft({
       data-chrome
       onSubmit={(e) => {
         e.preventDefault();
-        const text = value.trim();
-        const url = /^[a-z]+:\/\//i.test(text) ? text : `https://${text}`;
-        const href = webUrl(url);
+        const href = typedUrl(value);
         if (href) onSubmit(href);
         else setError(true);
       }}
@@ -5583,6 +5583,7 @@ function LinkDraft({
         placeholder={t('board.link.placeholder')}
         aria-label={t('board.link.label')}
         aria-invalid={error || undefined}
+        aria-describedby={id}
         onChange={(e) => {
           setValue(e.target.value);
           setError(false);
@@ -5590,6 +5591,9 @@ function LinkDraft({
         onKeyDown={(e) => e.key === 'Escape' && onCancel()}
         onBlur={() => !value && onCancel()}
       />
+      <p id={id} role="alert">
+        {error && t('board.contextual.invalidLink')}
+      </p>
     </form>
   );
 }

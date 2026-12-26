@@ -188,7 +188,10 @@ export function Home() {
           }
           hint={t('home.recentBoardsHint')}
         >
-          <LoadState list={boards} empty={t('home.noRecentBoards')}>
+          <LoadState
+            list={boards}
+            empty={t(projects?.length === 0 ? 'home.noBoardsYet' : 'home.noRecentBoards')}
+          >
             {(items) => (
               <div className="home__boards" data-feedback-secret>
                 {items.map((b, index) => (

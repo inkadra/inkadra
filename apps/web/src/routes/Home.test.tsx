@@ -276,6 +276,9 @@ it('keeps the empty Home greeting without a redundant projects section', async (
   const tips = host.querySelector('.project-tips');
   expect(tips?.textContent).toContain('onboarding.tips.search');
   expect(tips?.querySelector('button')?.textContent).toBe('projectTips.create');
+  // Without a project there is no board to create yet: the line must not ask for one.
+  expect(host.textContent).toContain('home.noBoardsYet');
+  expect(host.textContent).not.toContain('home.noRecentBoards');
 });
 
 it('shows root boards among the four recent boards without guessing kinds from titles', async () => {

@@ -167,6 +167,7 @@
     "continue": "Continuar",
     "recentBoardsHint": "pela última edição",
     "noRecentBoards": "Nenhum quadro ainda. Crie um.",
+    "noBoardsYet": "Seus quadros aparecerão aqui.",
     "activity": {
       "title": "Atividade",
       "hint": "últimas 24 horas",
@@ -2304,6 +2305,20 @@
       "shot": "Filmado",
       "retake": "Refazer",
       "approved": "Aprovado"
+    },
+    "statusCount": {
+      "draft_one": "{{count}} rascunho",
+      "draft_other": "{{count}} rascunhos",
+      "todo_one": "{{count}} para filmar",
+      "todo_other": "{{count}} para filmar",
+      "ready_one": "{{count}} pronto",
+      "ready_other": "{{count}} prontos",
+      "shot_one": "{{count}} filmado",
+      "shot_other": "{{count}} filmados",
+      "retake_one": "{{count}} para refazer",
+      "retake_other": "{{count}} para refazer",
+      "approved_one": "{{count}} aprovado",
+      "approved_other": "{{count}} aprovados"
     },
     "pen": {
       "title": "Desenho · {{label}}",

@@ -131,7 +131,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 }
 .film-status--ready {
   background: var(--ink-tag-teal-bg);
-  color: var(--ink-tag-teal);
+  color: var(--ink-text-primary);
 }
 .film-status--shot {
   background: color-mix(in srgb, var(--ink-tag-green) 12%, transparent);
@@ -253,6 +253,7 @@ html[data-view-direction]::view-transition-new(board-view) {
   min-height: 0;
 }
 .story__scroll {
+  container: story-scenes / inline-size;
   flex: 1;
   overflow: auto;
   padding: 16px 20px 48px;
@@ -293,6 +294,35 @@ html[data-view-direction]::view-transition-new(board-view) {
   flex: 1;
   min-width: 8em;
   font-weight: 600;
+}
+/* The fields before the title take what they hold, so that the header stays on one row. */
+@supports (field-sizing: content) {
+  .story__scene-head .story__scene-number,
+  .story__scene-head .story__scene-location {
+    field-sizing: content;
+    width: auto;
+    min-width: 1.5em;
+    max-width: 12em;
+  }
+}
+/* The count and the buttons: together on the scene's row, or together on the next one. */
+.story__scene-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+/* Short of room (1440 px with the sidebar open) the two named buttons keep their icon; shorter
+   still (1280 px) the count goes, which the list of scenes has too. */
+@container story-scenes (width < 1020px) {
+  .story__scene-tools .film-compact-btn__label {
+    display: none;
+  }
+}
+@container story-scenes (width < 840px) {
+  .story__scene:not(.is-omitted) .story__scene-tools .story__scene-meta {
+    display: none;
+  }
 }
 .story__scene .ink-iconbtn[aria-pressed="true"] {
   background: var(--ink-surface-3);
@@ -599,6 +629,9 @@ html[data-view-direction]::view-transition-new(board-view) {
 .story__side-count {
   color: var(--ink-text-muted);
   font-variant-numeric: tabular-nums;
+}
+.story__side-item[aria-pressed="true"] .story__side-count {
+  color: var(--ink-text-secondary);
 }
 .story__side-bar {
   grid-column: 1 / -1;
@@ -1405,7 +1438,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 .shots__group-pill--draft,
 .shots__group-pill--todo {
   background: var(--ink-surface-3);
-  color: var(--ink-text-muted);
+  color: var(--ink-text-secondary);
 }
 
 .shots__group-pill--ready {
@@ -1415,7 +1448,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 
 .shots__group-pill--retake {
   background: var(--ink-status-warn);
-  color: var(--ink-on-accent);
+  color: var(--ink-on-peer);
 }
 
 .shots__group-pill--approved {
@@ -2384,6 +2417,9 @@ button.moodboard__card:focus-visible {
   }
   .story__scene-meta {
     white-space: normal;
+  }
+  .story__scene-tools {
+    flex-wrap: wrap;
   }
 }
 

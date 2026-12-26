@@ -137,12 +137,13 @@ export function SceneToBring({
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-label={label}
+          data-ink-tooltip={t('needed.title')}
           onClick={(e) => {
             button.current = e.currentTarget;
             setOpen((v) => !v);
           }}
         >
-          {t('needed.title')}
+          <span className="film-compact-btn__label">{t('needed.title')}</span>
           {items.length > 0 && (
             <span className="to-bring-btn__count">
               {ready}/{items.length}

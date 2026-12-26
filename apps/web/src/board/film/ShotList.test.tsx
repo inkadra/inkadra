@@ -603,8 +603,8 @@ it('counts drafts as the rows and the filter do: apart in the table, to shoot in
   const texts = (selector: string) =>
     [...host.querySelectorAll(selector)].map((d) => d.textContent?.trim());
   const total = () => host.querySelector('.shots__footer b')?.textContent;
-  expect(texts('.shots__group-pill')).toEqual(['2 draft', '1 to shoot']);
-  expect(texts('.shots__footer-dot-item')).toEqual(['2 draft', '1 to shoot']);
+  expect(texts('.shots__group-pill')).toEqual(['2 drafts', '1 to shoot']);
+  expect(texts('.shots__footer-dot-item')).toEqual(['2 drafts', '1 to shoot']);
   await filterBy(host, 'Production status', 'todo');
   expect(total()).toBe('1 of 3 shots');
 

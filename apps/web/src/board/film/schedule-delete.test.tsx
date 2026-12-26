@@ -99,7 +99,7 @@ it('deletes a shooting day only after the confirmation dialog is accepted', asyn
   const dialog = host.querySelector('dialog');
   expect(dialog?.open).toBe(true);
   expect(dialog?.textContent).toContain('schedule.deleteDayTitle');
-  expect(dialog?.textContent).toContain('2026-11-02');
+  expect(dialog?.textContent).toContain('schedule.deleteDayBody:1 (Monday, November 2)');
   expect(remove).not.toHaveBeenCalled();
 
   await act(async () => button(dialog as HTMLElement, 'schedule.cancel')?.click());

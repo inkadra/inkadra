@@ -167,6 +167,7 @@
     "continue": "Continuar",
     "recentBoardsHint": "por última edición",
     "noRecentBoards": "Aún no hay tableros. Crea uno.",
+    "noBoardsYet": "Aquí aparecerán tus tableros.",
     "activity": {
       "title": "Actividad",
       "hint": "últimas 24 horas",
@@ -2304,6 +2305,20 @@
       "shot": "Rodado",
       "retake": "Por repetir",
       "approved": "Aprobado"
+    },
+    "statusCount": {
+      "draft_one": "{{count}} borrador",
+      "draft_other": "{{count}} borradores",
+      "todo_one": "{{count}} por rodar",
+      "todo_other": "{{count}} por rodar",
+      "ready_one": "{{count}} listo",
+      "ready_other": "{{count}} listos",
+      "shot_one": "{{count}} rodado",
+      "shot_other": "{{count}} rodados",
+      "retake_one": "{{count}} por repetir",
+      "retake_other": "{{count}} por repetir",
+      "approved_one": "{{count}} aprobado",
+      "approved_other": "{{count}} aprobados"
     },
     "pen": {
       "title": "Dibujo · {{label}}",

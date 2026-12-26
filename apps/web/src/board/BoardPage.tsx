@@ -1557,6 +1557,12 @@ function BoardScreen({
         </p>
       )}
       {versions}
+      {/* The tabs name the view for the eyes; a screen reader finds the page by its heading. */}
+      {['storyboard', 'shotlist', 'schedule', 'troupe'].includes(view) && (
+        <h1 className="ink-sr-only" data-feedback-secret>
+          {[t(viewLabelKey(view, kind)), projectName].filter(Boolean).join(' · ')}
+        </h1>
+      )}
       {/* Keep drafts and their saves alive while another view is selected. */}
       {(openedFilmViews.schedule || view === 'schedule' || kind === 'production') && (
         <div

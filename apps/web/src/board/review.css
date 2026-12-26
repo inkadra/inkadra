@@ -99,6 +99,13 @@
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  position: relative;
+}
+/* 24 px to press on a 20 px badge. */
+.card-review__button::after {
+  content: "";
+  position: absolute;
+  inset: -3px -1px;
 }
 .card-review__button:hover {
   color: var(--ink-text-primary);
