@@ -45,7 +45,10 @@ export function remapDoc(doc: Y.Doc, boardId: string, maps: IdMaps): void {
       if (audio.success && to) meta.set('animaticAudio', { ...audio.data, assetId: to });
       else meta.delete('animaticAudio');
     }
-    for (const el of elements.values()) {
+    for (const [key, el] of elements.entries()) {
+      // Only a card that cannot be read gets here with an id that is not its key: if what follows
+      // makes it readable, it must be one card, not two.
+      if (el.has('id') && el.get('id') !== key) el.set('id', key);
       let pictureMissing = false;
       for (const field of ASSET_FIELDS) {
         if (!el.has(field)) continue;
@@ -103,15 +106,13 @@ export function remapDoc(doc: Y.Doc, boardId: string, maps: IdMaps): void {
         }
       }
       if (el.get('type') === 'board' && !el.has('boardId')) el.set('boardId', randomUUID());
-      const by = el.get('createdBy');
-      if (typeof by === 'string') el.set('createdBy', maps.person(by));
       remapFields(el, maps, DONE);
     }
   });
 }
 
 /** Fields of a card remapDoc has rewritten already. */
-const DONE: ReadonlySet<string> = new Set([...ASSET_FIELDS, 'source', 'createdBy']);
+const DONE: ReadonlySet<string> = new Set([...ASSET_FIELDS, 'source']);
 
 function remapFields(map: Y.Map<unknown>, maps: IdMaps, done?: ReadonlySet<string>) {
   for (const [key, value] of [...map.entries()]) {
@@ -135,25 +136,56 @@ function remapField(key: string, value: unknown, maps: IdMaps): unknown {
     case 'boardId':
       return maps.boards.get(value as string) ?? randomUUID();
     case 'assigneeId':
-      return maps.person(value as string) ?? undefined;
+      return typeof value === 'string' ? (maps.person(value) ?? undefined) : undefined;
+    case 'createdBy':
+      return typeof value === 'string' ? maps.person(value) : null;
     case 'references': {
       const list = value instanceof Y.Array ? value.toArray() : Array.isArray(value) ? value : [];
       return list.flatMap((id) => maps.assets.get(id) ?? []);
     }
+    case 'cells':
+      return remapCells(value, maps);
     default:
       return remapValue(value, maps);
   }
 }
 
+/**
+ * The cells of a table row, the only record of the schema whose keys are not field names: they are
+ * column ids, chosen by whoever wrote the board, and say nothing about the text under them.
+ */
+function remapCells(cells: unknown, maps: IdMaps): unknown {
+  if (cells instanceof Y.Map) {
+    for (const [column, value] of [...cells.entries()]) {
+      const next = remapValue(value, maps);
+      if (next === undefined) cells.delete(column);
+      else if (next !== value) cells.set(column, next);
+    }
+    return cells;
+  }
+  if (
+    !cells ||
+    typeof cells !== 'object' ||
+    cells instanceof Y.AbstractType ||
+    Array.isArray(cells)
+  )
+    return remapValue(cells, maps);
+  return Object.fromEntries(
+    Object.entries(cells).map(([column, value]) => [column, remapValue(value, maps)]),
+  );
+}
+
 function remapValue(value: unknown, maps: IdMaps): unknown {
+  if (value instanceof Y.XmlElement) return remapNode(value, maps) ?? undefined;
   if (value instanceof Y.XmlFragment) remapNoteBody(value, maps);
   else if (value instanceof Y.Map) remapFields(value, maps);
   else if (value instanceof Y.Array) {
-    for (const [i, item] of value.toArray().entries()) {
-      const next = remapValue(item, maps);
-      if (next === item) continue;
+    const items = value.toArray();
+    for (let i = items.length - 1; i >= 0; i--) {
+      const next = remapValue(items[i], maps);
+      if (next === items[i]) continue;
       value.delete(i);
-      value.insert(i, [next]);
+      if (next !== undefined) value.insert(i, [next]);
     }
   } else if (Array.isArray(value)) {
     const next = value.map((item) => remapValue(item, maps));
@@ -172,20 +204,26 @@ function remapValue(value: unknown, maps: IdMaps): unknown {
  * note can never reach a file of another project. Mentions become plain `@Name`, as in
  * comments: people are never matched to accounts here (decision 0037).
  */
-function remapNoteBody(node: Y.XmlFragment | Y.XmlElement, maps: IdMaps) {
-  for (let i = node.length - 1; i >= 0; i--) {
-    const child = node.get(i);
+function remapNoteBody(body: Y.XmlFragment, maps: IdMaps) {
+  for (let i = body.length - 1; i >= 0; i--) {
+    const child = body.get(i);
     if (!(child instanceof Y.XmlElement)) continue;
-    if (child.nodeName === 'noteImage') {
-      const to = maps.assets.get(child.getAttribute('assetId') ?? '');
-      if (to) child.setAttribute('assetId', to);
-      else node.delete(i, 1);
-    } else if (child.nodeName === 'mention') {
-      const text = `@${child.getAttribute('label') ?? '?'}`;
-      node.delete(i, 1);
-      node.insert(i, [new Y.XmlText(text)]);
-    } else remapNoteBody(child, maps);
+    const next = remapNode(child, maps);
+    if (next === child) continue;
+    body.delete(i, 1);
+    if (next) body.insert(i, [next]);
   }
+}
+
+/** One node of a text, itself included; null when it goes. */
+function remapNode(node: Y.XmlElement, maps: IdMaps): Y.XmlElement | Y.XmlText | null {
+  if (node.nodeName === 'mention') return new Y.XmlText(`@${node.getAttribute('label') ?? '?'}`);
+  if (node.nodeName === 'noteImage') {
+    const to = maps.assets.get(node.getAttribute('assetId') ?? '');
+    if (!to) return null;
+    node.setAttribute('assetId', to);
+  } else remapNoteBody(node, maps);
+  return node;
 }
 
 const MENTION = /@\{([0-9a-f-]{36})\}/gi;
