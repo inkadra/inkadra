@@ -15,26 +15,18 @@
   transform: scaleX(-1);
 }
 .schedule__range {
-  /* Never cut: it grows to its full text, before the spacer, when there is room, and takes two
-     lines otherwise. The basis is the longest day of every language on two lines (tested in
-     schedule-title-fit.spec.ts); with less room than that the controls wrap. */
-  flex: 1000 1 165px;
-  max-width: max-content;
+  flex: none;
   margin: 0 6px 0 2px;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  line-height: 1.2;
-}
-/* As much for the text when it is the button that opens the month, with its chevron. */
-.schedule__range:where(:has(> .schedule__range-button)) {
-  flex-basis: 183px;
+  white-space: nowrap;
 }
 .schedule__range::first-letter {
   text-transform: uppercase;
 }
 /* The bar also holds the density and, in the Day view, Block: the call sheet and Block buttons
-   fold to their icons before the date takes two lines. */
+   fold to their icons when it is narrow. */
 .schedule__bar {
   container: schedule-bar / inline-size;
 }
@@ -55,12 +47,10 @@
 .schedule__range-short {
   display: none;
 }
-/* Too narrow for the title in one row, as beside the comments: it takes its short form, whole,
-   and the controls wrap. */
-@container schedule-bar (width < 960px) {
-  .schedule__range {
-    flex: none;
-  }
+/* Too narrow for the full title, the controls and the time of the last save in one row, in the
+   longest language (schedule-title-fit.spec.ts): the title takes its short form, whether or not
+   the status shows, so the bar never changes when it appears. */
+@container schedule-bar (width < 1400px) {
   .schedule__range-long {
     position: absolute;
     width: 1px;
@@ -79,6 +69,29 @@
   color: var(--ink-text-secondary);
   font-size: 12px;
   white-space: nowrap;
+}
+/* The status takes the room that is left: its text shows whole or, if it does not fit beside the
+   icon, wraps out of sight (it stays read and in the tooltip). Narrower, as beside the comments,
+   the controls wrap instead. */
+@container schedule-bar (width >= 960px) {
+  .schedule__status {
+    flex: 1000 1 14px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: max-content;
+    height: 18px;
+    overflow: hidden;
+    line-height: 18px;
+  }
+  /* As tall as the line, so it keeps its place alone. */
+  .schedule__status > svg {
+    min-height: 18px;
+  }
+  .schedule__status-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 .schedule__status > svg {
   color: var(--ink-status-ok);
@@ -250,7 +263,6 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: left;
   cursor: pointer;
 }
 .schedule__range-button:hover {

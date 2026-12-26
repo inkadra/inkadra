@@ -1596,12 +1596,17 @@ export function ScheduleView({
               <span
                 role="status"
                 className={`schedule__status${staleCount ? ' is-warn' : failedAny ? ' is-alert' : ''}`}
+                data-ink-tooltip={statusText}
               >
-                {!staleCount && !failedAny && !savingAny && !unsaved && (
+                {/* Its mark is what stays when the text does not fit (schedule.css). */}
+                {staleCount || failedAny || savingAny || unsaved ? (
+                  <span aria-hidden="true">●</span>
+                ) : (
                   <Icon name="check" size={14} />
                 )}
-                {!staleCount && failedAny && <span aria-hidden="true">●</span>}
-                {statusText}
+                <span className="schedule__status-text" data-ink-tooltip-label>
+                  {statusText}
+                </span>
               </span>
             )}
             {!readOnly && (

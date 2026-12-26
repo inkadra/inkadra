@@ -1,20 +1,52 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The day in the schedule's bar is whole in every language, beside the sidebar and the status of
-// the last save, with and without the comments. Uses the account created by first-run.spec.ts.
-import { expect, test } from '@playwright/test';
+// The schedule's bar beside the sidebar, in every language: one row, its title whole, and the same
+// height before and after the status of the last save appears. Beside the comments a narrow bar
+// takes two rows. Uses the account of first-run.spec.ts. Set E2E_SHOTS to a folder to capture it.
+import { expect, type Page, test } from '@playwright/test';
 
-/** The longest day of 2027 as each language writes it. */
-const DAYS = {
-  it: '2027-09-22',
-  en: '2027-09-22',
-  es: '2027-09-22',
-  de: '2027-09-23',
-  fr: '2027-09-22',
-  pt: '2027-09-22',
-};
+const shots = process.env.E2E_SHOTS;
+const LANGUAGES = ['it', 'en', 'es', 'de', 'fr', 'pt'];
+/** 1702: the bar is just wide enough for the full title. */
+const WIDTHS = [1280, 1366, 1440, 1702, 1920];
 
-test('the day title of the schedule is never cut', async ({ page }) => {
-  test.setTimeout(120_000);
+/** What is wrong with the bar as it is now, and its height. */
+const measure = (page: Page) =>
+  page.locator('.schedule__bar').evaluate((bar) => {
+    const texts = [...bar.querySelectorAll<HTMLElement>('.schedule__range span')];
+    const title = texts.find((span) => span.offsetWidth > 1);
+    const heading = bar.querySelector('.schedule__range')?.getBoundingClientRect();
+    const row = [...bar.children]
+      .map((el) => el.getBoundingClientRect())
+      .filter((box) => box.width > 0 && box.height > 0);
+    const text = title?.getBoundingClientRect();
+    const label = bar.querySelector<HTMLElement>('.schedule__status-text');
+    const status = label?.parentElement?.getBoundingClientRect();
+    const labelBox = label?.getBoundingClientRect();
+    // The text is whole on the status's line, or wrapped out of it beside an icon.
+    const wrapped = !!labelBox && !!status && labelBox.top >= status.bottom;
+    const cut = !!label && !wrapped && label.scrollWidth > label.clientWidth;
+    return {
+      whole:
+        !!text &&
+        !!heading &&
+        text.right <= heading.right + 7 &&
+        row.every(
+          (box) =>
+            box.top >= heading.bottom ||
+            box.left >= heading.right - 1 ||
+            box.right <= heading.left + 1 ||
+            box.left === heading.left,
+        ),
+      form: title?.className.includes('short') ? 'short' : 'long',
+      rows: row.some((a) => row.some((b) => b.top >= a.bottom)) ? 2 : 1,
+      overflow: bar.scrollWidth > bar.clientWidth,
+      height: (bar as HTMLElement).offsetHeight,
+      status: !label ? 'none' : wrapped ? 'icon' : cut ? 'cut' : 'text',
+    };
+  });
+
+test('the schedule bar keeps one row and its whole title, saved or not', async ({ page }) => {
+  test.setTimeout(240_000);
   await page.goto('/login');
   await page.getByLabel('Email').fill('giulia@example.com');
   await page.getByLabel('Password').fill('correct-horse-battery');
@@ -24,7 +56,7 @@ test('the day title of the schedule is never cut', async ({ page }) => {
   const post = async (path: string, data: object) =>
     (await page.request.post(`/api/v1${path}`, { headers, data })).json();
 
-  const cut: string[] = [];
+  const wrong: string[] = [];
   let language = 'it';
   // The account's language, for this page only.
   await page.route('**/api/v1/me', async (route) => {
@@ -32,16 +64,20 @@ test('the day title of the schedule is never cut', async ({ page }) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), locale: language } });
   });
-  for (const [locale, date] of Object.entries(DAYS)) {
+  for (const locale of LANGUAGES) {
     language = locale;
+    const words = (
+      await import(`../../apps/web/src/i18n/${locale}.json`, { with: { type: 'json' } })
+    ).default.schedule;
     const project = await post('/projects', { name: `Titolo ${locale}` });
     const board = await post(`/projects/${project.id}/boards`, {
       parentBoardId: project.rootBoardId,
       kind: 'production',
       title: 'Produzione',
     });
+    // A long day, in a week across two months.
     await post(`/boards/${board.id}/schedule`, {
-      date,
+      date: '2027-09-29',
       callTime: '08:00',
       wrap: null,
       location: '',
@@ -52,29 +88,90 @@ test('the day title of the schedule is never cut', async ({ page }) => {
     await page.goto(`/p/${project.id}/b/${board.id}`);
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
     const bar = page.locator('.schedule__bar');
-    await bar.getByRole('radio').first().check();
-    // A block added: the bar also says when it was saved.
-    await bar.locator('.schedule__add-block').click();
-    await expect(bar.locator('.schedule__status')).toContainText(/\d/);
-    for (const comments of [false, true]) {
-      if (comments) await page.locator('.comments-button').click();
-      for (const width of [1280, 1366, 1440, 1920]) {
-        await page.setViewportSize({ width, height: 900 });
-        const fits = await bar.evaluate((el) => {
-          const title = [...el.querySelectorAll('.schedule__range span')].find(
-            (span) => (span as HTMLElement).offsetWidth > 1,
-          );
-          const heading = el.querySelector('.schedule__range')?.getBoundingClientRect();
-          if (!title || !heading) return false;
-          const range = document.createRange();
-          range.selectNodeContents(title);
-          const text = range.getBoundingClientRect();
-          const inside = text.right <= heading.right + 1 && text.bottom <= heading.bottom + 4;
-          return inside && text.height < 50 && el.scrollWidth <= el.clientWidth;
-        });
-        if (!fits) cut.push(`${locale} ${width}${comments ? ' with comments' : ''}`);
+    const status = bar.locator('.schedule__status');
+    const heights = new Map<string, number>();
+    const check = async (state: string, comments = false) => {
+      for (const side of ['open', 'closed']) {
+        const isOpen = (await page.locator('.schedule__queue').count()) > 0;
+        if (isOpen !== (side === 'open'))
+          await page
+            .locator(isOpen ? '.schedule__collapse' : '.schedule__rail button')
+            .first()
+            .click();
+        for (const view of ['week', 'day']) {
+          await bar
+            .getByRole('radio')
+            .nth(view === 'day' ? 0 : 1)
+            .check();
+          for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 900 });
+            const at = `${locale} ${view} ${width} ${side} ${state}`;
+            const found = await measure(page);
+            if (process.env.E2E_VERBOSE) console.log(at, JSON.stringify(found));
+            if (!found.whole || found.overflow) wrong.push(`${at}: title or bar cut`);
+            if (comments) continue;
+            if (found.rows > 1) wrong.push(`${at}: two rows`);
+            if (found.status === 'cut') wrong.push(`${at}: status cut`);
+            const key = `${view} ${width}`;
+            const before = heights.get(key) ?? found.height;
+            heights.set(key, before);
+            if (before !== found.height) wrong.push(`${at}: ${before} → ${found.height} px`);
+          }
+        }
       }
+    };
+    await expect(bar.locator('.schedule__add-block, .schedule__callsheet').first()).toBeEnabled();
+    await check('before saving');
+    await bar.locator('.schedule__add-block').click();
+    await expect(status).toContainText(/\d/);
+    if (shots)
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((value) => {
+          localStorage.setItem('inkadra.theme', value);
+          window.dispatchEvent(new Event('inkadra-theme-change'));
+        }, theme);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        for (const width of theme === 'dark' ? [1280, 1440] : [1280, 1440, 1920]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: `${shots}/${locale}-${width}-${theme}.png` });
+        }
+      }
+    await check('saved');
+    // Folded to its icon in French at 1280 px: the tooltip has the text.
+    if (locale === 'fr') {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      expect((await measure(page)).status).toBe('icon');
+      await status.hover();
+      await expect(page.locator('#ink-tooltip-layer')).toHaveText(/Enregistré à \d/);
+      await page.mouse.move(0, 0);
+    }
+    // The longer texts a save can show, in the place of its time.
+    for (const [key, tone] of [
+      ['statusSaving', ''],
+      ['statusUnsaved', 'is-alert'],
+      ['statusConflict', 'is-warn'],
+    ] as const) {
+      await status.evaluate(
+        (el, [text, name]) => {
+          el.setAttribute('class', `schedule__status ${name}`);
+          const mark = document.createElement('span');
+          mark.textContent = '●';
+          el.firstElementChild?.replaceWith(mark);
+          const label = el.querySelector('.schedule__status-text');
+          if (label) label.textContent = text;
+        },
+        [words[key], tone] as const,
+      );
+      await check(key);
+    }
+    await page.locator('.comments-button').click();
+    await check('with comments', true);
+    if (shots) {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.screenshot({ path: `${shots}/${locale}-1280-comments-dark.png` });
     }
   }
-  expect(cut).toEqual([]);
+  expect(wrong).toEqual([]);
 });
