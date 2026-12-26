@@ -476,8 +476,10 @@ export function useBoardConnection(
         // No IndexedDB (a private window may refuse it): the board works from memory, as before.
         .catch(() => {});
     const socket = shareSocket ? acquireSharedSocket(boardDocName(boardId)) : undefined;
+    // Shared-socket providers use sessionAwareness so reloading or remounting the same board on an
+    // open socket gets a fresh routing key and never collides with the closing server connection.
     const provider = new HocuspocusProvider({
-      ...(socket ? { websocketProvider: socket } : { url: collabUrl() }),
+      ...(socket ? { websocketProvider: socket, sessionAwareness: true } : { url: collabUrl() }),
       name: boardDocName(boardId),
       document: doc,
       onSynced: () => {

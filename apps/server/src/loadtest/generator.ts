@@ -137,8 +137,12 @@ export function collabClients(
 
   function open(socket: HocuspocusProviderWebsocket, boardId: string, syncMs = 20_000) {
     const doc = new Y.Doc();
+    // Each provider gets its own session routing key on the shared socket: closing a board and
+    // reopening the same board immediately would otherwise share one key with the closing server
+    // connection, whose queue can swallow the new Auth (stalling sync) or send a stale CLOSE.
     const provider = new HocuspocusProvider({
       websocketProvider: socket,
+      sessionAwareness: true,
       name: boardDocName(boardId),
       document: doc,
       ...('token' in opts.auth ? { token: opts.auth.token } : {}),
