@@ -811,7 +811,7 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
       const row = await projectAsset(ctx, assetId);
       if (!streamable(ctx, row)) throw new HttpError('not_found', 'Asset not found.');
       const [copy] =
-        row.proxyStatus === 'ready'
+        row.proxyStatus !== null
           ? await db
               .select()
               .from(assetVariant)

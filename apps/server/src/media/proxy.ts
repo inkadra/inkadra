@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { asset, assetVariant } from '../db/schema.ts';
+import { keepCopy, recordDeletions, removeCopies } from '../file-deletions.ts';
 import { withToolLabel } from '../monitor/children.ts';
 import { proxyKey, readAll, type Storage } from '../storage.ts';
 import type { VideoEnv } from '../video-settings.ts';
 import { SOFTWARE_ENCODER, type VideoEncoder } from './hwaccel.ts';
-import { videoPlan } from './ladder.ts';
+import { newGeneration, videoPlan } from './ladder.ts';
 import { makeLadder } from './ladder-run.ts';
 import { proxySettings } from './process.ts';
 import { ensureFreeSpace, privateInput, withJobDir } from './scratch.ts';
@@ -50,7 +51,7 @@ export const setProxy = (
 /**
  * Makes the playable H.264/AAC MP4 of a video (decision 0048), or the AAC M4A of an audio file
  * browsers do not all play (#327), and stores it as the `proxy` variant, at
- * `variants/<assetId>/proxy.mp4`. Queued by `processAsset` once the poster is
+ * `variants/<assetId>/proxy-<gen>.mp4`. Queued by `processAsset` once the poster is
  * there, so a long transcode never holds thumbnails back. Safe to run twice: a copy already
  * made is kept, since originals never change. `onProgress` gets the percent done.
  */
@@ -135,21 +136,7 @@ async function transcode(
       .where(eq(asset.id, assetId));
   const plan = videoPlan(container, info, row.size, settings);
   if (plan.kind === 'ladder') {
-    const result = await makeLadder(
-      deps,
-      row,
-      container,
-      source,
-      dir,
-      info,
-      plan,
-      onProgress,
-      opts,
-    );
-    // The ladder is in: the single copy of before goes (decision 0128).
-    if (regenerate && !('skipped' in result && result.skipped === 'gone'))
-      await dropOldCopy(db, storage, assetId);
-    return result;
+    return makeLadder(deps, row, container, source, dir, info, plan, onProgress, opts);
   }
   // A regeneration of a copy that stays a single one changes nothing.
   if (regenerate && (plan.kind === 'remux' || plan.kind === 'audio')) {
@@ -237,21 +224,24 @@ async function transcode(
 
   const result = await probeVideo(ffprobe, out, info.videoCodec ? 'video/mp4' : 'audio/mp4');
   const bytes = (await stat(out)).size;
-  const key = proxyKey(assetId);
-  await storage.writeStream(
-    key,
-    createReadStream(out),
-    info.videoCodec ? 'video/mp4' : 'audio/mp4',
-  );
+  const key = proxyKey(assetId, newGeneration());
+  // Recorded for removal until its row is saved: a crash or an error leaves no file behind.
+  await recordDeletions(db, [key]);
+  let replaced: string[] | null;
   try {
-    await saveProxy(db, row, info, result, key, bytes);
+    await storage.writeStream(
+      key,
+      createReadStream(out),
+      info.videoCodec ? 'video/mp4' : 'audio/mp4',
+    );
+    replaced = await saveProxy(db, row, info, result, key, bytes);
   } catch (err) {
-    // Most likely the asset was deleted while ffmpeg ran: its file must not stay behind.
-    await storage.remove([key]);
-    const [still] = await db.select({ id: asset.id }).from(asset).where(eq(asset.id, assetId));
-    if (!still) return { skipped: 'gone' as const };
+    await removeCopies(deps, [key]);
     throw err;
   }
+  // Null: the asset was deleted while ffmpeg ran, and the new file must not stay behind.
+  await removeCopies(deps, replaced ?? [key]);
+  if (!replaced) return { skipped: 'gone' as const };
   await onProgress?.(100);
   return { bytes, encoder: used };
 }
@@ -295,6 +285,7 @@ export async function runAttempts(opts: {
   throw new Error('no attempt ran');
 }
 
+/** Points the asset at its new copy; the keys it replaces, recorded, or null when it is gone. */
 async function saveProxy(
   db: Database,
   row: typeof asset.$inferSelect,
@@ -304,15 +295,19 @@ async function saveProxy(
   bytes: number,
 ) {
   const assetId = row.id;
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     // The file's row before its copies, as in process.ts (#879).
-    await tx
+    const [still] = await tx
       .update(asset)
       .set({ proxyStatus: 'ready', proxyProgress: 100 })
-      .where(eq(asset.id, assetId));
-    await tx
+      .where(eq(asset.id, assetId))
+      .returning({ id: asset.id });
+    if (!still) return null;
+    await keepCopy(tx, key);
+    const old = await tx
       .delete(assetVariant)
-      .where(and(eq(assetVariant.assetId, assetId), eq(assetVariant.size, 'proxy')));
+      .where(and(eq(assetVariant.assetId, assetId), eq(assetVariant.size, 'proxy')))
+      .returning({ key: assetVariant.storageKey });
     await tx.insert(assetVariant).values({
       assetId,
       size: 'proxy',
@@ -322,16 +317,10 @@ async function saveProxy(
       mime: info.videoCodec ? 'video/mp4' : 'audio/mp4',
       bytes,
     });
+    const keys = old.map((r) => r.key);
+    await recordDeletions(tx, keys);
+    return keys;
   });
-}
-
-/** Removes the single copy of before the ladder, row then file. */
-async function dropOldCopy(db: Database, storage: Storage, assetId: string) {
-  const removed = await db
-    .delete(assetVariant)
-    .where(and(eq(assetVariant.assetId, assetId), eq(assetVariant.size, 'proxy')))
-    .returning({ key: assetVariant.storageKey });
-  if (removed.length > 0) await storage.remove(removed.map((r) => r.key));
 }
 
 /** Called when the last attempt failed: the card falls back to the poster and Download. */
