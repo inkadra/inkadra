@@ -126,11 +126,7 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
     const heading = [t('board.plan.name'), include.dateScene ? input.scene : '']
       .filter(Boolean)
       .join(' · ');
-    cap(PAD, PAD + 8, heading);
-    text(PAD, PAD + 30, setup.name, 18, 700, c['text-primary']);
     const facts: Array<[string, string]> = [];
-    const shots = setup.shots.filter(Boolean);
-    if (shots.length) facts.push([t('board.plan.sheet.shots'), shots.join(', ')]);
     if (include.scale && plan.scale) {
       facts.push([
         t('board.plan.sheet.scale'),
@@ -139,10 +135,30 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
       const room = roomSize(plan, locale);
       if (room) facts.push([t('board.plan.sheet.room'), room]);
     }
+    const factW = ([label, val]: [string, string]) =>
+      Math.max(m(label.toLocaleUpperCase(locale), CAP, 600), m(val, 10.5, 600));
+    let titleW = facts.reduce((left, fact) => left - factW(fact) - 21, right - PAD);
+    // The shots take what the title leaves, and at least 220 points; then the title is cut.
+    const shots = setup.shots.filter(Boolean).join(', ');
+    if (shots) {
+      const title = Math.max(
+        m(heading.toLocaleUpperCase(locale), CAP, 600),
+        m(setup.name, 18, 700),
+      );
+      const room = Math.max(220, titleW - title - 21);
+      const fact: [string, string] = [
+        t('board.plan.sheet.shots'),
+        ellipsize(shots, room, 10.5, 600, m),
+      ];
+      facts.unshift(fact);
+      titleW -= factW(fact) + 21;
+    }
+    cap(PAD, PAD + 8, ellipsize(heading.toLocaleUpperCase(locale), titleW, CAP, 600, m));
+    text(PAD, PAD + 30, ellipsize(setup.name, titleW, 18, 700, m), 18, 700, c['text-primary']);
     let fx = right;
-    for (const [label, val] of [...facts].reverse()) {
-      const w = Math.max(m(label.toLocaleUpperCase(locale), CAP, 600), m(val, 10.5, 600));
-      fx -= w;
+    for (const fact of [...facts].reverse()) {
+      const [label, val] = fact;
+      fx -= factW(fact);
       cap(fx, PAD + 16, label);
       text(fx, PAD + 30, val, 10.5, 600, c['text-primary']);
       fx -= 21;
@@ -281,7 +297,7 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
     };
     const fits = (h: number) => y + h <= limit;
     const section = (title: string, border = false) => {
-      if (!fits(ROW * 2)) return false;
+      if (!fits(ROW * 2 + (border ? 12 : 0))) return false;
       if (border) {
         y += 4;
         ops.push({
@@ -315,6 +331,8 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
       if (val) text(right - vw + 8, y + 10.5, val, TEXT, 600, c['text-primary']);
       y += ROW;
     };
+    /** Room for the next of `left` rows, and for "+N more" after it unless it is the last. */
+    const fitsNext = (left: number) => fits(left > 1 ? ROW * 2 : ROW);
     const more = (left: number) => {
       if (left > 0 && fits(ROW)) row(t('board.plan.sheet.more', { count: left }), '');
     };
@@ -342,19 +360,24 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
       }
       if (cast.length && section(t('board.plan.sheet.cast'))) {
         let x = sx;
+        let drawn = 0;
         for (const icon of cast) {
-          const name = icon.label || t(`board.plan.icons.${icon.kind}`);
+          const label = icon.label || t(`board.plan.icons.${icon.kind}`);
+          const name = ellipsize(label, sw - 18, TEXT, 400, m);
           const w = 18 + m(name, TEXT, 400) + 14;
           if (x + w > right && x > sx) {
             x = sx;
             y += ROW;
           }
-          if (!fits(ROW)) break;
+          if (x === sx && !fitsNext(cast.length - drawn)) break;
           glyph(icon, x + 6, y + ROW / 2 - 1);
           text(x + 18, y + 10.5, name, TEXT, 400, c['text-primary']);
           x += w;
+          drawn += 1;
         }
-        y += ROW + 6;
+        if (x > sx) y += ROW;
+        more(cast.length - drawn);
+        y += 6;
       }
     }
     if (include.kit) {
@@ -377,7 +400,13 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
     const power = include.power ? powerLines(plan, t, locale) : null;
     if (power && section(power.title, true)) {
       text(right - m(power.total, TEXT, 600), y - 6, power.total, TEXT, 600, c['text-primary']);
-      for (const r of power.rows) row(r.text, r.amps);
+      let drawn = 0;
+      for (const r of power.rows) {
+        if (!fitsNext(power.rows.length - drawn)) break;
+        row(r.text, r.amps);
+        drawn += 1;
+      }
+      more(power.rows.length - drawn);
       y += 6;
     }
     const notes = include.notes
@@ -386,12 +415,9 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
           .map((i) => `${i.label || t(`board.plan.icons.${i.kind}`)}: ${i.note?.trim()}`)
       : [];
     if (notes.length && section(t('board.plan.sheet.notes'), true)) {
-      const lines = wrapText(notes.join(' · '), sw, TEXT, 400, m);
-      const room = Math.max(0, Math.floor((limit - y) / 14));
-      const kept = lines.slice(0, room);
-      if (lines.length > room && kept.length) kept[kept.length - 1] = `${kept.at(-1)}…`;
+      const lines = wrapText(notes.join(' · '), sw, TEXT, 400, m, Math.floor((limit - y) / 14));
       ops.push(
-        ...textBlock(kept, sx, y, {
+        ...textBlock(lines, sx, y, {
           size: TEXT,
           weight: 400,
           color: c['text-primary'],
@@ -402,9 +428,11 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
 
     // The foot of the page.
     const footY = PAPER.height - PAD + 4;
-    if (input.place) text(PAD, footY, input.place, CAP, 400, c['text-secondary']);
     const foot = t('board.plan.sheet.foot', { n: index + 1, total });
-    text(right - m(foot, CAP, 400), footY, foot, CAP, 400, c['text-secondary']);
+    const footX = right - m(foot, CAP, 400);
+    const place = ellipsize(input.place, footX - PAD - 12, CAP, 400, m);
+    if (place) text(PAD, footY, place, CAP, 400, c['text-secondary']);
+    text(footX, footY, foot, CAP, 400, c['text-secondary']);
     return { width: PAPER.width, height: PAPER.height, ops };
   });
 }
