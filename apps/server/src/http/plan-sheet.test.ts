@@ -36,6 +36,7 @@ import {
   sheetPdf,
   sheetPicture,
   sheetWords,
+  storedPlanElements,
 } from '../plan-sheet.ts';
 import { linkElements, viewOf } from '../share-links.ts';
 import { testDeps } from '../test-deps.ts';
@@ -307,6 +308,47 @@ describe('the pictures and the fonts of the PDF', () => {
       checked.push(name);
     }
     expect(checked.sort()).toEqual(['Regular', 'SemiBold']);
+  });
+
+  it('migrates stored board documents before reading set plans (schema 25 -> 26)', () => {
+    const boardId = randomUUID();
+    const doc = new Y.Doc();
+    doc.getMap('meta').set('boardId', boardId);
+    doc.getMap('meta').set('schemaVersion', 25);
+    const plan = new Y.Map<unknown>([
+      ['id', 'planAAAAAAAA'],
+      ['type', 'plan'],
+      ['x', 0],
+      ['y', 0],
+      ['w', 480],
+      ['z', 'a0'],
+      ['parent', null],
+      ['createdBy', null],
+      ['createdAt', 0],
+      [
+        'icons',
+        Y.Array.from([
+          new Y.Map<unknown>([
+            ['id', 'iconAAAAAAAA'],
+            ['kind', 'actor'],
+            ['color', '#111111'],
+            ['x', 1000],
+            ['y', 1000],
+            ['steps', [{ x: 500, y: 500 }]],
+            ['note', 'Door, enters'],
+          ]),
+        ]),
+      ],
+    ]);
+    doc.getMap('elements').set('planAAAAAAAA', plan);
+    const elements = storedPlanElements(boardId, Y.encodeStateAsUpdate(doc));
+    const read = elements.find((el): el is PlanElement => el.type === 'plan');
+    expect(read?.icons?.[0]?.stepNote).toBe('Door, enters');
+    expect(read?.icons?.[0]?.note).toBeUndefined();
+
+    // A document written by a newer build still reads without failing.
+    doc.getMap('meta').set('schemaVersion', 999);
+    expect(() => storedPlanElements(boardId, Y.encodeStateAsUpdate(doc))).not.toThrow();
   });
 
   // The measure of decision 0122: `PLAN_SHEET_BENCH=1` prints it.

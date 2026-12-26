@@ -184,6 +184,10 @@ describe('renderPdf', () => {
     }
     expect(checked.sort()).toEqual(['Regular', 'SemiBold']);
   });
+
+  it('refuses to write a PDF with zero pages', async () => {
+    await expect(renderPdf([], inter(), new Map(), META)).rejects.toThrow(RangeError);
+  });
 });
 
 /**

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { buffer } from 'node:stream/consumers';
-import { listElements, type ScheduledDay } from '@inkadra/canvas-core';
+import type { ScheduledDay } from '@inkadra/canvas-core';
 import type { Element } from '@inkadra/doc-schema';
 import type { PdfImage } from '@inkadra/print/pdf';
 import {
@@ -13,7 +13,6 @@ import {
 } from '@inkadra/shared';
 import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import * as Y from 'yjs';
 import { requireBoardRole } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import { VERSION } from '../config.ts';
@@ -31,6 +30,7 @@ import {
   sheetLanguage,
   sheetPdf,
   sheetPicture,
+  storedPlanElements,
 } from '../plan-sheet.ts';
 import { daysOfBoard } from '../production.ts';
 import type { Storage } from '../storage.ts';
@@ -237,16 +237,7 @@ export function createPlanSheets(deps: Deps) {
         .select({ state: boardDoc.state, updatedAt: boardDoc.updatedAt })
         .from(boardDoc)
         .where(eq(boardDoc.boardId, boardId));
-      let elements: Element[] = [];
-      if (row) {
-        const doc = new Y.Doc();
-        try {
-          Y.applyUpdate(doc, row.state);
-          elements = listElements(doc);
-        } finally {
-          doc.destroy();
-        }
-      }
+      const elements: Element[] = row ? storedPlanElements(boardId, row.state) : [];
       const team = query.audience === 'team';
       // The schedule's days as it shows them to this member (decision 0092): dates and blocks,
       // the Production board's when the project has one (decision 0123).

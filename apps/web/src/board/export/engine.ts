@@ -740,7 +740,7 @@ export async function buildPages(
     logo: logo ? { key: 'logo', width: logo.width, height: logo.height } : undefined,
     accent: req.theme ? paperAccent(req.theme.color) : undefined,
   };
-  const withTitle = req.titlePage && req.format === 'pdf';
+  const withTitle = req.titlePage && req.format === 'pdf' && content.length > 0;
   const pages = bare
     ? content
     : finish(
@@ -914,8 +914,8 @@ export async function exportFile(
   const pageProgress = (done: number) =>
     onProgress?.({ phase: 'pages', done, total: pages.length });
   try {
+    if (pages.length === 0) throw new EmptyExportError();
     if (req.format !== 'pdf') {
-      if (pages.length === 0) throw new EmptyExportError();
       const out = imagePages(pages, req.image ?? ORIGINAL_IMAGE);
       // One image per page: stacking them squeezed a long storyboard into an unreadable strip.
       const blobs = await renderImages(out.pages, out.scales, images, {

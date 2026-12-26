@@ -151,6 +151,7 @@ export function ExportDialog(props: ExportDialogProps) {
   const film = source !== 'canvas';
   const [pageCount, setPageCount] = useState(0);
   const [sheetCount, setSheetCount] = useState(0);
+  const [pdfStatus, setPdfStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
   const [picked, setReq] = useState<ExportRequest>(() =>
     initialExportState(null, source, props.initialWhat, i18n.language),
   );
@@ -394,9 +395,14 @@ export function ExportDialog(props: ExportDialogProps) {
       onClose();
     } catch (err) {
       if (!controller.signal.aborted) {
-        if (err instanceof Error && err.name === 'EmptyExportError')
-          setImageState({ status: 'empty', count: 0 });
-        else setFailed(true);
+        if (err instanceof Error && err.name === 'EmptyExportError') {
+          if (asImage) setImageState({ status: 'empty', count: 0 });
+          else {
+            setPdfStatus('empty');
+            setPageCount(0);
+            setSheetCount(0);
+          }
+        } else setFailed(true);
       }
     } finally {
       if (running.current === controller) running.current = null;
@@ -974,6 +980,8 @@ export function ExportDialog(props: ExportDialogProps) {
                 ready={settingsLoaded}
                 env={envRef}
                 count={sheets && isPhone ? 3 : 1}
+                status={pdfStatus}
+                onStatus={setPdfStatus}
                 onGaps={setGaps}
                 onPages={(pages, sheetPages) => {
                   setPageCount(pages);
@@ -1065,7 +1073,11 @@ export function ExportDialog(props: ExportDialogProps) {
                 className="export__submit"
                 disabled={
                   !settingsLoaded ||
-                  (fileMode ? fileCount === 0 || tooBig : asImage && imageState.status === 'empty')
+                  (fileMode
+                    ? fileCount === 0 || tooBig
+                    : asImage
+                      ? imageState.status === 'empty'
+                      : pdfStatus === 'empty')
                 }
                 busy={busy}
                 onClick={() => void submit()}
@@ -1094,6 +1106,8 @@ function Preview({
   ready,
   env,
   count,
+  status,
+  onStatus,
   onGaps,
   onPages,
 }: {
@@ -1102,31 +1116,27 @@ function Preview({
   env: { current: ExportEnv };
   /** Pages drawn side by side: the scene sheets on a phone show their first three. */
   count: number;
+  status: 'loading' | 'ready' | 'empty' | 'error';
+  onStatus: (status: 'loading' | 'ready' | 'empty' | 'error') => void;
   onGaps: (gaps: Gaps) => void;
   onPages: (pages: number, sheets: number) => void;
 }) {
   const { t } = useTranslation();
   const approvals = useReviews((s) => (req.approvedOnly ? s.reviews : null));
   const canvases = useRef<Array<HTMLCanvasElement | null>>([]);
-  const [state, setState] = useState<{
-    status: 'loading' | 'ready' | 'error';
-    pages: number;
-    sheets: number;
-  }>({
-    status: 'loading',
-    pages: 0,
-    sheets: 0,
-  });
+  const [counts, setCounts] = useState({ pages: 0, sheets: 0 });
   // Stable for the effect: the dialog passes a new function each render.
   const pagesRef = useRef(onPages);
   pagesRef.current = onPages;
+  const statusRef = useRef(onStatus);
+  statusRef.current = onStatus;
   // biome-ignore lint/correctness/useExhaustiveDependencies: approvals redraw what env reads.
   useEffect(() => {
     if (!ready) return;
     // A newer preview stops the older one; pictures already decoded stay in the dialog's cache.
     const controller = new AbortController();
     const cancelled = () => controller.signal.aborted;
-    setState((s) => ({ ...s, status: 'loading' }));
+    statusRef.current('loading');
     const timer = setTimeout(async () => {
       try {
         const [{ buildPages }, { drawPage }] = await Promise.all([
@@ -1157,11 +1167,12 @@ function Preview({
           const ctx = el.getContext('2d');
           if (ctx) drawPage(ctx, page, scale, built.images, 0, built.fonts.headingFamily);
         }
-        setState({ status: 'ready', pages: built.pages.length, sheets: built.sheets });
+        setCounts({ pages: built.pages.length, sheets: built.sheets });
+        statusRef.current(built.pages.length === 0 ? 'empty' : 'ready');
         pagesRef.current(built.pages.length, built.sheets);
         onGaps(built);
       } catch {
-        if (!cancelled()) setState((s) => ({ ...s, status: 'error' }));
+        if (!cancelled()) statusRef.current('error');
       }
     }, 150);
     return () => {
@@ -1171,7 +1182,7 @@ function Preview({
   }, [req, ready, env, count, onGaps, approvals]);
   return (
     <figure className="export__preview" data-tour="export-preview">
-      <div className="export__paper" data-status={state.status}>
+      <div className="export__paper" data-status={status}>
         {Array.from({ length: count }, (_, i) => (
           <canvas
             // biome-ignore lint/suspicious/noArrayIndexKey: a fixed number of slots
@@ -1179,29 +1190,38 @@ function Preview({
             ref={(el) => {
               canvases.current[i] = el;
             }}
+            hidden={status === 'empty'}
             className="export__canvas"
             role="img"
             aria-label={
               count > 1
-                ? `${t('export.preview')} · ${t('export.pageOf', { n: i + 1, total: state.pages })}`
+                ? `${t('export.preview')} · ${t('export.pageOf', { n: i + 1, total: counts.pages })}`
                 : t('export.preview')
             }
           />
         ))}
+        {status === 'empty' && (
+          <div className="export__empty">
+            <div>
+              <strong>{t('export.emptyTitle')}</strong>
+              {req.audience === 'client' ? t('export.emptyClient') : t('export.emptyTeam')}
+            </div>
+          </div>
+        )}
         <span className="export__preview-note" role="status">
-          {state.status === 'loading' ? t('export.previewLoading') : ''}
+          {status === 'loading' ? t('export.previewLoading') : ''}
         </span>
-        {state.status === 'error' && (
+        {status === 'error' && (
           <span className="export__preview-note" role="alert">
             {t('export.previewFailed')}
           </span>
         )}
       </div>
       <figcaption className="export__hint">
-        {state.pages > 0 &&
+        {counts.pages > 0 &&
           (req.what === 'scenesheets'
-            ? t('export.sheets.previewPage', { n: 1, total: state.sheets })
-            : `${t('export.preview')} · ${t('export.pages', { count: state.pages })}`)}
+            ? t('export.sheets.previewPage', { n: 1, total: counts.sheets })
+            : `${t('export.preview')} · ${t('export.pages', { count: counts.pages })}`)}
       </figcaption>
     </figure>
   );
