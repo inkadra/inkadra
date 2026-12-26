@@ -5896,6 +5896,10 @@
           "4": {
             "title": "Desde un archivo descargado",
             "text": "¿Descargaste los cambios? En el menú del tablero, Restaurar cambios desde un archivo… los devuelve al mismo tablero. Descargarlos no los quita de este dispositivo."
+          },
+          "5": {
+            "title": "Escenas desaparecidas",
+            "text": "Si una actualización desde un guion sin números quitó escenas, aquí las ves y las recuperas."
           }
         },
         "where": "Abre las versiones (el reloj arriba a la derecha del tablero) y vuelve a iniciar el recorrido desde ahí."
@@ -7347,6 +7351,28 @@
     "lateLost_one": "Una parte no pudo seguirla: revisa esa escena.",
     "lateLost_other": "Algunas partes no pudieron seguirlas: revisa esas {{count}} escenas.",
     "empty": "«{{title}}» está vacío: puedes eliminarlo."
+  },
+  "lostScenes": {
+    "notice_one": "1 escena desapareció de este tablero tras una actualización desde un guion sin números. Se puede recuperar.",
+    "notice_other": "{{count}} escenas desaparecieron de este tablero tras una actualización desde un guion sin números. Se pueden recuperar.",
+    "open": "Ver y recuperar…",
+    "menu_one": "Recuperar la escena desaparecida ({{count}})",
+    "menu_other": "Recuperar las escenas desaparecidas ({{count}})",
+    "title_one": "Recuperar 1 escena",
+    "title_other": "Recuperar {{count}} escenas",
+    "lead": "Vuelven a su sitio con los planos que aún contienen. El resto del tablero no cambia.",
+    "list": "Escenas para recuperar",
+    "looking": "Buscando los números de escena en las versiones guardadas…",
+    "undo": "Después puedes deshacer la recuperación.",
+    "newNumber": "Número nuevo: el anterior no está en ninguna versión guardada",
+    "sameNumber": "Otra escena del tablero ya tiene este número",
+    "omitted": "Sigue omitida",
+    "failed": "No se pueden leer las versiones guardadas.",
+    "retry": "Reintentar",
+    "confirm_one": "Recuperar la escena",
+    "confirm_other": "Recuperar las escenas",
+    "done_one": "1 escena recuperada",
+    "done_other": "{{count}} escenas recuperadas"
   },
   "filterBar": {
     "filters": "Filtros",

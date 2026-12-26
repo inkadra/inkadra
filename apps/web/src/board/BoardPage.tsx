@@ -79,6 +79,7 @@ import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { DeniedState, GoneState } from './DeniedState.tsx';
 import type { ExportWhat } from './export/engine.ts';
 import type { ExportSource } from './export/settings.ts';
+import { LostScenes } from './film/LostScenes.tsx';
 import { useDaysPointingAt } from './film/production-days.ts';
 import { dayElements, type ScheduleSources } from './film/schedule-sources.tsx';
 import { createScreenplayStoryboard } from './film/screenplay/new-storyboard.ts';
@@ -685,6 +686,10 @@ function BoardScreen({
   }, [kind, user, projectId, boardId]);
   /** Scenes of this board that could move to a storyboard, as the canvas counts them. */
   const [looseScenes, setLooseScenes] = useState(0);
+  /** Scenes an update from an unnumbered script took off this board (decision 0153). */
+  const [lostCount, setLostCount] = useState(0);
+  const [recovering, setRecovering] = useState(false);
+  const closeRecovering = useCallback(() => setRecovering(false), []);
   // One scene move at a time on the board, also while the canvas is not shown (0141).
   const sceneMoveBusy = useSceneMoveBusy(boardId);
   const moveScenesItem = useCallback(() => {
@@ -1032,6 +1037,17 @@ function BoardScreen({
                           { divider: true as const },
                         ]
                       : []),
+                    // Scenes to bring back (decision 0153), after the notice.
+                    ...(editable && lostCount > 0
+                      ? [
+                          {
+                            label: t('lostScenes.menu', { count: lostCount }),
+                            icon: 'undo' as const,
+                            action: () => setRecovering(true),
+                          },
+                          { divider: true as const },
+                        ]
+                      : []),
                     // Scenes outside a storyboard (decision 0140), after the notice.
                     ...(editable && looseScenes > 0
                       ? [
@@ -1248,6 +1264,7 @@ function BoardScreen({
       outside,
       openOutside,
       looseScenes,
+      lostCount,
       sceneMoveBusy,
       moveScenesItem,
       versionable,
@@ -1493,6 +1510,20 @@ function BoardScreen({
         <div role="alert" className="board-update-notice">
           {t('board.contextual.updateApp')}
         </div>
+      )}
+      {versionable && !preview && conn.status === 'synced' && (
+        <LostScenes
+          key={boardId}
+          store={conn.store}
+          boardId={boardId}
+          userId={user.id}
+          quiet={!!(conn.sizeLimited || conn.kept || conn.schemaTooNew || conflict)}
+          open={recovering}
+          onOpen={() => setRecovering(true)}
+          onClose={closeRecovering}
+          onCount={setLostCount}
+          onRecovered={(count) => setScriptToast(t('lostScenes.done', { count }))}
+        />
       )}
       {moduleOff && !preview && (
         <p className="board-module-off" role="note">

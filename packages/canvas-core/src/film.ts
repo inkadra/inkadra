@@ -114,6 +114,17 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** The highest whole number scene numbers start with (0 without any): new scenes go on from it. */
+export function highestNumber(numbers: Iterable<string | undefined>): number {
+  let last = 0;
+  for (const number of numbers) {
+    const n = Number.parseInt(number ?? '', 10);
+    // The number after one of 12 digits would not fit in the field.
+    if (n > last && n < 1e11) last = n;
+  }
+  return last;
+}
+
 type Opts = { userId: string | null; origin?: unknown };
 
 /**

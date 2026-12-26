@@ -5896,6 +5896,10 @@
           "4": {
             "title": "Depuis un fichier téléchargé",
             "text": "Vous avez téléchargé les modifications ? Dans le menu du tableau, Restaurer des modifications depuis un fichier… les ramène dans le même tableau. Les télécharger ne les retire pas de cet appareil."
+          },
+          "5": {
+            "title": "Scènes disparues",
+            "text": "Si une mise à jour depuis un scénario sans numéros a retiré des scènes, voyez-les et récupérez-les ici."
           }
         },
         "where": "Ouvrez les versions (l’horloge en haut à droite du tableau) et relancez la visite de là."
@@ -7347,6 +7351,28 @@
     "lateLost_one": "Une partie n’a pas pu suivre : vérifiez cette scène.",
     "lateLost_other": "Certaines parties n’ont pas pu suivre : vérifiez ces {{count}} scènes.",
     "empty": "« {{title}} » est maintenant vide : vous pouvez le supprimer."
+  },
+  "lostScenes": {
+    "notice_one": "1 scène a disparu de ce tableau après une mise à jour depuis un scénario sans numéros. Elle peut être récupérée.",
+    "notice_other": "{{count}} scènes ont disparu de ce tableau après une mise à jour depuis un scénario sans numéros. Elles peuvent être récupérées.",
+    "open": "Voir et récupérer…",
+    "menu_one": "Récupérer la scène disparue ({{count}})",
+    "menu_other": "Récupérer les scènes disparues ({{count}})",
+    "title_one": "Récupérer 1 scène",
+    "title_other": "Récupérer {{count}} scènes",
+    "lead": "Elles reviennent à leur place avec les plans qu’elles contiennent encore. Le reste du tableau ne change pas.",
+    "list": "Scènes à récupérer",
+    "looking": "Recherche des numéros de scène dans les versions enregistrées…",
+    "undo": "Vous pourrez annuler la récupération.",
+    "newNumber": "Nouveau numéro : l’ancien n’est dans aucune version enregistrée",
+    "sameNumber": "Une autre scène du tableau a déjà ce numéro",
+    "omitted": "Reste omise",
+    "failed": "Impossible de lire les versions enregistrées.",
+    "retry": "Réessayer",
+    "confirm_one": "Récupérer la scène",
+    "confirm_other": "Récupérer les scènes",
+    "done_one": "1 scène récupérée",
+    "done_other": "{{count}} scènes récupérées"
   },
   "filterBar": {
     "filters": "Filtres",

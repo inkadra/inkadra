@@ -5896,6 +5896,10 @@
           "4": {
             "title": "From a downloaded file",
             "text": "Downloaded the changes? In the board menu, Restore changes from file… brings them back into the same board. Downloading doesn’t remove them from this device."
+          },
+          "5": {
+            "title": "Lost scenes",
+            "text": "If an update from a script without numbers took scenes off the board, see and recover them here."
           }
         },
         "where": "Open the versions (the clock at the top right of the board) and play the tour again from there."
@@ -7347,6 +7351,28 @@
     "lateLost_one": "Part of it could not follow: check that scene.",
     "lateLost_other": "Parts of them could not follow: check those {{count}} scenes.",
     "empty": "“{{title}}” is now empty: you can delete it."
+  },
+  "lostScenes": {
+    "notice_one": "1 scene disappeared from this board after an update from a script without numbers. It can be recovered.",
+    "notice_other": "{{count}} scenes disappeared from this board after an update from a script without numbers. They can be recovered.",
+    "open": "See and recover…",
+    "menu_one": "Recover the lost scene ({{count}})",
+    "menu_other": "Recover the lost scenes ({{count}})",
+    "title_one": "Recover 1 scene",
+    "title_other": "Recover {{count}} scenes",
+    "lead": "They return to their place with the frames still inside them. The rest of the board doesn’t change.",
+    "list": "Scenes to recover",
+    "looking": "Looking for the scene numbers in the saved versions…",
+    "undo": "You can undo the recovery afterwards.",
+    "newNumber": "New number: no saved version has the old one",
+    "sameNumber": "Another scene on the board already has this number",
+    "omitted": "Stays omitted",
+    "failed": "The saved versions can’t be read.",
+    "retry": "Try again",
+    "confirm_one": "Recover scene",
+    "confirm_other": "Recover scenes",
+    "done_one": "1 scene recovered",
+    "done_other": "{{count}} scenes recovered"
   },
   "filterBar": {
     "filters": "Filters",
