@@ -134,6 +134,31 @@ describe('storyboard pages', () => {
     }
   });
 
+  it('draws a text on a frame on its baseline and on one line, as the editor does', () => {
+    for (const ratio of [16 / 9, 2.39, 1]) {
+      const [shot] = shots(1) as [Shot];
+      const at = { id: 'text0001', color: '#1570EF', width: 48, x0: 200, x1: 200, y0: 3980 };
+      const shapes = [{ ...at, kind: 'text' as const, y1: 3980, text: 'Bottom\nedge' }];
+      const framed = { ...shot, frame: { ...shot.frame, shapes } };
+      const sized = { ...ctx, frameAspect: () => ratio };
+      for (const page of [
+        ...storyboardPages(a4, [framed], 4, sized, words, true),
+        ...shotListPages(a4, [framed], sized, words, true),
+      ]) {
+        const clips = (ops: readonly Op[]): Array<Extract<Op, { kind: 'clip' }>> =>
+          ops.flatMap((op) => (op.kind === 'clip' ? [op, ...clips(op.ops)] : []));
+        const picture = clips(page.ops).find((op) =>
+          op.ops.some((inner) => inner.kind === 'text' && inner.text === 'Bottom edge'),
+        );
+        const drawn = picture?.ops.find((op) => op.kind === 'text');
+        expect(drawn).toMatchObject({ text: 'Bottom edge', weight: 400 });
+        expect(drawn?.kind === 'text' && drawn.y).toBeCloseTo(
+          (picture?.y ?? 0) + (3980 / 4096) * (picture?.h ?? 0),
+        );
+      }
+    }
+  });
+
   it('centres a single frame on a 16:9 slide, clear of the header, and leaves paper pages as they were', () => {
     const border = (page: Page | undefined) =>
       (page?.ops ?? []).find(
