@@ -612,7 +612,7 @@ function BulkConfirmDialog({
               <li key={r.project.id}>
                 <span>{r.project.name}</span>
                 <span className="ink-muted">
-                  {t('projectsPage.boards', { count: r.boards.length })}
+                  {r.boards && t('projectsPage.boards', { count: r.boards.length })}
                 </span>
               </li>
             ) : (

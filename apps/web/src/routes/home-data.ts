@@ -114,7 +114,7 @@ export function useProjectRows(projects: Project[] | null): Loadable<ProjectOver
       return;
     }
     let alive = true;
-    projectOverviews(projects)
+    projectOverviews(projects, { members: false })
       .then((items) => alive && setValue({ state: 'ready', items }))
       .catch(() => alive && setValue({ state: 'error' }));
     return () => {

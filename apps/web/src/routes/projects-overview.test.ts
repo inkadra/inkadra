@@ -94,7 +94,28 @@ it('loads four cards concurrently and preserves project order', async () => {
   expect(peak).toBe(8); // Two independent requests per card, four cards.
 });
 
-it('propagates overview request failures', async () => {
+it('keeps a project that cannot be read in its place, without its boards', async () => {
+  vi.spyOn(api, 'get').mockImplementation(async (path) => {
+    if (path === '/projects/B/members') throw new Error('forbidden');
+    return { items: [] };
+  });
+  const { projectOverviews } = await import('./projects-overview.ts');
+  const rows = await projectOverviews([row('A').project, row('B').project, row('C').project]);
+  expect(rows.map((r) => [r.project.id, r.boards])).toEqual([
+    ['A', []],
+    ['B', null],
+    ['C', []],
+  ]);
+});
+
+it('does not ask for the people when the caller does not show them', async () => {
+  const get = vi.spyOn(api, 'get').mockResolvedValue({ items: [] });
+  const { projectOverviews } = await import('./projects-overview.ts');
+  await projectOverviews([row('A').project], { members: false });
+  expect(get.mock.calls).toEqual([['/projects/A/boards']]);
+});
+
+it('fails when no project can be read', async () => {
   vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'));
   const { projectOverviews } = await import('./projects-overview.ts');
   await expect(projectOverviews([row('A').project])).rejects.toThrow('offline');

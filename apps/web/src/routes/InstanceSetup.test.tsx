@@ -95,3 +95,21 @@ it('shows incomplete checks for admin and hides the checklist when all are ready
   await act(async () => socket.onopen?.());
   expect(host.textContent).toBe('');
 });
+
+it('does not probe again when a saved setting reads the same instance again', async () => {
+  vi.mocked(api.get).mockResolvedValue({ checks: [] });
+  const session = () =>
+    ({
+      user: { role: 'admin' } as User,
+      loading: false,
+      refresh: async () => {},
+      instance: structuredClone(instance),
+    }) as ReturnType<typeof useSession>;
+  vi.mocked(useSession).mockReturnValue(session());
+  await render();
+  const first = socket;
+  vi.mocked(useSession).mockReturnValue(session());
+  await render();
+  expect(socket).toBe(first);
+  expect(api.get).toHaveBeenCalledOnce();
+});

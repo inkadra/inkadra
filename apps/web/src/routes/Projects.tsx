@@ -77,6 +77,7 @@ export function Projects() {
   const phone = useIsPhone();
   const [items, setItems] = useState<ProjectOverview[] | null>(null);
   const known = useRef<Set<string>>(new Set());
+  const loading = useRef(false);
   useEffect(() => {
     known.current = new Set(items?.map((row) => row.project.id));
   }, [items]);
@@ -84,6 +85,8 @@ export function Projects() {
     () =>
       subscribeProjects(() => {
         const cached = getCachedProjects();
+        // The list the page itself is loading: `load` reads the cache again when it is done.
+        if (loading.current) return;
         // A project created elsewhere (an import that just finished) needs its overview.
         if (cached?.some((p) => !known.current.has(p.id))) void loadRef.current();
         else if (cached)
@@ -138,14 +141,28 @@ export function Projects() {
     sort: 'activity',
   });
   const load = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
     setError(false);
+    let missed = false;
     try {
       const [active, archived] = await Promise.all([refreshProjects(), archivedProjects()]);
       const result = await projectOverviews([...active, ...archived]);
-      setItems(result);
+      // What changed meanwhile: a rename is taken from the cache, a new project loads again.
+      const cached = getCachedProjects();
+      setItems(
+        result.map((row) => ({
+          ...row,
+          project: cached?.find((p) => p.id === row.project.id) ?? row.project,
+        })),
+      );
+      missed = !!cached?.some((p) => !result.some((row) => row.project.id === p.id));
     } catch {
       setError(true);
+    } finally {
+      loading.current = false;
     }
+    if (missed) void loadRef.current();
   }, []);
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -790,7 +807,7 @@ function ProjectCard({
   // Type and dates only once they are set (decision 0124).
   const meta = [
     p.type && typeLabel(p.type),
-    t('projectsPage.boards', { count: row.boards.length }),
+    row.boards && t('projectsPage.boards', { count: row.boards.length }),
     dates,
   ]
     .filter(Boolean)

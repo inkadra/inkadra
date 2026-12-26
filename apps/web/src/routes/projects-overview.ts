@@ -3,7 +3,8 @@ import { api } from '../lib/api.ts';
 
 export interface ProjectOverview {
   project: Project;
-  boards: Board[];
+  /** Null when they could not be loaded. */
+  boards: Board[] | null;
   members: ProjectMember[];
   activity: string;
 }
@@ -22,26 +23,43 @@ export async function archivedProjects(): Promise<Project[]> {
   return items;
 }
 
-/** Load up to four project cards at a time, preserving list order. */
-export async function projectOverviews(projects: Project[]): Promise<ProjectOverview[]> {
+/**
+ * Load up to four project cards at a time, preserving list order. A project that cannot be read
+ * keeps its place without its boards and people; it throws only when none can be read.
+ */
+export async function projectOverviews(
+  projects: Project[],
+  options?: { members: boolean },
+): Promise<ProjectOverview[]> {
   const result: ProjectOverview[] = new Array(projects.length);
+  const errors: unknown[] = [];
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(4, projects.length) }, async () => {
       while (next < projects.length) {
         const index = next++;
         const project = projects[index];
-        if (project) result[index] = await projectOverview(project);
+        if (project)
+          result[index] = await projectOverview(project, options).catch((error) => {
+            errors.push(error);
+            return { project, boards: null, members: [], activity: project.updatedAt };
+          });
       }
     }),
   );
+  if (errors.length > 0 && errors.length === projects.length) throw errors[0];
   return result;
 }
 
-export async function projectOverview(project: Project): Promise<ProjectOverview> {
+export async function projectOverview(
+  project: Project,
+  { members: withMembers } = { members: true },
+): Promise<ProjectOverview> {
   const [boards, members] = await Promise.all([
     api.get<{ items: Board[] }>(`/projects/${project.id}/boards`),
-    api.get<{ items: ProjectMember[] }>(`/projects/${project.id}/members`),
+    withMembers
+      ? api.get<{ items: ProjectMember[] }>(`/projects/${project.id}/members`)
+      : { items: [] },
   ]);
   return {
     project,

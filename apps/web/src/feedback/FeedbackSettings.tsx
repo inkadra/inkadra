@@ -212,21 +212,24 @@ export function FeedbackSettings() {
   const [reports, setReports] = useState<FeedbackReport[]>([]);
   const [error, setError] = useState('');
   const phone = useIsPhone();
-  const refresh = useCallback(async () => {
-    const since = tracker.current.version();
-    const fetched = await api.get<Settings>('/feedback/settings');
-    setSettings(tracker.current.sync(fetched, since));
+  const reload = useCallback(async () => {
     setReports((await api.get<{ items: FeedbackReport[] }>('/feedback/reports')).items);
   }, []);
+  const refresh = useCallback(async () => {
+    const since = tracker.current.version();
+    await Promise.all([
+      api
+        .get<Settings>('/feedback/settings')
+        .then((fetched) => setSettings(tracker.current.sync(fetched, since))),
+      reload(),
+    ]);
+  }, [reload]);
   useEffect(() => {
     void refresh().catch(() => setError(t('feedback.settingsFailed')));
   }, [refresh, t]);
   // Delivery goes on after the answer, on this server: without this the list stays on what it read.
   // Reports only: a choice still waiting on this page for its repository must survive.
   const unsettled = reports.some((r) => r.delivery === 'pending' || r.delivery === 'uncertain');
-  const reload = useCallback(async () => {
-    setReports((await api.get<{ items: FeedbackReport[] }>('/feedback/reports')).items);
-  }, []);
   useEffect(() => {
     if (!unsettled) return;
     const timer = setInterval(() => void reload().catch(() => {}), RELOAD_MS);
