@@ -81,16 +81,16 @@ never set it. No redirect address or user agent is stored on the token.
   - `GET /projects/{projectId}/boards` answers only for a project with a destination: at least
     one board where the person is editor or owner. It then keeps every board with a canvas that
     the person can read in that project, read-only ones included, because an editable board can
-    sit below a read-only one; covers, icons, views and edit times are left out. *(Amended: the
+    sit below a read-only one; covers, icons, views and edit times are left out. _(Amended: the
     Production board is left out, as it takes no clips and holds no boards, decision 0123, and a
-    project that is archived is not readable, as it is in no list.)* A project with no
+    project that is archived is not readable, as it is in no list.)_ A project with no
     destination is not readable at all through a `clip` token: `404 not_found`, the answer to a
     project that does not exist. That 404 comes after the tree is read, later than for an
     unknown id, which is accepted: only a member or grantee of the project reaches that path,
     and its existence is no secret to them.
-  - `GET /me/clip-boards` and `GET /boards/{boardId}/columns` answer as before. *(Amended: the
-    recent boards leave out the Production board, for every caller.)*
-  - *(Amended)* `POST /clip` refuses with `400 bad_request`, whatever the token, what these lists
+  - `GET /me/clip-boards` and `GET /boards/{boardId}/columns` answer as before. _(Amended: the
+    recent boards leave out the Production board, for every caller.)_
+  - _(Amended)_ `POST /clip` refuses with `400 bad_request`, whatever the token, what these lists
     leave out: the Production board and the boards of an archived project.
 
   What stays readable is accepted: the names, order, roles and structure of the account's active
