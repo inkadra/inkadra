@@ -2471,6 +2471,34 @@ button.moodboard__card:focus-visible {
   }
 }
 
+/* The same picker beside the comments (review.css), where the sidebar leaves no room for frames. */
+@media (width >= 1100px) {
+  @container story (max-width: 700px) {
+    .story__main {
+      flex-direction: column;
+      min-width: 0;
+    }
+    .story__sidebar {
+      display: none;
+    }
+    .story__scene-picker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--ink-border-subtle);
+      background: var(--ink-bg-panel);
+      color: var(--ink-text-secondary);
+      font-size: 12px;
+    }
+    .story__scene-picker .ink-select {
+      flex: 1;
+      min-width: 0;
+      width: 0;
+    }
+  }
+}
+
 /* The guest-visibility toggle stays out of the way: it shows on items hidden from guests,
    on hover of its card, row or scene header, and on keyboard focus. */
 .guest-toggle:not([aria-pressed="true"]) {
