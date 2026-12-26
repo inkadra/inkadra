@@ -376,7 +376,11 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
       const check = (boardId: string) => {
         let access = checked.get(boardId);
         if (!access) {
-          access = requireBoardRole(db, actor, boardId, 'editor');
+          access = requireBoardRole(db, actor, boardId, 'editor').then((a) => {
+            if (a.board.kind === 'production')
+              throw new HttpError('bad_request', 'Cannot clip to the Production board.');
+            return a;
+          });
           checked.set(boardId, access);
         }
         return access;

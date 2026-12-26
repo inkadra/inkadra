@@ -19,7 +19,15 @@ describe('isPublicAddress', () => {
     'fe80::1',
     '::ffff:127.0.0.1',
     '::ffff:7f00:1',
+    '0:0:0:0:0:ffff:7f00:1',
+    '0000:0000:0000:0000:0000:ffff:169.254.169.254',
+    '::ffff:0:127.0.0.1',
+    '::ffff:0:169.254.169.254',
+    '::ffff:0:8.8.8.8',
+    '0:0:0:0:ffff:0:7f00:1',
     '64:ff9b::a00:1',
+    '0064:ff9b::127.0.0.1',
+    '0064:ff9b:0:0:0:0:7f00:1',
     '64:ff9b:1::808:808',
     '::8.8.8.8',
     '::7f00:1',
@@ -31,12 +39,15 @@ describe('isPublicAddress', () => {
     expect(isPublicAddress(address)).toBe(false);
   });
 
-  it.each(['93.184.215.14', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8'])(
-    'allows %s',
-    (address) => {
-      expect(isPublicAddress(address)).toBe(true);
-    },
-  );
+  it.each([
+    '93.184.215.14',
+    '1.1.1.1',
+    '2606:4700:4700::1111',
+    '::ffff:8.8.8.8',
+    '0:0:0:0:0:ffff:0808:0808',
+  ])('allows %s', (address) => {
+    expect(isPublicAddress(address)).toBe(true);
+  });
 });
 
 describe('safeFetch', () => {

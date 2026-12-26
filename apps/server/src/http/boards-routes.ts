@@ -66,6 +66,7 @@ import {
   productionBoardOf,
   todayIn,
 } from '../production.ts';
+import { tokenScope } from '../token-scope.ts';
 import { iso } from './api-routes.ts';
 import { requireActor } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
@@ -518,6 +519,13 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
       projectGrants(db, actor, projectId),
     ]);
     if (!pRole && grants.size === 0) throw new HttpError('not_found', 'Project not found.');
+    if (tokenScope(req) === 'clip') {
+      const [proj] = await db
+        .select({ archivedAt: project.archivedAt })
+        .from(project)
+        .where(eq(project.id, projectId));
+      if (!proj || proj.archivedAt !== null) throw new HttpError('not_found', 'Project not found.');
+    }
     const rows = await db
       .select({
         board,

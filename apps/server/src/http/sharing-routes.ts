@@ -517,18 +517,20 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
 
   app.get(v1('/shared-boards'), async (req) => {
     const actor = await requireActor(auth, req, db);
+    const clip = tokenScope(req) === 'clip';
     // A Clipper token does not list projects it cannot clip to (decision 0137): a board it can
     // edit there through a grant is offered here instead, as a shared board.
-    const listedProjects =
-      tokenScope(req) === 'clip' ? sql`and pm.role in ('owner', 'editor')` : sql``;
+    const listedProjects = clip ? sql`and pm.role in ('owner', 'editor')` : sql``;
     const rows = await db
       .select({ board })
       .from(boardGrant)
       .innerJoin(board, eq(board.id, boardGrant.boardId))
+      .innerJoin(project, eq(project.id, board.projectId))
       .where(
         and(
           eq(boardGrant.userId, actor.id),
           isNull(board.deletedAt),
+          clip ? isNull(project.archivedAt) : undefined,
           activeGrant(),
           sql`not exists (select 1 from ${projectMember} pm where pm.project_id = ${board.projectId} and pm.user_id = ${actor.id} and (pm.expires_at is null or pm.expires_at > now()) ${listedProjects})`,
         ),

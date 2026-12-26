@@ -322,4 +322,38 @@ describe.skipIf(!url)('the update check', () => {
     expect(mailer.sent.filter((m) => mine(m.to))).toHaveLength(1);
     await db.delete(user).where(inArray(user.id, [quiet, gone]));
   });
+
+  it('does not hold a database transaction or advisory lock open while fetching releases', async () => {
+    let openTxDuringFetch = -1;
+    let heldLockDuringFetch = -1;
+    const fetch = vi.spyOn(updateSource, 'fetchReleases').mockImplementation(async () => {
+      const txRows = await db.execute<{ n: string }>(
+        sql`select count(*)::text as n from pg_stat_activity where datname = current_database() and state = 'idle in transaction'`,
+      );
+      const lockRows = await db.execute<{ n: string }>(
+        sql`select count(*)::text as n from pg_locks where locktype = 'advisory' and classid = 377 and objid = 3 and granted`,
+      );
+      openTxDuringFetch = Number(txRows[0]?.n ?? -1);
+      heldLockDuringFetch = Number(lockRows[0]?.n ?? -1);
+      return [{ tag_name: 'v999.0.0', published_at: '2026-11-06T10:00:00Z', body }];
+    });
+    await checkForUpdates(db, 0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(openTxDuringFetch).toBe(0);
+    expect(heldLockDuringFetch).toBe(0);
+    // An active lease from another process prevents a second fetch when maxAge > 0.
+    fetch.mockClear();
+    await db.execute(
+      sql`update instance_setting
+        set value = jsonb_set(
+          jsonb_set(value, '{checkedAt}', 'null'::jsonb),
+          '{checkingUntil}',
+          to_jsonb(${new Date(Date.now() + 60_000).toISOString()}::text)
+        )
+        where key = 'updates'`,
+    );
+    await checkForUpdates(db);
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
 });

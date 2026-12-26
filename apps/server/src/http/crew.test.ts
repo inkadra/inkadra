@@ -554,6 +554,13 @@ describe.skipIf(!url)('private project crew', () => {
       headers: { origin: config.PUBLIC_URL },
       payload: { email: 'leaving@example.com', password: 'correct-horse-battery', name: 'Leaving' },
     });
+    expect(
+      (
+        await request('owner', 'PUT', `/projects/${projectId}/members/${account.json().user.id}`, {
+          role: 'viewer',
+        })
+      ).statusCode,
+    ).toBe(200);
     const linkedAccount = { ...input, name: 'Linked account', userId: account.json().user.id };
     const first = await keyed('linked-account', linkedAccount);
     expect(first.statusCode).toBe(201);
@@ -610,6 +617,78 @@ describe.skipIf(!url)('private project crew', () => {
     expect(await count()).toBe(before + 3);
     expect(
       (await request('editor', 'POST', base(), { ...input, character: emptied })).statusCode,
+    ).toBe(400);
+  });
+  it('links only accounts with access to the project, while keeping unchanged links savable', async () => {
+    const outsider = await app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-up/email',
+      headers: { origin: config.PUBLIC_URL },
+      payload: {
+        email: 'outsider@example.com',
+        password: 'correct-horse-battery',
+        name: 'Outsider',
+      },
+    });
+    const outsiderId = outsider.json().user.id as string;
+    expect(
+      (await request('editor', 'POST', base(), { ...input, name: 'No access', userId: outsiderId }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await request('editor', 'POST', `${base()}/bulk`, {
+          items: [{ ...input, name: 'Bulk no access', userId: outsiderId }],
+        })
+      ).statusCode,
+    ).toBe(400);
+    // A person with a board grant on the project can be linked.
+    expect(
+      (
+        await request('owner', 'PUT', `/boards/${boardId}/grants/${outsiderId}`, {
+          role: 'viewer',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const linked = await request('editor', 'POST', base(), {
+      ...input,
+      name: 'Board grantee',
+      userId: outsiderId,
+    });
+    expect(linked.statusCode).toBe(201);
+    const row = linked.json();
+    // Once their grant is removed, editing other fields keeps working, while linking another
+    // account outside the project is refused.
+    expect(
+      (await request('owner', 'DELETE', `/boards/${boardId}/grants/${outsiderId}`)).statusCode,
+    ).toBe(204);
+    const kept = await request('editor', 'PUT', `${base()}/${row.id}`, {
+      ...input,
+      name: 'Board grantee',
+      role: 'Grip',
+      userId: outsiderId,
+      revision: row.revision,
+    });
+    expect(kept.statusCode).toBe(200);
+    const anotherOutsider = await app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-up/email',
+      headers: { origin: config.PUBLIC_URL },
+      payload: {
+        email: 'outsider2@example.com',
+        password: 'correct-horse-battery',
+        name: 'Outsider Two',
+      },
+    });
+    expect(
+      (
+        await request('editor', 'PUT', `${base()}/${row.id}`, {
+          ...input,
+          name: 'Board grantee',
+          userId: anotherOutsider.json().user.id,
+          revision: kept.json().revision,
+        })
+      ).statusCode,
     ).toBe(400);
   });
 });
