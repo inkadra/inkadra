@@ -894,6 +894,64 @@ describe.skipIf(!url)('shooting schedule (needs DATABASE_URL)', () => {
       }
     },
   );
+  describe('a scene planned as a whole (decision 0123)', () => {
+    /** A storyboard whose one scene has one frame with this cast. */
+    const storyboard = async (cast: string[]) => {
+      const doc = createBoardDoc(boardId);
+      const scene = createElement(
+        doc,
+        'scene',
+        { x: 0, y: 0 },
+        { number: '', title: '' },
+        { userId: null },
+      );
+      createElement(doc, 'frame', { x: 0, y: 0 }, { parent: scene.id, cast }, { userId: null });
+      const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+      await db
+        .insert(boardDoc)
+        .values({ boardId, schemaVersion: CURRENT_SCHEMA_VERSION, size: state.length, state })
+        .onConflictDoUpdate({ target: boardDoc.boardId, set: { state } });
+      return scene.id;
+    };
+    it('lets the cast of its frames answer, and reopens the question when it moves', async () => {
+      const link = { name: 'Whole', userId: people.actor?.id };
+      expect((await request('owner', 'PUT', `${base()}/cast-links`, link)).statusCode).toBe(204);
+      const block = {
+        ...(input.blocks[0] as ShootingDayInput['blocks'][number]),
+        id: crypto.randomUUID(),
+        type: 'scene' as const,
+        start: '09:00',
+        shotId: null,
+        sceneId: await storyboard(['Whole']),
+        cast: [],
+      };
+      const plan = { ...input, date: '2026-12-05', blocks: [block] };
+      let saved = (await request('owner', 'POST', base(), plan)).json();
+      const path = `${base()}/${saved.id}`;
+      const answer = { status: 'confirmed' };
+      expect((await request('actor', 'PUT', `${path}/attendance`, answer)).statusCode).toBe(200);
+      expect((await request('owner', 'PUT', `${path}/attendance`, answer)).statusCode).toBe(403);
+      const answers = async () =>
+        (await request('owner', 'GET', `${base()}/attendance`))
+          .json()
+          .responses.filter((r: { dayId: string }) => r.dayId === saved.id);
+      const save = async (patch: Partial<ShootingDayInput>) => {
+        const res = await request('owner', 'PUT', path, {
+          ...plan,
+          ...patch,
+          revision: saved.revision,
+        });
+        expect(res.statusCode).toBe(200);
+        saved = res.json();
+      };
+      await save({ notes: 'Rain' });
+      expect(await answers()).toHaveLength(1);
+      // The day is stored with the block's own list.
+      expect(saved.blocks[0].cast).toEqual([]);
+      await save({ blocks: [{ ...block, start: '11:00' }] });
+      expect(await answers()).toEqual([]);
+    });
+  });
   it('invalidates an answer when only the personal call changes', async () => {
     const person = (
       await request('owner', 'POST', `/projects/${projectId}/crew`, {

@@ -14,6 +14,7 @@ import {
   ShootingDayInput,
   scheduleTimes,
   UpdateShootingDay,
+  withSceneCast,
   z,
 } from '@inkadra/shared';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
@@ -35,6 +36,7 @@ import {
   characterCards,
   crewCastKeys,
   linkCastName,
+  sceneCards,
 } from '../cast-crew.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
@@ -376,7 +378,9 @@ export function registerScheduleRoutes(
         .for('share');
       if (!day) throw new HttpError('not_found', 'Shooting day not found.');
       const links = await castLinksOf(tx, boardReader, access.board.projectId, actor.id, actor);
-      const cast = new Set(day.blocks.flatMap((block) => block.cast.map(castNameKey)));
+      const planned = { projectId: access.board.projectId, boardId, blocks: day.blocks };
+      const { blocks } = withSceneCast(day, await sceneCards(tx, boardReader, planned, actor));
+      const cast = new Set(blocks.flatMap((block) => block.cast.map(castNameKey)));
       if (!links.some((link) => cast.has(link.castKey)))
         throw new HttpError('forbidden', 'Only people called on this day can answer.');
       await tx
@@ -468,11 +472,18 @@ export function registerScheduleRoutes(
       });
       return result;
     };
+    const cards = await sceneCards(tx, boardReader, {
+      projectId,
+      boardId,
+      blocks: [...before.blocks, ...updated.blocks],
+    });
+    const old = withSceneCast(before, cards);
+    const next = withSceneCast(updated, cards);
     // Keep scene-time invalidation too: an answer also follows the first scheduled appearance.
-    const wasScene = firstCalls(before, links);
-    const nowScene = firstCalls(input, links);
-    const was = effective(before);
-    const now = effective(updated);
+    const wasScene = firstCalls(old, links);
+    const nowScene = firstCalls(next, links);
+    const was = effective(old);
+    const now = effective(next);
     const moved = [...new Set([...was.keys(), ...now.keys()])].filter(
       (userId) =>
         was.get(userId) !== now.get(userId) || wasScene.get(userId) !== nowScene.get(userId),

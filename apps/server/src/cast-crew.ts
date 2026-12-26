@@ -1,9 +1,15 @@
-import { type CastLink, type CrewCharacter, castNameKey } from '@inkadra/shared';
+import {
+  type CallSheetCard,
+  type CastLink,
+  type CrewCharacter,
+  castNameKey,
+  type ScheduleBlock,
+} from '@inkadra/shared';
 import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { type Actor, boardRoles, projectRole } from './access.ts';
-import { type BoardReader, storedCharacters } from './board-content.ts';
+import { type BoardReader, scheduleSource, storedCharacters } from './board-content.ts';
 import type { Database } from './db/client.ts';
-import { board, castLink, crewMember, elementMove, shootingDay } from './db/schema.ts';
+import { board, boardDoc, castLink, crewMember, elementMove, shootingDay } from './db/schema.ts';
 
 /**
  * A crew row in department Cast is the one link from a person to an account (decisions 0091,
@@ -62,6 +68,35 @@ export function characterCards(db: Source, reader: CharacterReader, allowed: Rea
     }
     return cards;
   };
+}
+
+/**
+ * The cards of the boards whose scenes these blocks plan as a whole, for `withSceneCast`: the cast
+ * of a scene block is also that of its scene's frames (decision 0123). With a `viewer`, only of
+ * boards that person can open, as their own call sheet reads them.
+ */
+export async function sceneCards(
+  db: Source,
+  reader: Pick<BoardReader, 'scheduleSource'> | undefined,
+  day: { projectId: string; boardId: string; blocks: readonly ScheduleBlock[] },
+  viewer?: Pick<Actor, 'id'>,
+): Promise<Map<string, CallSheetCard>> {
+  const planned = day.blocks.flatMap((block) =>
+    block.type === 'scene' && block.sceneId ? [block.sceneBoardId ?? day.boardId] : [],
+  );
+  const cards = new Map<string, CallSheetCard>();
+  for (const boardId of await cardBoards(db, day.projectId, planned, viewer)) {
+    let source = await reader?.scheduleSource?.(boardId);
+    if (!source) {
+      const [doc] = await db
+        .select({ state: boardDoc.state })
+        .from(boardDoc)
+        .where(eq(boardDoc.boardId, boardId));
+      source = scheduleSource(boardId, doc?.state);
+    }
+    for (const el of source.elements) cards.set(el.id, el);
+  }
+  return cards;
 }
 
 /**

@@ -29,6 +29,7 @@ import {
   personalCall,
   serveLines,
   sheetShot,
+  withSceneCast,
 } from './call-sheet.ts';
 import {
   byDepartment,
@@ -218,8 +219,10 @@ export function CallSheetModal({
     0,
     ordered.findIndex((item) => item.id === dayId),
   );
-  const day = ordered[index];
-  const elements = day && elementsOf ? elementsOf(day) : snapshot.byId;
+  const planned = ordered[index];
+  const elements = planned && elementsOf ? elementsOf(planned) : snapshot.byId;
+  // Every section reads the scene blocks with the cast of their scene (decision 0123).
+  const day = planned && withSceneCast(planned, elements);
   const slots = day ? scheduleTimes(day) : [];
   const entries = day ? dayCrew(day, crew, elements, characters) : [];
   const calls = day ? castRows(day, entries) : [];
