@@ -148,19 +148,10 @@ export function insideDialog(target?: EventTarget | null): boolean {
   );
 }
 
-const NON_TEXT_INPUTS = new Set([
-  'checkbox',
-  'radio',
-  'button',
-  'submit',
-  'reset',
-  'image',
-  'range',
-  'color',
-  'file',
-]);
+/** Inputs without text or keys of their own: a slider and radio buttons use the arrow keys. */
+const NON_TEXT_INPUTS = new Set(['checkbox', 'button', 'submit', 'reset', 'image', 'file']);
 
-/** True when the key belongs to a text field, not to the canvas. */
+/** True when the key belongs to a text field, slider or choice, not to the canvas. */
 export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable || target.closest('[contenteditable="true"]')) return true;

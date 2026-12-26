@@ -75,24 +75,24 @@ it('gives the focus back to where a menu was opened, or to the board when that i
 });
 
 it('treats non-text inputs as not typing while keeping Space off focused controls', () => {
-  for (const type of [
-    'checkbox',
-    'radio',
-    'button',
-    'submit',
-    'reset',
-    'image',
-    'range',
-    'color',
-    'file',
-  ]) {
+  for (const type of ['checkbox', 'button', 'submit', 'reset', 'image', 'file']) {
     const input = document.createElement('input');
     input.type = type;
     if (type === 'checkbox') input.setAttribute('role', 'switch');
     expect(isTyping(input), type).toBe(false);
     expect(canSpacePan(input), type).toBe(false);
   }
-  for (const type of ['text', 'search', 'email', 'number', 'password']) {
+  for (const type of [
+    'text',
+    'search',
+    'email',
+    'number',
+    'password',
+    // Their arrow keys are theirs.
+    'range',
+    'radio',
+    'color',
+  ]) {
     const input = document.createElement('input');
     input.type = type;
     expect(isTyping(input), type).toBe(true);
