@@ -1,18 +1,14 @@
 import {
   API_PREFIX,
-  callTimeMinutes,
   castNameKey,
-  clockMinutes,
   EditSchedule,
   Id,
   MyScheduleQuery,
   type PlannedShootingDay,
-  plannedWrap,
   type ScheduleBlock,
   SetCastLink,
   SetDayAttendance,
   ShootingDayInput,
-  scheduleTimes,
   UpdateShootingDay,
   withSceneCast,
   z,
@@ -27,17 +23,11 @@ import {
   projectRole,
   requireBoardRole,
 } from '../access.ts';
+import { clearingAnswers, clearMoved, crewCalls } from '../attendance.ts';
 import type { Auth } from '../auth.ts';
 import type { BoardReader } from '../board-content.ts';
 import { followMovedCards } from '../card-moves.ts';
-import {
-  cardBoards,
-  castLinksOf,
-  characterCards,
-  crewCastKeys,
-  linkCastName,
-  sceneCards,
-} from '../cast-crew.ts';
+import { castLinksOf, linkCastName, sceneCards } from '../cast-crew.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
 import {
@@ -134,25 +124,6 @@ async function checkBlockBoards(
     .where(and(eq(board.projectId, projectId), inArray(board.id, wanted)));
   if (found.length !== wanted.length)
     throw new HttpError('bad_request', 'A block points at a board outside this project.');
-}
-
-/** When each linked person is first called on a day, in minutes from the shooting date. */
-export function firstCalls(
-  day: Pick<ShootingDayInput, 'callTime' | 'blocks'>,
-  links: ReadonlyArray<{ castKey: string; userId: string }>,
-) {
-  // One name can belong to several people (two rows called "Bruno"): each gets its own time.
-  const owners = new Map<string, string[]>();
-  for (const link of links)
-    owners.set(link.castKey, [...(owners.get(link.castKey) ?? []), link.userId]);
-  const first = new Map<string, number>();
-  for (const { block, start } of scheduleTimes(day)) {
-    for (const name of block.cast) {
-      for (const userId of owners.get(castNameKey(name)) ?? [])
-        if (start < (first.get(userId) ?? Number.POSITIVE_INFINITY)) first.set(userId, start);
-    }
-  }
-  return first;
 }
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -356,7 +327,9 @@ export function registerScheduleRoutes(
     }
     await db.transaction(async (tx) => {
       const { projectId } = access.board;
-      await linkCastName(tx, boardReader, { projectId, boardId, name, userId });
+      await clearingAnswers(tx, boardReader, projectId, () =>
+        linkCastName(tx, boardReader, { projectId, boardId, name, userId }),
+      );
       // A link may add a row in Cast: a demo project keeps its cap (decision 0132).
       if (config?.DEMO_MODE) await checkDemoCrew(tx, projectId);
     });
@@ -441,57 +414,14 @@ export function registerScheduleRoutes(
       await tx.delete(shootingDayAttendance).where(ofDay);
       return updated;
     }
-    const links = await castLinksOf(tx, boardReader, projectId);
-    const roster = await tx.select().from(crewMember).where(eq(crewMember.projectId, projectId));
-    const allowed = await cardBoards(
-      tx,
-      projectId,
-      roster.flatMap((row) => (row.character ? [row.character.boardId] : [])),
-    );
-    const keys = await crewCastKeys(roster, characterCards(tx, boardReader, allowed));
-    const effective = (day: Pick<ShootingDayInput, 'callTime' | 'wrap' | 'blocks' | 'calls'>) => {
-      const result = firstCalls(day, links);
-      const wrap = plannedWrap(day);
-      // Match the crew's "Your call": the earliest called row for an account wins.
-      for (const row of roster) if (row.userId) result.delete(row.userId);
-      roster.forEach((row, i) => {
-        if (!row.userId) return;
-        const own = day.calls?.find((call) => call.crewMemberId === row.id);
-        const cast =
-          castNameKey(row.department) === 'cast' ||
-          castNameKey(row.role) === 'cast' ||
-          !!row.character;
-        const usual =
-          !cast ||
-          day.blocks.some((block) => block.cast.some((name) => keys[i]?.has(castNameKey(name))));
-        if (!(own?.absent === undefined ? usual : !own.absent)) return;
-        const time = own?.call
-          ? callTimeMinutes(own.call, day.callTime, wrap)
-          : clockMinutes(day.callTime);
-        result.set(row.userId, Math.min(time, result.get(row.userId) ?? Infinity));
-      });
-      return result;
-    };
     const cards = await sceneCards(tx, boardReader, {
       projectId,
       boardId,
       blocks: [...before.blocks, ...updated.blocks],
     });
-    const old = withSceneCast(before, cards);
-    const next = withSceneCast(updated, cards);
-    // Keep scene-time invalidation too: an answer also follows the first scheduled appearance.
-    const wasScene = firstCalls(old, links);
-    const nowScene = firstCalls(next, links);
-    const was = effective(old);
-    const now = effective(next);
-    const moved = [...new Set([...was.keys(), ...now.keys()])].filter(
-      (userId) =>
-        was.get(userId) !== now.get(userId) || wasScene.get(userId) !== nowScene.get(userId),
-    );
-    if (moved.length)
-      await tx
-        .delete(shootingDayAttendance)
-        .where(and(ofDay, inArray(shootingDayAttendance.userId, moved)));
+    const callsOf = await crewCalls(tx, boardReader, projectId);
+    const was = callsOf(withSceneCast(before, cards));
+    await clearMoved(tx, dayId, was, callsOf(withSceneCast(updated, cards)));
     return updated;
   };
   app.put(`${base}/:dayId`, async (req) => {

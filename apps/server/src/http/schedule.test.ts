@@ -4,7 +4,7 @@ import { CURRENT_SCHEMA_VERSION, createBoardDoc, roots } from '@inkadra/doc-sche
 import { Schedule, ShootingDay, type ShootingDayInput } from '@inkadra/shared';
 import { eq, sql } from 'drizzle-orm';
 import pino from 'pino';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
@@ -950,6 +950,127 @@ describe.skipIf(!url)('shooting schedule (needs DATABASE_URL)', () => {
       expect(saved.blocks[0].cast).toEqual([]);
       await save({ blocks: [{ ...block, start: '11:00' }] });
       expect(await answers()).toEqual([]);
+    });
+  });
+  describe('answers when the crew changes', () => {
+    const crew = () => `/projects/${projectId}/crew`;
+    const row = (patch: object) => ({
+      name: '',
+      department: 'Cast',
+      role: '',
+      phone: '',
+      email: '',
+      pickup: '',
+      notes: '',
+      character: null,
+      onSetContact: false,
+      position: 200,
+      userId: null,
+      ...patch,
+    });
+    const add = async (patch: object) => {
+      const made = await request('owner', 'POST', crew(), row(patch));
+      expect(made.statusCode).toBe(201);
+      return made.json() as { id: string; revision: number };
+    };
+    let plan: ShootingDayInput;
+    let dayId = '';
+    let early: { id: string; revision: number };
+    let late: { id: string; revision: number };
+    /** The early row played by the actor, who has confirmed; the late one by nobody. */
+    beforeEach(async () => {
+      const id = crypto.randomUUID().slice(0, 8);
+      const names = [`Early ${id}`, `Late ${id}`] as const;
+      const block = input.blocks[0] as ShootingDayInput['blocks'][number];
+      plan = {
+        ...input,
+        date: '2026-12-08',
+        blocks: names.map((name, i) => ({
+          ...block,
+          id: crypto.randomUUID(),
+          start: i ? '14:00' : '09:00',
+          cast: [name],
+        })),
+      };
+      early = await add({ name: names[0], userId: people.actor?.id });
+      late = await add({ name: names[1] });
+      const made = await request('owner', 'POST', base(), plan);
+      expect(made.statusCode).toBe(201);
+      dayId = made.json().id;
+      const answer = { status: 'confirmed' };
+      const saved = await request('actor', 'PUT', `${base()}/${dayId}/attendance`, answer);
+      expect(saved.statusCode).toBe(200);
+    });
+    const answered = async () =>
+      (await request('owner', 'GET', `${base()}/attendance`))
+        .json()
+        .responses.some((r: { dayId: string }) => r.dayId === dayId);
+    const edit = async (who: typeof early, patch: object) => {
+      const { items } = (await request('owner', 'GET', crew())).json();
+      const {
+        id,
+        projectId: _p,
+        account,
+        createdAt,
+        updatedAt,
+        revision,
+        ...stored
+      } = items.find((r: { id: string }) => r.id === who.id);
+      const res = await request('owner', 'PUT', `${crew()}/${id}`, {
+        ...stored,
+        revision,
+        ...patch,
+      });
+      expect(res.statusCode).toBe(200);
+      who.revision = res.json().revision;
+    };
+    const nameOf = (i: number) => plan.blocks[i]?.cast[0] ?? '';
+
+    it('keeps them through edits that leave the call where it was', async () => {
+      await edit(early, { phone: '+39 02 000 0001', notes: 'Vegan', pickup: 'Hotel' });
+      await edit(early, { name: nameOf(0).toUpperCase(), role: 'Lead' });
+      await edit(late, { name: 'Somebody else' });
+      expect(await answered()).toBe(true);
+      // The same call through another row: nothing changed for the person.
+      const twin = await add({ name: nameOf(0), userId: people.actor?.id });
+      const { id, revision } = early;
+      const gone = await request('owner', 'DELETE', `${crew()}/${id}`, { revision });
+      expect(gone.statusCode).toBe(204);
+      expect(await answered()).toBe(true);
+      expect(twin.id).not.toBe(id);
+    });
+    it('clears them when the row is deleted', async () => {
+      const { id, revision } = early;
+      const gone = await request('owner', 'DELETE', `${crew()}/${id}`, { revision });
+      expect(gone.statusCode).toBe(204);
+      expect(await answered()).toBe(false);
+    });
+    it('clears them when the account is taken off the row', async () => {
+      await edit(early, { userId: null });
+      expect(await answered()).toBe(false);
+    });
+    it('clears them when the person plays somebody called at another time', async () => {
+      const link = (name: string, userId: string | null | undefined) =>
+        request('owner', 'PUT', `${base()}/cast-links`, { name, userId });
+      expect((await link(nameOf(0), null)).statusCode).toBe(204);
+      expect((await link(nameOf(1), people.actor?.id)).statusCode).toBe(204);
+      expect(await answered()).toBe(false);
+      const again = { status: 'confirmed' };
+      await request('actor', 'PUT', `${base()}/${dayId}/attendance`, again);
+      expect(await answered()).toBe(true);
+      // Playing the early one too moves their first call.
+      expect((await link(nameOf(0), people.actor?.id)).statusCode).toBe(204);
+      expect(await answered()).toBe(false);
+    });
+    it('keeps them through a merge of two rows of the same person', async () => {
+      const twin = await add({ name: nameOf(0) });
+      const merged = await request('owner', 'POST', `${crew()}/${twin.id}/merge`, {
+        revision: twin.revision,
+        from: early.id,
+        fromRevision: early.revision,
+      });
+      expect(merged.statusCode).toBe(200);
+      expect(await answered()).toBe(true);
     });
   });
   it('invalidates an answer when only the personal call changes', async () => {

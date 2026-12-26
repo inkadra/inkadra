@@ -472,14 +472,21 @@ describe('the presence panel on a computer', () => {
   });
   it('disables a choice until its request returns', async () => {
     let finish = () => {};
+    // The server keeps the link and clears the answer of the person whose call moved.
+    let saved = { ...organiser, links: [{ castKey: 'bob', userId: 'u1' }] };
     stub((init) =>
       init?.method === 'PUT'
         ? new Promise((resolve) => {
-            finish = () => resolve(new Response(null, { status: 204 }));
+            finish = () => {
+              saved = { ...organiser, responses: [] };
+              resolve(new Response(null, { status: 204 }));
+            };
           })
-        : Response.json({ ...organiser, links: [] }),
+        : Response.json(saved),
     );
     const host = await open();
+    const count = () => host.querySelector('.call-sheet__presence h3')?.textContent;
+    expect(count()).toContain('callSheet.presenceCount:1/');
     const select = accounts(host)[0] as HTMLButtonElement;
     await act(async () => chooseSelect(select, 'u1'));
     expect(accounts(host)[0]?.disabled).toBe(true);
@@ -490,6 +497,7 @@ describe('the presence panel on a computer', () => {
     });
     expect(accounts(host)[0]?.disabled).toBe(false);
     expect(accounts(host)[0]?.textContent).toContain('Giulia Rossi');
+    expect(count()).toContain('callSheet.presenceCount:0/1');
   });
   it('forgets a failed choice when the day changes', async () => {
     stub((init) =>
