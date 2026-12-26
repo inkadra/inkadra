@@ -865,3 +865,27 @@ test('keeps every field of the report the Inkadra server sends (shared fixture)'
   const kept = sanitizeReport(report);
   for (const [key, value] of Object.entries(report)) assert.deepEqual(kept[key], value, key);
 });
+
+test('missing, null or non-object report field returns 400, not 502', async () => {
+  mockGitHub();
+  for (const [label, setup] of [
+    ['missing report', () => new FormData()],
+    ['report=null', () => { const f = new FormData(); f.set('report', 'null'); return f; }],
+    ['report=123', () => { const f = new FormData(); f.set('report', '123'); return f; }],
+    ['report=[]', () => { const f = new FormData(); f.set('report', '[]'); return f; }],
+  ]) {
+    const e = env();
+    const t = await ticketFor(e);
+    const nonce = await solve(t.seed, t.bits);
+    const res = await later(6000, () =>
+      worker.fetch(post('/report', setup(), {
+        'cf-connecting-ip': IP,
+        'x-relay-install': INSTALL,
+        'x-relay-ticket': t.ticket,
+        'x-relay-nonce': nonce,
+      }), e),
+    );
+    assert.equal(res.status, 400, `${label}: expected 400, got ${res.status}`);
+    assert.deepEqual(await res.json(), { error: 'report' }, label);
+  }
+});

@@ -1,13 +1,22 @@
 import {
   atLeast,
   CAPABILITY_ROLE,
+  Id,
   type ProjectRole,
   PROJECT_ROLE_RANK as rank,
 } from '@inkadra/shared';
 import { and, eq, gt, inArray, isNotNull, isNull, or, type SQLWrapper, sql } from 'drizzle-orm';
 import { visibleBoardCard } from './board-content.ts';
 import type { Database } from './db/client.ts';
-import { asset, board, boardGrant, notification, projectMember, user } from './db/schema.ts';
+import {
+  asset,
+  board,
+  boardAssetApproval,
+  boardGrant,
+  notification,
+  projectMember,
+  user,
+} from './db/schema.ts';
 import { HttpError } from './http/errors.ts';
 
 export interface Actor {
@@ -274,23 +283,22 @@ export async function requireWriteAccess(
   return access.role;
 }
 
-/**
- * The role of a person on each of the given files that exists (decision 0148), null for none.
- * A file is opened through the boards of its project that show it (`board_asset`, a board
- * cover), not in the trash: the best effective role on them counts. A file no board has shown
- * yet goes by the board it was uploaded to. A file only boards in the trash show gets the
- * lower of the project role and the role those boards gave, so a lower grant still holds
- * there. Other files go by the project role. The export logo is the project's: any role in
- * the project reads it, a board grant too; so are all the files of a project whose documents
- * (of boards not in the trash) are not all in board_asset yet, after the upgrade (the rule
- * before 0148). Two queries, a third for files only the trash shows.
- */
-export async function assetRoles(
+/** What decides who opens a file: its role for the person and the boards it was read from. */
+interface AssetAccessRow {
+  asset: typeof asset.$inferSelect;
+  role: ProjectRole | null;
+  shownOn: string[];
+  uploadedTo: string | null;
+  trashedOn: string[];
+  projectWide: boolean;
+}
+
+async function loadAssetRoles(
   db: Pick<Database, 'select' | 'execute'>,
   actor: Pick<Actor, 'id'>,
   ids: readonly string[],
-): Promise<Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>> {
-  const out = new Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>();
+): Promise<Map<string, AssetAccessRow>> {
+  const out = new Map<string, AssetAccessRow>();
   if (ids.length === 0) return out;
   // Qualified by hand: Drizzle leaves the table out of a one-table select, and a bare column
   // would bind to the subquery's own table.
@@ -357,7 +365,108 @@ export async function assetRoles(
       const there = best(inTrash.flatMap((id) => trashedRoles.get(id) ?? []));
       role = r.member && there ? lowest([r.member, there]) : null;
     } else role = r.member;
-    out.set(r.asset.id, { asset: r.asset, role });
+    out.set(r.asset.id, {
+      asset: r.asset,
+      role,
+      shownOn: r.shownOn,
+      uploadedTo: r.uploadedTo,
+      trashedOn: r.trashedOn,
+      projectWide: r.projectWide,
+    });
+  }
+  return out;
+}
+
+/**
+ * The role of a person on each of the given files that exists (decision 0148), null for none.
+ * A file is opened through the boards of its project that show it (`board_asset`, a board
+ * cover), not in the trash: the best effective role on them counts. A file no board has shown
+ * yet goes by the board it was uploaded to. A file only boards in the trash show gets the
+ * lower of the project role and the role those boards gave, so a lower grant still holds
+ * there. Other files go by the project role. The export logo is the project's: any role in
+ * the project reads it, a board grant too; so are all the files of a project whose documents
+ * (of boards not in the trash) are not all in board_asset yet, after the upgrade (the rule
+ * before 0148). Two queries, a third for files only the trash shows.
+ */
+export async function assetRoles(
+  db: Pick<Database, 'select' | 'execute'>,
+  actor: Pick<Actor, 'id'>,
+  ids: readonly string[],
+): Promise<Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>> {
+  const loaded = await loadAssetRoles(db, actor, ids);
+  const out = new Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>();
+  for (const [id, r] of loaded) out.set(id, { asset: r.asset, role: r.role });
+  return out;
+}
+
+/**
+ * For each file guests of a link see (`placed`: the link's boards that show it to them), the
+ * boards among those that open it (decisions 0013, 0148, 0150). The link's creator must be able
+ * to download it under `assetRoles`; then a board opens it when `board_asset` or its cover holds
+ * it, when it is approved there, or when it was uploaded there and no board shows it yet. Every
+ * board opens it while the project keeps the rule before 0148. `missing`: ids that are no file
+ * yet (an upload on its way).
+ */
+export async function linkFileBoards(
+  db: Pick<Database, 'select' | 'execute'>,
+  creatorId: string,
+  projectId: string,
+  placed: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<{ opened: Map<string, Set<string>>; missing: string[] }> {
+  const ids = [...placed.keys()].filter((id) => Id.safeParse(id).success);
+  const loaded = await loadAssetRoles(db, { id: creatorId }, ids);
+  const opened = new Map<string, Set<string>>();
+  const waiting: string[] = [];
+  for (const [id, r] of loaded) {
+    if (r.asset.projectId !== projectId || !atLeast(r.role, CAPABILITY_ROLE.download)) continue;
+    const on = [...(placed.get(id) ?? [])];
+    const unclaimed = r.shownOn.length === 0 && r.trashedOn.length === 0;
+    const opens = on.filter(
+      (b) => r.projectWide || r.shownOn.includes(b) || (unclaimed && r.uploadedTo === b),
+    );
+    opened.set(id, new Set(opens));
+    if (opens.length < on.length) waiting.push(id);
+  }
+  if (waiting.length > 0) {
+    const approvals = await db
+      .select({ boardId: boardAssetApproval.boardId, assetId: boardAssetApproval.assetId })
+      .from(boardAssetApproval)
+      .where(
+        and(
+          inArray(boardAssetApproval.boardId, [
+            ...new Set(waiting.flatMap((id) => [...(placed.get(id) ?? [])])),
+          ]),
+          inArray(boardAssetApproval.assetId, waiting),
+        ),
+      );
+    for (const a of approvals)
+      if (placed.get(a.assetId)?.has(a.boardId)) opened.get(a.assetId)?.add(a.boardId);
+  }
+  return { opened, missing: ids.filter((id) => !loaded.has(id)) };
+}
+
+/**
+ * The files of named versions of `boardId` that a link serves for its creator, in lower case:
+ * those the creator may download that this board still shows, or that belong to no board any
+ * more (a picture replaced since). A file of other boards only opens through those (0148).
+ */
+export async function versionAssetIds(
+  db: Pick<Database, 'select' | 'execute'>,
+  creatorId: string,
+  projectId: string,
+  boardId: string,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const loaded = await loadAssetRoles(
+    db,
+    { id: creatorId },
+    ids.filter((id) => Id.safeParse(id).success),
+  );
+  const out = new Set<string>();
+  for (const [id, r] of loaded) {
+    if (r.asset.projectId !== projectId || !atLeast(r.role, CAPABILITY_ROLE.download)) continue;
+    const boards = [...r.shownOn, ...r.trashedOn, ...(r.uploadedTo ? [r.uploadedTo] : [])];
+    if (r.projectWide || boards.length === 0 || boards.includes(boardId)) out.add(id);
   }
   return out;
 }
@@ -632,7 +741,11 @@ export async function rolesOnProjectBoards(
   db: Pick<Database, 'select' | 'execute'>,
   userId: string,
   projectId: string,
-): Promise<{ boards: Array<typeof board.$inferSelect>; roles: Map<string, Effective> }> {
+): Promise<{
+  boards: Array<typeof board.$inferSelect>;
+  roles: Map<string, Effective>;
+  projectRole: ProjectRole | null;
+}> {
   // A deactivated person has no role here, like one who is gone: both role queries leave out
   // their rows.
   const [boards, grants, [member]] = await Promise.all([
@@ -673,5 +786,6 @@ export async function rolesOnProjectBoards(
   return {
     boards: boards.filter((b) => b.deletedAt === null),
     roles,
+    projectRole: member?.role ?? null,
   };
 }

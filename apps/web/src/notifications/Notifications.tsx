@@ -435,8 +435,6 @@ export function NotificationList({
   const inPage = fixed && !mobile;
   const panel = useRef<HTMLDivElement>(null);
   useListMotion(panel, 'li.notification');
-  // Marking all as read covers what was listed when the panel opened, not what arrives later.
-  const openedAt = useRef(new Date().toISOString());
 
   // The first page reloads when the panel opens; pages already loaded with "Show more" stay.
   useEffect(() => {
@@ -518,10 +516,17 @@ export function NotificationList({
     ];
   };
 
+  // Marking all as read covers the newest notification shown (its server time), never what arrives
+  // unseen afterwards and regardless of device clock skew.
+  const latestShown = items.reduce<string | null>(
+    (max, n) => (!max || n.createdAt > max ? n.createdAt : max),
+    null,
+  );
   const markAll = async () => {
+    if (!latestShown) return;
     setActionError(false);
     try {
-      await readAll(openedAt.current);
+      await readAll(latestShown);
     } catch {
       setActionError(true);
     }
@@ -530,6 +535,7 @@ export function NotificationList({
   const filteredItems = filterNotifications(items, filter);
   const groups = groupByDay(filteredItems, (d) => dayLabel(d, new Date(), i18n.language, t));
   const anyUnread = unread > 0;
+  const canMarkAll = anyUnread && latestShown !== null;
   // Pathless notifications render disabled: they stay out of the roving tab stop.
   const tabStopId =
     [focusedId, selectedId].find(
@@ -716,14 +722,14 @@ export function NotificationList({
                 <IconButton
                   icon="check"
                   label={t('notifications.readAll')}
-                  disabled={!anyUnread}
+                  disabled={!canMarkAll}
                   onClick={() => void markAll()}
                 />
                 <IconButton icon="close" label={t('notifications.close')} onClick={onClose} />
               </div>
             ) : (
               <>
-                <Button variant="ghost" disabled={!anyUnread} onClick={() => void markAll()}>
+                <Button variant="ghost" disabled={!canMarkAll} onClick={() => void markAll()}>
                   {t('notifications.readAll')}
                 </Button>
                 <IconButton icon="close" label={t('notifications.close')} onClick={onClose} />
@@ -782,7 +788,7 @@ export function NotificationList({
                       <button
                         type="button"
                         className="review-link notifications__read-all"
-                        disabled={!anyUnread}
+                        disabled={!canMarkAll}
                         onClick={() => void markAll()}
                       >
                         {t('notifications.readAll')}

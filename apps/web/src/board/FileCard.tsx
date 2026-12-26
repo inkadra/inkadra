@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -16,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { AudioPlayer, useWaveform } from './AudioPlayer.tsx';
 import { pickVariant, playbackUrl, useAsset } from './assets.ts';
 import { CardCaption } from './CardCaption.tsx';
-import { useBoard } from './context.ts';
+import { ScaleContext, useBoard } from './context.ts';
 import { FontSpecimen, ModelTile } from './FontSpecimen.tsx';
 import {
   type FileFamily,
@@ -177,7 +178,15 @@ function ratioOf(width: number | null, height: number | null, fallback: string):
  * actions as every card. Opening it (double click, Enter, the menu) shows the shared viewer;
  * the play button of a video plays it right on the card.
  */
-export function FileCard({ element, width }: { element: FileElement; width: number }) {
+export function FileCard({
+  element,
+  width,
+  editing,
+}: {
+  element: FileElement;
+  width: number;
+  editing: boolean;
+}) {
   const { t } = useTranslation();
   const asset = useAsset(element.assetId);
   const progress = useUploadProgress(element.assetId);
@@ -205,11 +214,19 @@ export function FileCard({ element, width }: { element: FileElement; width: numb
               : []
           }
         />
-        <CardCaption element={element} />
+        <CardCaption element={element} editing={editing} />
       </div>
     );
   }
-  return <ReadyFileCard element={element} asset={ready} width={width} progress={progress} />;
+  return (
+    <ReadyFileCard
+      element={element}
+      asset={ready}
+      width={width}
+      progress={progress}
+      editing={editing}
+    />
+  );
 }
 
 function UploadBar({ progress }: { progress: number }) {
@@ -232,14 +249,16 @@ function ReadyFileCard({
   asset,
   width,
   progress,
+  editing,
 }: {
   element: FileElement;
   asset: Asset;
   width: number;
   progress: number | null;
+  editing: boolean;
 }) {
   const { t } = useTranslation();
-  const { scale } = useBoard();
+  const scale = useContext(ScaleContext);
   const { family, badge, meta } = useFileMeta(asset);
   const exploring = useExploring(element.id);
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
@@ -373,7 +392,7 @@ function ReadyFileCard({
         badge={badge}
         meta={footerMeta}
       />
-      <CardCaption element={element} />
+      <CardCaption element={element} editing={editing} />
     </div>
   );
 }

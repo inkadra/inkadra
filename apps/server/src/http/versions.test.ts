@@ -44,6 +44,30 @@ import {
   recordRestore,
 } from '../versions.ts';
 import { createApp } from './app.ts';
+import { HttpError } from './errors.ts';
+import { decodeVersionCursor } from './versions-routes.ts';
+
+describe('decodeVersionCursor', () => {
+  const id = '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10';
+  const encode = (key: string) => Buffer.from(JSON.stringify([key, id])).toString('base64url');
+
+  it('accepts valid epoch-microsecond cursors', () => {
+    expect(decodeVersionCursor(encode('1766700000123456'))).toEqual(['1766700000123456', id]);
+  });
+
+  it.each(['99999999999999999999', '9223372036854775807', '253402300800000000'])(
+    'rejects out-of-range microsecond cursor %s with bad_request',
+    (key) => {
+      expect(() => decodeVersionCursor(encode(key))).toThrow(HttpError);
+      try {
+        decodeVersionCursor(encode(key));
+      } catch (err) {
+        expect(err).toBeInstanceOf(HttpError);
+        expect((err as HttpError).code).toBe('bad_request');
+      }
+    },
+  );
+});
 
 const url = process.env.DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
@@ -654,7 +678,16 @@ describe.skipIf(!url)('board versions (needs DATABASE_URL)', () => {
       expect(named.json().items.map((v: BoardVersion) => v.kind)).toEqual(['named', 'named']);
       expect(named.json().nextCursor).toBeNull();
 
-      for (const bad of ['nope', Buffer.from('["x","y"]').toString('base64url')])
+      for (const bad of [
+        'nope',
+        Buffer.from('["x","y"]').toString('base64url'),
+        Buffer.from(
+          JSON.stringify(['99999999999999999999', '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10']),
+        ).toString('base64url'),
+        Buffer.from(
+          JSON.stringify(['9223372036854775807', '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10']),
+        ).toString('base64url'),
+      ])
         expect(
           (await request('GET', `/boards/${boardId}/versions?cursor=${bad}`, 'editor')).statusCode,
         ).toBe(400);

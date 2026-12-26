@@ -38,6 +38,7 @@ import {
 import { memoryMailer, noMailer } from '../mailer.ts';
 import * as notifications from '../notifications.ts';
 import { EMAIL_GROUP_DELAY_MS, sendDigests, sendImmediateEmails } from '../notifications.ts';
+import { writeBoardIndex } from '../search/index-doc.ts';
 import { clearExpiredGuestNames, DocViews, resolveLink } from '../share-links.ts';
 import { animatedVariantKey } from '../storage.ts';
 import { testDeps } from '../test-deps.ts';
@@ -194,11 +195,13 @@ describe.skipIf(!url)('guest share links (needs DATABASE_URL)', () => {
     const state = Y.encodeStateAsUpdate(doc);
     await db
       .insert(boardDoc)
-      .values({ boardId, state, schemaVersion: 3, size: state.byteLength })
+      .values({ boardId, state, schemaVersion: 3, size: state.byteLength, filesIndexed: false })
       .onConflictDoUpdate({
         target: boardDoc.boardId,
-        set: { state, size: state.byteLength, updatedAt: new Date() },
+        set: { state, size: state.byteLength, updatedAt: new Date(), filesIndexed: false },
       });
+    // Its files are recorded with the index, as for an imported project (decision 0150).
+    await db.transaction((tx) => writeBoardIndex(tx, boardId, doc));
   }
 
   async function makeAsset(projectId: string, filename: string, kind: 'image' | 'file' = 'image') {

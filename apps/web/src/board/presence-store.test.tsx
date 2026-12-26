@@ -3,7 +3,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { act, memo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
-import { PresenceLayer } from './PresenceLayer.tsx';
+import { PeerCursors, PeerOutlines } from './PresenceLayer.tsx';
 import { type PeerSource, peerSource, sameSelections, selections, usePeers } from './presence.ts';
 
 /** An awareness with one other tab on the board whose state the test changes. */
@@ -54,7 +54,8 @@ const Canvas = memo(function Canvas({ peers }: { peers: PeerSource }) {
   return (
     <>
       <Outlines peers={peers} />
-      <PresenceLayer peers={peers} zoom={1} rectOf={() => ({ x: 0, y: 0, w: 10, h: 10 })} />
+      <PeerOutlines peers={peers} zoom={1} rectOf={() => ({ x: 0, y: 0, w: 10, h: 10 })} />
+      <PeerCursors peers={peers} zoom={1} />
     </>
   );
 });

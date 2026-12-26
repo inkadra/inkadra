@@ -34,14 +34,14 @@ export function useLiveBoardCounts(
 ) {
   const store = conn?.store;
   const synced = conn?.status === 'synced';
-  const snap = useSyncExternalStore(
-    (onChange) => store?.subscribe(onChange) ?? (() => {}),
-    () => store?.getSnapshot(),
-  );
+  // Without rendering who calls it: this follows every edit of the board.
   useEffect(() => {
-    if (!snap || !synced || !boardId) return;
-    setLiveCounts(boardId, contentCounts(snap.byId.values()));
-  }, [snap, synced, boardId]);
+    if (!store || !synced || !boardId) return;
+    const count = () => setLiveCounts(boardId, contentCounts(store.getSnapshot().byId.values()));
+    count();
+    const stop = store.subscribe(count);
+    return () => void stop();
+  }, [store, synced, boardId]);
   useEffect(() => {
     if (!boardId) return;
     cancelRecounts(boardId);

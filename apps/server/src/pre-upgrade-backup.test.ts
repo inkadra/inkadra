@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -9,6 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { BackupManifest } from '@inkadra/shared';
 import { eq } from 'drizzle-orm';
 import pino from 'pino';
@@ -433,4 +435,39 @@ describe.skipIf(!url)('backup before migrations (#805, needs DATABASE_URL)', () 
     await waiting;
     expect(done).toBe(true);
   });
+
+  it('backup create refuses a database with pending migrations instead of migrating it', async () => {
+    const { older, count, total } = olderFolder();
+    const fresh = await freshDatabase(url ?? '', 'backup_create_pending');
+    await runMigrations(fresh, older);
+    const dataDir = tempDir('backup-create-');
+    const main = fileURLToPath(new URL('./main.ts', import.meta.url));
+    const runCli = () =>
+      promisify(execFile)(process.execPath, ['--import', 'tsx', main, 'backup', 'create'], {
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          PUBLIC_URL: 'http://localhost:3000',
+          DATABASE_URL: fresh,
+          DATA_DIR: dataDir,
+          // Else tsx leaves its cache in this test file's temporary folder.
+          TSX_DISABLE_CACHE: '1',
+          AUTH_SECRET: 'test-secret-test-secret-test-secret-0123',
+        },
+        timeout: 30_000,
+      });
+
+    await expect(runCli()).rejects.toMatchObject({
+      stdout: expect.stringMatching(/backup create.*does not migrate/i),
+    });
+    // Nothing was migrated and no archive was written.
+    expect(await applied(fresh)).toBe(count);
+    expect(readdirSync(backupsDir(dataDir)).filter((n) => n.endsWith('.zip'))).toEqual([]);
+
+    // Once migrated normally, backup create succeeds and writes the archive.
+    await runMigrations(fresh, folder);
+    expect(await applied(fresh)).toBe(total);
+    await runCli();
+    expect(readdirSync(backupsDir(dataDir)).filter((n) => n.endsWith('.zip'))).toHaveLength(1);
+  }, 60_000);
 });

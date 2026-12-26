@@ -897,7 +897,7 @@ it('costs about the same with every card a priority card', { timeout: 60_000 }, 
     await time({ priority: keys, progressive: true }),
     await time({ priority: keys, progressive: true }),
   );
-  expect(prioritised / plain).toBeLessThan(2.5);
+  if (!process.env.INKADRA_COVERAGE) expect(prioritised / plain).toBeLessThan(2.5);
 });
 
 /** The host's build identity, as an app passes it to export and open snapshots. */

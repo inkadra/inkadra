@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
 import { BoardPresence } from './BoardPage.tsx';
 import { type BoardConnection, createSaveStore } from './connection.ts';
-import { PresenceLayer } from './PresenceLayer.tsx';
+import { PeerCursors } from './PresenceLayer.tsx';
 import { usePeerSource } from './presence.ts';
 
 it('shows the picture of a person on the board', async () => {
@@ -36,7 +36,7 @@ it('shows the picture of a person on the board', async () => {
 
 /** The canvas side: the pointers, from the connection's source. */
 function Cursors({ conn }: { conn: BoardConnection }) {
-  return <PresenceLayer peers={usePeerSource(conn.provider)} zoom={1} rectOf={() => null} />;
+  return <PeerCursors peers={usePeerSource(conn.provider)} zoom={1} />;
 }
 
 it('shares the canvas source and stays as it is while someone only moves their pointer', async () => {

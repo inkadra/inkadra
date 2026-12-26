@@ -146,7 +146,7 @@
   .ink-header__group > .board-header-menu {
     grid-area: 1 / 5;
   }
-  .board-header-menu :where(button) {
+  .board-header-menu > :where(button) {
     width: 44px;
     height: 44px;
   }

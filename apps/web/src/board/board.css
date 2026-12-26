@@ -117,7 +117,8 @@
   cursor: default;
 }
 
-.canvas__world {
+.canvas__world,
+.canvas__peers {
   position: absolute;
   left: 0;
   top: 0;
@@ -126,6 +127,14 @@
 .canvas--moving .canvas__dots,
 .canvas--moving .canvas__world {
   will-change: transform;
+}
+/* Nothing to see: an area under all the cards drawn, when they are many. While the world has a
+   layer of its own, Chromium merges the cards that clip their content into it only when they lie
+   on something as large as all of them. Otherwise each has its own layer, and sorting a thousand
+   takes most of every frame. */
+.canvas__ground {
+  position: absolute;
+  pointer-events: none;
 }
 
 /* Cards ------------------------------------------------------------------------ */
@@ -5720,6 +5729,19 @@ button.card__play {
 @media (width < 768px) {
   .board-module-off {
     margin: 8px 12px;
+  }
+  /* In the flow here: a view that fills the page takes the room below the line, not over it. */
+  .view-stage:has(.board-module-off):not(:has(.moodboard, .canvas)) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .board-module-off ~ :is(.story, .shots, .client-review),
+  .board-module-off ~ div > :is(.schedule, .troupe) {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
   }
 }
 .board-update-notice {
