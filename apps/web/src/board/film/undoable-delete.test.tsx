@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { addFrame, addScene, deleteElements, updateElement } from '@inkadra/canvas-core';
+import {
+  addFrame,
+  addScene,
+  deleteElements,
+  storyboardOf,
+  updateElement,
+} from '@inkadra/canvas-core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -72,6 +78,25 @@ it('counts only what it deleted', async () => {
   deleteElements(doc, [first], 'a colleague');
   await act(async () => remove([first, second]));
   expect(notice()).toBe('board.deleted 1');
+});
+
+it('takes back a scene with the frame a colleague added while it was deleted', async () => {
+  const theirs = new Y.Doc();
+  Y.applyUpdate(theirs, Y.encodeStateAsUpdate(doc));
+  const frame = addFrame(theirs, first, null, {}, { userId: null }).id;
+  await act(async () => remove([first]));
+  await act(async () => Y.applyUpdate(doc, Y.encodeStateAsUpdate(theirs), 'net'));
+  const place = () =>
+    storyboardOf([...store.getSnapshot().byId.values()]).find((g) =>
+      g.frames.some((f) => f.id === frame),
+    )?.scene?.id;
+  // Loose in the storyboard, and not in Unsorted as well.
+  expect(store.getSnapshot().byId.has(frame)).toBe(true);
+  expect(place()).toBeUndefined();
+  expect(store.getSnapshot().unsorted).toEqual([]);
+  await act(async () => undo()?.click());
+  expect(place()).toBe(first);
+  theirs.destroy();
 });
 
 it('deletes and takes back nothing once the person can only read', async () => {

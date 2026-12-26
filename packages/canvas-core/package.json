@@ -22,6 +22,7 @@
     "./screenplay/script": "./src/screenplay/script.ts",
     "./fixtures/plan-sheet": "./src/plan-sheet.fixture.ts",
     "./fixtures/plan-words": "./src/plan-words.fixture.ts",
+    "./fixtures/unsorted": "./src/unsorted.fixture.ts",
     "./fixtures/last-train.fdx": "./src/screenplay/fixtures/last-train.fdx",
     "./fixtures/last-train.fountain": "./src/screenplay/fixtures/last-train.fountain"
   },
