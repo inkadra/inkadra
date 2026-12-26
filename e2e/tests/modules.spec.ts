@@ -192,10 +192,14 @@ for (const width of [1280, 390]) {
       ).toBe(0);
       await page.goto(`/p/${project.id}/b/${project.storyboardId}`);
       const line = page.locator('.board-module-off');
-      await expect(line).toContainText('Modulo Storyboard spento: puoi leggere questa board.');
+      await expect(line).toContainText('Modulo Storyboard spento: sola lettura.');
+      // Read-only until the module is on again, without a reload.
+      const newScene = page.getByRole('button', { name: 'Nuova scena', exact: true });
+      await expect(newScene).toHaveCount(0);
       await shoot(page, 'off-line');
       await line.getByRole('button', { name: 'Accendi', exact: true }).click();
       await expect(line).toHaveCount(0);
+      await expect(newScene.first()).toBeVisible();
     } finally {
       await resetPreferences(page);
     }

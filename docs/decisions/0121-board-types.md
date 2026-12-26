@@ -86,8 +86,13 @@ default; Board (notes, images, links, files, to-dos, columns, comments) is alway
 - **Off hides the ways to create, never the data.** Menu entries, tools, settings sections, tours
   and notifications of the module disappear for that person. Content that exists stays visible
   and opens: a colleague's Production board shows a thin line under its title, "Production module
-  off: you can read this board", with Turn on. Nothing is deleted, and turning the module on
-  again brings everything back.
+  off: read-only", with Turn on. Nothing is deleted, and turning the module on again brings
+  everything back.
+- **What exists is read-only while the module is off** (decided on 2026-12-26). Storyboard, Shot
+  list, Schedule, Troupe, Moodboard and set plans then open as they do for a viewer, for that
+  person only: viewing, comments, exports and links keep working, and nothing offers to create or
+  edit. Turn on brings the editing back without a reload. An ordinary board stays editable; only
+  its Moodboard view and its set plans follow their module.
 - **Personal only.** The server does not refuse anything because of a module; an instance-wide
   switch is a later decision.
 - **One registry.** A module lists its board types, views, tools, menu entries, settings

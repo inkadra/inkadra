@@ -222,6 +222,7 @@ import { fillLinkPreview, webUrl } from './links.ts';
 import { useBoardCounts } from './live-counts.ts';
 import { MapDraft, type MapSource } from './MapDraft.tsx';
 import { MapDialog } from './MapExplore.tsx';
+import { ModuleOff } from './ModuleOff.tsx';
 import { fillMapPreview } from './maps.ts';
 import { playingPictures, usePrefersReducedMotion } from './moving.tsx';
 import { NoteSideSheet } from './NoteSideSheet.tsx';
@@ -599,7 +600,9 @@ export function Canvas({
   const [appearance, setAppearance] = useState<string | null>(null);
   const [tool, setTool] = useState<CanvasTool>('select');
   const prefs = usePreferences();
-  const { offers } = useModules();
+  const { offers, isOn } = useModules();
+  /** Set plan off (decision 0121): the plans here open to read, as for a viewer. */
+  const plansOff = !isOn('plan');
   /** Snap to grid (#296): this person's preference (#302), so the magnet follows them. */
   const magnet = prefs.snapToGrid;
   const magnetRef = useRef(magnet);
@@ -3471,13 +3474,15 @@ export function Canvas({
   // planListsReady): a client never converts or makes them.
   const planNotReady =
     editedEl?.type === 'plan' && !readOnly ? planListsReason(doc, editedEl.id) : null;
-  const editedPlan = editedEl?.type === 'plan' && !readOnly && !planNotReady ? editedEl : null;
+  const planToEdit = editedEl?.type === 'plan' && !readOnly ? editedEl : null;
+  const editedPlan = planNotReady || plansOff ? null : planToEdit;
   useEffect(() => {
-    if (!planNotReady || !editedEl) return;
+    if (!planToEdit || (!planNotReady && !plansOff)) return;
     setEditing(null);
-    setViewedPlanId(editedEl.id);
-    notify(t(planNotReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady'));
-  }, [planNotReady, editedEl, setEditing, notify, t]);
+    setViewedPlanId(planToEdit.id);
+    if (planNotReady)
+      notify(t(planNotReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady'));
+  }, [planNotReady, plansOff, planToEdit, setEditing, notify, t]);
   const isPhone = useIsPhone();
   const { openScene } = usePlanNav();
   const boardScenes = useMemo(
@@ -4023,7 +4028,7 @@ export function Canvas({
           ...(single?.type === 'frame'
             ? [{ label: t('board.menu.details'), action: () => openElement(single) }]
             : []),
-          ...(single?.type === 'plan' && !readOnly
+          ...(single?.type === 'plan' && !readOnly && !plansOff
             ? [{ label: t('board.plan.edit'), shortcut: '↵', action: () => openElement(single) }]
             : []),
           ...(single?.type === 'plan'
@@ -4202,7 +4207,7 @@ export function Canvas({
           ...(single?.type === 'table' && !readOnly && !single.locked
             ? tableMenu(doc, single, menu.cell, t)
             : []),
-          ...(single?.type === 'plan' && !readOnly
+          ...(single?.type === 'plan' && !readOnly && !plansOff
             ? [
                 {
                   label: t('board.plan.linkSceneMenu'),
@@ -4360,6 +4365,7 @@ export function Canvas({
     snap,
     openScene,
     newVariant,
+    plansOff,
     detectedScripts,
     openDetectedScript,
     offers,
@@ -5082,6 +5088,17 @@ export function Canvas({
             scope={guest || preview ? undefined : { projectId, boardId }}
             onSwitch={setViewedPlanId}
             onClose={() => setViewedPlanId(null)}
+            notice={
+              plansOff && !readOnly ? (
+                <ModuleOff
+                  module="plan"
+                  onTurnOn={() => {
+                    setViewedPlanId(null);
+                    setEditing(viewedPlan.id);
+                  }}
+                />
+              ) : undefined
+            }
           />
         )}
         {pickingScenes?.type === 'plan' && scenePicker && (

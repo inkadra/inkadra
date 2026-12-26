@@ -8,10 +8,12 @@ import {
   storyboardOf,
   variantFamily,
 } from '@inkadra/canvas-core';
+import type { ModuleId } from '@inkadra/shared';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsPhone } from '../../lib/phone.ts';
 import { useBoardAspect } from '../film/aspect.ts';
+import { ModuleOff } from '../ModuleOff.tsx';
 import { type BoardStore, LOCAL } from '../store.ts';
 import { PlanEditor } from './PlanEditor.tsx';
 import { PlanViewer } from './PlanViewer.tsx';
@@ -31,6 +33,7 @@ export function ScenePlan({
   boardId,
   userId,
   readOnly,
+  moduleOff,
   ready,
 }: {
   store: BoardStore;
@@ -38,6 +41,8 @@ export function ScenePlan({
   boardId: string;
   userId: string;
   readOnly: boolean;
+  /** The module that keeps an editor from changing it, said with Turn on (decision 0121). */
+  moduleOff?: ModuleId | null;
   ready: boolean;
 }) {
   const { t } = useTranslation();
@@ -80,9 +85,11 @@ export function ScenePlan({
     return (
       <PlanViewer
         notice={
-          notReady
-            ? t(notReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady')
-            : undefined
+          moduleOff ? (
+            <ModuleOff module={moduleOff} />
+          ) : notReady ? (
+            t(notReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady')
+          ) : undefined
         }
         plan={plan}
         base={base}

@@ -3963,7 +3963,7 @@
       "server": "Comment va le serveur : ressources, services, tâches, problèmes et alertes.",
       "serverSimple": "Comment va le serveur, en mots simples : espace, sauvegarde, vitesse et problèmes à regarder.",
       "updates": "La version utilisée, les nouveautés et un avis quand une nouvelle sort. Inkadra ne se met pas à jour tout seul : c’est à vous de le mettre à jour, sur le serveur.",
-      "modules": "Choisissez les parties d’Inkadra que vous utilisez. Un module désactivé disparaît de vos menus, de la barre, des notifications et des tutoriels. Cela ne vaut que pour vous et ne supprime rien : ce qui existe reste visible, et en le réactivant vous retrouvez tout.",
+      "modules": "Choisissez les parties d’Inkadra que vous utilisez. Un module désactivé disparaît de vos menus, de la barre, des notifications et des tutoriels. Cela ne vaut que pour vous et ne supprime rien : ce qui existe reste visible en lecture seule, et en le réactivant vous retrouvez tout.",
       "board": "Le comportement de vos tableaux et les outils de la barre du bas. Cela ne vaut que pour vous, sur chaque appareil.",
       "apps": "Ce qui se connecte à votre compte depuis l’extérieur : calendrier, extension du navigateur, jetons.",
       "instance": "Le nom de l’instance et ce qu’il reste pour terminer la configuration.",
@@ -6188,7 +6188,7 @@
           },
           "1": {
             "title": "Rien ne se perd",
-            "text": "Ce qui existe reste visible et s’ouvre. Réactivez le module et tout est là."
+            "text": "Ses tableaux et les plans de plateau s’ouvrent en lecture seule. Réactivez le module et tout est là."
           }
         }
       },
@@ -7066,7 +7066,7 @@
     "notice": {
       "storyboard": "{{scenes}} sur le tableau. Activez Storyboard et elles vont dans un storyboard à elles."
     },
-    "offLine": "Module {{name}} désactivé : vous pouvez lire ce tableau."
+    "offLine": "Module {{name}} désactivé : lecture seule."
   },
   "production": {
     "storyboardLink_one": "Jours de tournage : {{count}} · Ouvrir la Production",
