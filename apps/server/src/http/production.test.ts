@@ -133,8 +133,9 @@ describe.skipIf(!url)('the Production board (needs DATABASE_URL)', () => {
     REGISTRATION: 'open',
   });
   const log = pino({ level: 'silent' });
-  const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
-  const deps = testDeps(db, log);
+  let db: ReturnType<typeof createDatabase>['db'];
+  let client: ReturnType<typeof createDatabase>['sql'];
+  let deps: ReturnType<typeof testDeps>;
   let app: Awaited<ReturnType<typeof createApp>>;
   const people: Record<string, { cookie: string; id: string }> = {};
   const request = (
@@ -169,6 +170,8 @@ describe.skipIf(!url)('the Production board (needs DATABASE_URL)', () => {
     (await db.select().from(shootingDay).where(eq(shootingDay.id, id)))[0];
 
   beforeAll(async () => {
+    ({ db, sql: client } = createDatabase(config.DATABASE_URL, 4));
+    deps = testDeps(db, log);
     await runMigrations(
       config.DATABASE_URL,
       fileURLToPath(new URL('../../drizzle', import.meta.url)),
