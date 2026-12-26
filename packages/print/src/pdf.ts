@@ -42,6 +42,41 @@ export interface PdfMeta {
   language: string;
 }
 
+/**
+ * Scripts that `@pdf-lib/fontkit` lays out right-to-left (reversing the whole glyph run when one
+ * appears as the first strong script in a string). Splitting a line into RTL and non-RTL runs
+ * keeps Latin words, numbers and punctuation from being reversed on mixed lines.
+ */
+const RTL_SCRIPTS =
+  '\\p{Script=Arabic}\\p{Script=Hebrew}\\p{Script=Syriac}\\p{Script=Thaana}\\p{Script=Nko}' +
+  '\\p{Script=Cypriot}\\p{Script=Kharoshthi}\\p{Script=Phoenician}\\p{Script=Lydian}' +
+  '\\p{Script=Avestan}\\p{Script=Imperial_Aramaic}\\p{Script=Inscriptional_Pahlavi}' +
+  '\\p{Script=Inscriptional_Parthian}\\p{Script=Old_South_Arabian}\\p{Script=Old_Turkic}' +
+  '\\p{Script=Samaritan}\\p{Script=Mandaic}\\p{Script=Meroitic_Cursive}' +
+  '\\p{Script=Meroitic_Hieroglyphs}\\p{Script=Manichaean}\\p{Script=Mende_Kikakui}' +
+  '\\p{Script=Nabataean}\\p{Script=Old_North_Arabian}\\p{Script=Palmyrene}' +
+  '\\p{Script=Psalter_Pahlavi}';
+const RTL_CHAR = new RegExp(`[${RTL_SCRIPTS}]`, 'u');
+const RTL_RUN = new RegExp(
+  `[${RTL_SCRIPTS}][${RTL_SCRIPTS}\\p{Mn}]*(?:[ \\t]+[${RTL_SCRIPTS}][${RTL_SCRIPTS}\\p{Mn}]*)*`,
+  'gu',
+);
+
+function directionalRuns(text: string): string[] {
+  if (!RTL_CHAR.test(text)) return [text];
+  const runs: string[] = [];
+  let cursor = 0;
+  RTL_RUN.lastIndex = 0;
+  for (const match of text.matchAll(RTL_RUN)) {
+    const start = match.index;
+    if (start > cursor) runs.push(text.slice(cursor, start));
+    runs.push(match[0]);
+    cursor = start + match[0].length;
+  }
+  if (cursor < text.length) runs.push(text.slice(cursor));
+  return runs;
+}
+
 function color(hex: string) {
   const n = Number.parseInt(hex.slice(1, 7), 16);
   return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
@@ -154,16 +189,26 @@ async function drawOps(
           ...(op.dash ? { dashArray: op.dash } : {}),
         });
         break;
-      case 'text':
+      case 'text': {
         if (!op.text) break;
-        page.drawText(op.text, {
-          x: op.x,
-          y: height - op.y,
-          size: op.size,
-          font: fonts[op.weight],
-          color: color(op.color),
-        });
+        const font = fonts[op.weight];
+        const fill = color(op.color);
+        const runs = directionalRuns(op.text);
+        let x = op.x;
+        for (let i = 0; i < runs.length; i += 1) {
+          const run = runs[i];
+          if (!run) continue;
+          page.drawText(run, {
+            x,
+            y: height - op.y,
+            size: op.size,
+            font,
+            color: fill,
+          });
+          if (i + 1 < runs.length) x += font.widthOfTextAtSize(run, op.size);
+        }
         break;
+      }
       case 'image': {
         const img = await pictureOf(op.key, op.grey);
         if (!img) break;

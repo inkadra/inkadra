@@ -515,9 +515,12 @@ export function ShotList({
   const hasActiveFilters = Boolean(status || selectedScene || selectedLocation || selectedCast);
 
   function exportCsv() {
+    const hasSetups = setups.size > 0;
+    const sceneById = new Map(scenes.map((s) => [s.id, s]));
     const head = [
       t('film.list.scene'),
       t('film.frame.label'),
+      ...(hasSetups ? [t('film.list.groupSetup')] : []),
       t('film.frame.shot'),
       t('film.frame.angle'),
       t('film.frame.movement'),
@@ -531,10 +534,12 @@ export function ShotList({
       t('film.frame.status'),
       t('tags.title'),
     ];
-    const rows = groups.flatMap((g) =>
-      g.frames.map((f) => [
-        g.scene ? `${g.scene.number} ${slugline(g.scene)} ${g.scene.title}`.trim() : '',
+    const rows = allFilteredFrames.map((f) => {
+      const scene = f.parent ? sceneById.get(f.parent) : undefined;
+      return [
+        scene ? `${scene.number} ${slugline(scene)} ${scene.title}`.trim() : '',
         labels.get(f.id) ?? '',
+        ...(hasSetups ? [(setups.get(f.id) ?? []).map((s) => s.name).join(', ')] : []),
         presetText('shotSizes', f.shot),
         presetText('shotAngles', f.angle),
         presetText('shotMovements', f.movement),
@@ -547,8 +552,8 @@ export function ShotList({
         f.notes ?? '',
         t(`film.status.${getFrameStatus(f)}`),
         (f.tags ?? []).map(tagLabel).join(', '),
-      ]),
-    );
+      ];
+    });
     downloadCsv(`${boardTitle || 'shotlist'}.csv`, [head, ...rows]);
   }
 
@@ -697,7 +702,7 @@ export function ShotList({
         icon="table"
         label="CSV"
         hint={t('filterBar.csvHint')}
-        disabled={frames.length === 0}
+        disabled={allFilteredFrames.length === 0}
         onSelect={exportCsv}
       />
       {onExport && (
@@ -728,7 +733,7 @@ export function ShotList({
           label: `${t('film.list.sortBy')}: ${o.label}`,
         }))}
       />
-      <Button icon="download" disabled={frames.length === 0} onClick={exportCsv}>
+      <Button icon="download" disabled={allFilteredFrames.length === 0} onClick={exportCsv}>
         {t('film.list.export')}
       </Button>
       {onExport && (

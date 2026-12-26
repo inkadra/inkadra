@@ -188,6 +188,84 @@ describe('renderPdf', () => {
   it('refuses to write a PDF with zero pages', async () => {
     await expect(renderPdf([], inter(), new Map(), META)).rejects.toThrow(RangeError);
   });
+
+  it('does not reverse Latin text or numbers on mixed RTL/LTR lines', async () => {
+    const fonts = inter();
+    const lines = [
+      'מרדף — Scene 12A',
+      '12 — مرحبا بالعالم — Very long English text',
+      'מרדף 2026 שלום',
+    ];
+    const page: Page = {
+      width: 400,
+      height: 120,
+      ops: lines.map((text, i) => ({
+        kind: 'text',
+        text,
+        x: 10,
+        y: 20 + i * 25,
+        size: 10,
+        weight: 400,
+        color: '#202020',
+      })),
+    };
+    const bytes = await renderPdf([page], fonts, new Map(), META);
+    const pdf = await PDFDocument.load(bytes);
+
+    // Build subset glyph-id -> Unicode string map from the embedded Regular ToUnicode CMap.
+    const toUnicode = new Map<string, string>();
+    for (const [, obj] of pdf.context.enumerateIndirectObjects()) {
+      if (!(obj instanceof PDFDict) || obj.get(PDFName.of('Type')) !== PDFName.of('Font')) continue;
+      const base = String(obj.get(PDFName.of('BaseFont')) ?? '');
+      if (!base.includes('Inter-Regular')) continue;
+      const cmapStream = obj.lookup(PDFName.of('ToUnicode'));
+      if (!(cmapStream instanceof PDFRawStream)) continue;
+      const cmap = new TextDecoder('latin1').decode(decodePDFRawStream(cmapStream).decode());
+      const section = /beginbfchar([\s\S]*?)endbfchar/.exec(cmap)?.[1] ?? '';
+      for (const match of section.matchAll(/<([0-9A-Fa-f]{4})>\s*<([0-9A-Fa-f]+)>/g)) {
+        const hexGid = (match[1] ?? '').toUpperCase();
+        const units = (match[2] ?? '').match(/.{4}/g)?.map((u) => Number.parseInt(u, 16)) ?? [];
+        toUnicode.set(hexGid, String.fromCharCode(...units));
+      }
+    }
+
+    const { ops } = await written(bytes);
+    const drawn: Array<{ x: number; y: number; text: string }> = [];
+    let currentX = 0;
+    let currentY = 0;
+    for (const op of ops) {
+      const tm = /^1 0 0 1 ([0-9.+-]+) ([0-9.+-]+) Tm$/.exec(op);
+      if (tm) {
+        currentX = Number(tm[1]);
+        currentY = Number(tm[2]);
+        continue;
+      }
+      const tj = /^<([0-9A-Fa-f]+)> Tj$/.exec(op);
+      if (tj) {
+        const glyphs = (tj[1] ?? '').match(/.{4}/g) ?? [];
+        const text = glyphs.map((g) => toUnicode.get(g.toUpperCase()) ?? '?').join('');
+        drawn.push({ x: currentX, y: currentY, text });
+      }
+    }
+
+    const byY = (y: number) => drawn.filter((d) => d.y === y);
+    // Line 1 (y = 120 - 20 = 100): Latin & digits stay in forward order, placed after RTL run.
+    const line1 = byY(100);
+    expect(line1.map((d) => d.text)).toContain(' — Scene 12A');
+    expect(line1.map((d) => d.text).join('')).not.toContain('A21 enecS');
+    expect(line1[1]!.x).toBeGreaterThan(line1[0]!.x);
+
+    // Line 2 (y = 120 - 45 = 75): leading number and trailing English both stay LTR.
+    const line2 = byY(75);
+    expect(line2[0]?.text).toBe('12 — ');
+    expect(line2[2]?.text).toBe(' — Very long English text');
+    expect(line2[2]!.x).toBeGreaterThan(line2[1]!.x);
+    expect(line2[1]!.x).toBeGreaterThan(line2[0]!.x);
+
+    // Line 3 (y = 120 - 70 = 50): middle digits stay ' 2026 ', not ' 6202 '.
+    const line3 = byY(50);
+    expect(line3[1]?.text).toBe(' 2026 ');
+  });
 });
 
 /**
