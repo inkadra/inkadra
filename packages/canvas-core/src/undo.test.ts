@@ -298,6 +298,22 @@ describe('the undo history while a step is undone', () => {
     expect(undo.undoStack).toHaveLength(0);
     expect(undo.canRedo()).toBe(true);
   });
+
+  it('clears a held popped event if the transaction throws before returning', () => {
+    const { doc, undo } = moved();
+    const seen: unknown[] = [];
+    undo.on('stack-item-popped', (event) => seen.push(event.type));
+    const failOnce = () => {
+      doc.off('afterTransaction', failOnce);
+      throw new Error('observer');
+    };
+    doc.on('afterTransaction', failOnce);
+    expect(() => undo.undo()).toThrow('observer');
+    expect(seen).toEqual([]);
+    // A later undo on the empty stack must not emit the stale event from the failed undo.
+    expect(undo.undo()).toBeNull();
+    expect(seen).toEqual([]);
+  });
 });
 
 it('undoes after a colleague removed a card this person had brought back', () => {
