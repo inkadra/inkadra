@@ -68,9 +68,9 @@ export async function keepCopy(tx: Pick<Database, 'delete'>, key: string) {
 }
 
 /**
- * Removes the video copies among `keys` that are still recorded: one whose row was saved, though
- * its transaction seemed to fail, is not. The lock waits for that transaction to end. Never
- * throws: what fails is left to the sweep.
+ * Removes the video copies among `keys` that no row uses, also one whose record a sweep already
+ * took: one whose row was saved, though its transaction seemed to fail, stays. The lock waits for
+ * that transaction to end. Never throws: what fails is left to the sweep.
  */
 export async function removeCopies(
   deps: {
@@ -82,17 +82,13 @@ export async function removeCopies(
 ) {
   if (keys.length === 0) return;
   try {
-    const recorded = await deps.db
+    // Only to wait: the lock ends with this statement.
+    await deps.db
       .select({ key: pendingFileDeletion.key })
       .from(pendingFileDeletion)
       .where(inArray(pendingFileDeletion.key, keys))
       .for('update');
-    if (recorded.length > 0)
-      await removeFiles(
-        deps.db,
-        deps.storage,
-        recorded.map((r) => r.key),
-      );
+    await sweepChunk(deps.db, deps.storage, keys);
   } catch (err) {
     deps.log?.warn({ err, keys }, 'video copies left to the deletion sweep');
   }

@@ -13,6 +13,7 @@ import {
   assetVariant,
   board,
   boardElementIndex,
+  instanceSetting,
   project,
 } from './db/schema.ts';
 import type { Jobs } from './jobs.ts';
@@ -348,6 +349,12 @@ describe.skipIf(!url)('video backfill (needs DATABASE_URL)', () => {
     // Nothing more past the cursor; the queue still works on them.
     waiting = 2;
     expect(await stepBackfill(db, jobs, SETTINGS)).toBe(true);
+    // The videos after the last one queued were looked at once: none is read again.
+    const [state] = await db
+      .select()
+      .from(instanceSetting)
+      .where(eq(instanceSetting.key, 'video-backfill'));
+    expect(state?.value).toMatchObject({ cursor: 'ffffffff-ffff-ffff-ffff-ffffffffffff' });
     expect(await readBackfill(db, jobs)).toMatchObject({ status: 'running', total: 3, done: 1 });
     waiting = 0;
     expect(await stepBackfill(db, jobs, SETTINGS)).toBe(false);

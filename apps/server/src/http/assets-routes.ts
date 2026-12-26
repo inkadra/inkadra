@@ -112,13 +112,15 @@ export function toProxy(
   renditions: RenditionMeta[] = [],
 ): AssetProxy | null {
   if (!row.proxyStatus) return null;
-  const ready = row.proxyStatus === 'ready';
-  const made =
-    (ready ? variants.find((v) => v.size === 'proxy') : undefined) ??
-    (ready ? proxyRendition(renditions) : null);
+  // What is stored plays whatever a later run is doing or how it ended.
+  const rung = proxyRendition(renditions);
+  const made = variants.find((v) => v.size === 'proxy') ?? rung;
+  // Shown as being made only where the rungs say the rest: clients play `playback` meanwhile.
+  const making = row.proxyStatus === 'queued' || row.proxyStatus === 'processing';
+  const ready = made && !(making && rung);
   return {
-    status: ready && !made ? 'failed' : row.proxyStatus,
-    progress: row.proxyProgress,
+    status: ready ? 'ready' : row.proxyStatus === 'ready' ? 'failed' : row.proxyStatus,
+    progress: ready ? 100 : row.proxyProgress,
     url: made ? proxyUrl(row.id) : null,
     mime: row.kind === 'audio' ? 'audio/mp4' : 'video/mp4',
     width: made?.width ?? null,
@@ -515,7 +517,7 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
     const made =
       variant ??
       (rung?.storageKey ? { ...rung, storageKey: rung.storageKey, mime: 'video/mp4' } : null);
-    if (!made || row.proxyStatus !== 'ready')
+    if (!made || row.proxyStatus === null)
       return sendError(reply, 'not_found', 'This file has no playable copy.');
     // The rung is replaced at a new key when regenerated: the tag follows it.
     const etag = rung

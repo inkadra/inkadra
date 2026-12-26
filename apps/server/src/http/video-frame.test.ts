@@ -104,6 +104,8 @@ describe.skipIf(!url)('frame of a video: limits (needs DATABASE_URL)', () => {
   it('reads the container from the bytes of the file', async () => {
     const who = await person('declared');
     extract.mockImplementation(async (_ffmpeg, _file, out) => writeFile(out, 'picture'));
+    const tsHead = Buffer.alloc(400);
+    for (const at of [4, 196]) tsHead.set([0x47, 0x40, 0, 0x10], at);
     const heads = [
       ['video/webm', Buffer.from([0x1a, 0x45, 0xdf, 0xa3])],
       ['video/quicktime', Buffer.from('\0\0\0\x14ftypqt  ')],
@@ -111,7 +113,7 @@ describe.skipIf(!url)('frame of a video: limits (needs DATABASE_URL)', () => {
       ...['free', 'wide', 'mdat', 'moov'].map(
         (atom) => ['video/quicktime', Buffer.from(`\0\0\0\x08${atom}`)] as const,
       ),
-      ['video/mp2t', Buffer.alloc(400).fill(0x47, 4, 5).fill(0x47, 196, 197)],
+      ['video/mp2t', tsHead],
     ] as const;
     for (const [container, head] of heads) {
       await deps.storage.write(who.storageKey, head, 'video/mp4');

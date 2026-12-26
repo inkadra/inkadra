@@ -35,16 +35,13 @@ import {
 
 type AssetRow = typeof asset.$inferSelect;
 
-const setRendition = (
-  db: Database,
-  assetId: string,
-  name: VideoRung,
-  fields: Partial<typeof assetRendition.$inferInsert>,
-) =>
-  db
-    .update(assetRendition)
-    .set(fields)
-    .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, name)));
+/** Of these rungs, those with no file that plays. */
+const notReady = (assetId: string, names: VideoRung[]) =>
+  and(
+    eq(assetRendition.assetId, assetId),
+    inArray(assetRendition.name, names),
+    ne(assetRendition.status, 'ready'),
+  );
 
 /**
  * Makes the rungs of the H.264 ladder of a video that are missing or were made with other
@@ -92,6 +89,8 @@ export async function makeLadder(
       .onConflictDoUpdate({
         target: [assetRendition.assetId, assetRendition.name],
         set: { status: 'queued', progress: null, recipe: recipes[name] },
+        // Another run may have stored it since the rows were read.
+        setWhere: ne(assetRendition.status, 'ready'),
       });
   }
   if (aggregate) await setProxy(db, assetId, { proxyStatus: 'processing', proxyProgress: 0 });
@@ -115,9 +114,11 @@ export async function makeLadder(
     shown = overall;
     writing = writing
       .then(async () => {
-        for (const name of runRungs)
-          if (!current(name) && rows.find((r) => r.name === name)?.status !== 'ready')
-            await setRendition(db, assetId, name, { status: 'processing', progress: percent });
+        // A rung that plays stays ready, also one another run stored meanwhile.
+        await db
+          .update(assetRendition)
+          .set({ status: 'processing', progress: percent })
+          .where(notReady(assetId, runRungs));
         if (aggregate)
           await setProxy(db, assetId, { proxyStatus: 'processing', proxyProgress: overall });
         await onProgress?.(overall);
@@ -156,13 +157,7 @@ export async function makeLadder(
       await db
         .update(assetRendition)
         .set({ status: 'failed', progress: null })
-        .where(
-          and(
-            eq(assetRendition.assetId, assetId),
-            inArray(assetRendition.name, runRungs),
-            ne(assetRendition.status, 'ready'),
-          ),
-        );
+        .where(notReady(assetId, runRungs));
     }
     doneWeight += runRungs.reduce((sum, name) => sum + weight(name), 0);
   }

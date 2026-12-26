@@ -21,6 +21,8 @@ import {
   project,
 } from '../db/schema.ts';
 import { DELETION_GRACE_MS, sweepDeletions } from '../file-deletions.ts';
+import { toProxy } from '../http/assets-routes.ts';
+import { renditionsOf } from '../http/hls.ts';
 import { projectFiles } from '../http/projects-routes.ts';
 import { requeueStuckProxies, retried, STUCK_PROXY_MS } from '../queues.ts';
 import {
@@ -44,7 +46,7 @@ import {
   SVG_MAX_BYTES,
   variantWidths,
 } from './process.ts';
-import { runProxy } from './proxy.ts';
+import { markProxyFailed, runProxy } from './proxy.ts';
 import {
   DEFAULT_PROXY_SETTINGS,
   mediaTools,
@@ -1033,6 +1035,72 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
             720: 'ready',
             1080: 'failed',
           });
+        });
+
+        it('keeps a single copy playing while and after a run that makes no other', async () => {
+          const playing = async (id: string) => {
+            const { row, variants } = await load(id);
+            return row && toProxy(row, variants, await renditionsOf(db, [id]));
+          };
+          const copy = { status: 'ready', url: expect.any(String) };
+          const during: unknown[] = [];
+          // The save refused, then ffmpeg failing on a source that is cut short.
+          const id = await video([]);
+          const day = writing(async (key) => {
+            during.push(await playing(id));
+            await db
+              .update(pendingFileDeletion)
+              .set({ createdAt: new Date(Date.now() - DELETION_GRACE_MS) })
+              .where(eq(pendingFileDeletion.key, key));
+          });
+          await expect(again(id, { storage: day })).rejects.toThrow(/too long/);
+          // Killed here: the rows stay as the run left them.
+          expect((await load(id)).row?.proxyStatus).toBe('processing');
+          during.push(await playing(id));
+          await markProxyFailed(db, id);
+          during.push(await playing(id));
+          expect(during).toHaveLength(4);
+          for (const at of during) expect(at).toMatchObject(copy);
+
+          const broken = await video([]);
+          const source = await readAll(await storage.read(originalKey(broken)));
+          await storage.write(originalKey(broken), source.subarray(0, 4000), 'video/quicktime');
+          await expect(again(broken)).rejects.toThrow();
+          await markProxyFailed(db, broken);
+          expect(await playing(broken)).toMatchObject(copy);
+          expect(await storage.size(proxyKey(broken))).not.toBeNull();
+        });
+
+        it('never takes back a rung another run stored', async () => {
+          const id = await video([]);
+          await db.delete(assetVariant).where(eq(assetVariant.assetId, id));
+          const status = async () =>
+            (
+              await db
+                .select({ status: assetRendition.status })
+                .from(assetRendition)
+                .where(eq(assetRendition.assetId, id))
+            ).map((r) => r.status);
+          const one = { proxies: { ...DEFAULT_PROXY_SETTINGS, rungs: ['480' as const] } };
+          const seen: string[][] = [];
+          // The second run starts on the rows as they are before the first ends, reports its
+          // progress, then fails to store its file.
+          const full = writing(async () => {
+            seen.push(await status());
+            throw new Error('bucket full');
+          });
+          let first = true;
+          await runProxy({ ...deps, ...one, storage: full }, id, undefined, {
+            onStart: async () => {
+              if (!first) return;
+              first = false;
+              await runProxy({ ...deps, ...one }, id);
+              expect(await status()).toEqual(['ready']);
+            },
+          });
+          expect(seen).toEqual([['ready']]);
+          expect(await status()).toEqual(['ready']);
+          expect((await load(id)).row?.proxyStatus).toBe('ready');
         });
 
         it('leaves no file behind when two runs overlap', async () => {

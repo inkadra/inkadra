@@ -54,18 +54,28 @@ export function sniffVideo(head: Uint8Array): string | null {
     String.fromCharCode(...head.subarray(from, from + length));
   const starts = (...bytes: number[]) => bytes.every((b, i) => head[i] === b);
   if (text(4, 4) === 'ftyp') return text(8, 2) === 'qt' ? 'video/quicktime' : 'video/mp4';
-  // QuickTime files of before `ftyp` start with another atom. Its size comes first: a small one
-  // but for the media itself, so a text that says "free" there is not taken for one.
-  if (text(4, 4) === 'mdat') return 'video/quicktime';
-  if ((head[0] ?? 0) < 0x20 && ['moov', 'wide', 'free', 'skip'].includes(text(4, 4)))
-    return 'video/quicktime';
   if (starts(0x1a, 0x45, 0xdf, 0xa3)) return 'video/webm';
   if (text(0, 4) === 'RIFF' && text(8, 3) === 'AVI') return 'video/x-msvideo';
   if (starts(0x00, 0x00, 0x01, 0xba)) return 'video/mpeg';
-  if (head[0] === 0x47 && head[188] === 0x47) return 'video/mp2t';
-  // AVCHD and Blu-ray (`.m2ts`, `.mts`): four bytes of timecode before each packet.
-  if (head[4] === 0x47 && head[196] === 0x47) return 'video/mp2t';
   if (starts(0x06, 0x0e, 0x2b, 0x34)) return 'application/mxf';
+  // What follows starts with letters a text may have at the same place; a text has no control
+  // characters but tabs and new lines, and the headers of a video always do.
+  if (head.every((b) => b >= 0x20 || (b >= 0x09 && b <= 0x0d))) return null;
+  // QuickTime files of before `ftyp` start with another atom, after its size: of the header at
+  // least, 0 up to the end of the file, 1 when a 64-bit size follows.
+  const size = head.length < 8 ? 0 : new DataView(head.buffer, head.byteOffset).getUint32(0);
+  if (text(4, 4) === 'wide' && size === 8) return 'video/quicktime';
+  if (['mdat', 'moov', 'free', 'skip'].includes(text(4, 4)) && (size < 2 || size >= 8))
+    return 'video/quicktime';
+  if (head[0] === 0x47 && head[188] === 0x47) return 'video/mp2t';
+  // AVCHD and Blu-ray (`.m2ts`, `.mts`): four bytes of timecode before each packet, whose header
+  // has no error, is not scrambled and says what follows it.
+  const packet = (at: number) =>
+    head[at] === 0x47 &&
+    ((head[at + 1] ?? 0x80) & 0x80) === 0 &&
+    ((head[at + 3] ?? 0) & 0xc0) === 0 &&
+    ((head[at + 3] ?? 0) & 0x30) !== 0;
+  if (packet(4) && packet(196)) return 'video/mp2t';
   return null;
 }
 

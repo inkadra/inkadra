@@ -20,11 +20,12 @@ import {
   DELETION_GRACE_MS,
   recordDeletions,
   removableBefore,
+  removeCopies,
   removeDeletedFiles,
   sweepDeletions,
 } from './file-deletions.ts';
 import { removeFilesLater } from './queues.ts';
-import type { Storage } from './storage.ts';
+import { proxyKey, type Storage } from './storage.ts';
 import { freshDatabase, testDeps } from './test-deps.ts';
 
 const url = process.env.DATABASE_URL;
@@ -60,6 +61,35 @@ describe.skipIf(!url)('recorded file removals (needs DATABASE_URL)', () => {
     ({ storage } = testDeps(db, log));
   });
   afterAll(() => sql.end());
+
+  it('removes a copy whose record a sweep took, never one a row uses', async () => {
+    const [p] = await db.insert(project).values({ name: 'Copies', position: 'a0' }).returning();
+    const [row] = await db
+      .insert(asset)
+      .values({
+        projectId: p?.id ?? '',
+        kind: 'video',
+        mime: 'video/quicktime',
+        filename: 'a.mov',
+        size: 1,
+        storageKey: `originals/${randomUUID()}`,
+        status: 'ready',
+      })
+      .returning();
+    const [used, orphan] = [proxyKey(row?.id ?? '', 'used-1'), proxyKey(row?.id ?? '', 'gone-1')];
+    await db.insert(assetVariant).values({
+      assetId: row?.id ?? '',
+      size: 'proxy',
+      width: 1,
+      height: 1,
+      storageKey: used,
+      mime: 'video/mp4',
+    });
+    for (const key of [used, orphan]) await write(key);
+    await removeCopies({ db, storage }, [used, orphan]);
+    expect(await storage.size(orphan)).toBeNull();
+    expect(await storage.size(used)).not.toBeNull();
+  });
 
   it('removes the files when the queue does not answer (#758)', async () => {
     const key = `feedback/${randomUUID()}`;

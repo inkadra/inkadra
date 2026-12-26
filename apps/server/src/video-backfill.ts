@@ -17,6 +17,9 @@ export const BACKFILL_BLOCK = 200;
 /** Queued regenerations past which the next block waits. */
 const BACKLOG = 50;
 
+/** Past every asset id. */
+const LAST_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+
 interface State {
   scope: 'missing' | 'outdated';
   status: 'running' | 'stopped' | 'done';
@@ -211,7 +214,8 @@ export async function stepBackfill(db: Database, jobs: Jobs, settings: ProxySett
   const next: State = {
     ...state,
     queued: state.queued + ids.length,
-    cursor: ids.at(-1) ?? state.cursor,
+    // A block that is not full read every video there is: the next step has none to look at.
+    cursor: ids.length < BACKFILL_BLOCK ? LAST_ID : (ids.at(-1) ?? null),
   };
   // Every block queued and none left waiting: done.
   if (ids.length === 0 && waiting === 0) {

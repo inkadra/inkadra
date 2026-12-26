@@ -62,7 +62,8 @@ export const AssetProxy = z
       .nullable()
       .openapi({
         description:
-          'Same-origin path, `/api/v1/assets/{assetId}/proxy`, once `ready`; null before. ' +
+          'Same-origin path, `/api/v1/assets/{assetId}/proxy`, once `ready`, or as soon as a ' +
+          'size of the copy plays; null before. ' +
           'Supports `Range`. The original stays at `Asset.url`.',
       }),
     mime: z.enum(['video/mp4', 'audio/mp4']),
