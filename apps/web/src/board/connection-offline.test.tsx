@@ -19,6 +19,7 @@ type Options = {
   onDisconnect: () => void;
   onAuthenticationFailed: (event: { reason: string }) => void;
   websocketProvider?: object;
+  sessionAwareness?: boolean;
 };
 const person = vi.hoisted(() => ({ id: 'offline-test' }));
 const sockets = vi.hoisted(() => [] as Options[]);
@@ -226,6 +227,8 @@ it('opens shared-socket boards over one socket, closed only after every provider
   expect(sockets).toHaveLength(2);
   expect(sockets[0]!.websocketProvider).toBeDefined();
   expect(sockets[1]!.websocketProvider).toBe(sockets[0]!.websocketProvider);
+  expect(sockets[0]!.sessionAwareness).toBe(true);
+  expect(sockets[1]!.sessionAwareness).toBe(true);
   await act(async () => root!.unmount());
   root = undefined;
   expect(destroyed).toEqual(['provider', 'provider', 'socket']);
