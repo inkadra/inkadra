@@ -275,6 +275,21 @@ describe('applyRevision', () => {
     ]);
   });
 
+  it('numbers a new scene next to one whose number fills the field', () => {
+    const { doc, scenes } = board();
+    const draft: NewScene[] = [
+      ...DRAFT_2,
+      { number: '999999999999', location: 'ATTIC', synopsis: 'Dust.', frames: [] },
+      { number: ' ', location: 'CELLAR', synopsis: 'Water rises.', frames: [] },
+    ];
+    const rows = matchRevision(draft, scenes());
+    applyRevision(doc, rows, draft, scenes(), { details: true, omit: true }, opts);
+    expect(scenes().map((s) => s.number)).toEqual([
+      ...['11', '12', '14', '15', '18', '20'],
+      ...['999999999999', '21'],
+    ]);
+  });
+
   it('keeps matched scenes and their numbers and titles when a draft omits them', () => {
     const { doc, scenes } = board();
     const before = scenes();

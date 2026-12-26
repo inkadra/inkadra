@@ -301,10 +301,12 @@ export function applyRevision(
     const gaps = new Map<number, NewScene[]>();
     let gap = 0;
     // A new scene the draft gives no number continues from the highest one, whatever its gap.
-    let last = Math.max(
-      0,
-      ...[...scenes, ...draft].map((s) => Number.parseInt(s.number ?? '', 10) || 0),
-    );
+    let last = 0;
+    for (const { number } of [...scenes, ...draft]) {
+      const n = Number.parseInt(number ?? '', 10);
+      // The number after one of 12 digits would not fit in the field.
+      if (n > last && n < 1e11) last = n;
+    }
     for (const row of rows) {
       if (row.draft === null) continue;
       const id = sceneOf.get(row.draft);
@@ -312,7 +314,7 @@ export function applyRevision(
       else if (row.status === 'new' && draft[row.draft]) {
         const list = gaps.get(gap) ?? [];
         const scene = draft[row.draft] as NewScene;
-        list.push(scene.number ? scene : { ...scene, number: String(++last) });
+        list.push(scene.number?.trim() ? scene : { ...scene, number: String(++last) });
         gaps.set(gap, list);
       }
     }
