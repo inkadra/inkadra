@@ -17,7 +17,8 @@ colours, tables, voice notes, maps, characters, places, frames and set plans), e
 **Put in the bar**; columns and section titles start there. **Settings → Board** chooses the same.
 **Canvas** at the end of the dock creates boards: a board, a moodboard, a storyboard, one made
 from a screenplay, or the project's Production board. On a phone the dock shows the first few
-tools above the navigation bar, and the rest are under **More**.
+tools above the navigation bar, and the rest are under **More**. When the board is
+zoomed out so far that a note's text could not be read, a new note opens full screen.
 
 Select a card and a toolbar appears above it, with what that card can do: a note's text style,
 lists, links and colours while you type, a section's size and colour, a link's info and preview, or

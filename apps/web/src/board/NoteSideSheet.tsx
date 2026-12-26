@@ -117,7 +117,10 @@ export function NoteSideSheet({
       data-chrome
       data-scroll
       {...backdrop}
-      onClose={onClose}
+      onClose={(event) => {
+        // StrictMode closes and reopens it on mount; the late event must not close the note.
+        if (!event.currentTarget.open) onClose();
+      }}
       onKeyDown={(event) => event.stopPropagation()}
       onCancel={(event) => {
         event.preventDefault();
