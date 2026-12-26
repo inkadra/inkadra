@@ -493,6 +493,9 @@ function CrewPanel({
   const revision = useRef(row.revision);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const pending = useRef(0);
+  // The account last saved, and the one the server refused, which edits made meanwhile still hold.
+  const account = useRef(row.userId);
+  const refused = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState<CrewMember | null>(null);
@@ -521,19 +524,29 @@ function CrewPanel({
       setError(t('troupe.invalid'));
       return queue.current;
     }
+    if (!pending.current) refused.current = null;
     pending.current += 1;
     setBusy(true);
     setError('');
     const run = async () => {
+      const userId =
+        input.userId && input.userId === refused.current ? account.current : input.userId;
       try {
         const saved = await api.put<CrewMember>(`${base}/${row.id}`, {
           ...input,
+          userId,
           revision: rev ?? revision.current,
         });
         revision.current = saved.revision;
+        account.current = saved.userId;
         setConflict(null);
         onUpdate(saved);
       } catch (e) {
+        if (e instanceof RequestError && e.status === 400 && userId && userId !== account.current) {
+          // The account left the project: without it, the other edits of the row save.
+          refused.current = userId;
+          setDraft((d) => (d.userId === userId ? { ...d, userId: account.current } : d));
+        }
         const taken = characterTakenBy(e);
         if (taken) setError(t('troupe.characterTaken', { name: taken.name }));
         else if (e instanceof RequestError && e.status === 409) {
@@ -653,10 +666,9 @@ function CrewPanel({
                 {t('troupe.unlinkShort')}
               </Button>
             ) : (
-              <button
+              <Button
                 ref={characterButton}
-                type="button"
-                className="ink-btn ink-btn--secondary"
+                variant="secondary"
                 aria-haspopup="menu"
                 aria-expanded={!!pickCharacter}
                 aria-describedby={`${id}-character ${id}-character-hint`}
@@ -674,7 +686,7 @@ function CrewPanel({
                 }}
               >
                 {t('troupe.link')}
-              </button>
+              </Button>
             )}
             {pickCharacter && !readOnly && (
               <ContextMenu
@@ -729,6 +741,7 @@ function CrewPanel({
             </div>
           ) : pickAccount ? (
             <PeoplePicker
+              projectId={row.projectId}
               autoFocus
               inputClassName="ink-input"
               id={`${id}-account`}
@@ -784,6 +797,7 @@ function CrewPanel({
             onClick={() => {
               setDraft(crewInput(conflict));
               revision.current = conflict.revision;
+              account.current = conflict.userId;
               onUpdate(conflict);
               setConflict(null);
             }}

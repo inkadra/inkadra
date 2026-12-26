@@ -555,9 +555,9 @@ export function MediaViewer({
           ))}
           <div className="viewer__header-spacer" />
           {isTransformedImage && (
-            <button
-              type="button"
-              className="ink-btn ink-btn--secondary viewer__stage-btn viewer__original-toggle"
+            <Button
+              variant="secondary"
+              className="viewer__stage-btn viewer__original-toggle"
               aria-pressed={showOriginal}
               aria-label={t(showOriginal ? 'viewer.showEdited' : 'viewer.showOriginal')}
               onClick={() => setShowOriginal((prev) => !prev)}
@@ -568,7 +568,7 @@ export function MediaViewer({
               <span className="viewer__action-label">
                 {t(showOriginal ? 'viewer.showEdited' : 'viewer.showOriginal')}
               </span>
-            </button>
+            </Button>
           )}
           <FrameGrab
             key={element.id}
@@ -586,18 +586,18 @@ export function MediaViewer({
             onSaved={onFrameSaved}
             onDone={onClose}
           />
-          <button
-            type="button"
-            className="ink-btn ink-btn--secondary viewer__stage-btn viewer__info-toggle"
+          <Button
+            variant="secondary"
+            className="viewer__stage-btn viewer__info-toggle"
             aria-expanded={infoOpen}
             aria-controls="viewer-info"
             onClick={() => setInfoOpen((open) => !open)}
           >
             {t('viewer.info')}
-          </button>
-          <button
-            type="button"
-            className="ink-btn ink-btn--secondary viewer__stage-btn"
+          </Button>
+          <Button
+            variant="secondary"
+            className="viewer__stage-btn"
             onClick={onClose}
             aria-label={t('viewer.close')}
           >
@@ -608,7 +608,7 @@ export function MediaViewer({
             <span className="viewer__kbd" aria-hidden="true">
               {t('viewer.keys.esc')}
             </span>
-          </button>
+          </Button>
         </header>
 
         {/* Stage Area */}

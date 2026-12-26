@@ -5,6 +5,8 @@ import { useSyncExternalStore } from 'react';
 const PHONE = '(width < 768px)';
 /** A phone-sized window, or a touch screen with no mouse (a phone held sideways, a tablet). */
 const PHONE_OR_TOUCH = `${PHONE}, (hover: none) and (pointer: coarse)`;
+/** Room for a side panel beside a view, instead of over it (review.css). */
+const WIDE = '(width >= 1100px)';
 
 function useMedia(media: string): boolean {
   return useSyncExternalStore(
@@ -20,4 +22,5 @@ function useMedia(media: string): boolean {
 }
 
 export const useIsPhone = (): boolean => useMedia(PHONE);
+export const useIsWide = (): boolean => useMedia(WIDE);
 export const useIsPhoneOrTouch = (): boolean => useMedia(PHONE_OR_TOUCH);

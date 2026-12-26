@@ -731,8 +731,28 @@ const validInstallId = (v) => typeof v === 'string' && /^[0-9a-f-]{16,64}$/i.tes
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 const randomHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
-// Decimal, as the app shows the same file.
-export const formatSize = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1000)} KB`);
+// Matches @inkadra/shared formatBytes(bytes, 'en'): decimal steps, one decimal under ten.
+export function formatSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const whole = Math.round(bytes);
+  if (whole < 1000) return `${whole} B`;
+  const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
+  let v = bytes / 1000;
+  let i = 0;
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i += 1;
+  }
+  if (v >= 10 && Math.round(v) >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i += 1;
+  }
+  const number = new Intl.NumberFormat('en', {
+    maximumFractionDigits: v < 10 ? 1 : 0,
+    minimumFractionDigits: 0,
+  }).format(v);
+  return `${number} ${units[i]}`;
+}
 
 /** Bytes of the file read and base64-encoded per step: a multiple of 3, so the pieces join cleanly. */
 const B64_CHUNK = 3 * 256 * 1024;

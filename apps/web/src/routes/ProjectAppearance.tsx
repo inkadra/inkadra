@@ -35,6 +35,7 @@ import { MoveToGroupDialog, useDropTarget, useProjectDrag } from './ProjectGroup
 import { canExportProject, ExportProjectDialog } from './ProjectTransfer.tsx';
 import { useDragging, useProjectGroups } from './project-groups.ts';
 import { updateProjectAppearance } from './projects.ts';
+import { TrashedBoardsDialog } from './TrashedBoardsDialog.tsx';
 import './project-appearance.css';
 
 /** Swatches in hue order, neutral last; the contract lists colours in the order they were added. */
@@ -183,8 +184,8 @@ const PRESS_SLOP = 10;
 
 /**
  * The ⋯ menu of a project, shared by the sidebar and the Projects page: project appearance
- * for editors, then the caller's own actions, then Export project… for owners and editors, and
- * Delete project… last for owners. Returns the trigger, the right-click handlers
+ * for editors, then the caller's own actions, then Export project… and Boards in the trash… for
+ * owners and editors, and Delete project… last for owners. Returns the trigger, the right-click handlers
  * and the layer (menu and dialog) so each place keeps its own markup.
  */
 export function useProjectMenu(
@@ -199,6 +200,7 @@ export function useProjectMenu(
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [trash, setTrash] = useState(false);
   const [moving, setMoving] = useState(false);
   const groups = useProjectGroups();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -214,6 +216,9 @@ export function useProjectMenu(
     ...extra.filter((item) => !item.trailing && !item.leading),
     ...(canExportProject(project)
       ? [{ label: t('transfer.exportMenu'), action: () => setExporting(true) }]
+      : []),
+    ...(canEditProjectAppearance(project)
+      ? [{ label: t('boardTrash.menu'), action: () => setTrash(true) }]
       : []),
     ...extra.filter((item) => item.trailing),
     ...(project.myRole === 'owner'
@@ -332,6 +337,15 @@ export function useProjectMenu(
           project={project}
           onClose={() => {
             setExporting(false);
+            opener.current?.focus();
+          }}
+        />
+      )}
+      {trash && (
+        <TrashedBoardsDialog
+          project={project}
+          onClose={() => {
+            setTrash(false);
             opener.current?.focus();
           }}
         />

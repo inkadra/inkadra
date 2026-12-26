@@ -116,6 +116,7 @@ it('shows the Home card with the actions in its menu', async () => {
     'nav.addProduction',
     'projectsPage.details',
     'transfer.exportMenu',
+    'boardTrash.menu',
     'projectsPage.archive',
     'projectDelete.menu',
   ]);

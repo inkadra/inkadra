@@ -4,7 +4,9 @@ import {
   childrenOf,
   estimateHeight,
   growsWithText,
+  inShownParent,
   isContainer,
+  mayHoldCards,
   setElementView,
 } from '@inkadra/canvas-core';
 import {
@@ -108,7 +110,7 @@ export class BoardStore {
    */
   private hydration: {
     done: Map<string, Element | null>;
-    first: ReadonlySet<string>;
+    first: Set<string>;
     firstLeft: Set<string>;
     shown: boolean;
   } | null = null;
@@ -180,6 +182,7 @@ export class BoardStore {
     this.doc.off('beforeTransaction', this.begin);
     this.doc.off('afterTransaction', this.end);
     this.removeView();
+    this.heights.clear();
     this.undo.destroy();
   }
 
@@ -194,6 +197,11 @@ export class BoardStore {
   private onChange = (events: Array<Y.YEvent<Y.AbstractType<unknown>>>) => {
     const { elements } = roots(this.doc);
     const touched = new Set<string>();
+    // Elements that came, went, were replaced or changed type: the cards stored in them show in
+    // them, or in Unsorted.
+    const moved = new Set<string>();
+    /** Those among them that were not in the document before. */
+    const came = new Set<string>();
     // Deleted and brought back in one update, as after a reload that gets a delete and its undo
     // at once: maybe equal, but a new map, whose text the card must read instead of the old one.
     const replaced = new Set<string>();
@@ -201,19 +209,36 @@ export class BoardStore {
       if (event.target === elements) {
         for (const [key, { action }] of event.changes.keys) {
           touched.add(key);
+          moved.add(key);
           if (action === 'update') replaced.add(key);
+          else if (action === 'add') came.add(key);
         }
         continue;
       }
       const [id, field] = event.path;
       // Rich text changes inside a note do not change the plain view.
-      if (typeof id === 'string' && field !== 'body') touched.add(id);
+      if (typeof id !== 'string' || field === 'body') continue;
+      touched.add(id);
+      if (field === undefined && event.changes.keys.has('type')) moved.add(id);
     }
     if (touched.size === 0) return;
     // Hydration reads these elements again; the cards of a progressive snapshot at once.
     if (this.loading) {
       const hydration = this.hydration;
       let refreshed = false;
+      // A container that came after its card was chosen for the first view is part of that view.
+      if (hydration && moved.size > 0) {
+        const parents = new Set<unknown>();
+        for (const key of hydration.first) parents.add(elements.get(key)?.get('parent'));
+        for (const id of moved) {
+          const map = elements.get(id);
+          if (!map || !parents.has(id) || hydration.first.has(id)) continue;
+          hydration.first.add(id);
+          hydration.done.set(id, readElement(map));
+          touched.delete(id);
+          refreshed ||= hydration.shown;
+        }
+      }
       for (const id of touched) {
         if (hydration?.shown && hydration.first.has(id)) {
           const map = elements.get(id);
@@ -228,11 +253,13 @@ export class BoardStore {
       return;
     }
     const byId = new Map(this.snapshot.byId);
+    for (const id of this.cardsOf(moved, came)) touched.add(id);
     let changed = false;
     const added: string[] = [];
     for (const id of touched) {
       const map = elements.get(id);
-      const next = map ? readElement(map) : null;
+      const read = map ? readElement(map) : null;
+      const next = read && inShownParent(elements, read);
       const old = byId.get(id);
       if (next && next.id !== id) this.exact = false;
       if (!next) {
@@ -244,6 +271,7 @@ export class BoardStore {
       }
     }
     if (!changed) return;
+    for (const id of touched) if (!byId.has(id)) this.heights.delete(id);
     // Not the first load of a board, nor a large sync after being offline: those just appear.
     const local = events[0]?.transaction.local ?? false;
     if (added.length > 0 && added.length <= 50 && (local || this.snapshot.byId.size > 0)) {
@@ -255,15 +283,35 @@ export class BoardStore {
     for (const l of this.listeners) l();
   };
 
+  /** The cards that may show elsewhere now that these elements came, went or changed. */
+  private cardsOf(moved: ReadonlySet<string>, came: ReadonlySet<string>): string[] {
+    const { elements } = roots(this.doc);
+    const { byId, columns, unsorted } = this.snapshot;
+    const cards: Element[] = [];
+    const holds = new Set<string | null>();
+    /** Holds none now, and was not shown: it may have been a container no list has the cards of. */
+    const unread = new Set<string | null>();
+    for (const id of moved) {
+      const map = elements.get(id);
+      if (map && mayHoldCards(map)) holds.add(id);
+      else if (columns.has(id)) cards.push(...(columns.get(id) ?? []));
+      else if (!byId.has(id) && !came.has(id)) unread.add(id);
+    }
+    if (holds.size) cards.push(...unsorted.filter((el) => holds.has(this.stored(el).parent)));
+    if (unread.size) for (const el of byId.values()) if (unread.has(el.parent)) cards.push(el);
+    return cards.map((el) => el.id);
+  }
+
   private rebuild(saved?: OpenOptions['snapshot']) {
     const snapshot = saved ? openValidatedSnapshot(this.doc, saved.text, saved) : null;
     const byId = new Map<string, Element>();
-    for (const [key, map] of roots(this.doc).elements.entries()) {
+    const { elements } = roots(this.doc);
+    for (const [key, map] of elements.entries()) {
       const hit = snapshot?.take(key, map);
       const el = hit !== undefined ? hit : readElement(map);
       if (!el) continue;
       if (el.id !== key) this.exact = false;
-      byId.set(el.id, el);
+      byId.set(el.id, inShownParent(elements, el));
     }
     this.index(byId);
   }
@@ -393,7 +441,7 @@ export class BoardStore {
     for (const key of elements.keys()) {
       const el = done.get(key);
       if (!el) continue;
-      byId.set(el.id, el);
+      byId.set(el.id, inShownParent(elements, el));
       if (el.id !== key) exact = false;
     }
     this.exact = exact;
@@ -409,11 +457,12 @@ export class BoardStore {
     if (!hydration?.shown) return;
     const byId = new Map<string, Element>();
     let exact = true;
-    for (const key of roots(this.doc).elements.keys()) {
+    const { elements } = roots(this.doc);
+    for (const key of elements.keys()) {
       if (!hydration.first.has(key)) continue;
       const el = hydration.done.get(key);
       if (!el) continue;
-      byId.set(el.id, el);
+      byId.set(el.id, inShownParent(elements, el));
       if (el.id !== key) exact = false;
     }
     this.exact = exact;
@@ -434,9 +483,19 @@ export class BoardStore {
     const keys = [...roots(this.doc).elements.keys()];
     return encodeValidatedSnapshot(
       this.doc,
-      keys.map((key) => [key, byId.get(key) ?? null]),
+      keys.map((key) => {
+        const el = byId.get(key);
+        return [key, el ? this.stored(el) : null];
+      }),
       { build },
     );
+  }
+
+  /** An element of the snapshot as the document has it: in a container that may be gone. */
+  private stored(el: Element): Element {
+    if (el.parent !== UNSORTED) return el;
+    const parent = roots(this.doc).elements.get(el.id)?.get('parent');
+    return typeof parent === 'string' && parent !== UNSORTED ? { ...el, parent } : el;
   }
 
   private index(byId: Map<string, Element>, touched?: ReadonlySet<string>) {
@@ -488,7 +547,7 @@ export class BoardStore {
     for (const parent of dirty) {
       const before =
         parent === null ? canvas : parent === UNSORTED ? unsorted : columns.get(parent);
-      if (!before) continue; // Children of a missing container are not in the public index.
+      if (!before) continue; // A container that cannot be read, or that just went.
       const next = reordered.has(parent)
         ? parent === null
           ? canvasElements(groups.get(parent) ?? [])

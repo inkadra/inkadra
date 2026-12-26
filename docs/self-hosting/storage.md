@@ -205,6 +205,35 @@ CI tests the S3 driver against RustFS. Other S3-compatible services (AWS, Cloudf
 Backblaze B2, Garage, SeaweedFS, a MinIO server) speak the same API; self-hosted ones usually
 need `S3_FORCE_PATH_STYLE=true`.
 
+### A bucket with the split layout or the Office worker
+
+`deploy/compose.s3.yaml` and `deploy/compose.rustfs.yaml` set the bucket on the `inkadra`
+container only. With `deploy/compose.split.yaml` or `deploy/compose.office.yaml`, `collab`,
+`worker` and `office-worker` read it from `.env`, which reaches every container. Without these
+lines they look for the files on the data volume, and every job on a file fails.
+
+With `deploy/compose.s3.yaml`, add to the settings above:
+
+```sh
+STORAGE_DRIVER=s3
+```
+
+With `deploy/compose.rustfs.yaml`, add all of these to the two keys:
+
+```sh
+STORAGE_DRIVER=s3
+S3_ENDPOINT=http://rustfs:9000
+S3_REGION=us-east-1
+S3_BUCKET=inkadra
+S3_FORCE_PATH_STYLE=true
+```
+
+Then run `docker compose up -d` with the same `-f` files, and check it on each of them:
+`docker compose … exec worker printenv STORAGE_DRIVER` says `s3`.
+
+Backups on a mount of their own need more than `.env` in the split layout: see
+[Backups](README.md#backups).
+
 ## A bundled S3 store (RustFS)
 
 If you want object storage on the same machine, [`deploy/compose.rustfs.yaml`](../../deploy/compose.rustfs.yaml) runs
@@ -239,5 +268,5 @@ instance, a default space for each person and, from **Members**, a limit of one'
 person. They count originals and the copies and previews Inkadra makes of them; past a limit only
 new files are refused, nothing is deleted. To fix them for an instance you host for someone
 else, set `STORAGE_LIMIT` and `STORAGE_LIMIT_PER_USER` (see [Configuration](configuration.md)):
-the fields are then read-only in Settings. See
+the fields are then read-only in Settings. Screens show sizes in decimal units (`1 GB = 1,000,000,000 B`), while `UPLOAD_MAX_SIZE` keeps its binary units (`20GB` appears as `21.47 GB`). See
 [decision 0081](../decisions/0081-storage-limits.md).

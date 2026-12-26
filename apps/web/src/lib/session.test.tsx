@@ -110,15 +110,28 @@ it('ignores an older refresh that finishes after a newer one', async () => {
   };
 });
 
+it('asks for the version beside the account, not after it', async () => {
+  const asked: string[] = [];
+  vi.spyOn(api, 'get').mockImplementation((path) => {
+    asked.push(path);
+    return new Promise(() => {});
+  });
+  unmount = await mount();
+  expect(asked).toEqual(['/instance', '/me', '/instance/version']);
+});
+
 it('loads software identity only from an authenticated source and clears it on sign-out', async () => {
   let signedIn = true;
-  const get = vi.spyOn(api, 'get').mockImplementation(async (path) => {
+  vi.spyOn(api, 'get').mockImplementation(async (path) => {
     if (path === '/instance') return { version: 'untrusted-public-version' };
     if (path === '/me') {
       if (!signedIn) throw new RequestError(401, 'unauthorized', 'Sign in');
       return user('it');
     }
-    if (path === '/instance/version') return { version: '0.4.2' };
+    if (path === '/instance/version') {
+      if (!signedIn) throw new RequestError(401, 'unauthorized', 'Sign in');
+      return { version: '0.4.2' };
+    }
     throw new Error(path);
   });
   const host = document.createElement('div');
@@ -132,11 +145,9 @@ it('loads software identity only from an authenticated source and clears it on s
       ),
     );
     expect(latestVersion).toBe('0.4.2');
-    get.mockClear();
     signedIn = false;
     await act(async () => latestRefresh());
     expect(latestVersion).toBeUndefined();
-    expect(get).not.toHaveBeenCalledWith('/instance/version');
   } finally {
     await act(async () => root.unmount());
   }

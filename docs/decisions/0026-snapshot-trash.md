@@ -23,6 +23,7 @@ preserves the parent when that parent is a live container or the Unsorted column
 places the element on the canvas. A card still stored but damaged past reading is replaced, and
 stays hidden from guests if it was, by itself or by its container. A scene that only lost its
 number is not replaced: it takes the number back and keeps the rest (decision 0153).
+A card that showed in Unsorted because its container was gone (decision 0004) is written there.
 Containers and children restore individually; restore the container first to preserve
 child placement. Stop UndoManager capture before and after the LOCAL transaction so each
 restore is one independent undo step, synchronized through the existing collaboration path.
@@ -34,3 +35,6 @@ commenters read history is possible future work and would need its own decision.
 Deleted sub-boards are not restored: the current board API has deletion but no trash list
 or restore endpoint. Restoring a board card restores its link only, not a deleted target
 board. The UI explains this. Diff highlighting and creating copies remain separate work.
+
+Update: [0154](0154-restore-deleted-boards.md) adds that list and endpoint, in the project's ⋯
+menu. Restoring a board card still restores its link only.

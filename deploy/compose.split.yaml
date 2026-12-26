@@ -3,6 +3,10 @@
 #   docker compose -f compose.yaml -f deploy/compose.split.yaml up -d
 # The proxy routes /collab to the `collab` service (port 3001) and everything else to `inkadra`.
 # With a bundled proxy, add its deploy/proxy/<name>/compose.split.yaml after its compose.yaml.
+# Files in a bucket or backups on a mount of their own: `collab` and `worker` do not get what
+# deploy/compose.s3.yaml, compose.rustfs.yaml and compose.backups.yaml set on `inkadra`. See
+# docs/self-hosting/storage.md#a-bucket-with-the-split-layout-or-the-office-worker and
+# docs/self-hosting/README.md#backups.
 
 # Memory limits per role (#838): web and collab need little, the worker runs ffmpeg and the
 # other media tools (docs/self-hosting/configuration.md#resource-limits).
@@ -35,6 +39,9 @@ services:
       file: compose.yaml
       service: inkadra
     command: worker
+    environment:
+      # Every queue, whatever .env says: WORKER_QUEUES=office is for deploy/compose.office.yaml.
+      WORKER_QUEUES: all
     deploy:
       resources:
         limits:

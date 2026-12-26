@@ -148,6 +148,11 @@ const Env = z.object({
    */
   VIDEO_PROXY_CONCURRENCY: z.coerce.number().int().min(1).max(4).optional(),
   /**
+   * `office`: a `worker` that only converts Office documents, beside the one that does the rest
+   * (deploy/compose.office.yaml).
+   */
+  WORKER_QUEUES: z.enum(['all', 'office']).default('all'),
+  /**
    * Hardware encoding of playable copies (#358): `auto` tries NVENC, QSV then VAAPI with a
    * one-second test encode when the worker starts; `none` keeps libx264. A copy the GPU fails
    * is made again with libx264.

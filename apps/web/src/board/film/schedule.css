@@ -51,6 +51,27 @@
     padding-inline: 8px;
   }
 }
+.schedule__range-short {
+  display: none;
+}
+/* Too narrow for the title in one row, as beside the comments: it takes its short form, whole,
+   and the controls wrap. */
+@container schedule-bar (width < 960px) {
+  .schedule__range {
+    flex: none;
+    overflow: visible;
+  }
+  .schedule__range-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .schedule__range-short {
+    display: inline;
+  }
+}
 .schedule__status {
   display: inline-flex;
   align-items: center;
@@ -1838,34 +1859,6 @@ fieldset.schedule__field > legend {
 
 .schedule__up {
   transform: rotate(180deg);
-}
-
-.schedule__edge-notices {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 12px;
-  border-top: 1px solid var(--ink-border-subtle);
-  background: var(--ink-bg-panel);
-}
-.schedule__edge-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border: 1px solid var(--ink-accent-primary);
-  border-radius: var(--ink-radius-full);
-  background: var(--ink-surface-float);
-  color: var(--ink-accent-soft-fg);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.schedule__edge-button:focus-visible {
-  outline: 2px solid var(--ink-accent-primary);
-  outline-offset: 2px;
-  box-shadow: none;
 }
 
 @media (768px <= width < 1400px) {

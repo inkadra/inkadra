@@ -1771,12 +1771,6 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
     linear-gradient(var(--ink-accent-primary), var(--ink-accent-primary)) center / 1px 100%
     no-repeat;
 }
-.tcard__add {
-  display: flex;
-  gap: 4px;
-  padding: 4px 6px;
-  border-top: 1px solid var(--ink-border-default);
-}
 @media (pointer: coarse) {
   .tcard__grid td,
   .tcard__grid th {
@@ -5681,25 +5675,11 @@ button.card__play {
   color: var(--ink-text-secondary);
   font-size: 11px;
 }
-.ctxbar__btn[role="switch"] {
+.ctxbar__switch {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.ctxbar__btn[role="switch"]::after {
-  content: "";
-  width: 24px;
-  height: 14px;
-  flex: none;
-  border: 1px solid var(--ink-border-strong);
-  border-radius: var(--ink-radius-full);
-  background: radial-gradient(circle at 6px 6px, var(--ink-text-secondary) 4px, transparent 5px)
-    var(--ink-surface-3);
-}
-.ctxbar__btn[role="switch"][aria-checked="true"]::after {
-  background: radial-gradient(circle at 16px 6px, var(--ink-on-accent) 4px, transparent 5px)
-    var(--ink-accent-primary);
-  border-color: var(--ink-accent-primary);
+  cursor: pointer;
 }
 
 /*

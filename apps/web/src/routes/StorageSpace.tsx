@@ -1,4 +1,4 @@
-import type { MyStorage, StorageFiles } from '@inkadra/shared';
+import { formatBytes, type MyStorage, type StorageFiles } from '@inkadra/shared';
 import { Button, Dialog, DialogActions, glyphColor, Icon, ListRow, Segmented } from '@inkadra/ui';
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -11,7 +11,7 @@ import {
   filterFiles,
   typeBadge,
 } from './largest-files.ts';
-import { formatStorage, storagePercent } from './StorageCharts.tsx';
+import { storagePercent } from './StorageCharts.tsx';
 import { Badge, Card, Row } from './settings-ui.tsx';
 import './storage-space.css';
 
@@ -56,8 +56,8 @@ export function SpaceMeter({
       aria-valuemax={limit}
       aria-valuenow={Math.min(used, limit)}
       aria-valuetext={t('storageSpace.of', {
-        used: formatStorage(used, i18n.language),
-        limit: formatStorage(limit, i18n.language),
+        used: formatBytes(used, i18n.language, { exact: true }),
+        limit: formatBytes(limit, i18n.language, { exact: true }),
       })}
     >
       <span style={{ width: share(originals) }} />
@@ -87,7 +87,7 @@ export function MySpaceCard() {
   const storage = useMyStorage();
   const [files, setFiles] = useState(false);
   if (!storage) return null;
-  const size = (bytes: number) => formatStorage(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   const used = storage.originalBytes + storage.derivedBytes;
   const { limit } = storage;
   const tone = spaceTone(used, limit, storage.warnPercent);
@@ -180,7 +180,7 @@ export function LargestFilesDialog({
       alive = false;
     };
   }, [open, path]);
-  const size = (bytes: number) => formatStorage(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   const loaded = files && (files.items.length > 0 || files.hiddenCount > 0) ? files : null;
   const total = loaded?.totalBytes;
   const counts = loaded ? filterCounts(loaded.items) : null;
@@ -376,7 +376,7 @@ function FileRow({
               </span>
             )}
             <span className="space-file__size">
-              {formatStorage(f.bytes, i18n.language)}
+              {formatBytes(f.bytes, i18n.language)}
               {total ? <small>{storagePercent(f.bytes, total, i18n.language)}</small> : null}
             </span>
           </>

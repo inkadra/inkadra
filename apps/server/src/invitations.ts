@@ -118,6 +118,64 @@ export async function revokeOutgrownInvitations(
       .where(inArray(invitation.id, outgrown));
 }
 
+/**
+ * Removes a person's board grants on one board or on every board of a project (boards in the trash
+ * included) and revokes the pending invitations in that project they can no longer give. Call
+ * inside the transaction after locking the account and the project (decision 0134).
+ */
+export async function removeBoardGrants(
+  tx: Pick<Database, 'delete' | 'select' | 'execute' | 'update'>,
+  userId: string,
+  projectId: string,
+  boardId?: string,
+) {
+  const removed = await tx
+    .delete(boardGrant)
+    .where(
+      and(
+        eq(boardGrant.userId, userId),
+        boardId
+          ? eq(boardGrant.boardId, boardId)
+          : inArray(
+              boardGrant.boardId,
+              tx.select({ id: board.id }).from(board).where(eq(board.projectId, projectId)),
+            ),
+      ),
+    )
+    .returning({ boardId: boardGrant.boardId, role: boardGrant.role });
+  if (!boardId || removed.length > 0) await revokeOutgrownInvitations(tx, userId, projectId);
+  return removed;
+}
+
+/**
+ * Revokes the pending email invitations of a project (to the project or any of its boards)
+ * addressed to `userId`, matched case-insensitively. Call inside the member-removal transaction
+ * after locking the person's account and the project (decision 0134).
+ */
+export async function revokeAddressedInvitations(
+  tx: Pick<Database, 'select' | 'update'>,
+  userId: string,
+  projectId: string,
+) {
+  const [target] = await tx.select({ email: user.email }).from(user).where(eq(user.id, userId));
+  if (!target?.email) return;
+  const now = new Date();
+  await tx
+    .update(invitation)
+    .set({ revokedAt: now })
+    .where(
+      and(
+        eq(invitation.projectId, projectId),
+        eq(invitation.kind, 'email'),
+        isNull(invitation.revokedAt),
+        or(isNull(invitation.maxUses), lt(invitation.uses, invitation.maxUses)),
+        gt(invitation.expiresAt, now),
+        or(isNull(invitation.accessExpiresAt), gt(invitation.accessExpiresAt, now)),
+        sql`lower(${invitation.email}) = ${target.email.toLowerCase()}`,
+      ),
+    );
+}
+
 export async function findInvitation(db: Database, token: string): Promise<InvitationRow | null> {
   const [row] = await db
     .select()

@@ -274,7 +274,10 @@ The image's command selects the role. Each role has its own health check.
 ## Compose variants
 
 `compose.yaml` is the all-in-one setup. Other files in `deploy/` change it when added with `-f`
-after it; they combine, in this order:
+after it; they combine, in this order. The files for S3, RustFS and backups change the `inkadra`
+container only: with the split layout or the Office worker, set the bucket in `.env` too
+([what to add](storage.md#a-bucket-with-the-split-layout-or-the-office-worker)), and give the
+split `worker` the [backup folder](#backups):
 
 | File                                | Changes                                                       |
 | ----------------------------------- | ------------------------------------------------------------- |
@@ -344,8 +347,11 @@ fails as _not enough free space_ instead of filling the disk. The files are copi
 after the database (streamed, never held in memory); an interrupted backup leaves only a
 `.partial` file, removed later, and never counts. The verification reads every file back against
 its SHA-256, and `backup restore` writes the files back into storage (the data volume or the
-bucket), each one hashed on the way and kept only when it matches, before it checks them. Playable copies of videos, ladder rungs and Office page previews
-are not included: they can be made again after a restore (Settings → Video). The backup before an upgrade always holds the database only.
+bucket), each one hashed on the way and kept only when it matches, before it checks them. Moving thumbnails of animated pictures are included. Playable copies of
+videos and ladder rungs are not: make them again after a restore (Settings → Video). Office page
+previews are not included either, and a restore does not make them again: a document keeps the
+thumbnail of its first page and its original, and its pages come back only by uploading it again.
+The backup before an upgrade always holds the database only.
 
 Every backup is **read back once written**: each table is counted and hashed against the
 manifest, and the files it lists are looked up in storage (all of them up to 20,000 files, an
@@ -380,7 +386,9 @@ docker compose -f compose.yaml -f deploy/compose.backups.yaml up -d
 It mounts that folder at `/backups` (a second volume next to `/data`) and sets
 `BACKUP_DIR=/backups`; at startup the folder is given to uid 1000, and the server does not start
 when it cannot write there. In split mode, give `worker` the same `environment` and `volumes`
-lines: it writes the nightly backups. The server never changes the owner of what is inside that
+lines, in an override file of your own added last: it writes the nightly backups. Setting
+`BACKUP_DIR` in `.env` is not enough, as the folder would not be mounted there. The `office-worker` of
+`deploy/compose.office.yaml` writes no backups and needs neither. The server never changes the owner of what is inside that
 folder: if uid 1000 cannot write to it, it gives the folder itself to uid 1000 when it can, and
 otherwise stops with the folder's name (on a NAS share, set the owner or the share's user there).
 

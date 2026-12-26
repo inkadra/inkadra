@@ -1,6 +1,6 @@
 import { normaliseTag } from '@inkadra/canvas-core';
 import { MAX_TAGS } from '@inkadra/doc-schema';
-import { Icon, Input } from '@inkadra/ui';
+import { Button, Icon, Input } from '@inkadra/ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addClassification, useClassifications } from '../lib/classifications.ts';
@@ -256,9 +256,9 @@ export function TagPopover({
           }}
         />
         <div className="tag-popover__actions">
-          <button type="button" className="ink-btn ink-btn--primary" onClick={onClose}>
+          <Button variant="primary" onClick={onClose}>
             {t('tags.done')}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

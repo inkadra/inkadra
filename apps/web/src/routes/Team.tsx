@@ -5,6 +5,7 @@ import type {
   InvitationResult,
   StorageLimits,
 } from '@inkadra/shared';
+import { formatBytes } from '@inkadra/shared';
 import {
   Avatar,
   Button,
@@ -27,7 +28,6 @@ import { useSession } from '../lib/session.tsx';
 import { countMembers } from './member-count.ts';
 import { useMenu } from './ProjectAppearance.tsx';
 import { SettingsShell } from './SettingsShell.tsx';
-import { formatStorage } from './StorageCharts.tsx';
 import { SizeInput } from './StorageLimitsSettings.tsx';
 import { LargestFilesDialog, SpaceMeter, spaceTone } from './StorageSpace.tsx';
 import { trackSave } from './settings-save.ts';
@@ -575,7 +575,7 @@ function InviteDialog({
 function MemberSpace({ member, warnPercent }: { member: InstanceMember; warnPercent: number }) {
   const { t, i18n } = useTranslation();
   if (member.storageBytes === undefined) return null;
-  const size = (bytes: number) => formatStorage(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   const limit = member.storageLimit ?? null;
   const own = (member.storageLimitOverride ?? 0) > 0;
   return (
@@ -666,7 +666,7 @@ function PersonSpaceDialog({
 }) {
   const { t, i18n } = useTranslation();
   const name = useId();
-  const size = (bytes: number) => formatStorage(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   const override = member.storageLimitOverride ?? null;
   const [choice, setChoice] = useState<Choice>(
     override === null ? 'default' : override === 0 ? 'none' : 'own',

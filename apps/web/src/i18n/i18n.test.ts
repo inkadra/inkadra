@@ -25,8 +25,8 @@ const flat = (messages: object) =>
 
 /** Not text: the kinds of element that take a feminine word, empty where no word changes. */
 const MAY_BE_EMPTY = ['board.added.feminine'];
-/** Phrases that read the same in every language: industry search words and the licence line. */
-const SAME_AS_ENGLISH = ['board.plan.synonyms.array', 'app.footer'];
+/** Phrases that read the same in every language: industry search words. */
+const SAME_AS_ENGLISH = ['board.plan.synonyms.array'];
 
 describe.each(LOCALES.filter((locale) => locale !== 'it'))('the %s catalogue', (locale) => {
   const reference = flat(itMessages);
@@ -300,4 +300,12 @@ it('keeps optional translator options and intentionally empty particles', async 
   const options: Record<string, unknown> | undefined = undefined;
   expect(words('board.added.feminine', options)).toBe('');
   expect(words('board.added.feminine', { lng: 'en' })).toBe('');
+});
+
+it('keeps the French guillemets of the board trash with their words', () => {
+  // shortcut: the texts of the board trash only; widen it when the older ones are corrected.
+  const texts = Object.entries(flat(catalogue('fr'))).filter(([key]) =>
+    /^(boardTrash|boardDelete|board\.gone|tutorial\.tours\.versions)\./.test(key),
+  );
+  expect(texts.filter(([, text]) => /« | »/.test(text)).map(([key]) => key)).toEqual([]);
 });

@@ -11,8 +11,7 @@
   "app": {
     "publicFooter": "Inkadra · AGPL-3.0",
     "name": "Inkadra",
-    "tagline": "Da ideia ao frame.",
-    "footer": "Código aberto · AGPL-3.0 · v{{version}}"
+    "tagline": "Da ideia ao frame."
   },
   "auth": {
     "subtitle": "Entre no espaço do seu estúdio",
@@ -106,7 +105,6 @@
     "closeSheet": "Fechar"
   },
   "nav": {
-    "modules": "Módulos",
     "navigation": "Navegação",
     "home": "Início",
     "board": "Quadros",
@@ -115,14 +113,10 @@
     "inbox": "Caixa de entrada",
     "search": "Buscar",
     "settings": "Configurações",
-    "assigned": "Atribuídos a mim",
     "unsorted": "Não organizados",
     "projects": "Projetos",
-    "pinned": "Fixados",
-    "archive": "Arquivo",
     "newProject": "Novo projeto",
     "breadcrumb": "Caminho",
-    "synced": "Sincronizado",
     "theme": {
       "toDark": "Mudar para o tema escuro",
       "toLight": "Mudar para o tema claro"
@@ -150,8 +144,6 @@
     },
     "recent": "Projetos recentes",
     "noProjects": "Nenhum projeto ainda",
-    "noProjectsBody": "Crie seu primeiro projeto: um filme, uma filmagem, um cliente.",
-    "noPinned": "Nada fixado",
     "shared": "Compartilhados com você",
     "summary": {
       "shootingAt": "filmagem hoje em {{location}}, chamada às {{time}}",
@@ -175,9 +167,6 @@
     "continue": "Continuar",
     "recentBoardsHint": "pela última edição",
     "noRecentBoards": "Nenhum quadro ainda. Crie um.",
-    "kind": {
-      "project": "Quadro do projeto"
-    },
     "activity": {
       "title": "Atividade",
       "hint": "últimas 24 horas",
@@ -214,7 +203,6 @@
   "project": {
     "dialogTitle": "Novo projeto",
     "name": "Nome do projeto",
-    "namePlaceholder": "Última corrida",
     "create": "Criar projeto",
     "cancel": "Cancelar"
   },
@@ -737,7 +725,7 @@
       "retry": "Tentar de novo",
       "offline": "Aguardando conexão",
       "reconnecting": "Reconectando…",
-      "transfer": "{{speed}} MB/s · {{seconds}} s restantes"
+      "transfer": "{{speed}}/s · {{seconds}} s restantes"
     },
     "palette": {
       "title": "Comandos",
@@ -775,7 +763,7 @@
       "deletedTitle": "Este quadro foi excluído",
       "deletedBody": "O quadro ou o projeto dele foi excluído enquanto estava aberto.",
       "trashTitle": "Este quadro está na lixeira",
-      "trashBody": "Ele foi movido para a lixeira enquanto estava aberto. Quem gerencia o projeto pode restaurá-lo.",
+      "trashBody": "Ele foi movido para a lixeira enquanto estava aberto. Quem pode editar o projeto pode restaurá-lo pelo menu ⋯ do projeto, “Quadros na lixeira”.",
       "kept": "As alterações feitas aqui e ainda não salvas ficam neste dispositivo.",
       "back": "Voltar aos projetos"
     },
@@ -3279,31 +3267,11 @@
     "noteWords_one": "{{count}} palavra",
     "noteWords_other": "{{count}} palavras",
     "editOnCanvas": "Editar no quadro",
-    "demo": "Demo · não salvo",
     "callSheet": "Ordem do dia",
-    "scheduleUnavailable": "O cronograma ainda não está conectado a um serviço de salvamento. As prévias de arrastar são locais e se perdem ao fechar esta visualização. Nenhuma data foi agendada.",
     "noShots": "Nenhum plano neste quadro.",
-    "draftSlot": "Prévia local do cronograma",
-    "reviewUnavailable": "Demo: envio, decisões e comentários ainda não estão disponíveis. Nenhuma revisão é salva.",
     "approve": "Aprovar",
     "requestChanges": "Solicitar alterações",
-    "comments": "Comentários",
-    "noComments": "Nenhum comentário disponível.",
-    "noReferences": "Nenhuma referência disponível.",
-    "referencesUnavailable": "A visualização de referências está em preparação. As imagens do quadro continuam disponíveis no canvas.",
-    "print": "Imprimir / exportar",
-    "matrix": "Matriz de permissões das funções",
-    "role": "Função",
-    "view": "Visualizar",
-    "comment": "Comentar",
-    "edit": "Editar",
-    "share": "Compartilhar",
-    "download": "Baixar",
-    "owner": "Proprietário",
-    "editor": "Editor",
-    "commenter": "Comentarista",
-    "viewer": "Visualizador",
-    "guest": "Convidado"
+    "print": "Imprimir / exportar"
   },
   "schedule": {
     "addDay": "Adicionar diária",
@@ -3523,7 +3491,6 @@
     "open": "Abrir {{name}}",
     "unavailable": "Prévia indisponível",
     "loading": "Carregando prévia…",
-    "navigation": "Navegação da galeria",
     "previous": "Anterior",
     "next": "Próxima",
     "usedIn": "Usada em · este quadro",
@@ -3844,15 +3811,29 @@
     "action": "Excluir quadro…",
     "options": "Opções do quadro: {{name}}",
     "title": "Excluir “{{name}}”?",
-    "body": "Este quadro será removido do projeto.",
-    "bodyWithChildren_one": "Este quadro e seu subquadro serão removidos do projeto.",
-    "bodyWithChildren_other": "Este quadro e seus {{count}} subquadros serão removidos do projeto.",
+    "body": "Este quadro vai para a lixeira do projeto. Quem pode editar o projeto pode restaurá-lo pelo menu ⋯ do projeto, “Quadros na lixeira”.",
+    "bodyWithChildren_one": "Este quadro e seu subquadro vão para a lixeira do projeto. Quem pode editar o projeto pode restaurá-los juntos pelo menu ⋯ do projeto, “Quadros na lixeira”.",
+    "bodyWithChildren_other": "Este quadro e seus {{count}} subquadros vão para a lixeira do projeto. Quem pode editar o projeto pode restaurá-los juntos pelo menu ⋯ do projeto, “Quadros na lixeira”.",
     "productionNote": "Os dias de filmagem e a equipe ficam na lixeira; adicionar Produção novamente os traz de volta.",
     "cardHint": "Ou remova apenas o card deste canvas para manter o quadro na barra lateral.",
     "cardOnly": "Remover só o card",
     "confirm": "Excluir quadro",
     "deleted": "“{{name}}” excluído",
     "error": "Não foi possível excluir o quadro. Tente novamente."
+  },
+  "boardTrash": {
+    "menu": "Quadros na lixeira…",
+    "title": "Quadros na lixeira",
+    "lead": "Um quadro volta para onde estava, com os subquadros excluídos junto com ele. Se o quadro que o continha não existe mais, ele volta para o quadro principal do projeto.",
+    "subBoards_one": "com {{count}} subquadro",
+    "subBoards_other": "com {{count}} subquadros",
+    "since": "Na lixeira desde {{date}}",
+    "restore": "Restaurar",
+    "restoreNamed": "Restaurar “{{name}}”",
+    "restored": "“{{name}}” restaurado.",
+    "restoreError": "Não foi possível restaurar “{{name}}”. Tente novamente.",
+    "loadError": "Não foi possível carregar os quadros da lixeira.",
+    "empty": "Nenhum quadro na lixeira"
   },
   "groups": {
     "new": "Novo grupo",
@@ -4441,6 +4422,8 @@
     "remappedPeople_other": "{{count}} autores do outro servidor aparecem pelo nome; o trabalho deles agora é seu.",
     "skippedFiles_one": "{{count}} arquivo estava ausente ou danificado: o card dele está vazio.",
     "skippedFiles_other": "{{count}} arquivos estavam ausentes ou danificados: os cards deles estão vazios.",
+    "unreadableCards_one": "Não foi possível ler 1 card. Ele não é exibido, mas os dados dele continuam no projeto:",
+    "unreadableCards_other": "Não foi possível ler {{count}} cards. Eles não são exibidos, mas os dados deles continuam no projeto:",
     "openProject": "Abrir projeto",
     "chooseAnother": "Escolher outro arquivo",
     "import": "Importar",
@@ -4956,9 +4939,7 @@
     "off": "Nesta instância, só quem um administrador autoriza cria projetos. Você trabalha nos projetos para os quais foi convidado.",
     "emptyBody": "Quando alguém convidar você para um projeto, ele aparecerá aqui.",
     "settings": {
-      "title": "Projetos",
-      "label": "Membros podem criar projetos",
-      "help": "Quando desativado, só os administradores criam e importam projetos; os demais trabalham nos projetos para os quais foram convidados. Você pode abrir exceções para pessoas específicas abaixo."
+      "label": "Membros podem criar projetos"
     },
     "column": "Cria projetos",
     "always": "Sempre",
@@ -5228,10 +5209,10 @@
     "attachedFiles": "Arquivos anexados",
     "removeFile": "Remover {{name}}",
     "dropHere": "Solte os arquivos aqui",
-    "dropLimits": "Até 5 arquivos: 25 MB cada, 100 MB para um vídeo",
+    "dropLimits": "Até 5 arquivos: {{file}} cada um, {{video}} para um vídeo",
     "typeRefused": "Tipo de arquivo não permitido.",
-    "fileTooBig": "{{size}}: grande demais, um arquivo pode ter até 25 MB.",
-    "videoTooBig": "{{size}}: grande demais, um vídeo pode ter até 100 MB.",
+    "fileTooBig": "{{size}}: grande demais, um arquivo pode ter até {{limit}}.",
+    "videoTooBig": "{{size}}: grande demais, um vídeo pode ter até {{limit}}.",
     "oneVideo": "Só é possível anexar um vídeo.",
     "tooMany": "É possível anexar no máximo 5 arquivos.",
     "refused": "{{name}} não foi aceito: o tipo real dele não é permitido. O resto pode ser enviado.",
@@ -5363,8 +5344,8 @@
     "shotPrivacy": "Da captura de tela automática removemos a barra lateral, a conta, as tarefas e os nomes de projetos e pessoas na atividade. O resto da página é enviado como está: cubra manualmente se necessário.",
     "privacyRelay": "Este relato vai para os desenvolvedores do Inkadra no repositório privado do GitHub inkadra/inkadra-feedback por meio do relay na Cloudflare, que vê o endereço IP deste servidor. O texto, as capturas de tela, os vídeos, os arquivos e os logs selecionados saem deste servidor e são lidos pela equipe do Inkadra. Não adicionamos nome, e-mail nem URL da instância. Removemos GPS e outros metadados de fotos e vídeos do dispositivo; os PDFs são enviados inteiros, com seus metadados. Confira a prévia. Os anexos no GitHub ficam lá até serem removidos pela equipe; a retenção local não os apaga.",
     "relayNote": "Vai para os desenvolvedores do Inkadra: o texto, as capturas de tela e os logs selecionados saem deste servidor. Todos os detalhes na prévia.",
-    "relayLimits": "Relay: 10 MB por imagem ou arquivo, 25 MB por vídeo, 32 MB no total.",
-    "relayFileTooBig": "{{size}}: o relay aceita imagens e arquivos de até 10 MB.",
+    "relayLimits": "Relay: {{file}} por imagem ou arquivo, {{video}} por vídeo, {{total}} no total.",
+    "relayFileTooBig": "{{size}}: o relay aceita imagens e arquivos de até {{limit}}.",
     "relayNoDeviceVideo": "Este servidor não consegue remover GPS e outros metadados dos vídeos do dispositivo, então eles não podem ser enviados: grave por esta janela.",
     "destinationChanged": "Um administrador alterou o destino dos relatos. Leia para onde vai agora e tente novamente: nada foi enviado.",
     "relayUncertainBanner_one": "O relay não confirmou {{count}} relato: pode ter chegado ou não. O repositório é privado e não pode ser verificado daqui, mas tentar de novo é seguro: o relay reconhece um relato que já chegou.",
@@ -5372,12 +5353,12 @@
     "relayUncertain_one": "{{count}} sem confirmação do relay",
     "relayUncertain_other": "{{count}} sem confirmação do relay",
     "relayUncertainBadge": "Sem confirmação do relay",
-    "relayRecordLimit": "No máximo 60 segundos e 25 MB; a gravação para automaticamente.",
-    "relayVideoTooBig": "{{size}}: o relay aceita vídeos de até 25 MB.",
+    "relayRecordLimit": "No máximo 60 segundos e {{limit}}; a gravação para automaticamente.",
+    "relayVideoTooBig": "{{size}}: o relay aceita vídeos de até {{limit}}.",
     "relayUnavailable": "O relay não confirmou o envio e não sabemos se o relato chegou. Ele está salvo neste servidor: um administrador pode tentar de novo em Configurações, sem risco de duplicação.",
     "relayPending": "Ainda não foi enviado. O relato está salvo neste servidor e uma nova tentativa será feita automaticamente: você não precisa fazer mais nada.",
     "relayRefused": "O relay recusou este relato. Ele está salvo neste servidor: um administrador pode tentar de novo em Configurações.",
-    "relayTotalTooBig": "Os anexos ultrapassam os 32 MB totais aceitos pelo relay: remova alguns para continuar.",
+    "relayTotalTooBig": "Os anexos ultrapassam os {{limit}} totais aceitos pelo relay: remova alguns para continuar.",
     "relayWaitingBanner_one": "{{count}} relato ainda não foi enviado: está salvo aqui e uma nova tentativa será feita automaticamente.",
     "relayWaitingBanner_other": "{{count}} relatos ainda não foram enviados: estão salvos aqui e uma nova tentativa será feita automaticamente.",
     "relayRefusedBanner_one": "O relay recusou {{count}} relato ({{reason}}): não haverá nova tentativa automática. Ele está seguro aqui. Tente de novo depois de atualizar o Inkadra ou escolha outro destino.",
@@ -5900,6 +5881,10 @@
           "5": {
             "title": "Cenas que sumiram",
             "text": "Se uma atualização de um roteiro sem números tirou cenas, veja e recupere aqui."
+          },
+          "6": {
+            "title": "Recupere um quadro",
+            "text": "Um quadro excluído volta pelo menu ⋯ do projeto, “Quadros na lixeira”, com seus subquadros."
           }
         },
         "where": "Abra as versões (o relógio no canto superior direito do quadro) e inicie o tour de novo a partir de lá."
@@ -6738,8 +6723,6 @@
   },
   "updates": {
     "loadError": "Não foi possível carregar as atualizações. Tente mais tarde.",
-    "newTitle": "Nova versão",
-    "versionTitle": "Sua versão",
     "checking": "Verificando…",
     "checkNow": "Verificar agora",
     "offTitle": "A verificação de atualizações está desativada",

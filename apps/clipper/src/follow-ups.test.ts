@@ -118,11 +118,11 @@ describe('clip errors', () => {
       );
       expect(errorText(new ClipperError('rate_limited'))).toBe(messages.error_rate_limited.message);
       expect(
-        errorText(new ClipperError('too_large', undefined, { uploadMaxBytes: 1024 })),
+        errorText(new ClipperError('too_large', undefined, { uploadMaxBytes: 1000 })),
       ).toContain('1 KB');
-      // The shared formatter goes past MB: 2 GB, not "2,048 MB".
+      // The shared formatter goes past MB: 2 GB, not "2,000 MB".
       expect(
-        errorText(new ClipperError('too_large', undefined, { uploadMaxBytes: 2 * 1024 ** 3 })),
+        errorText(new ClipperError('too_large', undefined, { uploadMaxBytes: 2_000_000_000 })),
       ).toContain('2 GB');
       for (const uploadMaxBytes of [0, undefined]) {
         expect(errorText(new ClipperError('too_large', undefined, { uploadMaxBytes }))).toBe(

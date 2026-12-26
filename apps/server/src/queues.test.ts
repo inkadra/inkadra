@@ -200,6 +200,19 @@ it('routes Office documents to the office queue, read only by workers with Libre
   await workers.close();
 });
 
+it('reads only the office queue with WORKER_QUEUES=office, and schedules nothing', async () => {
+  const deps = { db: {} as Database, storage: {} as Storage, tmpDir: '/unused', heic: false };
+  harness.processors.clear();
+  harness.schedule.mockClear();
+  vi.stubEnv('OFFICE_PREVIEWS', 'true');
+  vi.mocked(officeConverterInstalled).mockResolvedValue(true);
+  const log = pino({ level: 'silent' });
+  const workers = await startWorkers('redis://unused', log, { ...deps, officeOnly: true });
+  expect([...harness.processors.keys()]).toEqual(['office']);
+  expect(harness.schedule).not.toHaveBeenCalled();
+  await workers.close();
+});
+
 it('isolates daily maintenance step failures and names failed steps in aggregate errors', async () => {
   let deleteCalls = 0;
   let failOn = new Set([1]);

@@ -57,7 +57,11 @@ import {
   user,
 } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
-import { revokeOutgrownInvitations } from '../invitations.ts';
+import {
+  removeBoardGrants,
+  revokeAddressedInvitations,
+  revokeOutgrownInvitations,
+} from '../invitations.ts';
 import type { Jobs } from '../jobs.ts';
 import { lockAccount, lockActiveAccount } from '../locks.ts';
 import { officeFiles } from '../media/office.ts';
@@ -771,9 +775,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
     // Anyone can leave a project; removing someone else is for owners.
     await requireProjectRole(db, actor, projectId, userId === actor.id ? 'viewer' : 'owner');
     await db.transaction(async (tx) => {
-      // The person first, before any row: leaving, their deletion would otherwise wait for
-      // their membership here while this waits for their row (decision 0134).
-      await lockAccount(tx, userId);
+      // Both people first, before any row: either one's deletion comes first or waits (0134).
+      await lockActiveAccount(tx, actor.id, userId);
       await lockMembers(tx, projectId, actor.id, userId === actor.id ? 'viewer' : 'owner');
       const [current] = await tx
         .select({ role: projectMember.role })
@@ -785,6 +788,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
       await tx
         .delete(projectMember)
         .where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, userId)));
+      const removedGrants = await removeBoardGrants(tx, userId, projectId);
+      await revokeAddressedInvitations(tx, userId, projectId);
       await recordAudit(tx, {
         action: 'project.member_removed',
         actorId: actor.id,
@@ -792,9 +797,12 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
         targetId: userId,
         projectId,
         ip: req.ip,
-        details: { role: current.role, left: userId === actor.id },
+        details: {
+          role: current.role,
+          left: userId === actor.id,
+          boardGrants: removedGrants.length,
+        },
       });
-      await revokeOutgrownInvitations(tx, userId, projectId);
     });
     notices.recheckAccess();
     return reply.status(204).send();

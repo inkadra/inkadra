@@ -27,6 +27,7 @@ import {
   checkBackupDir,
   copyReadable,
   copyWritable,
+  MEDIA_BYTES,
   nextBackupAt,
   reapStaleBackups,
   restoreBackup,
@@ -862,12 +863,21 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
     const [p] = await admin`insert into project (name, position) values ('Rushes', 'a0')
       returning id`;
     const [a] = await admin`insert into asset (project_id, kind, mime, filename, size,
-      storage_key, status) values (${p?.id}, 'image', 'image/png', 'still.png',
-      ${original.length}, 'originals/still', 'ready') returning id`;
-    await admin`insert into asset_variant (asset_id, size, width, height, storage_key, bytes)
-      values (${a?.id}, '256', 256, 144, ${`variants/${a?.id}/256.webp`}, ${thumb.length})`;
+      storage_key, status, animated) values (${p?.id}, 'image', 'image/gif', 'loop.gif',
+      ${original.length}, 'originals/still', 'ready', true) returning id`;
+    // Moving thumbnails stop at 1024 px and have no rows.
+    for (const [size, height] of [
+      ['256', 144],
+      ['2048', 1152],
+    ] as const)
+      await admin`insert into asset_variant (asset_id, size, width, height, storage_key, bytes)
+        values (${a?.id}, ${size}, ${Number(size)}, ${height},
+          ${`variants/${a?.id}/${size}.webp`}, ${thumb.length})`;
+    const moving = Buffer.from('a small moving picture');
     await files.write('originals/still', original, 'image/png');
     await files.write(`variants/${a?.id}/256.webp`, thumb, 'image/webp');
+    await files.write(`variants/${a?.id}/2048.webp`, thumb, 'image/webp');
+    await files.write(`variants/${a?.id}/256-animated.webp`, moving, 'image/webp');
     await admin`insert into instance_setting (key, value)
       values ('backup', ${admin.json({ includeMedia: true })})`;
     const client = postgres(fresh, { max: 2, onnotice: () => {} });
@@ -879,11 +889,12 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
         { ...backupDeps(), db: other, databaseUrl: fresh, storage: files, backupDir },
         row?.id as string,
       );
-      expect(done).toMatchObject({ status: 'ready', mediaCount: 2, verifyComplete: true });
-      expect(done?.mediaBytes).toBe(original.length + thumb.length);
+      expect(done).toMatchObject({ status: 'ready', mediaCount: 4, verifyComplete: true });
+      const mediaBytes = original.length + 2 * thumb.length + moving.length;
+      expect(done?.mediaBytes).toBe(mediaBytes);
       expect(toBackup(done as NonNullable<typeof done>).media).toEqual({
-        count: 2,
-        bytes: original.length + thumb.length,
+        count: 4,
+        bytes: mediaBytes,
       });
       const file = join(backupDir, done?.fileName as string);
 
@@ -921,8 +932,11 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
         tmpDir: join(deps.root, 'tmp'),
         log,
       });
-      expect(report.files).toMatchObject({ listed: 2, restored: 2, failed: 0, missing: 0 });
+      expect(report.files).toMatchObject({ listed: 4, restored: 4, failed: 0, missing: 0 });
       expect(await readAll(await empty.read('originals/still'))).toEqual(original);
+      expect(await readAll(await empty.read(`variants/${a?.id}/256-animated.webp`))).toEqual(
+        moving,
+      );
       expect(await readAll(await empty.read(`variants/${a?.id}/256.webp`))).toEqual(thumb);
 
       // A damaged archive is read back whole first: it never touches the database.
@@ -971,26 +985,35 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
       );
       expect(partial).toMatchObject({
         status: 'ready',
-        mediaCount: 1,
+        mediaCount: 3,
         verifyComplete: true,
         missingFiles: 1,
       });
-      expect(partial?.mediaBytes).toBe('a rewritten picture'.length);
+      expect(partial?.mediaBytes).toBe(3 * 'a rewritten picture'.length);
 
-      // More files than a restore can read: refused before anything is written.
-      const many = await startBackup(other, 'manual', null);
-      const refused = await runBackup(
-        {
-          ...backupDeps(),
-          db: other,
-          databaseUrl: fresh,
-          storage: files,
-          backupDir,
-          mediaFilesMax: 1,
-        },
-        many?.id as string,
-      );
-      expect(refused).toMatchObject({ status: 'failed', failure: 'internal' });
+      // More files than a restore can read: refused before anything is written. Every file of
+      // the archive counts, the moving thumbnail too.
+      const limited = async (mediaFilesMax: number) => {
+        const next = await startBackup(other, 'manual', null);
+        return runBackup(
+          {
+            ...backupDeps(),
+            db: other,
+            databaseUrl: fresh,
+            storage: files,
+            backupDir,
+            mediaFilesMax,
+          },
+          next?.id as string,
+        );
+      };
+      expect(await limited(3)).toMatchObject({ status: 'failed', failure: 'internal' });
+      expect(await limited(4)).toMatchObject({ status: 'ready', mediaCount: 4 });
+      const [estimate] = await admin.unsafe(MEDIA_BYTES);
+      expect(estimate).toEqual({
+        files: 4,
+        n: String(original.length + 2 * thumb.length + 512 * 1024),
+      });
       expect((await readdir(backupDir)).filter((n) => n.endsWith('.partial'))).toEqual([]);
     } finally {
       await admin.end({ timeout: 1 });

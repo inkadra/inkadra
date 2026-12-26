@@ -39,9 +39,10 @@ it('leaves Enter to the button or link that has the focus, not to a card or the 
   document.body.innerHTML = `
     <nav><a href="/projects" id="link">Projects</a></nav>
     <button id="share"><svg id="icon"></svg></button>
+    <input id="sw" type="checkbox" role="switch" />
     <div id="canvas" tabindex="0"><div class="card" tabindex="0" id="card"></div></div>`;
   const el = (id: string) => document.getElementById(id);
-  for (const id of ['link', 'share', 'icon']) expect(isPressable(el(id))).toBe(true);
+  for (const id of ['link', 'share', 'icon', 'sw']) expect(isPressable(el(id))).toBe(true);
   for (const id of ['canvas', 'card']) expect(isPressable(el(id))).toBe(false);
   expect(isPressable(null)).toBe(false);
 });

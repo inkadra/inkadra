@@ -188,7 +188,14 @@ export const SetBoardGrant = z
   .openapi('SetBoardGrant');
 export type SetBoardGrant = z.infer<typeof SetBoardGrant>;
 
-export const UserSearchQuery = z.object({ q: z.string().trim().min(1).max(254) });
+export const UserSearchQuery = z.object({
+  q: z.string().trim().min(1).max(254),
+  projectId: Id.optional().openapi({
+    description:
+      'Only people with access to this project: its members and who has a grant on one of its ' +
+      'boards. Needs the editor role on it. Servers that do not know it ignore it.',
+  }),
+});
 
 export const BoardAccess = z
   .object({

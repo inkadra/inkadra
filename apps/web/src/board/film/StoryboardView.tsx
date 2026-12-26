@@ -35,6 +35,7 @@ import { FramePicture } from './FramePicture.tsx';
 import { FrameVisibilityButton } from './FrameVisibilityButton.tsx';
 import { blurOnEnter, StatusChip } from './fields.tsx';
 import { SceneToBring } from './SceneToBring.tsx';
+import { useSidePanel } from './side-panel.ts';
 import { sceneName, useStoryboard } from './storyboard-data.ts';
 import {
   applyDrop,
@@ -170,6 +171,11 @@ export function StoryboardView({
     setPresent(true);
   }, [presentParam, takePresentParam, ready, hasFrames]);
   const [selected, setSelected] = useState<string | null>(null);
+  const sidePanel = useSidePanel();
+  const openFrame = (id: string) => {
+    sidePanel.show();
+    setSelected(id);
+  };
   const [drawing, setDrawing] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ scene: string; index: number } | null>(null);
   const [fileMark, setFileMark] = useState<FileMark | null>(null);
@@ -198,7 +204,7 @@ export function StoryboardView({
   const newFrame = (sceneId: string | null) => {
     store.undo.stopCapturing();
     const f = addFrame(store.doc, sceneId, null, {}, opts);
-    setSelected(f.id);
+    openFrame(f.id);
   };
 
   useRegisterActions(
@@ -475,7 +481,7 @@ export function StoryboardView({
                   readOnly={readOnly}
                   dropBefore={markAt(g) === i}
                   replacing={fileMark?.kind === 'replace' && fileMark.frameId === f.id}
-                  onSelect={() => setSelected(f.id)}
+                  onSelect={() => openFrame(f.id)}
                   onDraw={() => setDrawing(f.id)}
                   onDelete={() => remove([f.id])}
                   onExport={onExportFrame ? () => onExportFrame(f.id) : undefined}
@@ -512,7 +518,7 @@ export function StoryboardView({
             </SceneSection>
           ))}
         </div>
-        {current && (
+        {current && !sidePanel.hidden && (
           <FramePanel
             key={current.id}
             store={store}
@@ -523,6 +529,7 @@ export function StoryboardView({
             projectId={projectId}
             boardId={boardId}
             readOnly={readOnly}
+            takeFocus={sidePanel.takeFocus}
             onClose={() => setSelected(null)}
             onDraw={() => setDrawing(current.id)}
             onDelete={() => remove([current.id])}

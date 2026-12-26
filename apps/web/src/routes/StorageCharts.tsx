@@ -1,4 +1,4 @@
-import type { StorageUsage } from '@inkadra/shared';
+import { formatBytes, type StorageUsage } from '@inkadra/shared';
 import { Avatar, glyphColor, Icon } from '@inkadra/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,11 +7,6 @@ import { ANCHOR_PARAM } from './settings-sections.ts';
 import { Card, Row, Segmented } from './settings-ui.tsx';
 import './storage-charts.css';
 
-export function formatStorage(bytes: number, locale: string): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-  const index = bytes > 0 ? Math.min(units.length - 1, Math.floor(Math.log10(bytes) / 3)) : 0;
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: index ? 2 : 0 }).format(bytes / 1000 ** index)} ${units[index]}`;
-}
 export function storagePercent(bytes: number, total: number, locale: string): string {
   const fraction = total > 0 ? bytes / total : 0;
   const format = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
@@ -129,7 +124,7 @@ function Breakdown({
                     </span>
                   )}
                 </th>
-                <td>{formatStorage(row.bytes, i18n.language)}</td>
+                <td>{formatBytes(row.bytes, i18n.language, { exact: true })}</td>
                 <td>{storagePercent(row.bytes, total, i18n.language)}</td>
               </tr>
             );
@@ -200,12 +195,16 @@ export function StorageCharts({ usage }: { usage: StorageUsage }) {
         <dl className="settings-tiles storage-tiles">
           <div>
             <dt>{t('settingsUi.storage.used')}</dt>
-            <dd>{formatStorage(usage.originalBytes + (usage.derivedBytes ?? 0), i18n.language)}</dd>
+            <dd>
+              {formatBytes(usage.originalBytes + (usage.derivedBytes ?? 0), i18n.language, {
+                exact: true,
+              })}
+            </dd>
             {usage.derivedBytes !== undefined && (
               <dd className="storage-tiles__detail">
                 {t('admin.storageCharts.usedDetail', {
-                  originals: formatStorage(usage.originalBytes, i18n.language),
-                  previews: formatStorage(usage.derivedBytes, i18n.language),
+                  originals: formatBytes(usage.originalBytes, i18n.language, { exact: true }),
+                  previews: formatBytes(usage.derivedBytes, i18n.language, { exact: true }),
                 })}
               </dd>
             )}

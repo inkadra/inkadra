@@ -50,7 +50,7 @@ export const AssetNotice = z.object({ type: z.literal('asset'), assetId: z.uuid(
 
 /**
  * The board went while it was open (#951): `deleted` with its project or for good, `trash` moved to
- * the trash, where the project's managers can restore it. Sent just before the connection is
+ * the trash, where the project's editors can restore it. Sent just before the connection is
  * closed with `Forbidden`, so the client can say why instead of "no access". Servers send it
  * only with the `board-gone-notice` capability; older clients ignore it.
  */

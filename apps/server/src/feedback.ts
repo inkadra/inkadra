@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type CreateFeedback, redactFeedback } from '@inkadra/shared';
+import { type CreateFeedback, formatBytes, redactFeedback } from '@inkadra/shared';
 import type { Config } from './config.ts';
 
 const INVISIBLE = '​';
@@ -46,9 +46,7 @@ export function errorSignature(report: CreateFeedback): string | null {
     : null;
 }
 
-const FILE_SIZE = (bytes: number) =>
-  // Decimal, as the app shows the same file.
-  bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+const FILE_SIZE = (bytes: number) => formatBytes(bytes, 'en');
 /** GitHub refuses a body over 65,536 characters and a title over 256; escaping can triple text. */
 const TITLE_LIMIT = 256;
 const SECTION_LIMIT = 20000;

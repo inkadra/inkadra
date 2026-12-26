@@ -3,6 +3,7 @@
  * Builders are pure: the callers decide when and how to send.
  */
 import {
+  formatBytes,
   type InstanceRelease,
   type Notification,
   notificationPath,
@@ -145,9 +146,7 @@ export function serverAlertMail(
   const t = mailText(admin);
   const a = t.serverAlert;
   const gb = (bytes: number | null) =>
-    bytes === null
-      ? ''
-      : `${(bytes / 1e9).toLocaleString(t.locale, { maximumFractionDigits: bytes < 1e10 ? 1 : 0 })} GB`;
+    bytes === null ? '' : formatBytes(bytes, t.locale, { exact: true });
   const title = a.titles[alert.kind];
   const weeks = alert.weeksLeft ? a.weeks(Math.round(alert.weeksLeft)) : null;
   const storage = alert.kind === 'storage_limit' || alert.kind === 'storage_request';

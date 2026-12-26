@@ -180,6 +180,14 @@ export async function deleteBoard(projectId: string, boardId: string): Promise<v
   emit();
 }
 
+/** Brings a board back from the trash with the sub-boards deleted with it (decision 0154). */
+export async function restoreBoard(projectId: string, boardId: string): Promise<void> {
+  await api.post<Board>(`/boards/${boardId}/restore`, {});
+  // A list asked for before the restore does not have it: wait for that one, then ask again.
+  await loading.get(projectId);
+  await refreshBoards(projectId);
+}
+
 export async function renameBoard(projectId: string, boardId: string, title: string) {
   const board = await api.patch<Board>(`/boards/${boardId}`, { title });
   const current = cache.get(projectId)?.items ?? [];

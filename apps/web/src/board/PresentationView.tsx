@@ -217,8 +217,12 @@ export function PresentationView({
       if (isTyping(e.target)) return;
       if (e.key === 'Escape') onClose();
       else if (e.key === 'ArrowRight' || e.key === ' ' || e.code === 'Space') {
-        // Space presses a focused button instead.
-        if (e.key !== 'ArrowRight' && e.target instanceof Element && e.target.closest('button'))
+        // Space activates a focused button or switch instead.
+        if (
+          e.key !== 'ArrowRight' &&
+          e.target instanceof Element &&
+          e.target.closest('button, input, [role="switch"]')
+        )
           return;
         goNext();
       } else if (e.key === 'ArrowLeft') goPrev();

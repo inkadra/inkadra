@@ -62,6 +62,15 @@ choice on this device, and opening it opens that view. The card shows only what 
 opening the board. **Compact** in the card's bar shrinks it to its name, and **Show preview**
 brings the preview back. Guests of a share link and exports see the board's name only.
 
+### Deleted boards
+
+Deleting a board moves it, with its sub-boards, to the project's trash, where it stays until someone
+restores it. Anyone who can edit the project opens **Boards in the trash…** in the project's ⋯ menu
+and presses **Restore**: the board goes back where it was, with the sub-boards deleted with it. One
+deleted earlier on its own has its own row. If the board that held it is in the trash too, it goes
+back to the project's main board. Its share links work again as before. A card deleted from a
+canvas with its board comes back from **Trash**, in the versions of the board that held it.
+
 ## The Production board
 
 A project has one **Production** board, with **Schedule** and **Crew**: one calendar for every
@@ -248,6 +257,18 @@ draft, so a comment reaches a guest only when you choose so each time.
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/guide/comments-dark.png">
   <img src="screenshots/guide/comments-light.png" alt="The comments panel: Show on board, the filters Open, Mentions and replies and Resolved, and two threads, one with a reply">
 </picture>
+
+## Sharing and members
+
+A project's **Share** dialog lists its members and their role (Owner, Editor, Commenter or Viewer).
+Any board inside the project can also be shared on its own, either to give a project member a
+different role on that board or to invite someone who is not a member of the project.
+
+When a member is removed from a project, or leaves it, their access on the project's single boards
+is removed with it (boards in the trash included), and any pending invitations they can no longer
+give are withdrawn. If they should keep access to one board, share that board with them again
+afterwards. People who were invited only to single boards and are not project members are not
+affected.
 
 ## Classifications
 

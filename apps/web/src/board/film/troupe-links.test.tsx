@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { api } from '../../lib/api.ts';
+import { api, RequestError } from '../../lib/api.ts';
 import type { SessionState } from '../../lib/session.tsx';
 import { SessionContext } from '../../lib/session-context.ts';
 import { BoardStore } from '../store.ts';
@@ -95,4 +95,51 @@ it('links your own account and says when nobody matches', async () => {
   await type(field, 'Zeno');
   expect(host.querySelector('[role="option"]')).toBeNull();
   expect(host.querySelector('.people-picker__empty')?.textContent).toBe('troupe.noResults');
+});
+
+it('offers only people of the project, and lets go of a refused account so other edits save', async () => {
+  const host = await open();
+  const get = vi.mocked(api.get);
+  const someone = {
+    id: crypto.randomUUID(),
+    name: 'Bruno Neri',
+    image: null,
+    email: 'bruno@example.com',
+  };
+  get.mockImplementation(async (path: string) =>
+    path.startsWith('/users/search') ? { items: [someone] } : { items: [] },
+  );
+  let refuse!: () => void;
+  const bodies: Array<Record<string, unknown>> = [];
+  vi.spyOn(api, 'put').mockImplementation(async (_path, body) => {
+    const sent = body as Record<string, unknown>;
+    bodies.push(sent);
+    if (sent.userId === someone.id)
+      await new Promise((_, reject) => {
+        refuse = () => reject(new RequestError(400, 'bad_request', 'Account not found.'));
+      });
+    return { ...member, ...sent, revision: (sent.revision as number) + 1, account: null };
+  });
+  await act(async () =>
+    links(host)
+      .find((el) => !el.disabled)
+      ?.click(),
+  );
+  const field = host.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+  await type(field, 'Bruno');
+  expect(get).toHaveBeenCalledWith(`/users/search?q=Bruno&projectId=${member.projectId}`);
+  await act(async () => host.querySelector<HTMLElement>('[role="option"]')?.click());
+  // Edited while the link is still being saved.
+  const edit = async (id: string, text: string) => {
+    const input = host.querySelector<HTMLInputElement>(`input[id$="${id}"]`)!;
+    await type(input, text);
+    await act(async () => input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+  };
+  await edit('-phone', '+39 333 1');
+  await act(async () => refuse());
+  expect(bodies.at(-1)).toMatchObject({ phone: '+39 333 1', userId: null });
+  expect(host.textContent).not.toContain('Bruno Neri');
+  await edit('-role', 'Gaffer');
+  expect(bodies.at(-1)).toMatchObject({ phone: '+39 333 1', role: 'Gaffer', userId: null });
+  expect(host.querySelector('footer [role="status"]')?.textContent).toBe('troupe.saved');
 });

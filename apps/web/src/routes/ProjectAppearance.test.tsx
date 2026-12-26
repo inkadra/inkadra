@@ -103,6 +103,26 @@ it.each(['viewer', 'commenter'] as const)('offers no edit actions to %s', async 
   expect(document.querySelector('.project-navigation__menu')).toBeNull();
   expect(document.body.textContent).not.toContain('appearance.title');
   expect(document.body.textContent).not.toContain('projectDelete.menu');
+  expect(document.body.textContent).not.toContain('boardTrash.menu');
+});
+it('opens the boards in the trash for editors, after Export, whatever modules are on', async () => {
+  const get = vi.spyOn(api, 'get').mockResolvedValue({ items: [] });
+  await render();
+  const button = host.querySelector<HTMLButtonElement>('.project-navigation__options');
+  await act(async () => button?.click());
+  const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  expect(items.map((i) => i.textContent).slice(-2)).toEqual([
+    'transfer.exportMenu',
+    'boardTrash.menu',
+  ]);
+  await act(async () => items.at(-1)?.click());
+  expect(get).toHaveBeenCalledWith(`/projects/${project.id}/trashed-boards`);
+  expect(host.querySelector('dialog')?.textContent).toContain('boardTrash.empty');
+  await act(async () =>
+    [...host.querySelectorAll('button')].find((b) => b.textContent === 'transfer.close')?.click(),
+  );
+  expect(host.querySelector('dialog')).toBeNull();
+  expect(document.activeElement).toBe(button);
 });
 it('saves emoji to the server and updates shared cached project identity', async () => {
   const icon = { shape: 'diamond', color: 'blue', emoji: '🎬' };

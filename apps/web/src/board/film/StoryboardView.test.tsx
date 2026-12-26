@@ -13,6 +13,8 @@ import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { chooseSelect } from '../../test/select.ts';
+import { CommentsButton } from '../CommentsPanel.tsx';
+import { openComments, resetReviews } from '../review-store.ts';
 import { BoardStore } from '../store.ts';
 import { FramePanel } from './FramePanel.tsx';
 import { StoryboardView } from './StoryboardView.tsx';
@@ -409,6 +411,137 @@ it('subscribes the frame panel picture picker to the board store only while open
     expect(spy).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
+    host.remove();
+    store.destroy();
+    doc.destroy();
+  }
+});
+
+it('shows one side panel at a time beside the storyboard, the last opened', async () => {
+  const matchMedia = window.matchMedia;
+  let wide = true;
+  window.matchMedia = ((media: string) => ({
+    matches: wide && media === '(width >= 1100px)',
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  const doc = new Y.Doc();
+  const store = new BoardStore(doc);
+  const scene = addScene(doc, { number: '1' }, { userId: null });
+  addFrame(doc, scene.id, null, {}, { userId: null });
+  resetReviews({ boardId: 'b', canvas: false, role: 'editor' });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const shot = () => document.querySelector<HTMLElement>('.film-panel');
+  const comments = () => document.querySelector<HTMLElement>('.comments-panel');
+  const render = () =>
+    act(async () =>
+      root.render(
+        <MemoryRouter key={String(wide)}>
+          <CommentsButton />
+          <StoryboardView store={store} projectId="p" boardId="b" userId="u" readOnly={false} />
+        </MemoryRouter>,
+      ),
+    );
+  const tile = () => host.querySelector<HTMLButtonElement>('.story__tile button[aria-pressed]');
+  const open = () =>
+    act(async () => {
+      tile()?.focus();
+      tile()?.click();
+    });
+  try {
+    await render();
+    await open();
+    expect(shot()).not.toBeNull();
+
+    // The comments take its place; the frame stays selected.
+    await act(async () => openComments());
+    expect(shot()).toBeNull();
+    expect(document.activeElement).toBe(comments());
+    expect(tile()?.getAttribute('aria-pressed')).toBe('true');
+
+    // Opening the frame again replaces the comments and leaves the focus on it.
+    await open();
+    expect(comments()).toBeNull();
+    expect(shot()).not.toBeNull();
+    expect(document.activeElement).toBe(tile());
+
+    // Escape closes the comments: the shot's panel is back, with the focus they had.
+    await act(async () => openComments());
+    await act(async () => {
+      comments()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(comments()).toBeNull();
+    expect(document.activeElement).toBe(shot());
+
+    // No room for one beside the other: the comments go over the shot's panel, as ever.
+    wide = false;
+    await render();
+    await open();
+    await act(async () => openComments());
+    expect(shot()).not.toBeNull();
+    expect(comments()).not.toBeNull();
+  } finally {
+    window.matchMedia = matchMedia;
+    await act(async () => root.unmount());
+    resetReviews();
+    host.remove();
+    store.destroy();
+    doc.destroy();
+  }
+});
+
+it('leaves the focus in the comments when the window gets too narrow for both panels', async () => {
+  const matchMedia = window.matchMedia;
+  let wide = true;
+  const listeners = new Set<() => void>();
+  window.matchMedia = ((media: string) => ({
+    get matches() {
+      return wide && media === '(width >= 1100px)';
+    },
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  })) as unknown as typeof window.matchMedia;
+  const doc = new Y.Doc();
+  const store = new BoardStore(doc);
+  const scene = addScene(doc, { number: '1' }, { userId: null });
+  addFrame(doc, scene.id, null, {}, { userId: null });
+  resetReviews({ boardId: 'b', canvas: false, role: 'editor' });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <CommentsButton />
+          <StoryboardView store={store} projectId="p" boardId="b" userId="u" readOnly={false} />
+        </MemoryRouter>,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('.story__tile button[aria-pressed]')?.click(),
+    );
+    await act(async () => openComments());
+    const field = document.querySelector<HTMLTextAreaElement>('.comments-panel textarea');
+    field?.focus();
+    await act(async () => {
+      wide = false;
+      for (const listener of listeners) listener();
+    });
+    expect(host.querySelector('.film-panel')).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+    await act(async () => {
+      field?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(document.querySelector('.comments-panel')).toBeNull();
+    // As ever at this width: the shot's panel does not take the focus when they close.
+    expect(document.activeElement).not.toBe(host.querySelector('.film-panel'));
+  } finally {
+    window.matchMedia = matchMedia;
+    await act(async () => root.unmount());
+    resetReviews();
     host.remove();
     store.destroy();
     doc.destroy();

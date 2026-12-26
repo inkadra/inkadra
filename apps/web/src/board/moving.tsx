@@ -76,14 +76,35 @@ export function playingPictures(
 
 const canMatch = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function';
 
+// One shared matchMedia subscription for the whole tab instead of one per mounted picture.
+const reducedMotionListeners = new Set<() => void>();
+let reducedMotionQuery: MediaQueryList | null = null;
+const notifyReducedMotion = () => {
+  for (const listener of reducedMotionListeners) listener();
+};
+
 function subscribeReducedMotion(onChange: () => void) {
   if (!canMatch()) return () => {};
-  const query = window.matchMedia(REDUCED_MOTION);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
+  if (reducedMotionListeners.size === 0) {
+    reducedMotionQuery = window.matchMedia(REDUCED_MOTION);
+    reducedMotionQuery.addEventListener('change', notifyReducedMotion);
+  }
+  reducedMotionListeners.add(onChange);
+  return () => {
+    reducedMotionListeners.delete(onChange);
+    if (reducedMotionListeners.size === 0 && reducedMotionQuery) {
+      reducedMotionQuery.removeEventListener('change', notifyReducedMotion);
+      reducedMotionQuery = null;
+    }
+  };
 }
 
-const prefersReducedMotion = () => (canMatch() ? window.matchMedia(REDUCED_MOTION).matches : false);
+const prefersReducedMotion = () =>
+  reducedMotionQuery
+    ? reducedMotionQuery.matches
+    : canMatch()
+      ? window.matchMedia(REDUCED_MOTION).matches
+      : false;
 const noReducedMotion = () => false;
 
 /** `prefers-reduced-motion: reduce`, reactive; false while rendering on the server. */

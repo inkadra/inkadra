@@ -11,8 +11,7 @@
   "app": {
     "publicFooter": "Inkadra · AGPL-3.0",
     "name": "Inkadra",
-    "tagline": "Von der Idee zum Bild.",
-    "footer": "Open Source · AGPL-3.0 · v{{version}}"
+    "tagline": "Von der Idee zum Bild."
   },
   "auth": {
     "subtitle": "Melde dich im Bereich deines Studios an",
@@ -106,7 +105,6 @@
     "closeSheet": "Schließen"
   },
   "nav": {
-    "modules": "Module",
     "navigation": "Navigation",
     "home": "Home",
     "board": "Boards",
@@ -115,14 +113,10 @@
     "inbox": "Inbox",
     "search": "Suchen",
     "settings": "Einstellungen",
-    "assigned": "Mir zugewiesen",
     "unsorted": "Unsortiert",
     "projects": "Projekte",
-    "pinned": "Angepinnt",
-    "archive": "Archiv",
     "newProject": "Neues Projekt",
     "breadcrumb": "Pfad",
-    "synced": "Synchronisiert",
     "theme": {
       "toDark": "Zum dunklen Design wechseln",
       "toLight": "Zum hellen Design wechseln"
@@ -150,8 +144,6 @@
     },
     "recent": "Letzte Projekte",
     "noProjects": "Noch keine Projekte",
-    "noProjectsBody": "Erstelle dein erstes Projekt: einen Film, einen Dreh, einen Kunden.",
-    "noPinned": "Nichts angepinnt",
     "shared": "Mit dir geteilt",
     "summary": {
       "shootingAt": "heute Dreh in {{location}}, Call um {{time}}",
@@ -175,9 +167,6 @@
     "continue": "Weiter",
     "recentBoardsHint": "nach letzter Änderung",
     "noRecentBoards": "Noch keine Boards. Erstelle eins.",
-    "kind": {
-      "project": "Projekt-Board"
-    },
     "activity": {
       "title": "Aktivität",
       "hint": "letzte 24 Stunden",
@@ -214,7 +203,6 @@
   "project": {
     "dialogTitle": "Neues Projekt",
     "name": "Name des Projekts",
-    "namePlaceholder": "Die letzte Fahrt",
     "create": "Projekt erstellen",
     "cancel": "Abbrechen"
   },
@@ -737,7 +725,7 @@
       "retry": "Wiederholen",
       "offline": "Warte auf Netzwerk",
       "reconnecting": "Verbindung wird neu aufgebaut…",
-      "transfer": "{{speed}} MB/s · noch {{seconds}} s"
+      "transfer": "{{speed}}/s · noch {{seconds}} s"
     },
     "palette": {
       "title": "Befehle",
@@ -775,7 +763,7 @@
       "deletedTitle": "Dieses Board wurde gelöscht",
       "deletedBody": "Das Board oder sein Projekt wurde gelöscht, während es geöffnet war.",
       "trashTitle": "Dieses Board ist im Papierkorb",
-      "trashBody": "Es wurde in den Papierkorb verschoben, während es geöffnet war. Wer das Projekt verwaltet, kann es wiederherstellen.",
+      "trashBody": "Es wurde in den Papierkorb verschoben, während es geöffnet war. Wer das Projekt bearbeiten kann, kann es im Menü ⋯ des Projekts unter „Boards im Papierkorb“ wiederherstellen.",
       "kept": "Hier gemachte Änderungen, die noch nicht gespeichert waren, bleiben auf diesem Gerät.",
       "back": "Zurück zu den Projekten"
     },
@@ -3279,31 +3267,11 @@
     "noteWords_one": "{{count}} Wort",
     "noteWords_other": "{{count}} Wörter",
     "editOnCanvas": "Im Board bearbeiten",
-    "demo": "Demo · nicht gespeichert",
     "callSheet": "Tagesdispo",
-    "scheduleUnavailable": "Die Planung ist noch nicht mit einem Speicherdienst verbunden. Drag-Vorschauen sind lokal und gehen beim Schließen dieser Ansicht verloren. Es wurden keine Termine geplant.",
     "noShots": "Keine Shots in diesem Board.",
-    "draftSlot": "Lokale Planungsvorschau",
-    "reviewUnavailable": "Demo: Einreichung, Entscheidungen und Kommentare sind noch nicht verfügbar. Es wird kein Review gespeichert.",
     "approve": "Freigeben",
     "requestChanges": "Änderungen anfragen",
-    "comments": "Kommentare",
-    "noComments": "Keine Kommentare verfügbar.",
-    "noReferences": "Keine Referenzen verfügbar.",
-    "referencesUnavailable": "Die Referenzansicht kommt bald. Die Bilder des Boards bleiben im Canvas verfügbar.",
-    "print": "Drucken / Exportieren",
-    "matrix": "Rechtematrix der Rollen",
-    "role": "Rolle",
-    "view": "Ansehen",
-    "comment": "Kommentieren",
-    "edit": "Bearbeiten",
-    "share": "Teilen",
-    "download": "Herunterladen",
-    "owner": "Inhaber",
-    "editor": "Bearbeiter",
-    "commenter": "Kommentator",
-    "viewer": "Betrachter",
-    "guest": "Gast"
+    "print": "Drucken / Exportieren"
   },
   "schedule": {
     "addDay": "Drehtag hinzufügen",
@@ -3523,7 +3491,6 @@
     "open": "{{name}} öffnen",
     "unavailable": "Vorschau nicht verfügbar",
     "loading": "Vorschau wird geladen…",
-    "navigation": "Galerie-Navigation",
     "previous": "Zurück",
     "next": "Weiter",
     "usedIn": "Verwendet in · diesem Board",
@@ -3844,15 +3811,29 @@
     "action": "Board löschen…",
     "options": "Board-Optionen: {{name}}",
     "title": "„{{name}}“ löschen?",
-    "body": "Dieses Board wird aus dem Projekt entfernt.",
-    "bodyWithChildren_one": "Dieses Board und sein Unterboard werden aus dem Projekt entfernt.",
-    "bodyWithChildren_other": "Dieses Board und seine {{count}} Unterboards werden aus dem Projekt entfernt.",
+    "body": "Dieses Board kommt in den Papierkorb des Projekts. Wer das Projekt bearbeiten kann, kann es im Menü ⋯ des Projekts unter „Boards im Papierkorb“ wiederherstellen.",
+    "bodyWithChildren_one": "Dieses Board und sein Unterboard kommen in den Papierkorb des Projekts. Wer das Projekt bearbeiten kann, kann sie im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zusammen wiederherstellen.",
+    "bodyWithChildren_other": "Dieses Board und seine {{count}} Unterboards kommen in den Papierkorb des Projekts. Wer das Projekt bearbeiten kann, kann sie im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zusammen wiederherstellen.",
     "productionNote": "Drehtage und Team bleiben im Papierkorb; wenn Produktion wieder hinzugefügt wird, kommen sie zurück.",
     "cardHint": "Oder entferne nur die Karte von dieser Fläche, um das Board in der Seitenleiste zu behalten.",
     "cardOnly": "Nur Karte entfernen",
     "confirm": "Board löschen",
     "deleted": "„{{name}}“ gelöscht",
     "error": "Das Board konnte nicht gelöscht werden. Versuch es noch mal."
+  },
+  "boardTrash": {
+    "menu": "Boards im Papierkorb…",
+    "title": "Boards im Papierkorb",
+    "lead": "Ein Board kommt dorthin zurück, wo es war, mit den Unterboards, die mit ihm gelöscht wurden. Gibt es das Board nicht mehr, in dem es lag, kommt es ins Hauptboard des Projekts.",
+    "subBoards_one": "mit {{count}} Unterboard",
+    "subBoards_other": "mit {{count}} Unterboards",
+    "since": "Im Papierkorb seit {{date}}",
+    "restore": "Wiederherstellen",
+    "restoreNamed": "„{{name}}“ wiederherstellen",
+    "restored": "„{{name}}“ wiederhergestellt.",
+    "restoreError": "„{{name}}“ konnte nicht wiederhergestellt werden. Versuch es noch mal.",
+    "loadError": "Die Boards im Papierkorb konnten nicht geladen werden.",
+    "empty": "Keine Boards im Papierkorb"
   },
   "groups": {
     "new": "Neue Gruppe",
@@ -4441,6 +4422,8 @@
     "remappedPeople_other": "{{count}} Verfasser vom anderen Server werden mit Namen angezeigt; ihre Arbeit gehört jetzt dir.",
     "skippedFiles_one": "{{count}} Datei fehlte oder war beschädigt: Ihre Karte ist leer.",
     "skippedFiles_other": "{{count}} Dateien fehlten oder waren beschädigt: Ihre Karten sind leer.",
+    "unreadableCards_one": "1 Karte konnte nicht gelesen werden. Sie wird nicht angezeigt, ihre Daten bleiben aber im Projekt:",
+    "unreadableCards_other": "{{count}} Karten konnten nicht gelesen werden. Sie werden nicht angezeigt, ihre Daten bleiben aber im Projekt:",
     "openProject": "Projekt öffnen",
     "chooseAnother": "Andere Datei wählen",
     "import": "Importieren",
@@ -4956,9 +4939,7 @@
     "off": "Auf dieser Instanz erstellen nur von einem Admin berechtigte Personen Projekte. Du arbeitest in den Projekten, zu denen du eingeladen bist.",
     "emptyBody": "Wenn dich jemand zu einem Projekt einlädt, findest du es hier.",
     "settings": {
-      "title": "Projekte",
-      "label": "Mitglieder können Projekte erstellen",
-      "help": "Wenn aus, erstellen und importieren nur Admins Projekte; alle anderen arbeiten in den Projekten, zu denen sie eingeladen sind. Unten kannst du Ausnahmen für einzelne Personen machen."
+      "label": "Mitglieder können Projekte erstellen"
     },
     "column": "Erstellt Projekte",
     "always": "Immer",
@@ -5228,10 +5209,10 @@
     "attachedFiles": "Angehängte Dateien",
     "removeFile": "{{name}} entfernen",
     "dropHere": "Dateien hier ablegen",
-    "dropLimits": "Bis zu 5 Dateien: je 25 MB, 100 MB für ein Video",
+    "dropLimits": "Bis zu 5 Dateien: je {{file}}, {{video}} für ein Video",
     "typeRefused": "Dateityp nicht erlaubt.",
-    "fileTooBig": "{{size}}: zu groß, eine Datei darf bis zu 25 MB haben.",
-    "videoTooBig": "{{size}}: zu groß, ein Video darf bis zu 100 MB haben.",
+    "fileTooBig": "{{size}}: zu groß, eine Datei darf bis zu {{limit}} haben.",
+    "videoTooBig": "{{size}}: zu groß, ein Video darf bis zu {{limit}} haben.",
     "oneVideo": "Du kannst nur ein Video anhängen.",
     "tooMany": "Du kannst höchstens 5 Dateien anhängen.",
     "refused": "{{name}} wurde nicht angenommen: Der tatsächliche Dateityp ist nicht erlaubt. Der Rest kann gesendet werden.",
@@ -5363,8 +5344,8 @@
     "shotPrivacy": "Beim automatischen Screenshot lassen wir Seitenleiste, Konto, Aufgaben sowie Projekt- und Personennamen in der Aktivität weg. Der Rest der Seite wird unverändert gesendet: Deck ihn bei Bedarf von Hand ab.",
     "privacyRelay": "Diese Meldung geht über das Relay auf Cloudflare, das die IP-Adresse dieses Servers sieht, an die Inkadra-Entwickler in das private GitHub-Repository inkadra/inkadra-feedback. Ausgewählter Text, Screenshots, Videos, Dateien und Logs verlassen diesen Server und werden vom Inkadra-Team gelesen. Wir fügen weder Name noch E-Mail noch URL der Instanz hinzu. Aus Fotos und Videos vom Gerät entfernen wir GPS und andere Metadaten; PDFs werden vollständig mit ihren Metadaten gesendet. Prüfe die Vorschau. Anhänge auf GitHub bleiben, bis das Team sie entfernt; die lokale Aufbewahrung löscht sie nicht.",
     "relayNote": "Das geht an die Inkadra-Entwickler: Ausgewählter Text, Screenshots und Logs verlassen diesen Server. Alle Details in der Vorschau.",
-    "relayLimits": "Relay: 10 MB pro Bild oder Datei, 25 MB pro Video, 32 MB insgesamt.",
-    "relayFileTooBig": "{{size}}: Das Relay nimmt Bilder und Dateien bis 10 MB an.",
+    "relayLimits": "Relay: {{file}} pro Bild oder Datei, {{video}} pro Video, {{total}} insgesamt.",
+    "relayFileTooBig": "{{size}}: Das Relay nimmt Bilder und Dateien bis {{limit}} an.",
     "relayNoDeviceVideo": "Dieser Server kann GPS und andere Metadaten nicht aus Videos vom Gerät entfernen, daher können sie nicht gesendet werden: Nimm direkt in diesem Dialog auf.",
     "destinationChanged": "Ein Admin hat das Ziel der Meldungen geändert. Lies, wohin sie jetzt geht, und versuch es dann noch mal: Es wurde nichts gesendet.",
     "relayUncertainBanner_one": "Das Relay hat {{count}} Meldung nicht bestätigt: Sie ist vielleicht angekommen, vielleicht nicht. Das Repository ist privat und lässt sich von hier nicht prüfen, aber ein neuer Versuch ist sicher: Das Relay erkennt eine bereits eingegangene Meldung.",
@@ -5372,12 +5353,12 @@
     "relayUncertain_one": "{{count}} vom Relay nicht bestätigt",
     "relayUncertain_other": "{{count}} vom Relay nicht bestätigt",
     "relayUncertainBadge": "Vom Relay nicht bestätigt",
-    "relayRecordLimit": "Bis zu 60 Sekunden und 25 MB; die Aufnahme stoppt automatisch.",
-    "relayVideoTooBig": "{{size}}: Das Relay nimmt Videos bis 25 MB an.",
+    "relayRecordLimit": "Bis zu 60 Sekunden und {{limit}}; die Aufnahme stoppt automatisch.",
+    "relayVideoTooBig": "{{size}}: Das Relay nimmt Videos bis {{limit}} an.",
     "relayUnavailable": "Das Relay hat die Zustellung nicht bestätigt und wir wissen nicht, ob sie angekommen ist. Deine Meldung ist auf diesem Server gespeichert: Ein Admin kann es in den Einstellungen noch mal versuchen, ohne Risiko einer Dublette.",
     "relayPending": "Sie wurde noch nicht gesendet. Deine Meldung ist auf diesem Server gespeichert und ich versuche es von selbst erneut: Du musst nichts weiter tun.",
     "relayRefused": "Das Relay hat diese Meldung abgelehnt. Sie ist auf diesem Server gespeichert: Ein Admin kann es in den Einstellungen noch mal versuchen.",
-    "relayTotalTooBig": "Die Anhänge überschreiten die vom Relay erlaubten 32 MB insgesamt: Entferne einige, um fortzufahren.",
+    "relayTotalTooBig": "Die Anhänge überschreiten die vom Relay erlaubten {{limit}} insgesamt: Entferne einige, um fortzufahren.",
     "relayWaitingBanner_one": "{{count}} Meldung wurde noch nicht gesendet: Sie ist hier gespeichert und ich versuche es von selbst erneut.",
     "relayWaitingBanner_other": "{{count}} Meldungen wurden noch nicht gesendet: Sie sind hier gespeichert und ich versuche es von selbst erneut.",
     "relayRefusedBanner_one": "Das Relay hat {{count}} Meldung abgelehnt ({{reason}}): Ich versuche es nicht von selbst erneut. Sie ist hier sicher. Versuch es nach einem Inkadra-Update noch mal oder wähle ein anderes Ziel.",
@@ -5900,6 +5881,10 @@
           "5": {
             "title": "Verschwundene Szenen",
             "text": "Hat eine Aktualisierung aus einem Drehbuch ohne Nummern Szenen entfernt, siehst du sie hier und stellst sie wieder her."
+          },
+          "6": {
+            "title": "Ein Board zurückholen",
+            "text": "Ein gelöschtes Board holst du im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zurück, mit seinen Unterboards."
           }
         },
         "where": "Öffne die Versionen (die Uhr oben rechts im Board) und starte die Tour dort erneut."
@@ -6738,8 +6723,6 @@
   },
   "updates": {
     "loadError": "Die Updates konnten nicht geladen werden. Versuch es später noch einmal.",
-    "newTitle": "Neue Version",
-    "versionTitle": "Deine Version",
     "checking": "Wird geprüft…",
     "checkNow": "Jetzt prüfen",
     "offTitle": "Die Update-Prüfung ist aus",
