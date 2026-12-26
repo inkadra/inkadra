@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { addScenes, createElement } from '@inkadra/canvas-core';
-import { createBoardDoc, roots } from '@inkadra/doc-schema';
+import { addElement, createBoardDoc, roots, UNSORTED } from '@inkadra/doc-schema';
 import type { BoardVersion } from '@inkadra/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -109,6 +109,41 @@ describe('snapshot trash', () => {
     const { byId, unsorted } = store.getSnapshot();
     expect(byId.get(child.id)?.parent).toBeNull();
     expect(unsorted.map((el) => el.id)).toEqual([waiting.id]);
+    store.destroy();
+    doc.destroy();
+  });
+
+  it('keeps out of a column that came back what waited in Unsorted, hidden or not', () => {
+    const doc = createBoardDoc(boardId);
+    const { elements } = roots(doc);
+    const by = { userId: null };
+    const card = createElement(doc, 'note', { x: 1, y: 2 }, { parent: 'column-back' }, by);
+    const hidden = createElement(doc, 'note', { x: 1, y: 2 }, { parent: 'column-back' }, by);
+    elements.get(hidden.id)!.set('guestHidden', true);
+    const frame = createElement(
+      doc,
+      'frame',
+      { x: 1, y: 2 },
+      { parent: 'column-back' } as never,
+      by,
+    );
+    const saved = Y.encodeStateAsUpdate(doc);
+    const found = new Map<string, TrashItem>();
+    collectTrash(found, version, saved, boardId);
+    for (const id of [card.id, hidden.id, frame.id]) elements.delete(id);
+    const column = createElement(doc, 'column', { x: 0, y: 0 }, { title: '' }, by);
+    addElement(doc, { ...column, id: 'column-back' });
+    const store = new BoardStore(doc);
+    for (const id of [card.id, hidden.id, frame.id])
+      restoreTrashItem(store, found.get(id)!, saved, boardId);
+    expect(elements.get(card.id)?.get('parent')).toBe(UNSORTED);
+    expect(elements.get(hidden.id)?.toJSON()).toMatchObject({
+      parent: UNSORTED,
+      guestHidden: true,
+    });
+    // A loose frame of the storyboard, which guests did not see, stays one they do not see.
+    expect(elements.get(frame.id)?.toJSON()).toMatchObject({ parent: null, guestHidden: true });
+    expect(store.getSnapshot().columns.get('column-back')).toEqual([]);
     store.destroy();
     doc.destroy();
   });

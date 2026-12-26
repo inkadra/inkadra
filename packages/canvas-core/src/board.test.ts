@@ -28,6 +28,7 @@ import {
   updateElements,
   updateTodoItem,
 } from './board.ts';
+import { unsortedFixture } from './unsorted.fixture.ts';
 
 const boardId = '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10';
 const opts = { userId: null };
@@ -53,6 +54,11 @@ describe('board operations', () => {
     const [copy] = duplicateElements(a, [card.id], { x: 0, y: 0 }, opts);
     expect(ids(childrenOf(listElements(a), UNSORTED))).toEqual([card.id, copy, other.id]);
     expect(roots(a).elements.get(copy!)?.get('parent')).toBe(UNSORTED);
+  });
+
+  it('lists in Unsorted what the shared examples say', () => {
+    const { doc, unsorted } = unsortedFixture();
+    expect(ids(childrenOf(listElements(doc), UNSORTED)).sort()).toEqual(unsorted);
   });
 
   it('creates elements on top, with defaults', () => {

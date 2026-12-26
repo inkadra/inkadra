@@ -6,6 +6,7 @@ import {
   growsWithText,
   inShownParent,
   isContainer,
+  mayHoldCards,
   setElementView,
 } from '@inkadra/canvas-core';
 import {
@@ -109,7 +110,7 @@ export class BoardStore {
    */
   private hydration: {
     done: Map<string, Element | null>;
-    first: ReadonlySet<string>;
+    first: Set<string>;
     firstLeft: Set<string>;
     shown: boolean;
   } | null = null;
@@ -218,6 +219,19 @@ export class BoardStore {
     if (this.loading) {
       const hydration = this.hydration;
       let refreshed = false;
+      // A container that came after its card was chosen for the first view is part of that view.
+      if (hydration && moved.size > 0) {
+        const parents = new Set<unknown>();
+        for (const key of hydration.first) parents.add(elements.get(key)?.get('parent'));
+        for (const id of moved) {
+          const map = elements.get(id);
+          if (!map || !parents.has(id) || hydration.first.has(id)) continue;
+          hydration.first.add(id);
+          hydration.done.set(id, readElement(map));
+          touched.delete(id);
+          refreshed ||= hydration.shown;
+        }
+      }
       for (const id of touched) {
         if (hydration?.shown && hydration.first.has(id)) {
           const map = elements.get(id);
@@ -232,8 +246,7 @@ export class BoardStore {
       return;
     }
     const byId = new Map(this.snapshot.byId);
-    if (moved.size > 0)
-      for (const [id, el] of byId) if (moved.has(this.stored(el).parent ?? '')) touched.add(id);
+    for (const id of this.cardsOf(moved)) touched.add(id);
     let changed = false;
     const added: string[] = [];
     for (const id of touched) {
@@ -261,6 +274,26 @@ export class BoardStore {
     this.index(byId, touched);
     for (const l of this.listeners) l();
   };
+
+  /** The cards that may show elsewhere now that these elements came or went. */
+  private cardsOf(moved: ReadonlySet<string>): string[] {
+    const { elements } = roots(this.doc);
+    const { byId, columns, unsorted } = this.snapshot;
+    const cards: Element[] = [];
+    const came = new Set<string | null>();
+    /** Gone, but not shown before: a container that could not be read, whose cards no list has. */
+    const unread = new Set<string | null>();
+    for (const id of moved) {
+      const map = elements.get(id);
+      if (map) {
+        if (mayHoldCards(map)) came.add(id);
+      } else if (columns.has(id)) cards.push(...(columns.get(id) ?? []));
+      else if (!byId.has(id)) unread.add(id);
+    }
+    if (came.size) cards.push(...unsorted.filter((el) => came.has(this.stored(el).parent)));
+    if (unread.size) for (const el of byId.values()) if (unread.has(el.parent)) cards.push(el);
+    return cards.map((el) => el.id);
+  }
 
   private rebuild(saved?: OpenOptions['snapshot']) {
     const snapshot = saved ? openValidatedSnapshot(this.doc, saved.text, saved) : null;

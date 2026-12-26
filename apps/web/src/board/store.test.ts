@@ -1,5 +1,6 @@
 import * as core from '@inkadra/canvas-core';
 import { createElement, currentElements, listElements, updateElement } from '@inkadra/canvas-core';
+import { unsortedFixture } from '@inkadra/canvas-core/fixtures/unsorted';
 import * as schema from '@inkadra/doc-schema';
 import { addElement, roots, UNSORTED } from '@inkadra/doc-schema';
 import { generateReferenceBoard } from '@inkadra/doc-schema/reference-board';
@@ -1283,11 +1284,105 @@ it('leaves the cards of a container this build cannot read where they are', () =
   expect(store.getSnapshot().byId.has(scene.id)).toBe(false);
   expect(store.getSnapshot().byId.get(frame.id)?.parent).toBe(scene.id);
   expect(tray(store)).toEqual([]);
-  // Removed for good: a loose frame of the storyboard, as before, and in Unsorted on the canvas.
+  // Removed for good: a loose frame of the storyboard, as before, and only there.
   roots(doc).elements.delete(scene.id);
   expect(core.storyboardOf([...store.getSnapshot().byId.values()])).toEqual([
     { scene: null, frames: [expect.objectContaining({ id: frame.id })] },
   ]);
-  expect(tray(store)).toEqual([frame.id]);
+  expect(tray(store)).toEqual([]);
   store.destroy();
 });
+
+it('shows in Unsorted what the shared examples say, read at once or as it arrives', () => {
+  const { doc, unsorted } = unsortedFixture();
+  const live = new Y.Doc();
+  const store = new BoardStore(live);
+  // One element at a time, the containers last.
+  const { elements } = roots(doc);
+  const last = (id: string) => Number(/^(column|unknown)/.test(id));
+  for (const id of [...elements.keys()].sort((a, b) => last(a) - last(b)))
+    roots(live).elements.set(id, elements.get(id)!.clone());
+  const opened = new BoardStore(doc);
+  for (const board of [store, opened]) {
+    expect(tray(board).sort()).toEqual(unsorted);
+    board.destroy();
+  }
+});
+
+it('shows in Unsorted the cards of a container it could not read once that is deleted', () => {
+  const doc = new Y.Doc();
+  const column = createElement(doc, 'column', { x: 0, y: 0 }, { title: '' }, opts);
+  const card = createElement(doc, 'note', { x: 0, y: 0 }, { parent: column.id }, opts);
+  roots(doc).elements.get(column.id)!.delete('x');
+  const store = new BoardStore(doc);
+  expect(tray(store)).toEqual([]);
+  roots(doc).elements.delete(column.id);
+  expect(tray(store)).toEqual([card.id]);
+  store.destroy();
+});
+
+it('looks only at the cards that can change place when an element comes or goes', () => {
+  const doc = new Y.Doc();
+  const column = createElement(doc, 'column', { x: 0, y: 0 }, { title: '' }, opts);
+  const card = createElement(doc, 'note', { x: 0, y: 0 }, { parent: column.id }, opts);
+  for (let i = 0; i < 50; i++) createElement(doc, 'note', { x: 0, y: i }, {}, opts);
+  for (let i = 0; i < 5; i++) createElement(doc, 'note', { x: 0, y: i }, { parent: 'gone' }, opts);
+  const store = new BoardStore(doc);
+  const reads = vi.spyOn(Y.Map.prototype, 'get');
+  /** The cards whose stored container was read. */
+  const looked = (change: () => void) => {
+    reads.mockClear();
+    change();
+    return reads.mock.calls.filter(([key]) => key === 'parent').length;
+  };
+  try {
+    const { elements } = roots(doc);
+    const base = { x: 0, y: 0, w: 200, z: 'a0', parent: null, createdBy: null, createdAt: 1 };
+    expect(looked(() => addElement(doc, { ...base, id: 'note-new0', type: 'note' }))).toBe(0);
+    expect(
+      looked(() => addElement(doc, { ...base, id: 'column-new', type: 'column', title: '' })),
+    ).toBeLessThanOrEqual(5);
+    expect(looked(() => elements.delete('note-new0'))).toBe(0);
+    expect(looked(() => elements.delete(column.id))).toBe(0);
+  } finally {
+    reads.mockRestore();
+  }
+  expect(tray(store)).toContain(card.id);
+  store.destroy();
+});
+
+it.each([false, true])(
+  'puts a card in its container that arrives while the board loads (view shown %s)',
+  async (shown) => {
+    const doc = new Y.Doc();
+    const id = 'column00000000000000';
+    const card = createElement(doc, 'note', { x: 0, y: 0 }, { parent: id }, opts);
+    for (let i = 0; i < 40; i++) createElement(doc, 'note', { x: 0, y: i }, {}, opts);
+    fakeClock(1);
+    const scheduler = manualScheduler();
+    const store = BoardStore.hydrate(doc, {
+      budgetMs: 1,
+      schedule: () => scheduler.schedule(),
+      priority: [card.id],
+      progressive: true,
+    });
+    const visible = () => store.getSnapshot().byId.has(card.id);
+    await scheduler.step();
+    while (visible() !== shown) await scheduler.step();
+    addElement(doc, {
+      ...createElement(new Y.Doc(), 'column', { x: 0, y: 0 }, { title: '' }, opts),
+      id,
+    });
+    while (!visible()) await scheduler.step();
+    expect(store.hydrating).toBe(true);
+    const held = () =>
+      store
+        .getSnapshot()
+        .columns.get(id)
+        ?.map((el) => el.id);
+    expect([tray(store), held()]).toEqual([[], [card.id]]);
+    while (store.hydrating) await scheduler.step();
+    expect([tray(store), held()]).toEqual([[], [card.id]]);
+    store.destroy();
+  },
+);
