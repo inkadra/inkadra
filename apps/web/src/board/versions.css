@@ -352,7 +352,8 @@
 }
 .versions__trash-list {
   list-style: none;
-  padding: 0;
+  /* The list scrolls: room for the focus ring of the buttons at its edge. */
+  padding: 0 4px 0 0;
   max-height: 52vh;
   overflow: auto;
 }
@@ -360,14 +361,35 @@
   padding: 14px 0;
   border-bottom: 1px solid var(--ink-border-default);
 }
+/* The card's picture, else the icon of its type. */
+.versions__thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 64px;
+  height: 40px;
+  border-radius: var(--ink-radius-sm);
+  background: var(--ink-surface-2);
+  color: var(--ink-text-muted);
+  object-fit: cover;
+}
 .versions__meta {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-text-secondary);
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
 }
 .versions__meta strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--ink-text-primary);
   font-size: 14px;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 .versions__trash-list .versions__item {
@@ -375,4 +397,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+@media (width < 768px) {
+  .versions__trash-list .versions__item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .versions__item > .ink-btn {
+    grid-column: 2;
+    justify-self: start;
+  }
 }

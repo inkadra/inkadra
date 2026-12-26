@@ -4291,7 +4291,7 @@
     "error": "Não foi possível concluir a recuperação. A lista pode estar incompleta: tente novamente.",
     "restored": "Item restaurado. Você pode desfazer esta ação.",
     "boardLinkOnly": "Restaurar um card de quadro recupera só o link, não um subquadro excluído.",
-    "restoreElement": "Restaurar {{type}} {{id}}"
+    "restoreElement": "Restaurar {{name}}"
   },
   "present": {
     "title": "Apresentar",

@@ -4291,7 +4291,7 @@
     "error": "Die Wiederherstellung konnte nicht abgeschlossen werden. Die Liste ist eventuell unvollständig: Versuch es noch mal.",
     "restored": "Element wiederhergestellt. Du kannst das rückgängig machen.",
     "boardLinkOnly": "Beim Wiederherstellen einer Board-Karte kommt nur die Verknüpfung zurück, nicht ein gelöschtes Unterboard.",
-    "restoreElement": "{{type}} {{id}} wiederherstellen"
+    "restoreElement": "{{name}} wiederherstellen"
   },
   "present": {
     "title": "Präsentieren",

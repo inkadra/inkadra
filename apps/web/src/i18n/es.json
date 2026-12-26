@@ -4291,7 +4291,7 @@
     "error": "No se pudo completar la recuperación. La lista puede estar incompleta: inténtalo de nuevo.",
     "restored": "Elemento restaurado. Puedes deshacer esta acción.",
     "boardLinkOnly": "Restaurar una tarjeta de tablero recupera solo el vínculo, no un subtablero eliminado.",
-    "restoreElement": "Restaurar {{type}} {{id}}"
+    "restoreElement": "Restaurar {{name}}"
   },
   "present": {
     "title": "Presentar",
