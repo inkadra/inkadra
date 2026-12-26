@@ -24,7 +24,9 @@ vi.stubGlobal(
   'Worker',
   class {
     onmessage?: (event: { data: unknown }) => void;
+    onerror?: (event: object) => void;
     async postMessage(file: File) {
+      if (file.name === 'missing.pdf') return this.onerror?.({});
       let data: unknown;
       try {
         data = { kind: 'screenplay', script: parseScreenplay(file.name, await file.text()) };
@@ -106,6 +108,16 @@ it('says why a file cannot be read', async () => {
   expect(document.querySelector('[role="alert"]')?.textContent).toBe(
     'screenplay.errors.unsupported',
   );
+});
+
+it('says the reader is not there, not that the screenplay is invalid', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  await act(async () =>
+    root.render(<ScreenplayImportDialog targets={['new']} onImport={vi.fn()} onClose={vi.fn()} />),
+  );
+  await pick('x', 'missing.pdf');
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe('appError.unreachableTitle');
+  vi.restoreAllMocks();
 });
 
 it('closes without closing the dialog it was opened from', async () => {

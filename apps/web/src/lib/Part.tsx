@@ -6,13 +6,16 @@ import { isChunkError, partErrorKey } from './chunks.ts';
 import { useLate } from './use-late.ts';
 import './part.css';
 
-/** A page or a part of the app is loading. Nothing for a moment, so a quick one does not flash. */
-export function Loading() {
+/**
+ * A page or a part of the app is loading. Nothing for a moment, so a quick one does not flash;
+ * `late` when that moment has passed.
+ */
+export function Loading({ late = false }: { late?: boolean }) {
   const { t } = useTranslation();
-  const late = useLate(true);
+  const waited = useLate(!late);
   return (
     <div className="app-error">
-      <p role="status">{late && t('comments.loading')}</p>
+      <p role="status">{(late || waited) && t('comments.loading')}</p>
     </div>
   );
 }

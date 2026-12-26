@@ -897,7 +897,7 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
             >
               {pendingPage && !inboxOpen && (
                 <div style={{ visibility: 'visible', position: 'absolute', inset: 0 }}>
-                  <Loading />
+                  <Loading late />
                 </div>
               )}
               <UnderlayNavigation open={overlay.open}>

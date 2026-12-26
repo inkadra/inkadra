@@ -16,7 +16,7 @@ describe('files the worker keeps', () => {
     ...more,
   });
   const js = (...names: string[]) => names.map((name) => `assets/${name}-aaaaaaaa.js`);
-  const bundle = (board: object = {}) => {
+  const bundle = (board: object = {}, assets: string[] = []) => {
     const files = [
       chunk('index', 'src/main.tsx', { isEntry: true, dynamicImports: js('BoardPage', 'it') }),
       chunk('BoardPage', 'src/board/BoardPage.tsx', {
@@ -37,7 +37,10 @@ describe('files the worker keeps', () => {
         'assets/leaflet-aaaaaaaa.css',
         'assets/inter-latin-400-normal-aaaaaaaa.woff2',
         'assets/inter-greek-400-normal-aaaaaaaa.woff2',
+        'assets/pdf.worker.min-aaaaaaaa.mjs',
+        'assets/Inter_400Regular-aaaaaaaa.ttf',
         'assets/index-aaaaaaaa.js.map',
+        ...assets,
       ].map((fileName) => ({ type: 'asset', fileName })),
     ];
     return Object.fromEntries(files.map((f) => [f.fileName, f])) as never;
@@ -57,12 +60,19 @@ describe('files the worker keeps', () => {
         ...js('engine', 'hls', 'it', 'leaflet', 'originals', 'pdf', 'pdf-lib'),
         'assets/inter-greek-400-normal-aaaaaaaa.woff2',
         'assets/leaflet-aaaaaaaa.css',
+        'assets/pdf.worker.min-aaaaaaaa.mjs',
+        'assets/Inter_400Regular-aaaaaaaa.ttf',
       ].sort(),
     );
   });
 
   it('fails the build when an optional part becomes part of a page', () => {
     expect(() => splitFiles(bundle({ imports: js('engine') }))).toThrow('engine');
+  });
+
+  it('fails the build when two optional parts share a name, which an update goes by', () => {
+    expect(() => splitFiles(bundle({}, ['assets/pdf-bbbbbbbb.js']))).toThrow('pdf-bbbbbbbb.js');
+    expect(() => splitFiles(bundle({}, ['assets/worker-pdf-bbbbbbbb.js']))).not.toThrow();
   });
 });
 

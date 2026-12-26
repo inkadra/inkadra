@@ -14,7 +14,7 @@ export function PendingPage({ children }: { children: ReactNode }) {
   const pending = usePendingPage();
   return (
     <>
-      {pending && <Loading />}
+      {pending && <Loading late />}
       {/* Hidden, not gone: a page that does not open leaves this one as it was. */}
       <div style={{ display: pending ? 'none' : 'contents' }}>{children}</div>
     </>

@@ -3,7 +3,7 @@ import '@inkadra/ui/styles.css';
 import { TooltipProvider } from '@inkadra/ui';
 import { type ComponentType, lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, Outlet, RouterProvider } from 'react-router';
+import { createBrowserRouter, Outlet, type RouteObject, RouterProvider } from 'react-router';
 import { sweepLocalBoards } from './board/local-copies.ts';
 import { installFeedbackDiagnostics } from './feedback/diagnostics.ts';
 import { i18nReady } from './i18n/index.ts';
@@ -48,28 +48,30 @@ function Root() {
 }
 
 /** A page loaded when it is first opened: the first screen is Home, sign-in or a board. */
-const page = (load: () => Promise<ComponentType>) => ({
-  lazy: async () => {
-    // The first page is asked for while the router is still being created.
-    await null;
-    return lazyRoute(async () => ({ Component: await load() }), navigationLeft(router));
-  },
-  errorElement: <PageError />,
-});
+const page = (load: () => Promise<ComponentType>) => async () => {
+  // The first page is asked for while the router is still being created.
+  await null;
+  return lazyRoute(async () => ({ Component: await load() }), navigationLeft(router));
+};
 const loadBoard = page(async () => (await import('./board/BoardPage.tsx')).BoardPage);
 /** With the window Settings open in, which AppLayout loads on its own. */
 const settingsPage = (load: () => Promise<ComponentType>) =>
   page(async () => (await Promise.all([load(), import('./routes/SettingsWindow.tsx')]))[0]);
 const loadGuest = page(async () => (await import('./guest/GuestPage.tsx')).GuestPage);
 
+/** A page that fails to load says so inside what is around it. */
+const inPlace = (children: RouteObject[]): RouteObject[] => [
+  { errorElement: <PageError />, children },
+];
+
 const router: ReturnType<typeof createBrowserRouter> = createBrowserRouter([
   // The guest page of a share link (decision 0013): outside the account session, which it
   // never loads. The path is the one the server puts in ShareLink.url.
+  // A page that fails to load shows its error in a route above it: the router leaves its own blank.
   {
-    path: '/s/:token',
-    hydrateFallbackElement: <Loading />,
-    ...loadGuest,
     errorElement: <ErrorPage />,
+    hydrateFallbackElement: <Loading />,
+    children: [{ path: '/s/:token', lazy: loadGuest }],
   },
   {
     element: (
@@ -86,49 +88,52 @@ const router: ReturnType<typeof createBrowserRouter> = createBrowserRouter([
             <Outlet />
           </PendingPage>
         ),
-        children: [
+        children: inPlace([
           { path: '/login', element: <Login /> },
           {
             path: '/diagnostics',
-            ...page(async () => (await import('./routes/Diagnostics.tsx')).Diagnostics),
+            lazy: page(async () => (await import('./routes/Diagnostics.tsx')).Diagnostics),
           },
-          { path: '/join/:token', ...page(async () => (await import('./routes/Join.tsx')).Join) },
+          {
+            path: '/join/:token',
+            lazy: page(async () => (await import('./routes/Join.tsx')).Join),
+          },
           {
             path: '/authorize',
-            ...page(async () => (await import('./routes/Authorize.tsx')).Authorize),
+            lazy: page(async () => (await import('./routes/Authorize.tsx')).Authorize),
           },
           {
             path: '/reset-password',
-            ...page(async () => (await import('./routes/ResetPassword.tsx')).ResetPassword),
+            lazy: page(async () => (await import('./routes/ResetPassword.tsx')).ResetPassword),
           },
-        ],
+        ]),
       },
       {
         // Settings open as a window over the current page, or over Home on a direct load.
         element: <AppLayout home={<Home />} />,
-        children: [
+        children: inPlace([
           { index: true, element: <Home /> },
           {
             path: 'projects',
-            ...page(async () => (await import('./routes/Projects.tsx')).Projects),
+            lazy: page(async () => (await import('./routes/Projects.tsx')).Projects),
           },
           {
             path: 'onboarding',
-            ...page(async () => (await import('./routes/Onboarding.tsx')).Onboarding),
+            lazy: page(async () => (await import('./routes/Onboarding.tsx')).Onboarding),
           },
           {
             path: 'settings',
-            ...settingsPage(async () => (await import('./routes/Settings.tsx')).Settings),
+            lazy: settingsPage(async () => (await import('./routes/Settings.tsx')).Settings),
           },
           {
             path: 'settings/team',
-            ...settingsPage(async () => (await import('./routes/Team.tsx')).Team),
+            lazy: settingsPage(async () => (await import('./routes/Team.tsx')).Team),
           },
           // The board editor (Yjs, Tiptap, uploads) loads with the first board opened.
-          { path: 'p/:projectId', ...loadBoard },
-          { path: 'p/:projectId/b/:boardId', ...loadBoard },
+          { path: 'p/:projectId', lazy: loadBoard },
+          { path: 'p/:projectId/b/:boardId', lazy: loadBoard },
           { path: '*', element: <NotFound /> },
-        ],
+        ]),
       },
     ],
   },
