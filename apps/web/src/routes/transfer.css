@@ -83,6 +83,14 @@
 .transfer-result__warn {
   color: var(--ink-status-warn);
 }
+.transfer-result__boards {
+  max-height: 120px;
+  margin: 0;
+  padding-inline-start: 20px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--ink-text-muted);
+}
 .transfer-error {
   color: var(--ink-danger-fg);
 }

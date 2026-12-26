@@ -2,6 +2,21 @@
   "comment": "Changes to /api/v1 since the base release, and to what packages/* export since the parent commit, each accepted on purpose as the exact line scripts/contract-check.mjs prints, with the PR that made it and why installed clients are safe (or BREAKING). CI fails on any other line, and warns on an openapi line it no longer prints: remove those once a release containing them is the base.",
   "accepted": [
     {
+      "break": "openapi: #/components/schemas/TransferSummary/properties/unreadableCards: (absent) → {\"items\":{\"properties\":{\"boardId\":{\"format\":\"uuid\",\"type\":\"string\"},\"count\":{\"minimum\":1,\"type\":\"integer\"},\"title\":{\"typ…#3086b891d829ecbb48acdc8dbc8a430d8639d199c269e1562fc6b5dcf37fa1b4",
+      "pr": 1155,
+      "why": "New optional field on finished imports: the boards with cards that could not be read, and how many. Clients that do not know it ignore it."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1users~1search/get/parameters/1: (absent) → {\"in\":\"query\",\"name\":\"projectId\",\"required\":false,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}}",
+      "pr": 1164,
+      "why": "Additive: an optional filter of the people search for one project (the crew's account picker), and its 404 for a project the caller cannot open. Requests without it answer as before."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1users~1search/get/responses/404: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
+      "pr": 1164,
+      "why": "Additive: an optional filter of the people search for one project (the crew's account picker), and its 404 for a project the caller cannot open. Requests without it answer as before."
+    },
+    {
       "break": "openapi: #/components/schemas/TrashedBoard: (absent) → {\"properties\":{\"deletedAt\":{\"format\":\"date-time\",\"type\":\"string\"},\"id\":{\"format\":\"uuid\",\"type\":\"string\"},\"kind\":{\"enum\":…#f60a1efc119b8b9d42abd6fdd0ed68f69bca8193d91309ece8362977d3873284",
       "pr": 1173,
       "why": "Additive schema of a new endpoint; installed clients never see it."

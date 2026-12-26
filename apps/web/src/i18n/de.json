@@ -3977,7 +3977,7 @@
       "server": "Wie es dem Server geht: Ressourcen, Dienste, Aufträge, Probleme und Warnungen.",
       "serverSimple": "Wie es dem Server geht, in klaren Worten: Speicherplatz, Backup, Tempo und Probleme zum Ansehen.",
       "updates": "Die laufende Version, die Neuerungen und ein Hinweis, wenn eine neue erscheint. Inkadra aktualisiert sich nicht selbst: Das Update machst du, auf dem Server.",
-      "modules": "Wähle die Teile von Inkadra, die du nutzt. Ein ausgeschaltetes Modul verschwindet aus deinen Menüs, der Leiste, den Benachrichtigungen und den Tutorials. Es gilt nur für dich und löscht nichts: Was existiert, bleibt sichtbar, und wenn du es wieder einschaltest, ist alles wieder da.",
+      "modules": "Wähle die Teile von Inkadra, die du nutzt. Ein ausgeschaltetes Modul verschwindet aus deinen Menüs, der Leiste, den Benachrichtigungen und den Tutorials. Es gilt nur für dich und löscht nichts: Was existiert, bleibt schreibgeschützt sichtbar, und wenn du es wieder einschaltest, ist alles wieder da.",
       "board": "Wie sich deine Boards verhalten und welche Werkzeuge du in der unteren Leiste hast. Gilt nur für dich, auf jedem Gerät.",
       "apps": "Was sich von außen mit deinem Konto verbindet: Kalender, Browsererweiterung, Tokens.",
       "instance": "Der Name der Instanz und was für die Einrichtung noch fehlt.",
@@ -4455,6 +4455,8 @@
     "remappedPeople_other": "{{count}} Verfasser vom anderen Server werden mit Namen angezeigt; ihre Arbeit gehört jetzt dir.",
     "skippedFiles_one": "{{count}} Datei fehlte oder war beschädigt: Ihre Karte ist leer.",
     "skippedFiles_other": "{{count}} Dateien fehlten oder waren beschädigt: Ihre Karten sind leer.",
+    "unreadableCards_one": "1 Karte konnte nicht gelesen werden. Sie wird nicht angezeigt, ihre Daten bleiben aber im Projekt:",
+    "unreadableCards_other": "{{count}} Karten konnten nicht gelesen werden. Sie werden nicht angezeigt, ihre Daten bleiben aber im Projekt:",
     "openProject": "Projekt öffnen",
     "chooseAnother": "Andere Datei wählen",
     "import": "Importieren",
@@ -6210,7 +6212,7 @@
           },
           "1": {
             "title": "Nichts geht verloren",
-            "text": "Was existiert, bleibt sichtbar und lässt sich öffnen. Schalte das Modul wieder ein, und alles ist da."
+            "text": "Seine Boards und die Setpläne öffnen sich schreibgeschützt. Schalte das Modul wieder ein, und alles ist da."
           }
         }
       },
@@ -7086,9 +7088,10 @@
     "off": "Modul aus.",
     "kindOff": "{{name}}: Modul aus, einschalten",
     "notice": {
-      "storyboard": "{{scenes}} auf dem Board. Schalte Storyboard ein, dann kommen sie in ein eigenes Storyboard."
+      "storyboard": "{{scenes}} auf dem Board. Schalte Storyboard ein, dann kommen sie in ein eigenes Storyboard.",
+      "plan": "Setpläne werden nicht kopiert, solange Setplan aus ist."
     },
-    "offLine": "Modul {{name}} aus: Du kannst dieses Board lesen."
+    "offLine": "Modul {{name}} aus: schreibgeschützt."
   },
   "production": {
     "storyboardLink_one": "Drehtage: {{count}} · Produktion öffnen",

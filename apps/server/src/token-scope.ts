@@ -93,18 +93,21 @@ const clipBoard = (b: Board): Board => ({
   myRole: b.myRole,
 });
 /**
- * Every board of a project: a read-only board can lead to an editable one below it. A project
+ * Every board of a project with a canvas: a read-only board can lead to an editable one below it,
+ * while a Production board cannot receive clips or hold child boards (decision 0123). A project
  * with nowhere to clip is not shown at all: the answer to a project that does not exist.
  */
 function clipProjectBoards(items: unknown[]): Board[] {
-  const boards = items as Board[];
+  const boards = (items as Board[]).filter((b) => b.kind !== 'production');
   if (!boards.some((b) => atLeast(b.myRole, 'editor')))
     throw new HttpError('not_found', 'Project not found.');
   return boards.map(clipBoard);
 }
-/** Shared boards the picker offers: those where the person may add cards. */
+/** Shared boards the picker offers: those with a canvas where the person may add cards. */
 const clipSharedBoards = (items: unknown[]) =>
-  (items as Board[]).filter((b) => atLeast(b.myRole, 'editor')).map(clipBoard);
+  (items as Board[])
+    .filter((b) => b.kind !== 'production' && atLeast(b.myRole, 'editor'))
+    .map(clipBoard);
 
 /**
  * What a token of each limited scope may call, as `METHOD route` (decision 0137). A route

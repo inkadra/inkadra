@@ -302,6 +302,12 @@ export function ScheduleView({
   const [pendingDelete, setPendingDelete] = useState<
     { kind: 'day'; id: string } | { kind: 'block'; day: string; id: string } | null
   >(null);
+  // What was open to edit closes when the board becomes read-only; the drafts of the days stay.
+  useEffect(() => {
+    if (!readOnly) return;
+    setMovingDay(null);
+    setPendingDelete(null);
+  }, [readOnly]);
   const path = `/boards/${boardId}/schedule`;
   const daysRef = useRef(days);
   daysRef.current = days;
@@ -1917,7 +1923,7 @@ export function ScheduleView({
           </Dialog>
         </div>
       )}
-      {movingEntry && (
+      {movingEntry && !readOnly && (
         <MoveDayDialog
           entry={movingEntry}
           days={drafted}
@@ -1931,7 +1937,7 @@ export function ScheduleView({
         />
       )}
       <Dialog
-        open={pendingDelete !== null}
+        open={pendingDelete !== null && !readOnly}
         title={t(
           pendingDelete?.kind === 'block' ? 'schedule.removeBlockTitle' : 'schedule.deleteDayTitle',
         )}

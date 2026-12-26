@@ -86,8 +86,17 @@ default; Board (notes, images, links, files, to-dos, columns, comments) is alway
 - **Off hides the ways to create, never the data.** Menu entries, tools, settings sections, tours
   and notifications of the module disappear for that person. Content that exists stays visible
   and opens: a colleague's Production board shows a thin line under its title, "Production module
-  off: you can read this board", with Turn on. Nothing is deleted, and turning the module on
-  again brings everything back.
+  off: read-only", with Turn on. Nothing is deleted, and turning the module on again brings
+  everything back.
+- **What exists is read-only while the module is off** (decided on 2026-12-26). Storyboard, Shot
+  list, Schedule, Troupe, Moodboard and set plans then open as they do for a viewer, for that
+  person only: viewing, comments, exports and links keep working, and nothing offers to create or
+  edit. Turn on brings the editing back without a reload. An ordinary board stays editable; only
+  its Moodboard view and its set plans follow their module. What was open to edit closes when the
+  module goes off. With Set plan off, Duplicate and Paste leave the plans out and take the other
+  cards; Cut does nothing when the selection holds a plan, which could not be pasted back. Both
+  are said once with Turn on. Renaming or deleting a whole board manages it rather than edits it,
+  and stays.
 - **Personal only.** The server does not refuse anything because of a module; an instance-wide
   switch is a later decision.
 - **One registry.** A module lists its board types, views, tools, menu entries, settings
@@ -102,7 +111,8 @@ default; Board (notes, images, links, files, to-dos, columns, comments) is alway
 - **One short notice.** After a screenplay import with Storyboard off, the scenes arrive on the
   board as cards and one line above the toolbar says what Storyboard would do, with Turn on. It
   shows once per module and leaves by itself, like the undo notices. "Import a
-  screenplay" stays in the Canvas menu, dimmed like the types.
+  screenplay" stays in the Canvas menu, dimmed like the types. Set plan has the same line for plans
+  that were not copied; later copies only say that the module is off.
 - No cards that wait for an answer, and no hint for a module that is on.
 
 ## The toolbar

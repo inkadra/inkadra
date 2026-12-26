@@ -36,7 +36,14 @@ import {
 import type { Auth } from '../auth.ts';
 import { readClassifications } from '../classifications.ts';
 import type { Database } from '../db/client.ts';
-import { board, boardDoc, boardElementIndex, boardGrant, projectMember } from '../db/schema.ts';
+import {
+  board,
+  boardDoc,
+  boardElementIndex,
+  boardGrant,
+  project,
+  projectMember,
+} from '../db/schema.ts';
 import { RateLimiter } from '../rate-limits.ts';
 import { tokenScope } from '../token-scope.ts';
 import { requireActor } from './auth-routes.ts';
@@ -90,6 +97,8 @@ interface Readable {
   projectIds: string[];
   /** The person's role on each board of `boardIds`, and on each project (its root board). */
   roles: Map<string, ProjectRole>;
+  /** Kind of each board of `boardIds`. */
+  kinds: Map<string, BoardKind>;
 }
 
 /**
@@ -100,6 +109,7 @@ export async function readableBoards(
   db: Database,
   actor: Pick<Actor, 'id'>,
   onlyProject?: string,
+  opts: { activeProjectsOnly?: boolean } = {},
 ): Promise<Readable> {
   const scope = (col: typeof projectMember.projectId | typeof board.projectId) =>
     onlyProject ? eq(col, onlyProject) : undefined;
@@ -131,16 +141,34 @@ export async function readableBoards(
     grants.set(g.projectId, map);
   }
   const projects = [...new Set([...projectRoles.keys(), ...grants.keys()])];
-  if (projects.length === 0) return { boardIds: [], projectIds: [], roles: new Map() };
-  const boards = await db
-    .select({ id: board.id, parentBoardId: board.parentBoardId, projectId: board.projectId })
-    .from(board)
-    .where(and(inArray(board.projectId, projects), isNull(board.deletedAt)));
+  if (projects.length === 0)
+    return { boardIds: [], projectIds: [], roles: new Map(), kinds: new Map() };
+  const boards = opts.activeProjectsOnly
+    ? await db
+        .select({
+          id: board.id,
+          parentBoardId: board.parentBoardId,
+          projectId: board.projectId,
+          kind: board.kind,
+        })
+        .from(board)
+        .innerJoin(project, and(eq(project.id, board.projectId), isNull(project.archivedAt)))
+        .where(and(inArray(board.projectId, projects), isNull(board.deletedAt)))
+    : await db
+        .select({
+          id: board.id,
+          parentBoardId: board.parentBoardId,
+          projectId: board.projectId,
+          kind: board.kind,
+        })
+        .from(board)
+        .where(and(inArray(board.projectId, projects), isNull(board.deletedAt)));
   const byProject = new Map<string, typeof boards>();
   for (const b of boards) byProject.set(b.projectId, [...(byProject.get(b.projectId) ?? []), b]);
   const boardIds: string[] = [];
   const projectIds: string[] = [];
   const out = new Map<string, ProjectRole>();
+  const kinds = new Map<string, BoardKind>();
   for (const projectId of projects) {
     const tree = byProject.get(projectId) ?? [];
     const roles = effectiveRoles(
@@ -153,13 +181,14 @@ export async function readableBoards(
       if (!role) continue;
       boardIds.push(b.id);
       out.set(b.id, role);
+      kinds.set(b.id, b.kind);
       if (b.parentBoardId === null) {
         projectIds.push(projectId);
         out.set(projectId, role);
       }
     }
   }
-  return { boardIds, projectIds, roles: out };
+  return { boardIds, projectIds, roles: out, kinds };
 }
 
 /** What the project kit routes derive from one stored board document (decisions 0095, 0114). */
@@ -193,13 +222,15 @@ function kitOf<P extends Part>(state: Uint8Array, part: P): BoardKit[P] {
   }
 }
 
-/** Only the boards a clip may go to, with the rule of `POST /clip`: editor or owner. */
+/** Only the boards a clip may go to: editor or owner on a board with a canvas. */
 function clipDestinations(readable: Readable): Readable {
-  const can = (id: string) => atLeast(readable.roles.get(id) ?? null, 'editor');
+  const canEdit = (id: string) => atLeast(readable.roles.get(id) ?? null, 'editor');
   return {
     ...readable,
-    boardIds: readable.boardIds.filter(can),
-    projectIds: readable.projectIds.filter(can),
+    boardIds: readable.boardIds.filter(
+      (id) => canEdit(id) && readable.kinds.get(id) !== 'production',
+    ),
+    projectIds: readable.projectIds.filter(canEdit),
   };
 }
 
@@ -430,7 +461,7 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
     const words = { q: raw.q, ...(raw.limit === undefined ? {} : { limit: raw.limit }) };
     const query = SearchQuery.parse(clip ? words : raw);
     const readable = clip
-      ? clipDestinations(await readableBoards(db, actor))
+      ? clipDestinations(await readableBoards(db, actor, undefined, { activeProjectsOnly: true }))
       : await readableBoards(db, actor, query.projectId);
     if (readable.boardIds.length === 0) return { items: [] };
     const boardIn = uuids(readable.boardIds);
@@ -456,7 +487,7 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
 
     if (q && !tag && !query.type) {
       const projects =
-        readable.projectIds.length > 0 && remaining() > 0
+        !clip && readable.projectIds.length > 0 && remaining() > 0
           ? await db.execute<Row>(sql`
         select p.id, p.name from project p
         where p.id = any(${uuids(readable.projectIds)}) and p.name ilike ${like}
@@ -511,7 +542,7 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
       // (decision 0091): a grant on one board never finds it. They open the Troupe view of the
       // Production board, so only while the project has a live one (decision 0123).
       const crew =
-        remaining() > 0
+        !clip && remaining() > 0
           ? await db.execute<Row>(sql`
         select c.id, c.name, c.role, c.department, p.id as project_id, p.name as project_name,
                pb.id as root_id, pb.title as root_title, pb.kind as root_kind
@@ -546,7 +577,7 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
       // The location of a shooting day, on the Production boards whose schedule the person can
       // open: only they show a schedule (decision 0123).
       const days =
-        remaining() > 0
+        !clip && remaining() > 0
           ? await db.execute<Row>(sql`
         select d.id, d.date, d.location, b.id as board_id, b.title as board_title,
                b.kind as board_kind, p.id as project_id, p.name

@@ -11,6 +11,7 @@ import {
   boundsOf,
   boundViewport,
   bringToFront,
+  type ClipboardData,
   centerOn,
   claimSpot,
   clampZoom,
@@ -222,6 +223,7 @@ import { fillLinkPreview, webUrl } from './links.ts';
 import { useBoardCounts } from './live-counts.ts';
 import { MapDraft, type MapSource } from './MapDraft.tsx';
 import { MapDialog } from './MapExplore.tsx';
+import { ModuleOff } from './ModuleOff.tsx';
 import { fillMapPreview } from './maps.ts';
 import { playingPictures, usePrefersReducedMotion } from './moving.tsx';
 import { NoteSideSheet } from './NoteSideSheet.tsx';
@@ -262,6 +264,11 @@ import { easeZoom, wheelZoomFactor } from './wheel-zoom.ts';
 import { isVideoLink } from './youtube.ts';
 
 const DRAG_THRESHOLD = 3;
+/** The copy without its set plans; the same object when it has none. */
+function withoutPlans(data: ClipboardData): ClipboardData {
+  const elements = data.elements.filter((el) => el?.type !== 'plan');
+  return elements.length === data.elements.length ? data : { ...data, elements };
+}
 /** Controls inside cards, which take the pointer instead of the canvas. */
 const INTERACTIVE = 'input, textarea, select, button, a, [contenteditable="true"], [data-no-drag]';
 const SNAP_PX = 6;
@@ -473,6 +480,8 @@ export interface CanvasProps {
   userId: string;
   boards: Board[] | null;
   canEdit: boolean;
+  /** The module of this board when it is off, for someone who may edit it (decision 0121). */
+  moduleOff?: ModuleId | null;
   preview?: boolean;
   initialSelection?: ReadonlySet<string>;
   /** Other people on the board; read only by the parts that draw them. */
@@ -511,6 +520,7 @@ export function Canvas({
   userId,
   boards,
   canEdit,
+  moduleOff = null,
   preview = false,
   initialSelection = EMPTY_SET,
   peers,
@@ -598,7 +608,9 @@ export function Canvas({
   const [appearance, setAppearance] = useState<string | null>(null);
   const [tool, setTool] = useState<CanvasTool>('select');
   const prefs = usePreferences();
-  const { offers } = useModules();
+  const { offers, isOn } = useModules();
+  /** Set plan off (decision 0121): the plans here open to read, as for a viewer. */
+  const plansOff = !isOn('plan');
   /** Snap to grid (#296): this person's preference (#302), so the magnet follows them. */
   const magnet = prefs.snapToGrid;
   const magnetRef = useRef(magnet);
@@ -1071,6 +1083,18 @@ export function Canvas({
       setAppearance(null);
     if (noteSheet && !snap.byId.has(noteSheet)) setNoteSheet(null);
   }, [snap, editing, setEditing, cropping, readOnly, selection, noteSheet, appearance]);
+  // What was open to edit closes when the board becomes read-only.
+  useEffect(() => {
+    if (!readOnly) return;
+    setTagging(null);
+    setIconBoard(null);
+    setDeletingBoardCard(null);
+    setLinkDraft(null);
+    setMoveChoice(null);
+    setImportingScript(false);
+    setRecording(null);
+    setMenu(null);
+  }, [readOnly]);
 
   const toWorld = useCallback((clientX: number, clientY: number): Point => {
     const r = rootRef.current?.getBoundingClientRect();
@@ -1884,10 +1908,39 @@ export function Canvas({
     deleteCards(selection);
   }, [readOnly, selection, snap.byId, boards, deleteCards]);
 
+  /** Set plan off (decision 0121): plans are not copied, said with Turn on once per person. */
+  const plansNotCopied = useCallback(
+    (undo = false) => {
+      if (!takeModuleNotice('plan')) {
+        setToast({ text: t('modules.offLine', { name: t('modules.names.plan') }), undo });
+        return;
+      }
+      setToast({
+        text: t('modules.notice.plan'),
+        undo,
+        action: { label: t('modules.turnOn'), run: () => turnOnModule('plan') },
+      });
+    },
+    [t, turnOnModule],
+  );
   const duplicate = useCallback(() => {
     if (readOnly || selection.size === 0) return;
-    select(duplicateInStore(store, selection, userId));
-  }, [readOnly, selection, store, userId, select]);
+    const ids = [...selection].filter((id) => !plansOff || snap.byId.get(id)?.type !== 'plan');
+    const data = plansOff ? copyElements(doc, ids) : null;
+    // A column holding a plan is copied without it.
+    const rest = data && withoutPlans(data);
+    if (data && rest !== data) {
+      const free = rest?.elements.filter((el) => el.parent === null) ?? [];
+      const at = {
+        x: Math.min(...free.map((el) => el.x)) + 24,
+        y: Math.min(...free.map((el) => el.y)) + 24,
+      };
+      store.undo.stopCapturing();
+      if (rest) select(pasteElements(doc, rest, at, { userId, origin: LOCAL }).ids);
+      store.undo.stopCapturing();
+    } else if (ids.length > 0) select(duplicateInStore(store, ids, userId));
+    if (ids.length < selection.size || rest !== data) plansNotCopied(ids.length > 0);
+  }, [readOnly, selection, snap, store, userId, select, plansOff, doc, plansNotCopied]);
 
   const onlySelected = selection.size === 1 ? [...selection][0] : undefined;
   /** Cards the Arrange commands can move: on the canvas, unlocked, not arrows. */
@@ -3335,6 +3388,12 @@ export function Canvas({
         return;
       }
       const data = copyElements(doc, [...selection], { instance: window.location.origin });
+      // A plan cut now could not be pasted: it stays.
+      if (e.type === 'cut' && !readOnly && plansOff && withoutPlans(data) !== data) {
+        e.preventDefault();
+        plansNotCopied();
+        return;
+      }
       encodeClipboard(e.clipboardData, data);
       e.preventDefault();
       if (e.type === 'cut' && !readOnly) deleteElements(doc, selection, LOCAL);
@@ -3343,9 +3402,15 @@ export function Canvas({
     if (readOnly) return;
     const p = lastPointer.current ?? { x: size.w / 2, y: size.h / 2 };
     const at = place(screenToWorld(vp.current, p));
-    const data = decodeClipboard(e.clipboardData);
+    const copied = decodeClipboard(e.clipboardData);
+    const data = copied && plansOff ? withoutPlans(copied) : copied;
     e.preventDefault();
     if (data) {
+      const plansLeft = data !== copied;
+      if (plansLeft && data.elements.length === 0) {
+        plansNotCopied();
+        return;
+      }
       store.undo.stopCapturing();
       let result: ReturnType<typeof pasteElements>;
       try {
@@ -3373,6 +3438,7 @@ export function Canvas({
           undo: skipped.undo,
           error: true,
         });
+      else if (plansLeft) plansNotCopied(true);
       else if (ids.length > 1) summarize(ids, 'pasted');
       return;
     }
@@ -3484,13 +3550,15 @@ export function Canvas({
   // planListsReady): a client never converts or makes them.
   const planNotReady =
     editedEl?.type === 'plan' && !readOnly ? planListsReason(doc, editedEl.id) : null;
-  const editedPlan = editedEl?.type === 'plan' && !readOnly && !planNotReady ? editedEl : null;
+  const planToEdit = editedEl?.type === 'plan' && !readOnly ? editedEl : null;
+  const editedPlan = planNotReady || plansOff ? null : planToEdit;
   useEffect(() => {
-    if (!planNotReady || !editedEl) return;
+    if (!planToEdit || (!planNotReady && !plansOff)) return;
     setEditing(null);
-    setViewedPlanId(editedEl.id);
-    notify(t(planNotReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady'));
-  }, [planNotReady, editedEl, setEditing, notify, t]);
+    setViewedPlanId(planToEdit.id);
+    if (planNotReady)
+      notify(t(planNotReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady'));
+  }, [planNotReady, plansOff, planToEdit, setEditing, notify, t]);
   const isPhone = useIsPhone();
   const { openScene } = usePlanNav();
   const boardScenes = useMemo(
@@ -3509,6 +3577,7 @@ export function Canvas({
     else setEditing(el.id);
   }, [planParam, takePlanParam, conn.status, snap, select, setEditing, readOnly]);
   const viewedPlan = viewedPlanId ? snap.byId.get(viewedPlanId) : undefined;
+  const planModuleOff = moduleOff ?? (plansOff && !readOnly ? 'plan' : null);
   const viewedBase =
     viewedPlan?.type === 'plan' && viewedPlan.variantOf
       ? snap.byId.get(viewedPlan.variantOf)
@@ -4036,7 +4105,7 @@ export function Canvas({
           ...(single?.type === 'frame'
             ? [{ label: t('board.menu.details'), action: () => openElement(single) }]
             : []),
-          ...(single?.type === 'plan' && !readOnly
+          ...(single?.type === 'plan' && !readOnly && !plansOff
             ? [{ label: t('board.plan.edit'), shortcut: '↵', action: () => openElement(single) }]
             : []),
           ...(single?.type === 'plan'
@@ -4215,7 +4284,7 @@ export function Canvas({
           ...(single?.type === 'table' && !readOnly && !single.locked
             ? tableMenu(doc, single, menu.cell, t)
             : []),
-          ...(single?.type === 'plan' && !readOnly
+          ...(single?.type === 'plan' && !readOnly && !plansOff
             ? [
                 {
                   label: t('board.plan.linkSceneMenu'),
@@ -4373,6 +4442,7 @@ export function Canvas({
     snap,
     openScene,
     newVariant,
+    plansOff,
     detectedScripts,
     openDetectedScript,
     offers,
@@ -5096,9 +5166,20 @@ export function Canvas({
             scope={guest || preview ? undefined : { projectId, boardId }}
             onSwitch={setViewedPlanId}
             onClose={() => setViewedPlanId(null)}
+            notice={
+              planModuleOff ? (
+                <ModuleOff
+                  module={planModuleOff}
+                  onTurnOn={() => {
+                    setViewedPlanId(null);
+                    setEditing(viewedPlan.id);
+                  }}
+                />
+              ) : undefined
+            }
           />
         )}
-        {pickingScenes?.type === 'plan' && scenePicker && (
+        {pickingScenes?.type === 'plan' && scenePicker && !readOnly && !plansOff && (
           <ScenePicker
             store={store}
             plan={pickingScenes}
@@ -5369,7 +5450,11 @@ export function Canvas({
             }
             showLabel={toast.action?.label}
             onUndo={
-              toast.undo === true ? () => store.undo.undo() : toast.undo ? toast.undo : undefined
+              !toast.undo || readOnly
+                ? undefined
+                : toast.undo === true
+                  ? () => store.undo.undo()
+                  : toast.undo
             }
             history={store.undo}
             onClose={closeToast}

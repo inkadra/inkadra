@@ -5,7 +5,9 @@ import {
   readElement,
   roots,
   setAnimaticAudio,
+  validateBoardDoc,
 } from '@inkadra/doc-schema';
+import { generateReferenceBoard } from '@inkadra/doc-schema/reference-board';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { remapDoc, remapMentions } from './remap.ts';
@@ -214,6 +216,204 @@ describe('remapDoc', () => {
     const link = read('link-00001') as { imageAssetId?: string };
     expect(link.imageAssetId).toBeUndefined();
     expect(JSON.stringify(read('link-00001'))).not.toContain(elsewhere);
+  });
+
+  it('leaves no id of the archive in a card it cannot read, whatever its type and list form', () => {
+    const doc = createBoardDoc(oldBoard);
+    const { elements } = roots(doc);
+    const image = (assetId: string) => {
+      const el = new Y.XmlElement('noteImage');
+      el.setAttribute('assetId', assetId);
+      return el;
+    };
+    const mention = new Y.XmlElement('mention');
+    mention.setAttribute('id', author);
+    mention.setAttribute('label', 'Giulia');
+    const body = new Y.XmlFragment();
+    body.insert(0, [image(file), image(elsewhere), mention]);
+    const item = { id: 'todo-item', text: 'Permit', done: false, assigneeId: author };
+    const cards: Record<string, Record<string, unknown>> = {
+      // A type this build does not know, with everything a card may point at.
+      'unknown-0001': {
+        type: 'hologram',
+        beam: 7,
+        boardId: child,
+        body,
+        references: [file, elsewhere],
+        items: [item],
+        assigneeId: author,
+        shots: [{ assetId: file }, { assetId: elsewhere }],
+      },
+      'unknown-0002': {
+        boardId: elsewhere,
+        references: Y.Array.from([file, elsewhere]),
+        items: Y.Array.from<object>([item, new Y.Map(Object.entries(item))]),
+      },
+      // Readable types that lost a field.
+      'todo-00001': { type: 'todo', items: [item] },
+      'character-1': { type: 'character', references: Y.Array.from([elsewhere, file]) },
+    };
+    for (const [id, fields] of Object.entries(cards))
+      elements.set(id, new Y.Map(Object.entries({ id, ...fields })));
+    remapDoc(doc, newBoard, {
+      boards: new Map([[child, newChild]]),
+      assets: new Map([[file, newFile]]),
+      person: () => importer,
+    });
+    for (const map of elements.values()) expect(readElement(map)).toBeNull();
+    const stored = JSON.stringify(elements.toJSON());
+    for (const id of [child, file, elsewhere, author]) expect(stored).not.toContain(id);
+    const mine = { ...item, assigneeId: importer };
+    expect(elements.get('unknown-0001')?.toJSON()).toEqual({
+      id: 'unknown-0001',
+      type: 'hologram',
+      beam: 7,
+      boardId: newChild,
+      body: `<noteimage assetId="${newFile}"></noteimage>@Giulia`,
+      references: [newFile],
+      items: [mine],
+      assigneeId: importer,
+      shots: [{ assetId: newFile }, { assetId: expect.any(String) }],
+    });
+    expect(elements.get('unknown-0002')?.toJSON()).toMatchObject({
+      references: [newFile],
+      items: [mine, mine],
+    });
+    expect(elements.get('todo-00001')?.get('items')).toEqual([mine]);
+    expect(elements.get('character-1')?.get('references')).toEqual([newFile]);
+  });
+
+  it('never takes a column of a table for a field, whatever its id', () => {
+    const doc = createBoardDoc(oldBoard);
+    const { elements } = roots(doc);
+    const ids = ['references', 'assigneeId', 'imageAssetId', 'createdBy', 'assetId', 'boardId'];
+    const cells = Object.fromEntries(ids.map((id) => [id, `Text of ${id}`]));
+    cells.cells = 'Text of cells';
+    const columns = ids.slice(0, 3).map((id) => ({ id }));
+    addElement(doc, {
+      ...base,
+      id: 'table-0001',
+      type: 'table',
+      columns,
+      rows: [{ id: 'row-000001', cells }],
+    });
+    // The same rows as plain values, in a card that cannot be read.
+    const plain = { type: 'table', rows: [{ id: 'row-000001', cells }] };
+    elements.set('table-0002', new Y.Map(Object.entries(plain)));
+    const before = readElement(elements.get('table-0001')!);
+    expect(before).toMatchObject({ rows: [{ cells }] });
+    remapDoc(doc, newBoard, { boards: new Map(), assets: new Map(), person: () => importer });
+    expect(readElement(elements.get('table-0001')!)).toEqual({ ...before, createdBy: importer });
+    expect(elements.get('table-0002')?.get('rows')).toEqual(plain.rows);
+  });
+
+  it('leaves every card of a board readable, with its words', () => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, generateReferenceBoard('small', 7).update);
+    const { elements } = roots(doc);
+    /** A card without what an import rewrites; a mention reads as its name. */
+    const words = (map: Y.Map<unknown>) => {
+      const el = readElement(map) as Record<string, unknown> | null;
+      const body = map.get('body');
+      const text =
+        body instanceof Y.XmlFragment
+          ? body
+              .toString()
+              .replace(/<noteimage.*?<\/noteimage>/g, '')
+              .replace(/<mention [^>]*label="(.*?)"><\/mention>/g, '@$1')
+          : '';
+      return JSON.stringify([el, text], (key, value) =>
+        /^(assetId|imageAssetId|boardId|createdBy|assigneeId|references|source|background)$/.test(
+          key,
+        )
+          ? undefined
+          : value,
+      );
+    };
+    const before = new Map([...elements.entries()].map(([id, map]) => [id, words(map)]));
+    const readable = [...elements.entries()].filter(([, map]) => readElement(map));
+    expect(readable.length).toBeGreaterThan(50);
+    remapDoc(doc, newBoard, { boards: new Map(), assets: new Map(), person: () => importer });
+    for (const [id, map] of readable) {
+      expect(readElement(map)).not.toBeNull();
+      expect(words(map)).toBe(before.get(id));
+    }
+  });
+
+  it('rewrites authors that are no text or deep in a card, and nodes that are a value', () => {
+    const doc = createBoardDoc(oldBoard);
+    const { elements } = roots(doc);
+    const node = (name: string, attributes: Record<string, string>) => {
+      const el = new Y.XmlElement(name);
+      for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+      return el;
+    };
+    const card = new Y.Map<unknown>(
+      Object.entries({
+        id: 'unknown-0001',
+        type: 'hologram',
+        createdBy: { id: author },
+        notes: [{ createdBy: author }],
+        deep: new Y.Map(Object.entries({ createdBy: author })),
+        picture: node('noteImage', { assetId: file }),
+        gone: node('noteImage', { assetId: elsewhere }),
+        who: node('mention', { id: author, label: 'Giulia' }),
+        list: Y.Array.from<Y.XmlElement>([
+          node('noteImage', { assetId: elsewhere }),
+          node('noteImage', { assetId: file }),
+          node('mention', { id: author, label: 'Marta' }),
+        ]),
+        items: [{ id: 'todo-item', assigneeId: 7 }, { assigneeId: { id: author } }],
+      }),
+    );
+    elements.set('unknown-0001', card);
+    remapDoc(doc, newBoard, {
+      boards: new Map(),
+      assets: new Map([[file, newFile]]),
+      person: () => importer,
+    });
+    const picture = `<noteimage assetId="${newFile}"></noteimage>`;
+    expect(card.toJSON()).toEqual({
+      id: 'unknown-0001',
+      type: 'hologram',
+      createdBy: null,
+      notes: [{ createdBy: importer }],
+      deep: { createdBy: importer },
+      picture,
+      who: '@Giulia',
+      list: [picture, '@Marta'],
+      // An assignee that is nobody's id is not the importer's either.
+      items: [{ id: 'todo-item' }, {}],
+    });
+  });
+
+  it('keeps the id of a card and its key together when it becomes readable', () => {
+    const doc = createBoardDoc(oldBoard);
+    const { elements } = roots(doc);
+    const rest = { ...base, type: 'note', createdBy: 9 };
+    elements.set('note-key-1', new Y.Map(Object.entries({ ...rest, id: 'note-other' })));
+    expect(readElement(elements.get('note-key-1')!)).toBeNull();
+    remapDoc(doc, newBoard, { boards: new Map(), assets: new Map(), person: () => importer });
+    expect(readElement(elements.get('note-key-1')!)?.id).toBe('note-key-1');
+    expect(validateBoardDoc(doc)).toEqual([]);
+  });
+
+  it('remaps the picture under a set plan and drops one not imported', () => {
+    const doc = createBoardDoc(oldBoard);
+    for (const [id, assetId] of [
+      ['plan-stored', file],
+      ['plan-missing', elsewhere],
+    ] as const)
+      addElement(doc, { ...base, id, type: 'plan', background: { assetId, opacity: 0.4 } });
+    remapDoc(doc, newBoard, {
+      boards: new Map(),
+      assets: new Map([[file, newFile]]),
+      person: () => importer,
+    });
+    const read = (id: string) => readElement(roots(doc).elements.get(id)!);
+    expect(read('plan-stored')).toMatchObject({ background: { assetId: newFile, opacity: 0.4 } });
+    expect(read('plan-missing')).toMatchObject({ type: 'plan' });
+    expect(read('plan-missing')).not.toHaveProperty('background');
   });
 
   it('remaps the sound track of the animatic and drops one whose file was skipped', () => {
