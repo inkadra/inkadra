@@ -139,6 +139,20 @@ describe('storyboards', () => {
   });
 });
 
+it('adds a frame between two frames two people added at once, with the same order key', () => {
+  const doc = createBoardDoc(boardId);
+  const scene = addScene(doc, {}, opts);
+  const other = new Y.Doc();
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+  addFrame(doc, scene.id, null, {}, opts);
+  addFrame(other, scene.id, null, {}, opts);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+  const frame = addFrame(doc, scene.id, 1, {}, opts);
+  const frames = listElements(doc).filter((e) => e.parent === scene.id);
+  expect(frames).toHaveLength(3);
+  expect(frames.every((f) => f.id === frame.id || f.z < frame.z)).toBe(true);
+});
+
 describe('pen strokes', () => {
   it('quantizes, simplifies and caps a line', () => {
     const straight = Array.from({ length: 500 }, (_, i) => ({ x: i / 499, y: 0.5 }));
