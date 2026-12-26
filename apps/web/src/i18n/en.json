@@ -3977,7 +3977,7 @@
       "server": "How the server is doing: resources, services, jobs, problems and alerts.",
       "serverSimple": "How the server is doing, in plain words: space, backup, speed and problems to look at.",
       "updates": "The version in use, what’s new and a notice when a new one is out. Inkadra doesn’t update itself: you update it, on the server.",
-      "modules": "Choose the parts of Inkadra you use. A module that is off leaves your menus, the bar, notifications and tutorials. It applies to you only and deletes nothing: what exists stays visible, and turning it back on brings everything back.",
+      "modules": "Choose the parts of Inkadra you use. A module that is off leaves your menus, the bar, notifications and tutorials. It applies to you only and deletes nothing: what exists stays visible, read-only, and turning it back on brings everything back.",
       "board": "How your boards behave and which tools you have in the bottom bar. It applies to you only, on every device.",
       "apps": "What connects to your account from outside: calendar, browser extension, tokens.",
       "instance": "The instance name and what is left to finish the setup.",
@@ -4455,6 +4455,8 @@
     "remappedPeople_other": "{{count}} authors from the other server are shown by name; their work now belongs to you.",
     "skippedFiles_one": "{{count}} file was missing or damaged: its card is empty.",
     "skippedFiles_other": "{{count}} files were missing or damaged: their cards are empty.",
+    "unreadableCards_one": "1 card could not be read. It is not shown, but its data is kept in the project:",
+    "unreadableCards_other": "{{count}} cards could not be read. They are not shown, but their data is kept in the project:",
     "openProject": "Open project",
     "chooseAnother": "Choose another file",
     "import": "Import",
@@ -6210,7 +6212,7 @@
           },
           "1": {
             "title": "Nothing is lost",
-            "text": "What exists stays visible and opens. Turn the module back on and everything is there."
+            "text": "Its boards and set plans open read-only. Turn the module back on and everything is there."
           }
         }
       },
@@ -7086,9 +7088,10 @@
     "off": "Module off.",
     "kindOff": "{{name}}: module off, turn on",
     "notice": {
-      "storyboard": "{{scenes}} on the board. Turn on Storyboard and they move into a storyboard of their own."
+      "storyboard": "{{scenes}} on the board. Turn on Storyboard and they move into a storyboard of their own.",
+      "plan": "Set plans are not copied while Set plan is off."
     },
-    "offLine": "{{name}} module off: you can read this board."
+    "offLine": "{{name}} module off: read-only."
   },
   "production": {
     "storyboardLink_one": "Shooting days: {{count}} · Open Production",
