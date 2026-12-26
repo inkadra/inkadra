@@ -635,11 +635,13 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
     const { projectId } = ProjectParams.parse(req.params);
     await requireProjectRole(db, actor, projectId, 'owner');
     const keys = await db.transaction(async (tx) => {
+      await lockMembers(tx, projectId, actor.id, 'owner');
       const files = await projectFiles(tx, [projectId]);
       const [gone] = await tx
         .delete(project)
         .where(eq(project.id, projectId))
         .returning({ name: project.name });
+      if (!gone) throw new HttpError('not_found', 'Project not found.');
       await recordAudit(tx, {
         action: 'project.deleted',
         actorId: actor.id,
@@ -647,7 +649,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
         targetId: projectId,
         projectId,
         ip: req.ip,
-        details: { name: gone?.name ?? null, files: files.length },
+        details: { name: gone.name, files: files.length },
       });
       await recordDeletions(tx, files);
       return files;
