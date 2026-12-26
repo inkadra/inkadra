@@ -10,7 +10,7 @@ import type { Database } from '../db/client.ts';
 import { asset } from '../db/schema.ts';
 import type { Jobs } from '../jobs.ts';
 import { sniffImage } from '../media/heic.ts';
-import { ENQUEUE_TIMEOUT_MS, within } from '../queues.ts';
+import { processFilesLater } from '../queues.ts';
 import { RateLimiter } from '../rate-limits.ts';
 import { FetchRefused, type SafeResponse, safeFetch } from '../safe-fetch.ts';
 import { originalKey, type Storage } from '../storage.ts';
@@ -313,15 +313,7 @@ export function registerLinkPreviews(app: FastifyInstance, deps: Deps) {
       { projectId: input.projectId, actorId: actor.id, boardId: input.boardId },
       req.log,
     );
-    // The preview stands without thumbnails: the upload purge queues the image later.
-    if (body.imageAssetId)
-      await within(
-        jobs.processAsset(body.imageAssetId),
-        ENQUEUE_TIMEOUT_MS,
-        'The job queue did not answer.',
-      ).catch((err) =>
-        req.log.error({ err, id: body.imageAssetId }, 'link preview image not queued'),
-      );
+    if (body.imageAssetId) await processFilesLater({ db, jobs }, [body.imageAssetId], req.log);
     return body;
   });
 }

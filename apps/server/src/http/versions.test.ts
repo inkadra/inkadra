@@ -399,6 +399,8 @@ describe.skipIf(!url)('board versions (needs DATABASE_URL)', () => {
       clock = t0;
       await edit(boardId, (doc) => addElement(doc, note('cadence1')));
       expect(await autos()).toEqual([t0]);
+      // The board before that edit, not after it.
+      expect((await versionsOf(boardId))[0]?.elementCount).toBe(0);
 
       clock = new Date(t0.getTime() + 30 * 60 * 1000);
       await edit(boardId, (doc) => addElement(doc, note('cadence2')));
@@ -416,18 +418,183 @@ describe.skipIf(!url)('board versions (needs DATABASE_URL)', () => {
       // The newest of the day is the one kept for 30 days; the earlier one goes after 48 hours.
       expect(rows[0]?.expiresAt).toEqual(new Date(t0.getTime() + HOURLY_KEEP_MS));
       expect(rows[1]?.expiresAt).toEqual(new Date(t1.getTime() + DAILY_KEEP_MS));
-      expect(rows[1]?.elementCount).toBe(4);
+      expect(rows[1]?.elementCount).toBe(3);
       expect(rows[1]?.createdBy).toBeNull();
 
-      // The stored state is the board as it was saved.
+      // The board as it was before the edit that made the version due.
       const doc = new Y.Doc();
       Y.applyUpdate(doc, rows[1]?.state as Uint8Array);
-      expect([...roots(doc).elements.keys()].sort()).toEqual([
-        'cadence1',
-        'cadence2',
-        'cadence3',
-        'cadence4',
-      ]);
+      expect([...roots(doc).elements.keys()].sort()).toEqual(['cadence1', 'cadence2', 'cadence3']);
+    });
+
+    it('keeps the end of a session when the next one starts by deleting it', async () => {
+      await clearBoard(boardId);
+      const evening = Date.parse('2026-10-23T16:00:00.000Z');
+      clock = new Date(evening);
+      await edit(boardId, (doc) => addElement(doc, note('evening1')));
+      clock = new Date(evening + 50 * 60 * 1000);
+      await edit(boardId, (doc) => {
+        for (let i = 2; i <= 30; i++) addElement(doc, note(`evening${i}`));
+      });
+      const morning = new Date(evening + 15 * HOUR);
+      clock = morning;
+      const wipe = (doc: Y.Doc) => {
+        for (const key of [...roots(doc).elements.keys()]) roots(doc).elements.delete(key);
+      };
+      await edit(boardId, wipe);
+      const last = (await versionsOf(boardId)).at(-1)!;
+      expect(last).toMatchObject({ kind: 'auto', createdAt: morning, elementCount: 30 });
+      expect(last.createdBy).toBeNull();
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, last.state);
+      expect(roots(doc).elements.size).toBe(30);
+      // It is a day's newest, from now: a board nobody opened for months is protected as well.
+      expect(last.expiresAt).toEqual(new Date(morning.getTime() + DAILY_KEEP_MS));
+    });
+
+    it('has nothing to save when a board is stored for the first time', async () => {
+      const sub = await request('POST', `/projects/${projectId}/boards`, 'owner', {
+        parentBoardId: boardId,
+        title: 'New',
+      });
+      const id = sub.json().id as string;
+      await db.delete(boardDoc).where(eq(boardDoc.boardId, id));
+      clock = new Date('2026-10-24T08:00:00.000Z');
+      await edit(id, (doc) => addElement(doc, note('first001')));
+      expect(await versionsOf(id)).toEqual([]);
+      clock = new Date('2026-10-24T08:01:00.000Z');
+      await edit(id, (doc) => addElement(doc, note('first002')));
+      expect(await versionsOf(id)).toMatchObject([{ createdAt: clock, elementCount: 1 }]);
+    });
+
+    it('does not save again what the latest version already holds', async () => {
+      await clearBoard(boardId);
+      const t0 = Date.parse('2026-10-25T08:00:00.000Z');
+      const [row] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
+      await insertVersion({
+        kind: 'named',
+        name: 'Final',
+        createdAt: new Date(t0),
+        expiresAt: null,
+        state: row!.state,
+        size: row!.size,
+      });
+      clock = new Date(t0 + 2 * HOUR);
+      await edit(boardId, (doc) => addElement(doc, note('same0001')));
+      expect((await versionsOf(boardId)).map((v) => v.kind)).toEqual(['named']);
+      await edit(boardId, (doc) => addElement(doc, note('same0002')));
+      expect((await versionsOf(boardId)).map((v) => v.elementCount)).toEqual([0, 1]);
+    });
+
+    it('counts the cards itself when the index is behind the stored board', async () => {
+      await clearBoard(boardId);
+      clock = new Date('2026-10-26T08:00:00.000Z');
+      await edit(boardId, (doc) => addElement(doc, note('count001')));
+      await db.delete(boardVersion).where(eq(boardVersion.boardId, boardId));
+      await db
+        .update(boardDoc)
+        .set({ counts: null, updatedAt: sql`${boardDoc.updatedAt}` })
+        .where(eq(boardDoc.boardId, boardId));
+      clock = new Date('2026-10-26T10:00:00.000Z');
+      await edit(boardId, (doc) => addElement(doc, note('count002')));
+      expect(await versionsOf(boardId)).toMatchObject([{ elementCount: 1 }]);
+    });
+
+    it('takes the count it is given when the index is behind, without reading the board', async () => {
+      await clearBoard(boardId);
+      const at = new Date('2026-10-26T14:00:00.000Z');
+      await db
+        .update(boardDoc)
+        .set({ counts: null, updatedAt: sql`${boardDoc.updatedAt}` })
+        .where(eq(boardDoc.boardId, boardId));
+      await versionStorage.takeAutoVersion(db, boardId, at, 41);
+      expect(await versionsOf(boardId)).toMatchObject([{ elementCount: 41 }]);
+    });
+
+    it.each([
+      [
+        'a named save',
+        (tx: Pick<typeof db, 'execute'>) =>
+          tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`board_version:${boardId}`}))`),
+      ],
+      [
+        'the retention',
+        (tx: Pick<typeof db, 'execute'>) =>
+          tx.execute(sql`select id from board_version where board_id = ${boardId} for update`),
+      ],
+    ])('lets the store go on while %s holds the versions of the board', async (_who, hold) => {
+      await clearBoard(boardId);
+      const day = Date.parse('2026-10-28T08:00:00.000Z');
+      await insertVersion({ createdAt: new Date(day) });
+      clock = new Date(day + 2 * HOUR);
+      const failed = vi.spyOn(log, 'error').mockImplementation(() => {});
+      let release = () => {};
+      let held = () => {};
+      const holding = new Promise<void>((resolve) => {
+        held = resolve;
+      });
+      const other = db.transaction(async (tx) => {
+        await hold(tx);
+        held();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      // Without a limit of its own the store would wait for this one.
+      const giveUp = setTimeout(() => release(), 5000);
+      try {
+        await holding;
+        const began = performance.now();
+        await edit(boardId, (doc) => addElement(doc, note('locked01')));
+        expect(performance.now() - began).toBeLessThan(2000);
+        expect(failed).toHaveBeenCalledWith(
+          expect.objectContaining({ boardId }),
+          'automatic board version not saved',
+        );
+        const [row] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
+        const stored = new Y.Doc();
+        Y.applyUpdate(stored, row!.state);
+        expect(roots(stored).elements.has('locked01')).toBe(true);
+        expect(await versionsOf(boardId)).toHaveLength(1);
+      } finally {
+        clearTimeout(giveUp);
+        release();
+        await other;
+        failed.mockRestore();
+      }
+      // Still due: the next store takes it.
+      await edit(boardId, (doc) => addElement(doc, note('locked02')));
+      expect(await versionsOf(boardId)).toMatchObject([{}, { createdAt: clock, elementCount: 1 }]);
+    });
+
+    it('leaves the time limits of the store as they were', async () => {
+      await clearBoard(boardId);
+      const limits = await db.transaction(async (tx) => {
+        await tx.execute(sql`set local statement_timeout = 15000`);
+        await tx.execute(sql`set local lock_timeout = 12000`);
+        const at = new Date('2026-10-29T08:00:00.000Z');
+        expect(await versionStorage.takeAutoVersion(tx, boardId, at, 0)).toEqual(at);
+        return tx.execute(sql`select current_setting('statement_timeout') as statement,
+          current_setting('lock_timeout') as lock`);
+      });
+      expect([...limits]).toEqual([{ statement: '15s', lock: '12s' }]);
+    });
+
+    it('is saved together with the store or not at all', async () => {
+      await clearBoard(boardId);
+      clock = new Date('2026-10-27T08:00:00.000Z');
+      const [before] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
+      await expect(
+        db.transaction(async (tx) => {
+          expect(await versionStorage.takeAutoVersion(tx, boardId, clock!, 0)).toEqual(clock);
+          throw new Error('The store failed');
+        }),
+      ).rejects.toThrow('The store failed');
+      expect(await versionsOf(boardId)).toEqual([]);
+      // The next store saves it.
+      await edit(boardId, (doc) => addElement(doc, note('crash001')));
+      const [version] = await versionsOf(boardId);
+      expect(Buffer.from(version!.state).equals(before!.state)).toBe(true);
     });
 
     it('do not count named versions towards the cadence', async () => {
