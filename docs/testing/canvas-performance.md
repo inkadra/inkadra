@@ -84,3 +84,17 @@ which is why the measurement only reports.
 
 The load on the server of many people on one heavy board is the load test's `dense` scenario
 ([Capacity](../self-hosting/capacity.md#dense-one-heavy-board)).
+
+## Layers while the view moves
+
+While the view moves, `will-change` gives the world a compositor layer, and Chromium gives every
+card that clips its content another one, unless an area as large as all the cards lies under them.
+With 2000 mixed cards in view (1092 layers) sorting them took about 40 ms of every frame, against
+4 ms of script. From 500 cards drawn at once the canvas lays that area (`.canvas__ground`) and
+about 20 layers are left. Below that, separate layers cost little and zoom a bit faster (at 100 %,
+23 ms a frame against 27), so they stay.
+
+Writing the view's transform straight to the page and rendering React ten times a second was tried
+on top of it: 1.5 ms a frame less in a zoom, within the spread of the runs, and none in a pan.
+What is left of a zoom is mostly rasterising: the dots, whose spacing changes at every step, are
+about half of it at 100 %.
