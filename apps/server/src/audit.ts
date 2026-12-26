@@ -71,6 +71,7 @@ export async function recordSignInEvent(
     .where(
       and(
         eq(auditEvent.action, input.action),
+        eq(auditEvent.targetType, 'user'),
         eq(auditEvent.targetId, input.userId),
         eq(auditEvent.ip, input.ip),
         since(limits.windowS),
