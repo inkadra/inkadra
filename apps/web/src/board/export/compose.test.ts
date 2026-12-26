@@ -3,6 +3,7 @@ import { light } from '@inkadra/ui/tokens';
 import { describe, expect, it } from 'vitest';
 import { type CardContext, cardHeight, drawCard } from './board-render.ts';
 import {
+  commentPages,
   finish,
   type Shot,
   sectionPages,
@@ -12,7 +13,7 @@ import {
   titlePage,
   type Words,
 } from './compose.ts';
-import { contentBox } from './layout.ts';
+import { contentBox, pageSize } from './layout.ts';
 import type { Op, Page } from './pages.ts';
 
 const ctx: CardContext = {
@@ -244,6 +245,71 @@ describe('shot list pages', () => {
     const cols = shotColumns(700, false);
     const last = cols.at(-1);
     expect((last?.x ?? 0) + (last?.w ?? 0)).toBeCloseTo(700);
+  });
+});
+
+describe('narrow and long pages', () => {
+  const portrait = { paper: 'a4', orientation: 'portrait' } as const;
+
+  it('keeps the words of a portrait shot list whole', () => {
+    const list = shots(1).map((shot) => ({
+      ...shot,
+      label: '12A-A',
+      frame: { ...shot.frame, lens: '24-70mm', cast: ['Giovannini'] },
+      size: 'Supertotale',
+      angle: 'Augenhöhe',
+      movement: 'Handkamera',
+      status: 'Freigegeben',
+    }));
+    const shown = texts(shotListPages(portrait, list, ctx, words, true)[0]?.ops ?? []);
+    expect(shown).toEqual(
+      expect.arrayContaining([
+        ...Object.values(words.columns).filter((name) => name !== 'Action'),
+        '12A-A',
+        '24-70mm',
+        'Giovannini',
+        'Supertotale',
+        'Augenhöhe',
+        'Handkamera',
+        'Freigegeben',
+      ]),
+    );
+  });
+
+  it('never makes the columns wider than the page, whatever their minimums', () => {
+    const min = Object.fromEntries(shotColumns(500, true).map((c) => [c.key, 90]));
+    const cols = shotColumns(500, true, min);
+    expect((cols.at(-1)?.x ?? 0) + (cols.at(-1)?.w ?? 0)).toBeCloseTo(500);
+    for (const col of cols) expect(col.w).toBeCloseTo(50);
+  });
+
+  it('keeps a scene heading with its first shot, and a card with its first comment', () => {
+    for (let n = 1; n < 30; n++) {
+      const next = { ...scene, id: 'scene002', number: '2', title: 'Next' };
+      const list = [...shots(n), ...shots(1).map((shot) => ({ ...shot, scene: next }))];
+      for (const page of shotListPages(portrait, list, ctx, words, true))
+        expect(texts(page.ops).at(-1)).not.toContain('Next');
+      const entry = { target: 'On 1A', author: 'Mara', date: 'today', body: 'Yes', replies: [] };
+      for (const page of commentPages(portrait, Array(n).fill(entry), ctx, words))
+        expect(texts(page.ops).at(-1)).toBe('Yes');
+    }
+  });
+
+  it('cuts a long comment author so that the date stays on the page', () => {
+    const author = 'Massimiliano Alessandro '.repeat(8);
+    const body = { author, date: '26 Dec 2026', body: 'Yes' };
+    const pages = commentPages(
+      portrait,
+      [{ target: 'On 1A', ...body, replies: [body] }],
+      ctx,
+      words,
+    );
+    const box = contentBox(pageSize('a4', 'portrait').width, pageSize('a4', 'portrait').height);
+    const dates = (pages[0]?.ops ?? []).filter((op) => op.kind === 'text' && op.text === body.date);
+    expect(dates).toHaveLength(2);
+    for (const op of dates)
+      if (op.kind === 'text')
+        expect(op.x + ctx.measure(op.text, op.size, 400)).toBeLessThanOrEqual(box.x + box.w + 0.01);
   });
 });
 
