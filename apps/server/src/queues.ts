@@ -45,6 +45,7 @@ import type { MonitorStore } from './monitor/store.ts';
 import { purgeNotifications, sendDigests, sendImmediateEmails } from './notifications.ts';
 import { enqueueReleaseNews, sendReleaseNews } from './release-news.ts';
 import { withRequestId } from './request-context.ts';
+import { purgeExpiredRows } from './retention.ts';
 import { clearExpiredGuestNames } from './share-links.ts';
 import { settledWithin } from './shutdown.ts';
 import { lockUpload, type Storage, UPLOAD_EXPIRY_MS } from './storage.ts';
@@ -556,6 +557,7 @@ export async function startWorkers(
         return {
           ...(await purgeNotifications(deps.db)),
           audit: (await purgeAudit(deps.db)).removed,
+          ...(await purgeExpiredRows(deps.db)),
           storageTotals: await reconcileStorageTotals(deps.db),
         };
       if (job.name === 'access-expiry') return sweepAccessExpiry(deps.db);

@@ -90,7 +90,7 @@ export const session = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('session_user_idx').on(t.userId)],
+  (t) => [index('session_user_idx').on(t.userId), index('session_expires_idx').on(t.expiresAt)],
 );
 
 export const account = pgTable(
@@ -125,7 +125,10 @@ export const verification = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('verification_identifier_idx').on(t.identifier)],
+  (t) => [
+    index('verification_identifier_idx').on(t.identifier),
+    index('verification_expires_idx').on(t.expiresAt),
+  ],
 );
 
 /** TOTP secret and backup codes (Better Auth two-factor plugin; both stored encrypted). */
@@ -389,6 +392,7 @@ export const board = pgTable(
     foreignKey({ columns: [t.parentBoardId], foreignColumns: [t.id] }).onDelete('cascade'),
     index('board_project_idx').on(t.projectId),
     index('board_parent_idx').on(t.parentBoardId),
+    index('board_cover_asset_idx').on(t.coverAssetId).where(sql`${t.coverAssetId} is not null`),
     // Exactly one root board per project.
     uniqueIndex('board_root_uq').on(t.projectId).where(sql`${t.parentBoardId} is null`),
     // One Production board per project, trashed ones included (decision 0123): a deleted one is
@@ -452,6 +456,14 @@ export const invitation = pgTable(
   (t) => [
     index('invitation_project_idx').on(t.projectId),
     index('invitation_board_idx').on(t.boardId),
+    index('invitation_inviter_created_idx')
+      .on(t.invitedBy, t.createdAt)
+      .where(sql`${t.invitedBy} is not null`),
+    index('invitation_expires_idx').on(t.expiresAt),
+    index('invitation_revoked_idx').on(t.revokedAt).where(sql`${t.revokedAt} is not null`),
+    index('invitation_access_expires_idx')
+      .on(t.accessExpiresAt)
+      .where(sql`${t.accessExpiresAt} is not null`),
   ],
 );
 
@@ -1108,6 +1120,9 @@ export const notification = pgTable(
       .where(sql`${t.emailedAt} is null and ${t.readAt} is null`),
     // Retention: notifications are removed after 90 days.
     index('notification_created_idx').on(t.createdAt),
+    index('notification_email_failed_idx')
+      .on(t.emailFailedAt)
+      .where(sql`${t.emailFailedAt} is not null`),
     index('notification_actor_idx').on(t.actorId).where(sql`${t.actorId} is not null`),
     index('notification_subject_idx')
       .on(t.subjectUserId)
@@ -1485,17 +1500,25 @@ export const clipBoardUse = pgTable(
  * dialog's starting choices as JSON, read field by field against ExportPreferences so a value a
  * later version adds or drops never breaks the row; the logo is an asset of the project.
  */
-export const projectExportSettings = pgTable('project_export_settings', {
-  projectId: uuid('project_id')
-    .primaryKey()
-    .references(() => project.id, { onDelete: 'cascade' }),
-  preferences: jsonb('preferences').$type<Record<string, unknown>>().notNull().default({}),
-  logoAssetId: uuid('logo_asset_id').references(() => asset.id, { onDelete: 'set null' }),
-  /** The presentation and PDF theme (decision 0057), read field by field like `preferences`. */
-  theme: jsonb('theme').$type<Record<string, unknown>>().notNull().default({}),
-  updatedBy: uuid('updated_by').references(() => user.id, { onDelete: 'set null' }),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const projectExportSettings = pgTable(
+  'project_export_settings',
+  {
+    projectId: uuid('project_id')
+      .primaryKey()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    preferences: jsonb('preferences').$type<Record<string, unknown>>().notNull().default({}),
+    logoAssetId: uuid('logo_asset_id').references(() => asset.id, { onDelete: 'set null' }),
+    /** The presentation and PDF theme (decision 0057), read field by field like `preferences`. */
+    theme: jsonb('theme').$type<Record<string, unknown>>().notNull().default({}),
+    updatedBy: uuid('updated_by').references(() => user.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('project_export_settings_logo_idx')
+      .on(t.logoAssetId)
+      .where(sql`${t.logoAssetId} is not null`),
+  ],
+);
 
 // Export, import and backups (docs/decisions/0037) ---------------------------
 
@@ -1771,8 +1794,11 @@ export const auditEvent = pgTable(
     details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
   },
   (t) => [
-    index('audit_event_at_idx').on(t.at.desc(), t.id.desc()),
+    index('audit_event_at_idx').on(t.at.desc().nullsFirst(), t.id.desc().nullsFirst()),
     index('audit_event_action_idx').on(t.action, t.at.desc()),
     index('audit_event_actor_idx').on(t.actorId).where(sql`${t.actorId} is not null`),
+    index('audit_event_target_idx')
+      .on(t.targetType, t.targetId)
+      .where(sql`${t.targetType} is not null and ${t.targetId} is not null`),
   ],
 );
