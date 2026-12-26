@@ -35,7 +35,6 @@ import { readInstanceSettings } from '../instance-settings.ts';
 import type { Jobs } from '../jobs.ts';
 import { notTestAccount } from '../loadtest/accounts.ts';
 import { lockAccount, lockCatalog, lockRoles, lockSetting } from '../locks.ts';
-import { recipesFor } from '../media/ladder.ts';
 import { diskSpace, growthPerMonth } from '../monitor/health.ts';
 import {
   type Limits,
@@ -46,10 +45,12 @@ import {
   saveLimits,
   usedBytes,
 } from '../storage-limits.ts';
-import { revokeTokens } from '../tokens.ts';
+import { revokeAppAuthorizations, revokeTokens } from '../tokens.ts';
 import { CHECK_NOW_MS, checkForUpdates, readUpdates } from '../updates.ts';
 import { startBackfill, stopBackfill } from '../video-backfill.ts';
 import {
+  applyVideoSettings,
+  envProxySettings,
   readVideoSettings,
   saveVideoSettings,
   startBenchmark,
@@ -191,7 +192,6 @@ export function registerInstanceAdminRoutes(
   const videoView = async () =>
     videoSettingsView(db, config, {
       freeBytes: (await diskSpace(config))?.free ?? null,
-      recipe: (settings) => recipesFor(settings.quality, settings.custom),
       jobs,
     });
   app.get(`${API_PREFIX}/instance/video-settings`, async (req, reply) => {
@@ -228,7 +228,7 @@ export function registerInstanceAdminRoutes(
     const { scope } = StartVideoBackfill.parse(req.body ?? {});
     const { settings } = await readVideoSettings(db, config);
     if (!jobs) throw new HttpError('conflict', 'This server makes no video copies.');
-    await startBackfill(db, jobs, scope, recipesFor(settings.quality, settings.custom));
+    await startBackfill(db, jobs, scope, applyVideoSettings(envProxySettings(config), settings));
     reply.status(202);
     return videoView();
   });
@@ -392,6 +392,7 @@ export function registerInstanceAdminRoutes(
       if (patch.active === false) {
         await tx.delete(session).where(eq(session.userId, userId));
         await revokeTokens(tx, eq(personalToken.userId, userId), 'account_deactivated');
+        await revokeAppAuthorizations(tx, userId);
       }
     });
     return { ok: true };

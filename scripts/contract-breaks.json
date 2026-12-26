@@ -5,6 +5,21 @@
       "break": "openapi: #/components/schemas/TransferSummary/properties/unreadableCards: (absent) → {\"items\":{\"properties\":{\"boardId\":{\"format\":\"uuid\",\"type\":\"string\"},\"count\":{\"minimum\":1,\"type\":\"integer\"},\"title\":{\"typ…#3086b891d829ecbb48acdc8dbc8a430d8639d199c269e1562fc6b5dcf37fa1b4",
       "pr": 1155,
       "why": "New optional field on finished imports: the boards with cards that could not be read, and how many. Clients that do not know it ignore it."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1app-authorizations~1token/post/responses/409: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
+      "pr": 1139,
+      "why": "Additive 409 ApiError when the account is at the 100-token limit; installed clients display the error message."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1me~1tokens/post/responses/409: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
+      "pr": 1139,
+      "why": "Additive 409 ApiError already returned when the account is at the 100-token limit; installed clients display the error message."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1projects/get/responses/400: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
+      "pr": 1139,
+      "why": "Additive 400 ApiError already returned for invalid query parameters or cursors; installed clients handle ApiError."
     }
   ]
 }
