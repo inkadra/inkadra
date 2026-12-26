@@ -1,0 +1,173 @@
+// @vitest-environment happy-dom
+import { keysAt } from '@inkadra/canvas-core';
+import { addElement, initBoardDoc } from '@inkadra/doc-schema';
+import { act, type ComponentProps, createElement, memo, Profiler } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { Canvas } from './Canvas.tsx';
+import { type BoardConnection, createSaveStore } from './connection.ts';
+import { NO_PEERS } from './presence.ts';
+import { BoardStore } from './store.ts';
+
+/** What was drawn again, because its props, its state or a context changed. */
+const renders = vi.hoisted(() => ({ cards: [] as string[], arrows: 0 }));
+
+vi.mock('./cards.tsx', async (original) => {
+  const mod = await original<typeof import('./cards.tsx')>();
+  const Card = memo((props: ComponentProps<typeof mod.Card>) =>
+    createElement(
+      Profiler,
+      { id: 'card', onRender: () => renders.cards.push(props.element.id) },
+      createElement(mod.Card, props),
+    ),
+  );
+  return { ...mod, Card };
+});
+vi.mock('./arrows.tsx', async (original) => {
+  const mod = await original<typeof import('./arrows.tsx')>();
+  const ArrowLayer = memo((props: ComponentProps<typeof mod.ArrowLayer>) =>
+    createElement(
+      Profiler,
+      { id: 'arrows', onRender: () => renders.arrows++ },
+      createElement(mod.ArrowLayer, props),
+    ),
+  );
+  return { ...mod, ArrowLayer };
+});
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
+}));
+vi.mock('../lib/session.tsx', () => ({ useSession: () => ({ user: null, instance: null }) }));
+vi.mock('../lib/classifications.ts', () => ({
+  useTodoLists: () => ({ active: [], label: (key: string) => key }),
+}));
+vi.mock('../lib/api.ts', async (original) => ({
+  ...(await original<typeof import('../lib/api.ts')>()),
+  api: { get: async () => ({ items: [] }) },
+}));
+vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+
+const at = { w: 200, parent: null, createdBy: 'u1', createdAt: 0 } as const;
+const [k1 = '', k2 = '', k3 = '', k4 = '', k5 = '', k6 = ''] = keysAt([], 0, 6);
+const NEAR = 'note_near_001';
+const NEXT = 'note_next_001';
+const FAR = 'note_far_0001';
+const FARTHER = 'note_far_0002';
+const ATTACHED = 'arrow_near_01';
+const AWAY = 'arrow_away_01';
+
+let doc: Y.Doc;
+let store: BoardStore;
+let host: HTMLElement;
+let root: Root;
+
+/** Two notes on screen joined by an arrow, and two far away joined by another. */
+beforeEach(async () => {
+  localStorage.setItem('inkadra.viewport.b1', JSON.stringify({ x: 0, y: 0, zoom: 1 }));
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
+  doc = new Y.Doc();
+  initBoardDoc(doc, 'b1');
+  doc.transact(() => {
+    addElement(doc, { ...at, id: NEAR, type: 'note', x: 100, y: 100, z: k1 });
+    addElement(doc, { ...at, id: NEXT, type: 'note', x: 500, y: 100, z: k2 });
+    addElement(doc, { ...at, id: FAR, type: 'note', x: 5000, y: 5000, z: k3 });
+    addElement(doc, { ...at, id: FARTHER, type: 'note', x: 5400, y: 5000, z: k4 });
+    const arrow = { ...at, type: 'arrow', x: 0, y: 0, w: 1, h: 1 } as const;
+    const end = (elementId: string) => ({ x: 0, y: 0, elementId });
+    addElement(doc, { ...arrow, id: ATTACHED, from: end(NEAR), to: end(NEXT), z: k5 });
+    addElement(doc, { ...arrow, id: AWAY, from: end(FAR), to: end(FARTHER), z: k6 });
+  });
+  store = new BoardStore(doc);
+  const conn = {
+    store,
+    provider: { awareness: null },
+    status: 'synced',
+    readOnly: false,
+    accessChangedAt: null,
+    saves: createSaveStore(),
+  } as unknown as BoardConnection;
+  const boards: [] = [];
+  const openBoard = () => {};
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <Canvas
+          conn={conn}
+          projectId="p1"
+          boardId="b1"
+          userId="u1"
+          boards={boards}
+          canEdit
+          peers={NO_PEERS}
+          onOpenBoard={openBoard}
+        />
+      </MemoryRouter>,
+    ),
+  );
+  canvas().setPointerCapture = () => {};
+  forget();
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  store.destroy();
+  host.remove();
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+const canvas = () => host.querySelector<HTMLElement>('[data-testid="canvas"]')!;
+const card = (id: string) => host.querySelector<HTMLElement>(`.card[data-el="${id}"]`)!;
+const arrow = (id: string) => host.querySelector(`g[data-el="${id}"]`);
+const forget = () => {
+  renders.cards = [];
+  renders.arrows = 0;
+};
+const pointer = (type: string, x: number, y: number, target: Element = canvas()) =>
+  act(async () => {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        pointerType: 'mouse',
+        clientX: x,
+        clientY: y,
+      }),
+    );
+  });
+const pan = (deltaX: number, deltaY: number) =>
+  act(async () => {
+    canvas().dispatchEvent(
+      new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX, deltaY }),
+    );
+  });
+
+it('draws the arrows near the view, and again only when one of them changes', async () => {
+  expect(arrow(ATTACHED)).not.toBeNull();
+  expect(arrow(AWAY)).toBeNull();
+  await pan(20, 10);
+  expect(renders.arrows).toBe(0);
+  await pan(4600, 4600);
+  expect(arrow(ATTACHED)).toBeNull();
+  expect(arrow(AWAY)).not.toBeNull();
+});
+
+it('keeps a selected arrow drawn wherever the view goes, and arrows on the cards they join', async () => {
+  const line = () => arrow(ATTACHED)?.querySelector('.arrows__line')?.getAttribute('d');
+  const before = line();
+  await pointer('pointerdown', 110, 110, card(NEAR));
+  await pointer('pointermove', 110, 310);
+  expect(line()).not.toBe(before);
+  await pointer('pointerup', 110, 310);
+  expect(store.getSnapshot().byId.get(NEAR)).toMatchObject({ x: 100, y: 300 });
+
+  await pointer('pointerdown', 400, 200, arrow(ATTACHED)!);
+  await pointer('pointerup', 400, 200);
+  await pan(4600, 4600);
+  expect(arrow(ATTACHED)).not.toBeNull();
+});

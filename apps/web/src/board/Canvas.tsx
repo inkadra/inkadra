@@ -1,7 +1,6 @@
 import {
   type ArrangeItem,
   type ArrowElement,
-  type ArrowGeometry,
   addScene,
   addVariant,
   alignRects,
@@ -236,7 +235,7 @@ import {
   usePlanNav,
   useTakeParam,
 } from './plan/scenes.tsx';
-import { type PeerSource, useLocalPresence } from './presence.ts';
+import { type PeerSource, sameList, useLocalPresence } from './presence.ts';
 import { canvasElementId, ResizeHandles } from './ResizeHandles.tsx';
 import { openComments } from './review-store.ts';
 import {
@@ -254,7 +253,7 @@ import { TagPopover } from './tags.tsx';
 import { startUpload } from './uploads.ts';
 import { canRecord, VoiceNoteRecorder } from './VoiceNote.tsx';
 import { MediaViewer } from './viewer.tsx';
-import { loadViewport, saveViewport, shiftViewport } from './viewport.ts';
+import { arrowInArea, loadViewport, saveViewport, shiftViewport } from './viewport.ts';
 import { easeZoom, wheelZoomFactor } from './wheel-zoom.ts';
 import { isVideoLink } from './youtube.ts';
 
@@ -3533,7 +3532,7 @@ export function Canvas({
       ),
     [snap],
   );
-  const closePicker = useCallback(() => setEditing(null), [setEditing]);
+  const stopEditing = useCallback(() => setEditing(null), [setEditing]);
   // Guests have no project to count in; versions show the counts of today.
   const boardCounts = useBoardCounts(guest ? undefined : projectId, boards);
   const ctx = useMemo<BoardContextValue>(
@@ -3582,16 +3581,23 @@ export function Canvas({
     ],
   );
 
+  /** The part of the board that is drawn: what is on screen and some more around it. */
+  const drawnArea = useMemo(
+    () =>
+      size.w === 0
+        ? null
+        : inflate(visibleWorld(viewport, size.w, size.h), OVERSCAN_PX / viewport.zoom),
+    [viewport, size],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
   const visible = useMemo(() => {
-    if (size.w === 0) return [];
-    const area = inflate(visibleWorld(viewport, size.w, size.h), OVERSCAN_PX / viewport.zoom);
+    if (!drawnArea) return [];
     return snap.canvas.filter(
       (el) =>
         el.type !== 'arrow' &&
-        (selection.has(el.id) || editing === el.id || intersects(store.rectOf(el), area)),
+        (selection.has(el.id) || editing === el.id || intersects(store.rectOf(el), drawnArea)),
     );
-  }, [snap, viewport, size, selection, editing, store, sizeVersion]);
+  }, [snap, drawnArea, selection, editing, store, sizeVersion]);
 
   // shortcut: only pictures placed on the canvas autoplay on a large board, not those inside a
   // column or group (no canvas rect without measuring the DOM); they still play on hover.
@@ -3643,12 +3649,23 @@ export function Canvas({
     () => snap.canvas.filter((e): e is ArrowElement => e.type === 'arrow'),
     [snap],
   );
-  // Where each arrow is drawn now, following the cards being dragged or resized.
+  // Where each arrow is with nothing being dragged or resized.
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
+  const restingEnds = useMemo(
+    () => new Map(arrows.map((arrow) => [arrow.id, arrowGeometry(arrow, cardRect)])),
+    [arrows, cardRect, sizeVersion],
+  );
+  // Where each arrow is drawn now, following the cards being dragged or resized; the same map
+  // while no arrow does, so the arrows are not drawn again.
+  const { moving, offset, resize } = overlay;
   const arrowEndsById = useMemo(() => {
-    const out = new Map<string, ArrowGeometry>();
-    if (arrows.length === 0) return out;
-    const { moving, offset, resize } = overlay;
+    const changes = (id: string | undefined) =>
+      !!id && ((offset && moving?.has(id)) || resize?.has(id));
+    const following = arrows.filter(
+      (a) => changes(a.id) || changes(a.from.elementId) || changes(a.to.elementId),
+    );
+    if (following.length === 0) return restingEnds;
+    const out = new Map(restingEnds);
     const shifted = (id: string) => {
       if (resize?.has(id)) {
         const el = snap.byId.get(id);
@@ -3657,7 +3674,7 @@ export function Canvas({
       const r = cardRect(id);
       return r && offset && moving?.has(id) ? { ...r, x: r.x + offset.dx, y: r.y + offset.dy } : r;
     };
-    for (const arrow of arrows) {
+    for (const arrow of following) {
       const moved = offset && moving?.has(arrow.id);
       const shift = (end: ArrowElement['from']) =>
         moved && !(end.elementId && cardRect(end.elementId))
@@ -3669,7 +3686,18 @@ export function Canvas({
       );
     }
     return out;
-  }, [arrows, overlay, cardRect, snap.byId, shownRect, sizeVersion]);
+  }, [arrows, restingEnds, moving, offset, resize, cardRect, snap.byId, shownRect]);
+  // Only the arrows near the view are drawn, as the cards; the same list while they are the same.
+  const shownArrowsRef = useRef<readonly ArrowElement[]>([]);
+  const shownArrows = useMemo(() => {
+    const next = arrows.filter((arrow) => {
+      if (selection.has(arrow.id) || editing === arrow.id || moving?.has(arrow.id)) return true;
+      const end = arrowEndsById.get(arrow.id);
+      return !!end && !!drawnArea && arrowInArea(arrow, end, drawnArea);
+    });
+    if (!sameList(shownArrowsRef.current, next, Object.is)) shownArrowsRef.current = next;
+    return shownArrowsRef.current;
+  }, [arrows, arrowEndsById, drawnArea, selection, editing, moving]);
 
   const selectedEls = useMemo(
     () => [...selection].map((id) => snap.byId.get(id)).filter((e): e is Element => !!e),
@@ -4549,12 +4577,12 @@ export function Canvas({
           {(arrows.length > 0 || overlay.arrow) && (
             <ArrowLayer
               doc={doc}
-              arrows={arrows}
+              arrows={shownArrows}
               ends={arrowEndsById}
               selection={selection}
               editing={editing}
               draft={overlay.arrow}
-              onDone={() => setEditing(null)}
+              onDone={stopEditing}
             />
           )}
           {overlay.guides?.map((g) => (
@@ -5096,7 +5124,7 @@ export function Canvas({
             used={usedColors}
             onChange={(hex) => updateElement(doc, pickingColor.id, { hex }, LOCAL)}
             onCopied={notify}
-            onClose={closePicker}
+            onClose={stopEditing}
           />
         )}
         {menu &&
