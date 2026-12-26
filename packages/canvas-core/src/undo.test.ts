@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createArrow, refreshArrows } from './arrows.ts';
 import { createElement, deleteElements, updateElements } from './board.ts';
+import { newTable, setTableCell } from './table.ts';
 import { BoardUndo } from './undo.ts';
 
 const ME = 'me';
@@ -135,6 +136,167 @@ describe('undo after two people changed the same field at the same moment', () =
     b.undo.undo();
     sync();
     for (const { doc } of [a, b]) expect(card(doc, arrow)).toEqual(before);
+  });
+});
+
+/** A field set, or removed, by one person. */
+const field = (doc: Y.Doc, id: string, key: string, value?: unknown) =>
+  doc.transact(() => {
+    const map = roots(doc).elements.get(id);
+    if (value === undefined) map?.delete(key);
+    else map?.set(key, value);
+  }, ME);
+
+describe('undo after someone else removed what the step had set', () => {
+  const colored = () => {
+    let id = '';
+    const board = two((doc) => {
+      id = createElement(doc, 'note', { x: 10, y: 20 }, {}, by).id;
+      field(doc, id, 'color', 'red');
+    });
+    const paint = () =>
+      board.a.doc.transact(() => {
+        field(board.a.doc, id, 'x', 100);
+        field(board.a.doc, id, 'color', 'blue');
+      }, ME);
+    const color = (doc: Y.Doc) => roots(doc).elements.get(id)?.get('color');
+    return { ...board, id, paint, color };
+  };
+
+  it.each([
+    ['set again and removed', ['green', undefined]],
+    ['removed', [undefined]],
+  ])('leaves out a field %s', (_, later) => {
+    const { a, b, sync, id, paint, color } = colored();
+    paint();
+    sync();
+    for (const value of later) field(b.doc, id, 'color', value);
+    sync();
+    a.undo.undo();
+    sync();
+    for (const { doc } of [a, b]) {
+      expect(card(doc, id)).toMatchObject({ x: 10 });
+      expect(color(doc)).toBeUndefined();
+    }
+    a.undo.redo();
+    expect(card(a.doc, id)).toMatchObject({ x: 100 });
+    expect(color(a.doc)).toBeUndefined();
+  });
+
+  it('leaves it out of a card deleted and brought back since', () => {
+    const { a, b, sync, id, paint, color } = colored();
+    paint();
+    deleteElements(a.doc, [id], ME);
+    a.undo.undo();
+    expect(color(a.doc)).toBe('blue');
+    sync();
+    field(b.doc, id, 'color');
+    sync();
+    a.undo.undo();
+    expect(card(a.doc, id)).toMatchObject({ x: 10 });
+    expect(color(a.doc)).toBeUndefined();
+  });
+
+  it('brings back a field only the step had removed', () => {
+    const { a, sync, id, color } = colored();
+    field(a.doc, id, 'color');
+    deleteElements(a.doc, [id], ME);
+    a.undo.undo();
+    sync();
+    expect(color(a.doc)).toBeUndefined();
+    a.undo.undo();
+    expect(color(a.doc)).toBe('red');
+  });
+
+  it('leaves out a field the step had removed, set and removed since', () => {
+    const { a, b, sync, id, color } = colored();
+    a.doc.transact(() => {
+      field(a.doc, id, 'x', 100);
+      field(a.doc, id, 'color');
+    }, ME);
+    sync();
+    field(b.doc, id, 'color', 'green');
+    field(b.doc, id, 'color');
+    sync();
+    a.undo.undo();
+    expect(color(a.doc)).toBeUndefined();
+  });
+
+  it('leaves it out of a card brought back since, also when the step had removed it', () => {
+    const { a, b, sync, id, color } = colored();
+    a.doc.transact(() => {
+      field(a.doc, id, 'x', 100);
+      field(a.doc, id, 'color');
+    }, ME);
+    deleteElements(a.doc, [id], ME);
+    a.undo.undo();
+    sync();
+    field(b.doc, id, 'color', 'green');
+    field(b.doc, id, 'color');
+    sync();
+    a.undo.undo();
+    expect(card(a.doc, id)).toMatchObject({ x: 10 });
+    expect(color(a.doc)).toBeUndefined();
+  });
+
+  it('leaves out the text of a table cell', () => {
+    let id = '';
+    const { a, b, sync } = two((doc) => {
+      id = createElement(doc, 'table', { x: 0, y: 0 }, newTable(2, 2), by).id;
+    });
+    const table = card(a.doc, id) as Extract<Element, { type: 'table' }>;
+    const at = [table.rows[0]?.id ?? '', table.columns[0]?.id ?? ''] as const;
+    const type = (doc: Y.Doc, text: string) => setTableCell(doc, id, ...at, text, ME);
+    const text = () => (card(a.doc, id) as typeof table).rows[0]?.cells[at[1]];
+    type(a.doc, 'one');
+    type(a.doc, 'two');
+    sync();
+    type(b.doc, 'three');
+    type(b.doc, '');
+    sync();
+    a.undo.undo();
+    expect(text()).toBeUndefined();
+  });
+});
+
+describe('the undo history while a step is undone', () => {
+  const moved = (deleteFilter?: (item: Y.Item) => boolean) => {
+    let id = '';
+    const { a, b, sync } = two((doc) => {
+      id = createElement(doc, 'note', { x: 10, y: 20 }, {}, by).id;
+    });
+    const undo = new BoardUndo(roots(b.doc).elements, {
+      trackedOrigins: new Set([ME]),
+      captureTimeout: 0,
+      ...(deleteFilter && { deleteFilter }),
+    });
+    updateElements(a.doc, [{ id, patch: { x: 100, y: 100 } }], ME);
+    updateElements(b.doc, [{ id, patch: { x: 500, y: 500 } }], ME);
+    sync();
+    return { doc: b.doc, id, undo };
+  };
+
+  it('tells of the step once it is whole, and only once', () => {
+    const { doc, id, undo } = moved();
+    const seen: unknown[] = [];
+    undo.on('stack-item-popped', ({ changedParentTypes, type }) => {
+      seen.push([type, changedParentTypes.size > 0, undo.canRedo(), card(doc, id)?.y]);
+      throw new Error('listener');
+    });
+    expect(() => undo.undo()).toThrow('listener');
+    expect(seen).toEqual([['undo', true, true, 20]]);
+    expect(undo.undoStack).toHaveLength(0);
+  });
+
+  it('leaves the card whole and the step to redo when Yjs stops halfway again', () => {
+    const { doc, id, undo } = moved((item) => {
+      if (item.parentSub === 'x') throw new Error('halfway');
+      return true;
+    });
+    expect(() => undo.undo()).toThrow('halfway');
+    expect(card(doc, id)).toMatchObject({ x: 500, y: 20 });
+    expect(undo.undoStack).toHaveLength(0);
+    expect(undo.canRedo()).toBe(true);
   });
 });
 
