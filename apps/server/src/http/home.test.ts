@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { addFrame, addScene } from '@inkadra/canvas-core';
-import { roots } from '@inkadra/doc-schema';
+import { addElement, roots } from '@inkadra/doc-schema';
 import { MySchedule, RecentBoard, type ShootingDayInput, z } from '@inkadra/shared';
 import { eq, sql } from 'drizzle-orm';
 import pino from 'pino';
@@ -454,17 +454,18 @@ describe.skipIf(!url)('home overview: recent boards and shooting days (needs DAT
       )
       .returning();
     const doc = new Y.Doc();
+    const base = { x: 0, y: 0, w: 200, z: 'a0', createdBy: null, createdAt: 1 };
     for (const [id, parent, assetId] of [
-      ['a', 'unsorted', files[0]!.id],
-      ['b', 'unsorted', files[1]!.id],
-      ['c', null, undefined],
-    ] as const) {
-      const element = new Y.Map<unknown>();
-      roots(doc).elements.set(id, element);
-      element.set('type', assetId ? 'image' : 'note');
-      element.set('parent', parent);
-      if (assetId) element.set('assetId', assetId);
-    }
+      ['tray-card-a', 'unsorted', files[0]!.id],
+      ['tray-card-b', 'unsorted', files[1]!.id],
+      ['tray-card-c', null, undefined],
+    ] as const)
+      addElement(doc, {
+        ...base,
+        id,
+        parent,
+        ...(assetId ? { type: 'image', assetId } : { type: 'note' }),
+      });
     const state = Y.encodeStateAsUpdate(doc);
     await db.insert(boardDoc).values({
       boardId: own.rootBoardId,
