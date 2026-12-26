@@ -499,9 +499,10 @@ export function useBoardConnection(
           for (const [id, item] of elements._map)
             if (!item.deleted && !cards.has(id) && Y.isDeleted(deleted, item.id)) gone.add(id);
           // So does one a card left here still needs: its column or scene, the base of its plan.
-          const keep = (card: Y.Map<unknown>) => {
+          const keep = (card: unknown) => {
+            if (!(card instanceof Y.Map)) return;
             for (const id of [card.get('parent'), card.get('variantOf')])
-              if (gone.delete(id)) keep(elements.get(id as string) as Y.Map<unknown>);
+              if (gone.delete(id)) keep(elements.get(id as string));
           };
           for (const [id, card] of elements.entries()) if (!gone.has(id)) keep(card);
           // Reopened read only: the server would take none of it.

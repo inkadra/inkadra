@@ -259,6 +259,53 @@ describe('board update admission', () => {
       expect(followsGap(live, Y.mergeUpdates([had, next]))).toBe(true);
     });
 
+    it('reads an update the board has in part, cut inside a text', () => {
+      const { live } = board();
+      const writer = new Y.Doc();
+      const text = writer.getText('notes');
+      Y.applyUpdate(
+        live,
+        update(writer, () => text.insert(0, 'abc')),
+      );
+      update(writer, () => text.insert(3, 'def'));
+      // Yjs keeps what was typed as one item, of which the board has the first half.
+      const sent = Y.encodeStateAsUpdate(writer);
+      expect(followsGap(live, sent)).toBe(false);
+      Y.applyUpdate(live, sent);
+      expect(live.getText('notes').toString()).toBe('abcdef');
+      update(writer, () => text.insert(6, 'ghi'));
+      expect(
+        followsGap(
+          live,
+          update(writer, () => text.insert(9, 'jkl')),
+        ),
+      ).toBe(true);
+    });
+
+    it('tells an update that fills the space between two items the board holds back', () => {
+      const { live, tab } = board();
+      // Contents deleted for good, which Yjs joins when they are next to each other.
+      const upTo = (clock: number) => {
+        const doc = new Y.Doc();
+        if (clock) doc.store.clients.set(7, [new Y.GC(Y.createID(7, 0), clock)]);
+        return doc;
+      };
+      const at = (clock: number) =>
+        Y.diffUpdate(Y.encodeStateAsUpdate(upTo(clock + 1)), Y.encodeStateVector(upTo(clock)));
+      Y.applyUpdate(live, at(1));
+      Y.applyUpdate(live, at(3));
+      const deletion = update(tab, () =>
+        tab.getMap<Y.Map<unknown>>('elements').get('card')?.delete('x'),
+      );
+      expect(followsGap(live, deletion)).toBe(false);
+      expect(followsGap(live, at(3))).toBe(false);
+      expect(followsGap(live, Y.mergeUpdates([at(2), deletion]))).toBe(true);
+    });
+
+    it('takes an update it cannot read as one that follows a gap', () => {
+      expect(followsGap(board().live, new Uint8Array([1, 1, 1]))).toBe(true);
+    });
+
     it('lets a full sync bring again what the board already holds back', () => {
       const { live, tab, set } = board();
       const lost = new Y.Doc();

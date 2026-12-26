@@ -129,7 +129,7 @@ function newItems(document: Y.Doc, update: Uint8Array): Array<[client: number, c
 }
 const addsItems = (document: Y.Doc, update: Uint8Array) => newItems(document, update).length > 0;
 
-/** The clocks Yjs holds back, as ranges per client. */
+/** The clocks Yjs holds back, as ranges per client, adjacent ones as one. */
 function waitingRanges(document: Y.Doc) {
   const ranges = Y.createDeleteSet();
   const pending = document.store.pendingStructs;
@@ -140,7 +140,7 @@ function waitingRanges(document: Y.Doc) {
     list.push({ clock, len: struct.length });
     ranges.clients.set(client, list);
   }
-  return ranges;
+  return Y.mergeDeleteSets([ranges]);
 }
 
 /**
@@ -149,27 +149,40 @@ function waitingRanges(document: Y.Doc) {
  * with them at once: of a card moved, only the removal of its old position. Items the document
  * already holds back, which every full sync brings again, do not count.
  *
- * Yjs itself tells, on an empty document with the same clocks: the cost follows the update and the
- * number of clients, not the board.
+ * Yjs itself tells, on an empty document with the same clocks, given only what comes after them:
+ * the cost follows the update and the number of clients, not the board.
  */
 export function followsGap(document: Y.Doc, update: Uint8Array): boolean {
-  const { pendingStructs } = document.store;
-  const clocks = new Y.Doc();
-  for (const [client, clock] of Y.decodeStateVector(Y.encodeStateVector(document)))
-    clocks.store.clients.set(client, [new Y.GC(Y.createID(client, 0), clock)]);
-  if (pendingStructs)
-    clocks.store.pendingStructs = { ...pendingStructs, missing: new Map(pendingStructs.missing) };
-  Y.applyUpdate(clocks, update);
-  const before = waitingRanges(document);
-  const after = waitingRanges(clocks);
-  clocks.destroy();
-  return [...after.clients].some(([client, ranges]) =>
-    ranges.some(
-      ({ clock, len }) =>
-        !Y.isDeleted(before, Y.createID(client, clock)) ||
-        !Y.isDeleted(before, Y.createID(client, clock + len - 1)),
-    ),
-  );
+  try {
+    const have = Y.encodeStateVector(document);
+    const added = Y.diffUpdate(update, have);
+    if (Y.parseUpdateMeta(added).to.size === 0) return false;
+    const { pendingStructs } = document.store;
+    const clocks = new Y.Doc();
+    for (const [client, clock] of Y.decodeStateVector(have))
+      clocks.store.clients.set(client, [new Y.GC(Y.createID(client, 0), clock)]);
+    if (pendingStructs)
+      clocks.store.pendingStructs = {
+        missing: new Map(pendingStructs.missing),
+        update: Y.diffUpdateV2(pendingStructs.update, have),
+      };
+    Y.applyUpdate(clocks, added);
+    const before = waitingRanges(document).clients;
+    const after = waitingRanges(clocks).clients;
+    clocks.destroy();
+    return [...after].some(([client, ranges]) =>
+      ranges.some(
+        ({ clock, len }) =>
+          !before
+            .get(client)
+            ?.some((had) => had.clock <= clock && clock + len <= had.clock + had.len),
+      ),
+    );
+  } catch {
+    // Not told: refused whole, as after a gap. Thrown from here it would close the connection, and
+    // the client would send the same again each time it came back.
+    return true;
+  }
 }
 
 /**
@@ -828,8 +841,12 @@ export function createCollabServer(deps: {
               frozen.has(document) ||
               !ctx.canEdit ||
               ctx.supportedSchemaVersion < requiredSchema(ctx, document);
-            const wasReadOnly = connection.readOnly && !refusedMessage.delete(connection);
-            connection.readOnly = readOnly;
+            // A message being refused keeps its flag, which the next message reads anew: Hocuspocus
+            // may not have looked at it yet.
+            const refused = refusedMessage.has(connection);
+            const wasReadOnly = connection.readOnly && !refused;
+            if (readOnly) refusedMessage.delete(connection);
+            connection.readOnly = readOnly || refused;
             if (readOnly !== wasReadOnly) {
               // Tell the client, so the editor follows instead of dropping what someone types.
               if (ctx.supportedSchemaVersion >= requiredSchema(ctx, document))
@@ -1350,14 +1367,15 @@ export function createCollabServer(deps: {
           claimed.add(clientId);
           owners.set(key, connection);
         }
+        const readOnly = connection.readOnly && !refusedMessage.has(connection);
         const stamped: PresenceState = {
           ...local.data,
           // Only someone who can write may appear to be typing.
           ...(local.data.typing !== undefined
-            ? { typing: local.data.typing && !connection.readOnly && local.data.editing !== null }
+            ? { typing: local.data.typing && !readOnly && local.data.editing !== null }
             : {}),
           user: ctx.user,
-          readOnly: connection.readOnly,
+          readOnly,
         };
         states.set(clientId, stamped);
       }
@@ -1491,7 +1509,8 @@ export function createCollabServer(deps: {
           !admitBoardUpdate(document, payload, limits, grown))
       ) {
         connection.readOnly = true;
-        refusedAdditions.add(connection);
+        // Deletions refused alone leave no gap behind.
+        if (Y.parseUpdateMeta(payload).to.size > 0) refusedAdditions.add(connection);
         refusedMessage.add(connection);
         connection.sendStateless(
           JSON.stringify({ type: 'writeRefused', reason: 'frozen' } satisfies WriteRefusedMessage),
