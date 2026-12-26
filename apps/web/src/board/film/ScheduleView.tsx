@@ -11,6 +11,7 @@ import {
   type ScheduleBlock,
   type ShootingDay,
   type ShootingDayInput,
+  withSceneCast,
 } from '@inkadra/shared';
 import {
   Button,
@@ -475,7 +476,12 @@ export function ScheduleView({
         }),
     [days, drafts],
   );
-  const conflicts = useMemo(() => castConflicts(drafted.map((d) => d.draft)), [drafted]);
+  // With the cast of each scene block's scene, as the call sheet reads them (decision 0123).
+  const withCast = useMemo(
+    () => drafted.map((d) => withSceneCast(d.draft, sources.byId)),
+    [drafted, sources.byId],
+  );
+  const conflicts = useMemo(() => castConflicts(withCast), [withCast]);
   // Frames and scenes already planned, by board and id (decision 0123).
   const scheduled = plannedKeys(
     drafted.flatMap((d) => d.draft.blocks),
@@ -1299,10 +1305,9 @@ export function ScheduleView({
   if (hotDay && !drafted.some((d) => d.day.id === hotDay && conflictCount(d) > 0)) setHotDay(null);
   const notesOf = (entry: CalendarDay) =>
     conflictNotes(
-      conflictGroups(
-        drafted.map((d) => d.draft),
-        entry.draft.date,
-      ).filter((group) => group.blocks.some((b) => entry.draft.blocks.some((c) => c.id === b.id))),
+      conflictGroups(withCast, entry.draft.date).filter((group) =>
+        group.blocks.some((b) => entry.draft.blocks.some((c) => c.id === b.id)),
+      ),
       blockTitle,
       t,
       i18n.language,

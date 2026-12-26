@@ -8,6 +8,7 @@ import {
   type SceneElement,
   type SceneGroup,
   updateElement,
+  withoutOmitted,
 } from '@inkadra/canvas-core';
 import { ASPECT_RATIOS, type AspectRatio, setBoardAspect } from '@inkadra/doc-schema';
 import { Button, EmptyState, Icon, IconButton, Segmented, Select, Toast } from '@inkadra/ui';
@@ -34,7 +35,7 @@ import { FramePicture } from './FramePicture.tsx';
 import { FrameVisibilityButton } from './FrameVisibilityButton.tsx';
 import { blurOnEnter, StatusChip, usePresetText } from './fields.tsx';
 import { SceneToBring } from './SceneToBring.tsx';
-import { inShotList, sceneName, useStoryboard } from './storyboard-data.ts';
+import { sceneName, useStoryboard } from './storyboard-data.ts';
 import {
   applyDrop,
   type DropTarget,
@@ -102,7 +103,7 @@ export function StoryboardView({
   const omittedCount = allGroups.filter((g) => g.scene?.omitted).length;
   // Scenes the script left out stay in place, dimmed; the bar hides them (decision 0082).
   const [showOmitted, setShowOmitted] = useState(true);
-  const groups = showOmitted ? allGroups : allGroups.filter((g) => !g.scene?.omitted);
+  const groups = showOmitted ? allGroups : withoutOmitted(allGroups);
   const [size, setSize] = useState<TileSize>('m');
   const [sceneFilter, setSceneFilter] = useState<string | null>(null);
   // A plan's scene badge links to ?scene=<id>: bring that scene into view, once.
@@ -151,10 +152,15 @@ export function StoryboardView({
       .querySelector(`[data-story-${el.type}="${CSS.escape(el.id)}"]`)
       ?.scrollIntoView({ block: 'center' });
   }, [elParam, ready, store, setParams, takeElParam, sentToCanvas]);
+  // A scene deleted while it is the filter shows every scene again.
+  const filter = groups.some((g) => groupKey(g) === sceneFilter) ? sceneFilter : null;
+  const visible = filter ? groups.filter((g) => groupKey(g) === filter) : groups;
+  // Presenting leaves omitted scenes out, unless one was picked in the scene list.
+  const presented = filter ? visible : withoutOmitted(visible);
   const [present, setPresent] = useState(false);
   // The board menu links to ?present=1 from any view: start once, when there is something to show.
   const [presentParam, takePresentParam] = useTakeParam('present');
-  const hasFrames = frames.length > 0;
+  const hasFrames = presented.some((g) => g.frames.length);
   useEffect(() => {
     if (!presentParam || (!ready && !hasFrames)) return;
     takePresentParam();
@@ -170,10 +176,6 @@ export function StoryboardView({
   const closeToast = useCallback(() => setToast(null), []);
   const { instance } = useSession();
   const opts = { userId, origin: LOCAL };
-  // A scene deleted while it is the filter shows every scene again.
-  const filter = groups.some((g) => groupKey(g) === sceneFilter) ? sceneFilter : null;
-  const visible = filter ? groups.filter((g) => groupKey(g) === filter) : groups;
-  const visibleFrames = visible.flatMap((g) => g.frames);
   const current = frames.find((f) => f.id === selected) ?? null;
   const drawn = frames.find((f) => f.id === drawing) ?? null;
 
@@ -335,9 +337,8 @@ export function StoryboardView({
       </Select>
     </label>
   );
-  const totalLabel = (
-    <span className="story__total">{t('film.total', { count: frames.length })}</span>
-  );
+  const total = withoutOmitted(allGroups).reduce((n, g) => n + g.frames.length, 0);
+  const totalLabel = <span className="story__total">{t('film.total', { count: total })}</span>;
   return (
     <div className={`story story--${size}`} ref={list}>
       <div className="story__bar" data-chrome>
@@ -371,7 +372,7 @@ export function StoryboardView({
           icon="play"
           className="film-compact-btn"
           aria-label={t('film.playback.present')}
-          disabled={!visibleFrames.length}
+          disabled={!hasFrames}
           onClick={() => {
             setSelected(null);
             setPresent(true);
@@ -535,7 +536,7 @@ export function StoryboardView({
         <PresentationView
           store={store}
           projectId={projectId}
-          groups={visible}
+          groups={presented}
           labels={labels}
           boardTitle={boardTitle}
           onClose={() => setPresent(false)}
@@ -574,7 +575,7 @@ function SceneList({
   const { t } = useTranslation();
   const pickerId = useId();
   // Like the shot list, the total leaves out the frames of omitted scenes.
-  const frames = inShotList(groups).reduce((n, g) => n + g.frames.length, 0);
+  const frames = withoutOmitted(groups).reduce((n, g) => n + g.frames.length, 0);
   return (
     <>
       <label className="story__scene-picker" htmlFor={pickerId}>

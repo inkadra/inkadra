@@ -60,6 +60,14 @@ export function storyboardOf(elements: readonly Element[]): SceneGroup[] {
   return groups;
 }
 
+/**
+ * The storyboard without the scenes a later draft left out, nor their frames (decision 0082): what
+ * every count, list, presentation, review and export reads. The omitted ones stay on the board.
+ */
+export function withoutOmitted(groups: readonly SceneGroup[]): SceneGroup[] {
+  return groups.filter((g) => !g.scene?.omitted);
+}
+
 export interface CastAppearance {
   /** Lower case: names match without case, as in the shot list filter. */
   name: string;
@@ -68,10 +76,13 @@ export interface CastAppearance {
   scenes: string[];
 }
 
-/** For each name in the cast of these frames, how many frames it is in and in which scenes. */
+/**
+ * For each name in the cast of these frames, how many frames it is in and in which scenes, without
+ * omitted scenes.
+ */
 export function castAppearances(elements: readonly Element[]): CastAppearance[] {
   const out = new Map<string, { frames: number; scenes: Set<string> }>();
-  for (const { scene, frames } of storyboardOf(elements)) {
+  for (const { scene, frames } of withoutOmitted(storyboardOf(elements))) {
     for (const frame of frames) {
       for (const name of new Set((frame.cast ?? []).map((c) => c.trim().toLocaleLowerCase()))) {
         if (!name) continue;

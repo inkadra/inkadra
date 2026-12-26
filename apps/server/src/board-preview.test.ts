@@ -1,4 +1,4 @@
-import { addFrame, addScene, createElement } from '@inkadra/canvas-core';
+import { addFrame, addScene, createElement, updateElement } from '@inkadra/canvas-core';
 import { roots } from '@inkadra/doc-schema';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -124,6 +124,24 @@ describe('the preview of a board card (decision 0121)', () => {
     expect(preview.frames?.[3]?.assetId).toBeUndefined();
     expect(preview.frames?.[3]?.drawing).toEqual([]);
     expect(reviewable).toHaveLength(6);
+    doc.destroy();
+  });
+  it('leaves the frames of omitted scenes out of the review until they are restored', () => {
+    const doc = new Y.Doc();
+    const opts = { userId: null };
+    const kept = addScene(doc, { number: '1' }, opts);
+    const omitted = addScene(doc, { number: '2', omitted: true }, opts);
+    const a = addFrame(doc, kept.id, null, {}, opts).id;
+    const b = addFrame(doc, omitted.id, null, {}, opts).id;
+    const left = projectBoard(Y.encodeStateAsUpdate(doc));
+    expect(left.reviewable).toEqual([a]);
+    expect(left.preview.frames?.map((f) => f.label)).toEqual(['1A']);
+    updateElement(doc, omitted.id, { omitted: undefined });
+    expect(projectBoard(Y.encodeStateAsUpdate(doc)).reviewable).toEqual([a, b]);
+    // With every scene omitted there is nothing to review: the note does not take the shots' place.
+    createElement(doc, 'note', { x: 0, y: 0 }, {}, opts);
+    for (const { id } of [kept, omitted]) updateElement(doc, id, { omitted: true });
+    expect(projectBoard(Y.encodeStateAsUpdate(doc)).reviewable).toEqual([]);
     doc.destroy();
   });
   it('lists the cards for review when a board has no frames, and no frames field', () => {

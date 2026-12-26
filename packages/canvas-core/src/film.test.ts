@@ -18,6 +18,7 @@ import {
   addScenes,
   addShape,
   addStroke,
+  castAppearances,
   clearDrawing,
   clearStrokes,
   decodeStroke,
@@ -112,6 +113,22 @@ describe('storyboards', () => {
     const groups = storyboardOf(listElements(doc).reverse());
     expect(groups.map((g) => g.scene?.id ?? null)).toEqual([...scenes, null]);
     expect(groups.flatMap((g) => g.frames.map((f) => f.id))).toEqual([...frames, orphan]);
+  });
+
+  it('leaves omitted scenes out of the cast appearances until they are restored', () => {
+    const doc = createBoardDoc(boardId);
+    const kept = addScene(doc, { number: '1' }, opts);
+    const omitted = addScene(doc, { number: '2', omitted: true }, opts);
+    addFrame(doc, kept.id, null, { cast: ['Mara'] }, opts);
+    addFrame(doc, omitted.id, null, { cast: ['Mara', 'Luca'] }, opts);
+    expect(castAppearances(listElements(doc))).toEqual([
+      { name: 'mara', frames: 1, scenes: ['1'] },
+    ]);
+    updateElement(doc, omitted.id, { omitted: undefined });
+    expect(castAppearances(listElements(doc))).toEqual([
+      { name: 'mara', frames: 2, scenes: ['1', '2'] },
+      { name: 'luca', frames: 1, scenes: ['2'] },
+    ]);
   });
 
   it('undoes a new frame in one step', () => {

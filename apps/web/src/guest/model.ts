@@ -295,6 +295,17 @@ export function storyboardOrder<T extends GuestElement>(
   return [...frames, ...cards.filter((c) => !position.has(c.id))];
 }
 
+/** The shots a guest goes through on a phone, without those of omitted scenes (decision 0082). */
+export function shotsToReview(elements: readonly GuestElement[]): GuestElement[] {
+  const omitted = new Set(
+    elements.filter((e) => e.type === 'scene' && e.omitted === true).map((e) => e.id),
+  );
+  return storyboardOrder(
+    elements.filter((e) => e.type === 'frame' && !omitted.has(String(e.parent))),
+    elements,
+  );
+}
+
 /** Decisions this link made on the given cards: what "Send review" sums up (decision 0074). */
 export function linkDecisions(
   reviews: ReadonlyMap<string, GuestElementReview>,

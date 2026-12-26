@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { storyboardOf } from '@inkadra/canvas-core';
+import { storyboardOf, withoutOmitted } from '@inkadra/canvas-core';
 import type { Element } from '@inkadra/doc-schema';
 import type { ShootingDay } from '@inkadra/shared';
 import { light } from '@inkadra/ui/tokens';
@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { CardContext } from './board-render.ts';
 import { finish, type Words } from './compose.ts';
 import type { Op, Page } from './pages.ts';
-import { chosenScenes, type Department, selectedSceneIds, withoutOmitted } from './scene-choice.ts';
+import { chosenScenes, type Department, selectedSceneIds } from './scene-choice.ts';
 import { type SceneSheet, type SheetWords, sceneSheetPages, sceneSheets } from './scene-sheets.ts';
 
 const base = { x: 0, y: 0, w: 240, z: 'a0', createdBy: null, createdAt: 0 };

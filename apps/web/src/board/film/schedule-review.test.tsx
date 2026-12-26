@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 // Follow-ups to the week's polish: hours past midnight, the folded column while the queue loads
 // and one accessible name per day's "N conflicts".
+import { addFrame, addScene } from '@inkadra/canvas-core';
 import type { ScheduleBlock, ShootingDay } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { api } from '../../lib/api.ts';
@@ -23,13 +25,20 @@ afterEach(() => {
   localStorage.clear();
   for (const dispose of disposals.splice(0).reverse()) dispose();
 });
-async function mount() {
+async function mount(fill?: (doc: Y.Doc) => void) {
   const doc = new Y.Doc();
+  fill?.(doc);
   const store = new BoardStore(doc);
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<ScheduleView store={store} boardId="board" />));
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <ScheduleView store={store} boardId="board" />
+      </MemoryRouter>,
+    ),
+  );
   disposals.push(() => {
     act(() => root.unmount());
     host.remove();
@@ -89,6 +98,20 @@ it('gives each day’s "N conflicts" its own accessible name', async () => {
   // The visible text starts the name.
   for (const tag of tags) expect(tag.getAttribute('aria-label')).toMatch(/^schedule\.conflictTag/);
   expect(tags[0]?.textContent).toBe('schedule.conflictTag{"count":2}');
+});
+
+it('warns when the cast of a scene planned as a whole is booked twice', async () => {
+  const whole = { ...block('A', 60, '09:00'), type: 'scene' as const, sceneId: 's', cast: [] };
+  const days = [shootingDay('d1', '2026-11-02', '08:00', [whole, block('B', 60, '09:00')])];
+  vi.spyOn(api, 'get').mockResolvedValue({ items: days, nextCursor: null });
+  const host = await mount((doc) => {
+    const scene = addScene(doc, {}, { userId: null });
+    addFrame(doc, scene.id, null, { cast: ['Elena'] }, { userId: null });
+    whole.sceneId = scene.id;
+  });
+  expect(host.querySelector('.schedule__conflict-tag')?.textContent).toBe(
+    'schedule.conflictTag{"count":2}',
+  );
 });
 
 it('keeps the column folded while the queue loads, unless the person opened it', async () => {
