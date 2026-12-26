@@ -35,3 +35,6 @@ commenters read history is possible future work and would need its own decision.
 Deleted sub-boards are not restored: the current board API has deletion but no trash list
 or restore endpoint. Restoring a board card restores its link only, not a deleted target
 board. The UI explains this. Diff highlighting and creating copies remain separate work.
+
+Update: [0154](0154-restore-deleted-boards.md) adds that list and endpoint, in the project's ⋯
+menu. Restoring a board card still restores its link only.

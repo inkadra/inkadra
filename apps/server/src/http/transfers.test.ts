@@ -42,7 +42,7 @@ import { writeBoardIndex } from '../search/index-doc.ts';
 import { readAll } from '../storage.ts';
 import { freshDatabase, testDeps } from '../test-deps.ts';
 import { tempDir } from '../test-tmpdir.ts';
-import { readableElements } from '../transfers/export.ts';
+import { exportProject, readableElements } from '../transfers/export.ts';
 import { importProject } from '../transfers/import.ts';
 import { runTransfer, transferFile, transfersDir } from '../transfers/service.ts';
 import { readZip, writeZip } from '../transfers/zip.ts';
@@ -1219,6 +1219,8 @@ describe.skipIf(!url)('project export and import (needs DATABASE_URL)', () => {
     compress?: boolean;
     withFile?: boolean;
     extraRoot?: string;
+    /** A value among the elements that is no card at all. */
+    notACard?: boolean;
   }) {
     const ids = {
       root: '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a20',
@@ -1227,6 +1229,7 @@ describe.skipIf(!url)('project export and import (needs DATABASE_URL)', () => {
     const at = new Date().toISOString();
     const doc = createBoardDoc(ids.root);
     if (file.extraRoot) doc.getMap(file.extraRoot).set('done', true);
+    if (file.notACard) doc.getMap('elements').set('plain-0001', 'text');
     addElement(doc, {
       id: 'image-00001',
       type: 'image',
@@ -1425,6 +1428,100 @@ describe.skipIf(!url)('project export and import (needs DATABASE_URL)', () => {
       expect(roots(doc).elements.get('frame-00001')?.has('source')).toBe(false);
       expect(roots(doc).elements.get('image-00001')?.has('source')).toBe(false);
     }
+  });
+
+  it('keeps cards it cannot read as stored, says on which boards, and exports them again', async () => {
+    const owner = await signUp(target.app, 'unreadable');
+    const first = await importProject(importDeps(), await handmade({ data: png }), owner.id);
+    expect(first.summary.unreadableCards).toBeUndefined();
+    const rootOf = async (projectId: string) => {
+      const [row] = await target.db.select().from(board).where(eq(board.projectId, projectId));
+      return row?.id as string;
+    };
+    const docOf = async (boardId: string) => {
+      const [row] = await target.db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, row?.state as Uint8Array);
+      return doc;
+    };
+    const firstBoard = await rootOf(first.projectId);
+    const doc = await docOf(firstBoard);
+    const { elements } = roots(doc);
+    const card = (fields: Record<string, unknown>) => new Y.Map<unknown>(Object.entries(fields));
+    // One that lost a field, one of no known type, one with nothing of a card in it.
+    elements.get('image-00001')?.delete('x');
+    elements.set('unknown-0001', card({ id: 'unknown-0001', type: 'hologram', beam: 7 }));
+    elements.set('garbage-0001', card({ type: 'todo', items: 'none', list: 4, createdBy: 9 }));
+    await storeDoc(target.db, firstBoard, doc);
+    const state = Y.encodeStateAsUpdate(doc);
+    await target.db.insert(boardVersion).values({
+      boardId: firstBoard,
+      kind: 'named',
+      name: 'Cut 1',
+      state,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      size: state.byteLength,
+      elementCount: elements.size,
+    });
+
+    // Twice: what an import stored can be exported and imported again.
+    let projectId = first.projectId;
+    for (let round = 0; round < 2; round++) {
+      const path = join(tempDir('inkadra-unreadable-'), 'a.zip');
+      await exportProject(importDeps(), projectId, path);
+      const next = await importProject(importDeps(), path, owner.id);
+      projectId = next.projectId;
+      const boardId = await rootOf(projectId);
+      expect(next.summary).toMatchObject({
+        elements: 1,
+        files: 1,
+        unreadableCards: [{ boardId, title: 'Night Shift', count: 3 }],
+      });
+      const [file] = await target.db.select().from(asset).where(eq(asset.projectId, projectId));
+      const [version] = await target.db
+        .select()
+        .from(boardVersion)
+        .where(eq(boardVersion.boardId, boardId));
+      const saved = new Y.Doc();
+      Y.applyUpdate(saved, version?.state as Uint8Array);
+      for (const copy of [await docOf(boardId), saved]) {
+        const cards = roots(copy).elements;
+        expect(cards.get('unknown-0001')?.toJSON()).toEqual({
+          id: 'unknown-0001',
+          type: 'hologram',
+          beam: 7,
+        });
+        expect(cards.get('garbage-0001')?.get('items')).toBe('none');
+        // What it refers to is of the new project, like any card's.
+        expect(cards.get('image-00001')?.get('assetId')).toBe(file?.id);
+        expect(cards.get('image-00001')?.has('x')).toBe(false);
+      }
+    }
+
+    // One that rewriting the ids makes readable again is not counted.
+    const mended = await docOf(firstBoard);
+    for (const id of ['unknown-0001', 'garbage-0001']) roots(mended).elements.delete(id);
+    roots(mended).elements.get('image-00001')?.set('x', 0);
+    roots(mended).elements.get('image-00001')?.set('rotation', 999);
+    await storeDoc(target.db, firstBoard, mended);
+    const mendedPath = join(tempDir('inkadra-unreadable-'), 'm.zip');
+    await exportProject(importDeps(), first.projectId, mendedPath);
+    const clean = await importProject(importDeps(), mendedPath, owner.id);
+    expect(clean.summary.elements).toBe(2);
+    expect(clean.summary.unreadableCards).toBeUndefined();
+
+    // An entry that is no card at all refuses the archive.
+    await expect(
+      importProject(importDeps(), await handmade({ data: png, notACard: true }), owner.id),
+    ).rejects.toMatchObject({ reason: 'invalid_archive' });
+
+    // The rest of the document is checked as strictly as before.
+    const odd = await docOf(firstBoard);
+    odd.getMap('unexpected').set('done', true);
+    await storeDoc(target.db, firstBoard, odd);
+    const path = join(tempDir('inkadra-unreadable-'), 'b.zip');
+    await exportProject(importDeps(), first.projectId, path);
+    await expect(importProject(importDeps(), path, owner.id)).rejects.toThrow('Unknown root type');
   });
 
   it('keeps the imported project and its files when thumbnails cannot be queued', async () => {

@@ -27,6 +27,7 @@ import {
   SERVER_LIVE_CAPABILITY,
   TODO_LIST_CATALOG_CAPABILITY,
   TRANSFER_CANCEL_CAPABILITY,
+  TRASHED_BOARDS_CAPABILITY,
   UpdateMe,
   type User,
   VIDEO_LIVE_CAPABILITY,
@@ -213,6 +214,8 @@ export function registerApiRoutes(app: FastifyInstance, deps: Deps) {
         CONDITIONAL_RESTORE_CAPABILITY,
         // The authorization response of /authorize carries `iss` (RFC 9207, decision 0143).
         AUTHORIZATION_RESPONSE_ISS_CAPABILITY,
+        // The boards in a project's trash, listed and restored (decision 0154).
+        TRASHED_BOARDS_CAPABILITY,
         // The calendar link follows the preference `calendarCallWrap`.
         CALENDAR_CALL_WRAP_CAPABILITY,
         // Settings → Server runs the load test (#908): only where a worker can run it.

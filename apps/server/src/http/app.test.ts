@@ -148,6 +148,7 @@ describe.skipIf(!url)('http api (needs DATABASE_URL)', () => {
         'element-data-move-crew',
         'conditional-restore',
         'authorization-response-iss',
+        'trashed-boards',
         'calendar-call-wrap',
       ],
     });

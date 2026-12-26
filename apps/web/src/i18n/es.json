@@ -775,7 +775,7 @@
       "deletedTitle": "Este tablero se ha eliminado",
       "deletedBody": "El tablero o su proyecto se eliminó mientras estaba abierto.",
       "trashTitle": "Este tablero está en la papelera",
-      "trashBody": "Se movió a la papelera mientras estaba abierto. Quienes gestionan el proyecto pueden restaurarlo.",
+      "trashBody": "Se movió a la papelera mientras estaba abierto. Quien pueda editar el proyecto puede restaurarlo desde el menú ⋯ del proyecto, «Tableros en la papelera».",
       "kept": "Los cambios hechos aquí que aún no se guardaron se conservan en este dispositivo.",
       "back": "Volver a los proyectos"
     },
@@ -3844,15 +3844,29 @@
     "action": "Eliminar tablero…",
     "options": "Opciones del tablero: {{name}}",
     "title": "¿Eliminar «{{name}}»?",
-    "body": "Este tablero se eliminará del proyecto.",
-    "bodyWithChildren_one": "Este tablero y su subtablero se eliminarán del proyecto.",
-    "bodyWithChildren_other": "Este tablero y sus {{count}} subtableros se eliminarán del proyecto.",
+    "body": "Este tablero va a la papelera del proyecto. Quien pueda editar el proyecto puede restaurarlo desde el menú ⋯ del proyecto, «Tableros en la papelera».",
+    "bodyWithChildren_one": "Este tablero y su subtablero van a la papelera del proyecto. Quien pueda editar el proyecto puede restaurarlos juntos desde el menú ⋯ del proyecto, «Tableros en la papelera».",
+    "bodyWithChildren_other": "Este tablero y sus {{count}} subtableros van a la papelera del proyecto. Quien pueda editar el proyecto puede restaurarlos juntos desde el menú ⋯ del proyecto, «Tableros en la papelera».",
     "productionNote": "Los días de rodaje y el equipo quedan en la papelera; volver a añadir Producción los trae de vuelta.",
     "cardHint": "O elimina solo la tarjeta de este lienzo para mantener el tablero en la barra lateral.",
     "cardOnly": "Eliminar solo la tarjeta",
     "confirm": "Eliminar tablero",
     "deleted": "Tablero «{{name}}» eliminado",
     "error": "No se pudo eliminar el tablero. Inténtalo de nuevo."
+  },
+  "boardTrash": {
+    "menu": "Tableros en la papelera…",
+    "title": "Tableros en la papelera",
+    "lead": "Un tablero vuelve a donde estaba, con los subtableros eliminados junto con él. Si el tablero que lo contenía ya no está, vuelve al tablero principal del proyecto.",
+    "subBoards_one": "con {{count}} subtablero",
+    "subBoards_other": "con {{count}} subtableros",
+    "since": "En la papelera desde el {{date}}",
+    "restore": "Restaurar",
+    "restoreNamed": "Restaurar «{{name}}»",
+    "restored": "«{{name}}» restaurado.",
+    "restoreError": "No se pudo restaurar «{{name}}». Inténtalo de nuevo.",
+    "loadError": "No se pudieron cargar los tableros de la papelera.",
+    "empty": "No hay tableros en la papelera"
   },
   "groups": {
     "new": "Nuevo grupo",
@@ -4441,6 +4455,8 @@
     "remappedPeople_other": "{{count}} autores del otro servidor se muestran por su nombre; su trabajo ahora es tuyo.",
     "skippedFiles_one": "Faltaba {{count}} archivo o estaba dañado: su tarjeta está vacía.",
     "skippedFiles_other": "Faltaban {{count}} archivos o estaban dañados: sus tarjetas están vacías.",
+    "unreadableCards_one": "No se pudo leer 1 tarjeta. No se muestra, pero sus datos se conservan en el proyecto:",
+    "unreadableCards_other": "No se pudieron leer {{count}} tarjetas. No se muestran, pero sus datos se conservan en el proyecto:",
     "openProject": "Abrir proyecto",
     "chooseAnother": "Elegir otro archivo",
     "import": "Importar",
@@ -5900,6 +5916,10 @@
           "5": {
             "title": "Escenas desaparecidas",
             "text": "Si una actualización desde un guion sin números quitó escenas, aquí las ves y las recuperas."
+          },
+          "6": {
+            "title": "Recupera un tablero",
+            "text": "Un tablero eliminado vuelve desde el menú ⋯ del proyecto, «Tableros en la papelera», con sus subtableros."
           }
         },
         "where": "Abre las versiones (el reloj arriba a la derecha del tablero) y vuelve a iniciar el recorrido desde ahí."

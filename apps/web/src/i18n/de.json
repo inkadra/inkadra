@@ -775,7 +775,7 @@
       "deletedTitle": "Dieses Board wurde gelöscht",
       "deletedBody": "Das Board oder sein Projekt wurde gelöscht, während es geöffnet war.",
       "trashTitle": "Dieses Board ist im Papierkorb",
-      "trashBody": "Es wurde in den Papierkorb verschoben, während es geöffnet war. Wer das Projekt verwaltet, kann es wiederherstellen.",
+      "trashBody": "Es wurde in den Papierkorb verschoben, während es geöffnet war. Wer das Projekt bearbeiten kann, kann es im Menü ⋯ des Projekts unter „Boards im Papierkorb“ wiederherstellen.",
       "kept": "Hier gemachte Änderungen, die noch nicht gespeichert waren, bleiben auf diesem Gerät.",
       "back": "Zurück zu den Projekten"
     },
@@ -3844,15 +3844,29 @@
     "action": "Board löschen…",
     "options": "Board-Optionen: {{name}}",
     "title": "„{{name}}“ löschen?",
-    "body": "Dieses Board wird aus dem Projekt entfernt.",
-    "bodyWithChildren_one": "Dieses Board und sein Unterboard werden aus dem Projekt entfernt.",
-    "bodyWithChildren_other": "Dieses Board und seine {{count}} Unterboards werden aus dem Projekt entfernt.",
+    "body": "Dieses Board kommt in den Papierkorb des Projekts. Wer das Projekt bearbeiten kann, kann es im Menü ⋯ des Projekts unter „Boards im Papierkorb“ wiederherstellen.",
+    "bodyWithChildren_one": "Dieses Board und sein Unterboard kommen in den Papierkorb des Projekts. Wer das Projekt bearbeiten kann, kann sie im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zusammen wiederherstellen.",
+    "bodyWithChildren_other": "Dieses Board und seine {{count}} Unterboards kommen in den Papierkorb des Projekts. Wer das Projekt bearbeiten kann, kann sie im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zusammen wiederherstellen.",
     "productionNote": "Drehtage und Team bleiben im Papierkorb; wenn Produktion wieder hinzugefügt wird, kommen sie zurück.",
     "cardHint": "Oder entferne nur die Karte von dieser Fläche, um das Board in der Seitenleiste zu behalten.",
     "cardOnly": "Nur Karte entfernen",
     "confirm": "Board löschen",
     "deleted": "„{{name}}“ gelöscht",
     "error": "Das Board konnte nicht gelöscht werden. Versuch es noch mal."
+  },
+  "boardTrash": {
+    "menu": "Boards im Papierkorb…",
+    "title": "Boards im Papierkorb",
+    "lead": "Ein Board kommt dorthin zurück, wo es war, mit den Unterboards, die mit ihm gelöscht wurden. Gibt es das Board nicht mehr, in dem es lag, kommt es ins Hauptboard des Projekts.",
+    "subBoards_one": "mit {{count}} Unterboard",
+    "subBoards_other": "mit {{count}} Unterboards",
+    "since": "Im Papierkorb seit {{date}}",
+    "restore": "Wiederherstellen",
+    "restoreNamed": "„{{name}}“ wiederherstellen",
+    "restored": "„{{name}}“ wiederhergestellt.",
+    "restoreError": "„{{name}}“ konnte nicht wiederhergestellt werden. Versuch es noch mal.",
+    "loadError": "Die Boards im Papierkorb konnten nicht geladen werden.",
+    "empty": "Keine Boards im Papierkorb"
   },
   "groups": {
     "new": "Neue Gruppe",
@@ -4441,6 +4455,8 @@
     "remappedPeople_other": "{{count}} Verfasser vom anderen Server werden mit Namen angezeigt; ihre Arbeit gehört jetzt dir.",
     "skippedFiles_one": "{{count}} Datei fehlte oder war beschädigt: Ihre Karte ist leer.",
     "skippedFiles_other": "{{count}} Dateien fehlten oder waren beschädigt: Ihre Karten sind leer.",
+    "unreadableCards_one": "1 Karte konnte nicht gelesen werden. Sie wird nicht angezeigt, ihre Daten bleiben aber im Projekt:",
+    "unreadableCards_other": "{{count}} Karten konnten nicht gelesen werden. Sie werden nicht angezeigt, ihre Daten bleiben aber im Projekt:",
     "openProject": "Projekt öffnen",
     "chooseAnother": "Andere Datei wählen",
     "import": "Importieren",
@@ -5900,6 +5916,10 @@
           "5": {
             "title": "Verschwundene Szenen",
             "text": "Hat eine Aktualisierung aus einem Drehbuch ohne Nummern Szenen entfernt, siehst du sie hier und stellst sie wieder her."
+          },
+          "6": {
+            "title": "Ein Board zurückholen",
+            "text": "Ein gelöschtes Board holst du im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zurück, mit seinen Unterboards."
           }
         },
         "where": "Öffne die Versionen (die Uhr oben rechts im Board) und starte die Tour dort erneut."

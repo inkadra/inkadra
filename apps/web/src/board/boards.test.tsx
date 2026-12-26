@@ -15,6 +15,7 @@ import {
   loadBoards,
   refreshBoards,
   refreshSharedBoards,
+  restoreBoard,
   useProjectBoards,
   useSharedBoards,
 } from './boards.ts';
@@ -98,6 +99,26 @@ it('removes the board and its descendants from the project cache on delete', asy
     await deleteBoard('p-del', 'a');
     expect(del).toHaveBeenCalledWith('/boards/a');
     expect(boardsWith('root')?.map((b) => b.id)).toEqual(['root', 'b']);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+it('reads the list again after a restore, not one asked for before it', async () => {
+  let answerOld = (_: unknown) => {};
+  const get = vi
+    .spyOn(api, 'get')
+    .mockImplementationOnce(() => new Promise((resolve) => (answerOld = resolve)))
+    .mockResolvedValue({ items: [board('p-res-root', null), board('back', 'p-res-root')] });
+  const post = vi.spyOn(api, 'post').mockResolvedValueOnce(board('back', 'p-res-root'));
+  try {
+    void refreshBoards('p-res');
+    const restored = restoreBoard('p-res', 'back');
+    answerOld({ items: [board('p-res-root', null)] });
+    await restored;
+    expect(post).toHaveBeenCalledWith('/boards/back/restore', {});
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(boardsWith('p-res-root')?.map((b) => b.id)).toEqual(['p-res-root', 'back']);
   } finally {
     vi.restoreAllMocks();
   }

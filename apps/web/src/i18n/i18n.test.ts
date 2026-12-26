@@ -282,3 +282,11 @@ it('keeps optional translator options and intentionally empty particles', async 
   expect(words('board.added.feminine', options)).toBe('');
   expect(words('board.added.feminine', { lng: 'en' })).toBe('');
 });
+
+it('keeps the French guillemets of the board trash with their words', () => {
+  // shortcut: the texts of the board trash only; widen it when the older ones are corrected.
+  const texts = Object.entries(flat(catalogue('fr'))).filter(([key]) =>
+    /^(boardTrash|boardDelete|board\.gone|tutorial\.tours\.versions)\./.test(key),
+  );
+  expect(texts.filter(([, text]) => /« | »/.test(text)).map(([key]) => key)).toEqual([]);
+});
