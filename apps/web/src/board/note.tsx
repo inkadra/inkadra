@@ -212,7 +212,6 @@ export function NoteEditor({
       Collaboration.configure({ fragment }),
       Placeholder.configure({ placeholder: t('board.note.placeholder') }),
     ],
-    autofocus: 'end',
     editorProps: {
       attributes: { class: 'note-text note-text--editing', 'aria-label': t('board.note.label') },
       handleKeyDown: (_view, event) => {
@@ -229,6 +228,10 @@ export function NoteEditor({
       },
     },
   });
+  // Here and once: tiptap's own autofocus comes later, and undoes a selection made meanwhile.
+  useEffect(() => {
+    editor?.commands.focus('end');
+  }, [editor]);
   useEffect(() => {
     if (editor) onReady?.(editor);
   }, [editor, onReady]);
