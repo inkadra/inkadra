@@ -21,9 +21,12 @@ function measure(root: HTMLElement, selector: string): Map<HTMLElement, Spot> | 
     // A fading copy of a removed row is not a row.
     if (item.classList.contains('ink-motion-exit')) continue;
     const r = item.getBoundingClientRect();
+    // The place in the layout: a row still easing is measured without its running translate, or
+    // every render during the ease would add to the distance.
+    const [dx = 0, dy = 0] = getComputedStyle(item).translate.split(' ').map(parseFloat);
     spots.set(item, {
-      x: r.left - box.left + root.scrollLeft,
-      y: r.top - box.top + root.scrollTop,
+      x: r.left - (dx || 0) - box.left + root.scrollLeft,
+      y: r.top - (dy || 0) - box.top + root.scrollTop,
       width: r.width,
       height: r.height,
     });

@@ -493,7 +493,6 @@ html[data-view-direction]::view-transition-new(board-view) {
 /* Tile size and the scene list. */
 .story {
   --story-tile: 220px;
-  position: relative;
 }
 /* Files dragged over a storyboard that has no scene yet: the whole page is the target. */
 .story__scroll.is-drop {

@@ -123,7 +123,7 @@ import { useSession } from '../lib/session.tsx';
 import { ProjectAppearanceDialog } from '../routes/ProjectAppearance.tsx';
 import { accessNotices } from './access-notices.ts';
 import { addedSummary } from './added-summary.ts';
-import { ArrowLayer, ArrowStyleButtons, onArrowStyleButton } from './arrows.tsx';
+import { ArrowLayer, ArrowStyleButtons } from './arrows.tsx';
 import { getCachedAsset, useAnimatedAssets } from './assets.ts';
 import { BOARD_CARD_SIZE, showsPreview } from './BoardCardPreview.tsx';
 import {
@@ -186,7 +186,7 @@ import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { isDoubleTap, stayedStill, type Tap } from './double-tap.ts';
 import { EmptyBoardStart } from './EmptyBoardStart.tsx';
 import { easeCards } from './ease-cards.ts';
-import { isContextualFocus, restoreEditingFocus } from './editing-focus.ts';
+import { isContextualFocus, isPressable, restoreEditingFocus } from './editing-focus.ts';
 import { isDesignFile } from './file-kinds.ts';
 import { frameRatio, useBoardAspect } from './film/aspect.ts';
 import { DrawingEditor } from './film/DrawingEditor.tsx';
@@ -3164,13 +3164,8 @@ export function Canvas({
     if (e.type !== 'keydown' || isTyping(e.target) || palette) return;
     const cmd = commandFor(e);
     if (!cmd) return;
-    // Enter on the toast's buttons, a colour's copy button and a play button presses them (#310, #308).
-    const presses =
-      e.target instanceof HTMLElement &&
-      !!e.target.closest(
-        '.ink-toast, .card__copy, .screenplay-hint, .frame-upload, [data-play-link]',
-      );
-    if (cmd.kind === 'edit' && (onArrowStyleButton(e.target) || presses)) return;
+    // Enter belongs to the button or link that has the focus, wherever it is on the page.
+    if (cmd.kind === 'edit' && isPressable(e.target)) return;
     const single = selection.size === 1 ? snap.byId.get([...selection][0] ?? '') : undefined;
     switch (cmd.kind) {
       case 'tool':

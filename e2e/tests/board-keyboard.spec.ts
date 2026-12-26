@@ -86,6 +86,30 @@ test('Tab reaches a card, the arrows walk the cards, Enter selects and Escape le
   await expect(page.getByTestId('canvas')).toBeFocused();
 });
 
+test('Enter presses the focused button or link of the page, not the selected card', async ({
+  page,
+  baseURL,
+}) => {
+  const { boardUrl, first } = await seedBoard(page, baseURL as string);
+  await page.goto(boardUrl);
+  await card(page, first.id).focus();
+  await page.keyboard.press('Enter');
+  await expect(card(page, first.id)).toHaveClass(/is-selected/);
+  await page.getByRole('button', { name: 'Condividi', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: /^Condividi/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: /^Condividi/ })).toBeHidden();
+  // Back on the card, Enter edits it as before.
+  await card(page, first.id).focus();
+  await page.keyboard.press('Enter');
+  await expect(card(page, first.id).locator('[contenteditable="true"]')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Progetti', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/projects');
+});
+
 test('screenshots for the pull request', async ({ browser, page, baseURL }) => {
   test.skip(!shots, 'Only when E2E_SHOTS is set');
   const { boardUrl, right } = await seedBoard(page, baseURL as string);
