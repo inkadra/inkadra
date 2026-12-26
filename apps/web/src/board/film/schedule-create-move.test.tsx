@@ -18,11 +18,16 @@ vi.mock('react-i18next', () => {
 
 const disposals: Array<() => void> = [];
 // These tests pick dates in the month: the column stays open although the queue is empty.
-beforeEach(() => localStorage.setItem('inkadra.schedule.side', 'open'));
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 10, 15, 12, 0, 0));
+  localStorage.setItem('inkadra.schedule.side', 'open');
+});
 afterEach(() => {
+  for (const dispose of disposals.splice(0).reverse()) dispose();
+  vi.useRealTimers();
   localStorage.clear();
   vi.restoreAllMocks();
-  for (const dispose of disposals.splice(0).reverse()) dispose();
 });
 async function mount(element: React.ReactNode) {
   const host = document.createElement('div');
@@ -69,7 +74,10 @@ const monday: ShootingDay = {
   blocks: [block(A)],
 };
 const tuesday: ShootingDay = { ...monday, id: 'day-2', date: '2026-11-03', blocks: [] };
-const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+const settle = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(700);
+  });
 const key = (target: EventTarget, init: KeyboardEventInit) =>
   act(async () => {
     target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));

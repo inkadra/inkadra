@@ -156,13 +156,23 @@ describe('variantWidths', () => {
 });
 
 describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
-  const { db, sql: client } = createDatabase(url ?? 'postgres://unused', 2);
   const log = pino({ level: 'silent' });
-  const { storage, root } = testDeps(db, log);
-  const deps = { db, storage, tmpDir: join(root, 'tmp'), heic: true };
+  let db: ReturnType<typeof createDatabase>['db'];
+  let client: ReturnType<typeof createDatabase>['sql'];
+  let storage: ReturnType<typeof testDeps>['storage'];
+  let root = '';
+  let deps: {
+    db: ReturnType<typeof createDatabase>['db'];
+    storage: ReturnType<typeof testDeps>['storage'];
+    tmpDir: string;
+    heic: boolean;
+  };
   let projectId = '';
 
   beforeAll(async () => {
+    ({ db, sql: client } = createDatabase(url ?? 'postgres://unused', 2));
+    ({ storage, root } = testDeps(db, log));
+    deps = { db, storage, tmpDir: join(root, 'tmp'), heic: true };
     await runMigrations(url ?? '', migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     const [p] = await db.insert(project).values({ name: 'Media', position: 'a0' }).returning();

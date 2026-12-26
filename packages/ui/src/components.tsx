@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { initials } from '@inkadra/shared/initials';
 import {
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
@@ -287,14 +288,7 @@ export function Avatar({
   decorative?: boolean;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
-  const initials = name
-    .split(/\s+/)
-    // "Carla (cliente)" is CC, not C(.
-    .map((word) => word.replace(/^[^\p{L}\p{N}]+/u, ''))
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase())
-    .join('');
+  const label = initials(name);
   return (
     <span
       className="ink-avatar"
@@ -310,7 +304,7 @@ export function Avatar({
           style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit' }}
         />
       ) : (
-        initials
+        label
       )}
     </span>
   );

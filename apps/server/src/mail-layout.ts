@@ -5,8 +5,11 @@
  * one where the client supports it. No images and no external resources of any kind.
  * Every value is escaped here, so callers pass plain strings, never HTML.
  */
+import { initials } from '@inkadra/shared';
 import { type ColorToken, dark, light } from '@inkadra/ui/tokens';
 import type { Mail } from './mailer.ts';
+
+export { initials };
 
 const ROLES = {
   page: 'bg-rail',
@@ -176,17 +179,6 @@ const facts = (rows: Array<[string, string]>) =>
 const banner = (s: string) =>
   `<table ${TABLE} width="100%"${paint({ bg: 'warnBg' }, 'margin:16px 0 0;border-radius:12px;border-collapse:separate;')}><tr>` +
   `<td${paint({ fg: 'warnFg' }, `padding:10px 14px;font:500 13px/19px ${FONT};overflow-wrap:anywhere;`)}>${esc(s)}</td></tr></table>`;
-
-/** Initials of the first two words, letters and digits only. */
-export function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .map((w) => w.match(/[\p{L}\p{N}]/u)?.[0] ?? '')
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-}
 
 const row = (r: MailRow) =>
   `<table ${TABLE} width="100%" style="margin:0"><tr>` +

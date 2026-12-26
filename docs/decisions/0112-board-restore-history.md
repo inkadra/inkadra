@@ -1,6 +1,6 @@
 # 0112 — The server remembers the last restores of a board
 
-Status: accepted. Builds on [0013](0013-board-versions.md) and
+Status: accepted. Builds on [0013](0013-review-and-sharing.md) and
 [0109](0109-board-restore-marker.md).
 
 ## Context

@@ -16,7 +16,8 @@
     "tokens": "tsx scripts/tokens.ts"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.3.2"
+    "@fontsource/inter": "^5.3.2",
+    "@inkadra/shared": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19.0.0"

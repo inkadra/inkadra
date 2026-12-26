@@ -134,11 +134,11 @@ describe('swiping a notification on a phone', () => {
 it('builds initials from the first two words, ignoring extra whitespace', () => {
   expect(initials('Giulia Bianchi')).toBe('GB');
   expect(initials('  Giulia   Bianchi ')).toBe('GB');
-  expect(initials('Laura')).toBe('LA');
+  expect(initials('Laura')).toBe('L');
   expect(initials(null)).toBe('IN');
   expect(initials('')).toBe('IN');
   expect(initials('Carla (cliente)')).toBe('CC');
-  expect(initials('(ospite)')).toBe('OS');
+  expect(initials('(ospite)')).toBe('O');
 });
 
 it('names an opened link by its label, with no guest or visit details', () => {

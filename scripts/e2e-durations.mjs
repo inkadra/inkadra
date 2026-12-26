@@ -74,10 +74,13 @@ export const durations = {
   'tests/pwa.spec.ts': 9.8,
   'tests/qa08-canvas.spec.ts': 18.5,
   'tests/qa08-media-settings.spec.ts': 18.5,
+  // Env-gated specs skipped in standard CI (0 tests executed without QA_MKV / QA_VIDEO).
+  'tests/qa08-mkv.spec.ts': 0,
   'tests/qa08-pdf.spec.ts': 1.5,
   'tests/qa08-polish.spec.ts': 22.0,
   'tests/qa08-tools.spec.ts': 36.0,
   'tests/qa08-upload.spec.ts': 1.9,
+  'tests/qa08-video.spec.ts': 0,
   'tests/reports-nov-6.spec.ts': 7.3,
   'tests/review-badge-fit.spec.ts': 2.1,
   'tests/review-comments.spec.ts': 22.1,
@@ -118,6 +121,8 @@ export const durations = {
   'tests/sidebar-project-menu.spec.ts': 8.5,
   'tests/snap-arrange.spec.ts': 17.2,
   'tests/storage-by-user.spec.ts': 1.6,
+  // Env-gated spec skipped in standard chromium shards (runs in managed-limits with STORAGE_LIMIT).
+  'tests/storage-limits-locked.spec.ts': 0,
   'tests/storage-limits.spec.ts': 4.3,
   'tests/story-cards.spec.ts': 16.3,
   'tests/storyboard-drop.spec.ts': 6.9,

@@ -368,18 +368,11 @@ describe.skipIf(!url)('the public demo (needs DATABASE_URL)', () => {
     elements: 40,
     stateBytes: 256 * 1024,
   };
-  const { db, sql: client } = createDatabase(config.DATABASE_URL, 6);
-  const deps = testDeps(db, log);
-  // Export archives where the in-process jobs write them, so endSandbox finds them.
-  config.DATA_DIR = deps.root;
-  const auth = createAuth(config, db);
-  const collab = createCollabServer({
-    db,
-    auth,
-    log,
-    publicUrl: config.PUBLIC_URL,
-    limits,
-  });
+  let db: ReturnType<typeof createDatabase>['db'];
+  let client: ReturnType<typeof createDatabase>['sql'];
+  let deps: ReturnType<typeof testDeps>;
+  let auth: ReturnType<typeof createAuth>;
+  let collab: ReturnType<typeof createCollabServer>;
   let app: Awaited<ReturnType<typeof createApp>>;
   let host = '';
   const turnstile = (async (u: string, opts: Parameters<typeof safeFetch>[1]) => ({
@@ -451,6 +444,18 @@ describe.skipIf(!url)('the public demo (needs DATABASE_URL)', () => {
   }
 
   beforeAll(async () => {
+    ({ db, sql: client } = createDatabase(config.DATABASE_URL, 6));
+    deps = testDeps(db, log);
+    // Export archives where the in-process jobs write them, so endSandbox finds them.
+    config.DATA_DIR = deps.root;
+    auth = createAuth(config, db);
+    collab = createCollabServer({
+      db,
+      auth,
+      log,
+      publicUrl: config.PUBLIC_URL,
+      limits,
+    });
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     app = await createApp({
