@@ -4,7 +4,11 @@
 // there never takes the page away.
 import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createElement } from '@inkadra/canvas-core';
+import { createBoardDoc } from '@inkadra/doc-schema';
 import { expect, type Page, test } from '@playwright/test';
+import { buildScriptPdf } from '../../apps/web/src/board/film/screenplay/fixtures/script-pdf.ts';
+import { signIn as apiSignIn, pushBoardDoc, uploadFile } from './perf/seed.ts';
 
 const dist = () => process.env.E2E_WEB_DIST ?? '';
 const worker = () => join(dist(), 'sw.js');
@@ -124,4 +128,80 @@ test('a tab open during an update reloads for a part that is gone, once', async 
   await expect(page.locator('.export__paper[data-status="ready"]').first()).toBeVisible();
   // From here it is kept.
   await expect.poll(() => kept(page)).toContain(engine());
+  await expect.poll(() => kept(page)).toContain(asset(/^Inter_400Regular-.*\.ttf$/));
+});
+
+test('a part used once works without a network, also one whose first try failed', async ({
+  page,
+  baseURL,
+}) => {
+  const pdf = Buffer.from(await buildScriptPdf());
+  const cookie = await apiSignIn(baseURL!, {
+    name: 'Giulia',
+    email: 'giulia@example.com',
+    password: 'correct-horse-battery',
+  });
+  const created = await page.request.post('/api/v1/projects', {
+    headers: { origin: baseURL!, cookie },
+    data: { name: 'Parti offline' },
+  });
+  const project = await created.json();
+  const file = { name: 'copione.pdf', type: 'application/pdf' };
+  const assetId = await uploadFile(baseURL!, cookie, project.id, { body: pdf, ...file });
+  const doc = createBoardDoc(project.rootBoardId);
+  createElement(doc, 'file', { x: 60, y: 60 }, { assetId: assetId!, w: 400 }, { userId: null });
+  await pushBoardDoc(baseURL!, cookie, project.rootBoardId, doc);
+  const board = `/p/${project.id}/b/${project.rootBoardId}`;
+
+  const script = page.getByRole('dialog').filter({ has: page.getByLabel('Scegli un file') });
+  const openImport = async () => {
+    await page.locator('.toolbar__btn--canvas').click();
+    await page.getByRole('menuitem', { name: 'Importa una sceneggiatura…' }).click();
+  };
+  const choose = () =>
+    script
+      .getByLabel('Scegli un file')
+      .setInputFiles({ name: file.name, mimeType: file.type, buffer: pdf });
+  const scenes = script.locator('.script-import__list input');
+  const openPdf = async () => {
+    await page.locator('.card--file').dblclick();
+    await expect(page.getByRole('dialog').locator('canvas:not([hidden])')).toBeVisible();
+    await page.keyboard.press('Escape');
+  };
+
+  // The first visit, never reloaded: the worker takes it over, and sees what web workers import.
+  await signIn(page);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await expect(page.getByText('Nuova versione disponibile')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Parti offline' }).first().click();
+  await expect(page.locator('.card--file')).toBeVisible();
+
+  await openImport();
+  await page.context().setOffline(true);
+  await choose();
+  await expect(script.getByRole('alert')).toHaveText('Il server non risponde');
+  await page.context().setOffline(false);
+  await choose();
+  await expect(scenes.first()).toBeVisible();
+  await script.getByRole('button', { name: 'Annulla', exact: true }).click();
+  await script.getByRole('button', { name: 'Scarta', exact: true }).click();
+  await openPdf();
+  for (const part of [
+    /^screenplay\.worker-.*\.js$/,
+    /^worker-pdf-.*\.js$/,
+    /^pdf-.*\.js$/,
+    /^pdf\.worker\.min-.*\.mjs$/,
+  ])
+    await expect.poll(() => kept(page)).toContain(asset(part));
+
+  // A new page has none of them in memory. The PDF itself is on the server; its reader is here.
+  await page.goto(board);
+  await expect(page.locator('.card--file')).toBeVisible();
+  await page.context().route(`${baseURL}/assets/**`, (route) => route.abort());
+  await openPdf();
+  await page.context().setOffline(true);
+  await openImport();
+  await choose();
+  await expect(scenes.first()).toBeVisible();
+  await page.context().setOffline(false);
 });
