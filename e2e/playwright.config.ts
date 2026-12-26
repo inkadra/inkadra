@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
+import authProviderSpecs from './auth-provider-specs.json' with { type: 'json' };
 
 /**
  * End-to-end tests against the built server in all-in-one mode.
@@ -52,7 +53,6 @@ if (!process.env.TEST_WORKER_INDEX && existsSync(builtWeb)) {
   cpSync(builtWeb, webDist, { recursive: true });
 }
 
-const authProviderSpecs = ['password-reset.spec.ts', 'oidc-sign-in.spec.ts'];
 const smokeSpecs = [
   'home.spec.ts',
   'storyboard.spec.ts',
