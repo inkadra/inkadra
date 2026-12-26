@@ -111,7 +111,7 @@ export function useStorageLimits() {
     try {
       setLimits(await trackSave(api.patch<StorageLimits>('/instance/storage-limits', patch)));
     } catch {
-      setError(true);
+      // The window's header says it was not saved; the page stays, to try again.
     }
   }, []);
   return { limits, error, save };

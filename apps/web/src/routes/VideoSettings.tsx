@@ -117,7 +117,7 @@ export function useVideoSettings() {
     try {
       setView(await trackSave(api.patch<VideoSettingsView>('/instance/video-settings', patch)));
     } catch {
-      setError(true);
+      // The window's header says it was not saved; the page stays, to try again.
     }
   }, []);
   const running = view?.backfill?.status === 'running' || view?.benchmark?.running === true;

@@ -114,6 +114,16 @@ it('shows the encoder, the presets and saves a new preset', async () => {
   expect(api.patch).toHaveBeenCalledWith('/instance/video-settings', { quality: 'high' });
 });
 
+it('keeps the page when a change is not saved', async () => {
+  await show(view());
+  vi.mocked(api.patch).mockRejectedValueOnce(new Error('offline'));
+  await act(async () =>
+    host.querySelector<HTMLInputElement>('input[name="video-quality"][value="high"]')?.click(),
+  );
+  expect(api.patch).toHaveBeenCalled();
+  expect(host.querySelector('.video-advanced')).not.toBeNull();
+});
+
 it('keeps at least one resolution', async () => {
   const one = view({
     settings: {
