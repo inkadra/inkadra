@@ -491,3 +491,59 @@ it('shows one side panel at a time beside the storyboard, the last opened', asyn
     doc.destroy();
   }
 });
+
+it('leaves the focus in the comments when the window gets too narrow for both panels', async () => {
+  const matchMedia = window.matchMedia;
+  let wide = true;
+  const listeners = new Set<() => void>();
+  window.matchMedia = ((media: string) => ({
+    get matches() {
+      return wide && media === '(width >= 1100px)';
+    },
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  })) as unknown as typeof window.matchMedia;
+  const doc = new Y.Doc();
+  const store = new BoardStore(doc);
+  const scene = addScene(doc, { number: '1' }, { userId: null });
+  addFrame(doc, scene.id, null, {}, { userId: null });
+  resetReviews({ boardId: 'b', canvas: false, role: 'editor' });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <CommentsButton />
+          <StoryboardView store={store} projectId="p" boardId="b" userId="u" readOnly={false} />
+        </MemoryRouter>,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('.story__tile button[aria-pressed]')?.click(),
+    );
+    await act(async () => openComments());
+    const field = document.querySelector<HTMLTextAreaElement>('.comments-panel textarea');
+    field?.focus();
+    await act(async () => {
+      wide = false;
+      for (const listener of listeners) listener();
+    });
+    expect(host.querySelector('.film-panel')).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+    await act(async () => {
+      field?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(document.querySelector('.comments-panel')).toBeNull();
+    // As ever at this width: the shot's panel does not take the focus when they close.
+    expect(document.activeElement).not.toBe(host.querySelector('.film-panel'));
+  } finally {
+    window.matchMedia = matchMedia;
+    await act(async () => root.unmount());
+    resetReviews();
+    host.remove();
+    store.destroy();
+    doc.destroy();
+  }
+});

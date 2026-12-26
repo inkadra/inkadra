@@ -149,6 +149,11 @@ it('keeps an unsent reply while the panel is away, until it is cancelled', async
   await render(false);
   await render(true);
   expect(host.querySelector('textarea')?.value).toBe('Quasi pronto');
+  // Only pressing Reply moves the focus into it, not the panel coming back.
+  expect(document.activeElement).not.toBe(host.querySelector('textarea'));
+  await press('comments.reply');
+  await press('comments.reply');
+  expect(document.activeElement).toBe(host.querySelector('textarea'));
 
   await press('comments.cancel');
   await render(false);

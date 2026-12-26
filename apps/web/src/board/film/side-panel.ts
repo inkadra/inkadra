@@ -12,9 +12,10 @@ export function useSidePanel() {
   const comments = useReviews((s) => s.target !== null && !s.preview);
   const hidden = wide && comments;
   // Closing the comments brings the shot's panel back, with the focus they had. Opening a shot
-  // leaves the focus where the person clicked, as without comments.
+  // leaves the focus where the person clicked, as without comments. In a window that got too
+  // narrow both panels show, and the focus stays in the comments.
   const [takeFocus, setTakeFocus] = useState(false);
-  if (hidden && !takeFocus) setTakeFocus(true);
+  if (comments && takeFocus !== wide) setTakeFocus(wide);
   return {
     /** The comments are open in the panel's place. */
     hidden,

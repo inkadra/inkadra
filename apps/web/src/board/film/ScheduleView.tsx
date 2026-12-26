@@ -1223,19 +1223,24 @@ export function ScheduleView({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [active]);
-  const rangeTitle = (() => {
+  const rangeText = (month: 'long' | 'short', year: { year?: 'numeric' }) => {
     if (view === 'day')
-      return dayLong(focusDate, {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      });
+      return dayLong(focusDate, { weekday: month, day: 'numeric', month, ...year });
     const first = dates[0] ?? focusDate;
     const last = dates.at(-1) ?? focusDate;
     const sameMonth = first.slice(0, 7) === last.slice(0, 7);
-    return `${dayLong(first, sameMonth ? { day: 'numeric' } : { day: 'numeric', month: 'long' })} – ${dayLong(last, { day: 'numeric', month: 'long', year: 'numeric' })}`;
-  })();
+    return `${dayLong(first, sameMonth ? { day: 'numeric' } : { day: 'numeric', month })} – ${dayLong(last, { day: 'numeric', month, ...year })}`;
+  };
+  const rangeTitle = rangeText('long', { year: 'numeric' });
+  // A narrow bar shows the days as the calendar's labels write them; the full title stays its name.
+  const range = (
+    <>
+      <span className="schedule__range-long">{rangeTitle}</span>
+      <span className="schedule__range-short" aria-hidden="true">
+        {rangeText('short', {})}
+      </span>
+    </>
+  );
   const openDay = (entry: CalendarDay | null, date: string) => {
     setSelection({ day: entry?.day.id ?? null, block: null });
     setFocus(date);
@@ -1536,7 +1541,7 @@ export function ScheduleView({
             </span>
             <h2 className="schedule__range">
               {side ? (
-                rangeTitle
+                range
               ) : (
                 // With the column folded the title opens the month (option 2).
                 <button
@@ -1550,7 +1555,7 @@ export function ScheduleView({
                     setMonthOpen(monthOpen ? null : event.currentTarget.getBoundingClientRect())
                   }
                 >
-                  {rangeTitle}
+                  {range}
                   <Icon name="chevronDown" size={14} />
                 </button>
               )}

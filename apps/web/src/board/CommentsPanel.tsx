@@ -739,6 +739,8 @@ export const Thread = memo(function Thread({
   // Replies and edits keep their text like a new thread does, under a scope of their own.
   const replyScope = `reply:${thread.id}`;
   const [replying, setReplying] = useState(() => getDraft(replyScope) !== null);
+  // A kept draft comes back without taking the focus: only pressing Reply does.
+  const [replyPressed, setReplyPressed] = useState(false);
   // Older replies fetched by a notification link or by paging here, kept and refreshed in the store.
   const older = useReviews((s) => s.olderReplies.get(thread.id));
   const [busy, setBusy] = useState(false);
@@ -848,7 +850,14 @@ export const Thread = memo(function Thread({
       <div className="review-row comment-thread__foot">
         {writable && (
           <>
-            <Button variant="ghost" aria-expanded={replying} onClick={() => setReplying((v) => !v)}>
+            <Button
+              variant="ghost"
+              aria-expanded={replying}
+              onClick={() => {
+                setReplyPressed(true);
+                setReplying((v) => !v);
+              }}
+            >
               {t('comments.reply')}
             </Button>
             {!thread.deletedAt && (
@@ -900,7 +909,7 @@ export const Thread = memo(function Thread({
           )}
           <Composer
             publicAudience={thread.visibility !== 'team'}
-            autoFocus
+            autoFocus={replyPressed}
             draft={{ elementId: replyScope, visibility: 'team' }}
             submitLabel={t('comments.sendReply')}
             onCancel={() => {
@@ -1003,6 +1012,7 @@ function CommentItem({
   const { user } = useSession();
   const editScope = `edit:${comment.id}`;
   const [editing, setEditing] = useState(() => getDraft(editScope) !== null);
+  const [editPressed, setEditPressed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -1019,7 +1029,7 @@ function CommentItem({
       <AuthorLine author={comment.author} at={comment.createdAt} edited={!!comment.editedAt} />
       {editing ? (
         <Composer
-          autoFocus
+          autoFocus={editPressed}
           initial={comment}
           publicAudience={!!audience}
           submitLabel={t('comments.save')}
@@ -1079,7 +1089,15 @@ function CommentItem({
               thread={comment}
               items={[
                 ...(writable && !comment.deletedAt && comment.canEdit
-                  ? [{ label: t('comments.edit'), action: () => setEditing(true) }]
+                  ? [
+                      {
+                        label: t('comments.edit'),
+                        action: () => {
+                          setEditPressed(true);
+                          setEditing(true);
+                        },
+                      },
+                    ]
                   : []),
                 ...(writable && !comment.deletedAt && comment.canDelete
                   ? [
