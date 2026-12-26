@@ -1169,6 +1169,66 @@ it('shows in Unsorted the card a colleague put in a column whose creation is und
   }
 });
 
+it('puts the card a colleague moved into a deleted column back in it when the delete is undone', () => {
+  const da = new Y.Doc();
+  const column = createElement(da, 'column', { x: 0, y: 0 }, { title: 'Old' }, opts);
+  const card = createElement(da, 'note', { x: 900, y: 0 }, {}, opts);
+  const db = new Y.Doc();
+  Y.applyUpdate(db, Y.encodeStateAsUpdate(da));
+  const [a, b] = [new BoardStore(da), new BoardStore(db)];
+  const sync = () => {
+    Y.applyUpdate(da, Y.encodeStateAsUpdate(db));
+    Y.applyUpdate(db, Y.encodeStateAsUpdate(da));
+  };
+  // At the same moment: one deletes the column, the other puts a card in it.
+  core.deleteElements(da, [column.id], LOCAL);
+  core.moveIntoParent(db, [card.id], column.id, 0, LOCAL);
+  sync();
+  expect([tray(a), tray(b)]).toEqual([[card.id], [card.id]]);
+  a.undo.undo();
+  sync();
+  for (const store of [a, b]) {
+    expect(tray(store)).toEqual([]);
+    expect(
+      store
+        .getSnapshot()
+        .columns.get(column.id)
+        ?.map((el) => el.id),
+    ).toEqual([card.id]);
+  }
+  a.undo.redo();
+  sync();
+  // The card was not in the step: redoing the delete leaves it, in Unsorted again.
+  expect([tray(a), tray(b)]).toEqual([[card.id], [card.id]]);
+  a.destroy();
+  b.destroy();
+});
+
+it('shows in Unsorted a card whose move is undone back into a column gone since', () => {
+  const da = new Y.Doc();
+  const db = new Y.Doc();
+  // The value of the higher client id stays when two people set one field at once.
+  da.clientID = 2;
+  db.clientID = 1;
+  const [from, to, other] = ['From', 'To', 'Other'].map((title) =>
+    createElement(da, 'column', { x: 0, y: 0 }, { title }, opts),
+  );
+  const card = createElement(da, 'note', { x: 0, y: 0 }, { parent: from!.id }, opts);
+  Y.applyUpdate(db, Y.encodeStateAsUpdate(da));
+  const [a, b] = [new BoardStore(da), new BoardStore(db)];
+  core.moveIntoParent(da, [card.id], to!.id, 0, LOCAL);
+  core.moveIntoParent(db, [card.id], other!.id, 0, LOCAL);
+  core.deleteElements(db, [from!.id], LOCAL);
+  Y.applyUpdate(da, Y.encodeStateAsUpdate(db));
+  // Yjs alone would leave the card without a parent here: BoardUndo gives back the old one.
+  a.undo.undo();
+  Y.applyUpdate(db, Y.encodeStateAsUpdate(da));
+  expect(roots(da).elements.get(card.id)?.get('parent')).toBe(from!.id);
+  expect([tray(a), tray(b)]).toEqual([[card.id], [card.id]]);
+  a.destroy();
+  b.destroy();
+});
+
 it('shows in Unsorted the cards already stored in a column that is gone, however it opens', async () => {
   const doc = new Y.Doc();
   const gone = 'column00000000000000';

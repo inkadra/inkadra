@@ -5,6 +5,7 @@ import { Avatar, DateField, tokens } from '@inkadra/ui';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
+import { formatDateTime } from '../lib/datetime.ts';
 import { PeoplePicker } from '../people/PeoplePicker.tsx';
 import { localDate } from '../routes/home-data.ts';
 import { GuestModeContext, useBoard } from './context.ts';
@@ -49,7 +50,7 @@ export function TodoAssignment({
 }) {
   const { store, readOnly } = useBoard();
   const guest = useContext(GuestModeContext);
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [picking, setPicking] = useState(false);
   const [dating, setDating] = useState(false);
   const [query, setQuery] = useState('');
@@ -132,7 +133,7 @@ export function TodoAssignment({
           >
             {relativeDay
               ? t(`tasks.relative.${relativeDay}`)
-              : new Date(`${item.dueDate}T00:00`).toLocaleDateString(i18n.language, {
+              : formatDateTime(`${item.dueDate}T00:00`, {
                   day: 'numeric',
                   month: 'short',
                 })}

@@ -40,46 +40,29 @@ const GROUP_PAGES: Partial<Record<ResultGroup, string>> = {
   tours: 'settingsUi.pages.help',
 };
 
-const loaded = new Map<string, Promise<SettingsData>>();
-
 /**
- * The data an administrator's search reads, from the endpoints its pages already call: once
- * per person and session, so typing never waits on the network twice. Members never call it:
- * every one of these endpoints is for administrators.
+ * The data an administrator's search reads, from the endpoints its pages already call: again
+ * for each search, as the pages change it. Members never call it: every one of these endpoints
+ * is for administrators.
  */
-function loadData(userId: string): Promise<SettingsData> {
-  let data = loaded.get(userId);
-  if (!data) {
-    data = Promise.all([
-      api
-        .get<{ items: InstanceMember[] }>('/instance/members')
-        .then((r) => r.items)
-        .catch(() => []),
-      api
-        .get<{ items: Invitation[] }>('/invitations')
-        .then((r) => r.items.filter((i) => i.projectId === null && i.boardId === null))
-        .catch(() => []),
-      api.get<ClassificationCatalogs>('/instance/classifications').catch(() => null),
-      api
-        .get<{ items: FeedbackReport[] }>('/feedback/reports')
-        .then((r) => r.items)
-        .catch(() => []),
-      api.get<StorageUsage>('/instance/storage').catch(() => null),
-    ]).then(([members, invitations, classifications, reports, storage]) => ({
-      members,
-      invitations,
-      classifications,
-      reports,
-      storage,
-    }));
-    loaded.set(userId, data);
-  }
-  return data;
-}
-
-/** Tests start from an empty session. */
-export function forgetSettingsData() {
-  loaded.clear();
+async function loadData(): Promise<SettingsData> {
+  const [members, invitations, classifications, reports, storage] = await Promise.all([
+    api
+      .get<{ items: InstanceMember[] }>('/instance/members')
+      .then((r) => r.items)
+      .catch(() => []),
+    api
+      .get<{ items: Invitation[] }>('/invitations')
+      .then((r) => r.items.filter((i) => i.projectId === null && i.boardId === null))
+      .catch(() => []),
+    api.get<ClassificationCatalogs>('/instance/classifications').catch(() => null),
+    api
+      .get<{ items: FeedbackReport[] }>('/feedback/reports')
+      .then((r) => r.items)
+      .catch(() => []),
+    api.get<StorageUsage>('/instance/storage').catch(() => null),
+  ]);
+  return { members, invitations, classifications, reports, storage };
 }
 
 /** The text with the word the query found marked. */
@@ -126,26 +109,25 @@ export function SettingsSearch({
   const phone = useIsPhone();
   const listId = useId();
   const [query, setQuery] = useState('');
-  // The data loads a moment after typing stops, on the first search; once loaded it is matched
-  // as the text changes, so a result never belongs to an earlier text.
+  // The data loads a moment after a search starts; once loaded it is matched as the text
+  // changes, so a result never belongs to an earlier text.
   const [settled, setSettled] = useState('');
   const [data, setData] = useState<SettingsData>(NO_DATA);
   const [active, setActive] = useState(0);
   const admin = user?.role === 'admin';
-  const userId = user?.id;
   useEffect(() => {
     const timer = window.setTimeout(() => setSettled(query), 150);
     return () => window.clearTimeout(timer);
   }, [query]);
-  const wanted = admin && !!userId && settled.trim() !== '';
+  const wanted = admin && settled.trim() !== '';
   useEffect(() => {
-    if (!wanted || !userId) return;
+    if (!wanted) return;
     let alive = true;
-    void loadData(userId).then((d) => alive && setData(d));
+    void loadData().then((d) => alive && setData(d));
     return () => {
       alive = false;
     };
-  }, [wanted, userId]);
+  }, [wanted]);
 
   const searching = query.trim() !== '';
   const pages = SETTINGS_PAGES.filter((p) => !p.admin || admin);

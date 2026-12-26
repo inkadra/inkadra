@@ -114,6 +114,16 @@ it('shows the encoder, the presets and saves a new preset', async () => {
   expect(api.patch).toHaveBeenCalledWith('/instance/video-settings', { quality: 'high' });
 });
 
+it('keeps the page when a change is not saved', async () => {
+  await show(view());
+  vi.mocked(api.patch).mockRejectedValueOnce(new Error('offline'));
+  await act(async () =>
+    host.querySelector<HTMLInputElement>('input[name="video-quality"][value="high"]')?.click(),
+  );
+  expect(api.patch).toHaveBeenCalled();
+  expect(host.querySelector('.video-advanced')).not.toBeNull();
+});
+
 it('keeps at least one resolution', async () => {
   const one = view({
     settings: {
@@ -375,6 +385,19 @@ it('saves a custom rung value in kbit/s, marks it personalizzato and resets it',
   expect(api.patch).toHaveBeenLastCalledWith('/instance/video-settings', {
     custom: { '480': null, '720': null, '1080': null, '2160': null },
   });
+});
+
+it('puts refused live sessions and rung values back, with the reason in view', async () => {
+  await show(view());
+  vi.mocked(api.patch).mockRejectedValue(new Error('refused'));
+  const sessions = host.querySelector<HTMLInputElement>('#video-sessions');
+  await type(sessions, '6');
+  expect(sessions?.value).toBe('3');
+  const target = host.querySelector<HTMLInputElement>('.video-rtable tbody input');
+  await type(target, '1500');
+  expect(target?.value).toBe('1200');
+  expect(api.patch).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('.video-advanced__problem')?.textContent).toBe('refused');
 });
 
 it('shows inline errors and saves nothing out of range', async () => {

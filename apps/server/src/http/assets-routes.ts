@@ -29,8 +29,20 @@ import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
 import { type asset, assetVariant, user } from '../db/schema.ts';
 import { officeKey } from '../media/office.ts';
-import { ensureFreeSpace, NotEnoughSpace, privateInput, withJobDir } from '../media/scratch.ts';
-import { extractVideoFrame, FRAME_MAX_BYTES, mediaTools, NoVideoFrame } from '../media/video.ts';
+import {
+  ensureFreeSpace,
+  NotEnoughSpace,
+  privateInput,
+  readPrefix,
+  withJobDir,
+} from '../media/scratch.ts';
+import {
+  extractVideoFrame,
+  FRAME_MAX_BYTES,
+  mediaTools,
+  NoVideoFrame,
+  sniffVideo,
+} from '../media/video.ts';
 import { RateLimiter } from '../rate-limits.ts';
 import { animatedVariantKey, readAll, type Storage } from '../storage.ts';
 import { iso } from './api-routes.ts';
@@ -100,13 +112,15 @@ export function toProxy(
   renditions: RenditionMeta[] = [],
 ): AssetProxy | null {
   if (!row.proxyStatus) return null;
-  const ready = row.proxyStatus === 'ready';
-  const made =
-    (ready ? variants.find((v) => v.size === 'proxy') : undefined) ??
-    (ready ? proxyRendition(renditions) : null);
+  // What is stored plays whatever a later run is doing or how it ended.
+  const rung = proxyRendition(renditions);
+  const made = variants.find((v) => v.size === 'proxy') ?? rung;
+  // Shown as being made only where the rungs say the rest: clients play `playback` meanwhile.
+  const making = row.proxyStatus === 'queued' || row.proxyStatus === 'processing';
+  const ready = made && !(making && rung);
   return {
-    status: ready && !made ? 'failed' : row.proxyStatus,
-    progress: row.proxyProgress,
+    status: ready ? 'ready' : row.proxyStatus === 'ready' ? 'failed' : row.proxyStatus,
+    progress: ready ? 100 : row.proxyProgress,
     url: made ? proxyUrl(row.id) : null,
     mime: row.kind === 'audio' ? 'audio/mp4' : 'video/mp4',
     width: made?.width ?? null,
@@ -390,9 +404,12 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
         );
         const copy = await storage.localCopy(row.storageKey, dir, stop.signal);
         try {
+          // The container from the file's bytes, as for every other ffmpeg input.
+          const container = sniffVideo(await readPrefix(copy.path, 256));
+          if (!container) throw new HttpError('not_found', 'Video frame unavailable.');
           const input = await privateInput(dir, copy.path);
           const out = join(dir, 'frame.png');
-          await extractVideoFrame(ffmpeg, input, out, time, row.mime, stop.signal);
+          await extractVideoFrame(ffmpeg, input, out, time, container, stop.signal);
           frame = await open(out);
         } finally {
           await copy.done();
@@ -508,7 +525,7 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
     const made =
       variant ??
       (rung?.storageKey ? { ...rung, storageKey: rung.storageKey, mime: 'video/mp4' } : null);
-    if (!made || row.proxyStatus !== 'ready')
+    if (!made || row.proxyStatus === null)
       return sendError(reply, 'not_found', 'This file has no playable copy.');
     // The rung is replaced at a new key when regenerated: the tag follows it.
     const etag = rung

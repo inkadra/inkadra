@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase, type Database, runMigrations } from './db/client.ts';
 import {
   asset,
+  assetRendition,
+  assetVariant,
   instanceBackup,
   pendingFileDeletion,
   project,
@@ -18,11 +20,12 @@ import {
   DELETION_GRACE_MS,
   recordDeletions,
   removableBefore,
+  removeCopies,
   removeDeletedFiles,
   sweepDeletions,
 } from './file-deletions.ts';
 import { removeFilesLater } from './queues.ts';
-import type { Storage } from './storage.ts';
+import { proxyKey, type Storage } from './storage.ts';
 import { freshDatabase, testDeps } from './test-deps.ts';
 
 const url = process.env.DATABASE_URL;
@@ -58,6 +61,35 @@ describe.skipIf(!url)('recorded file removals (needs DATABASE_URL)', () => {
     ({ storage } = testDeps(db, log));
   });
   afterAll(() => sql.end());
+
+  it('removes a copy whose record a sweep took, never one a row uses', async () => {
+    const [p] = await db.insert(project).values({ name: 'Copies', position: 'a0' }).returning();
+    const [row] = await db
+      .insert(asset)
+      .values({
+        projectId: p?.id ?? '',
+        kind: 'video',
+        mime: 'video/quicktime',
+        filename: 'a.mov',
+        size: 1,
+        storageKey: `originals/${randomUUID()}`,
+        status: 'ready',
+      })
+      .returning();
+    const [used, orphan] = [proxyKey(row?.id ?? '', 'used-1'), proxyKey(row?.id ?? '', 'gone-1')];
+    await db.insert(assetVariant).values({
+      assetId: row?.id ?? '',
+      size: 'proxy',
+      width: 1,
+      height: 1,
+      storageKey: used,
+      mime: 'video/mp4',
+    });
+    for (const key of [used, orphan]) await write(key);
+    await removeCopies({ db, storage }, [used, orphan]);
+    expect(await storage.size(orphan)).toBeNull();
+    expect(await storage.size(used)).not.toBeNull();
+  });
 
   it('removes the files when the queue does not answer (#758)', async () => {
     const key = `feedback/${randomUUID()}`;
@@ -117,6 +149,58 @@ describe.skipIf(!url)('recorded file removals (needs DATABASE_URL)', () => {
     expect(await storage.size(kept)).not.toBeNull();
     expect(await storage.size(fresh)).not.toBeNull();
     expect(await keysIn([gone, fresh, kept])).toEqual([fresh]);
+  });
+
+  it('sweeps the video copies a regeneration replaced, never a file still in use', async () => {
+    const [p] = await db.insert(project).values({ name: 'Copies', position: 'a0' }).returning();
+    const addVideo = async () => {
+      const id = randomUUID();
+      await db.insert(asset).values({
+        id,
+        projectId: p?.id as string,
+        kind: 'video',
+        mime: 'video/mp4',
+        filename: 'a.mp4',
+        size: 1,
+        storageKey: `originals/${id}`,
+      });
+      return id;
+    };
+    const id = await addVideo();
+    const other = await addVideo();
+    const rung = `variants/${id}/rNEW_-1-720.mp4`;
+    const single = `variants/${other}/proxy.mp4`;
+    await db
+      .insert(assetRendition)
+      .values({ assetId: id, name: '720', status: 'ready', recipe: 'r', storageKey: rung });
+    await db.insert(assetVariant).values({
+      assetId: other,
+      size: 'proxy',
+      width: 1,
+      height: 1,
+      storageKey: single,
+      mime: 'video/mp4',
+    });
+    const replaced = [`variants/${id}/rOLD_-1-720.mp4`, `variants/${id}/proxy.mp4`];
+    // Some of these have no row of their own: a live asset keeps them.
+    const kept = [
+      rung,
+      single,
+      `originals/${id}`,
+      ...['256.webp', '256-animated.webp', 'waveform.json', 'office-manifest.json'].map(
+        (name) => `variants/${id}/${name}`,
+      ),
+    ];
+    for (const key of [...replaced, ...kept]) await write(key);
+    await recordDeletions(db, [...replaced, ...kept]);
+    await db
+      .update(pendingFileDeletion)
+      .set({ createdAt: new Date(Date.now() - DELETION_GRACE_MS - 60_000) })
+      .where(inArray(pendingFileDeletion.key, [...replaced, ...kept]));
+    await sweepDeletions(db, storage, log);
+    for (const key of replaced) expect(await storage.size(key), key).toBeNull();
+    for (const key of kept) expect(await storage.size(key), key).not.toBeNull();
+    expect(await keysIn([...replaced, ...kept])).toEqual([]);
   });
 
   it('keeps the files a kept backup lists until no kept backup is older (#794)', async () => {

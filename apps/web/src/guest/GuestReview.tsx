@@ -11,7 +11,7 @@ import { guestApi } from './api.ts';
 import { ReviewChip } from './GuestCardExtras.tsx';
 import { GuestComments } from './GuestComments.tsx';
 import { toAsset } from './guest-assets.ts';
-import { framesBefore, linkDecisions, shotLabels, shownStatus, storyboardOrder } from './model.ts';
+import { framesBefore, linkDecisions, shotLabels, shotsToReview, shownStatus } from './model.ts';
 
 const NOW = 'now';
 
@@ -33,14 +33,7 @@ export function GuestReview({
   const actions = useGuestActions();
   const { rights, linkId, boardId } = actions;
   const elements = snapshot?.elements ?? [];
-  const frames = useMemo(
-    () =>
-      storyboardOrder(
-        elements.filter((e) => e.type === 'frame'),
-        elements,
-      ),
-    [elements],
-  );
+  const frames = useMemo(() => shotsToReview(elements), [elements]);
   const labels = useMemo(() => shotLabels(elements), [elements]);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const index = Math.max(
