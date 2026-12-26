@@ -31,17 +31,20 @@ that it could be restored.
 - **Share links** of a board in the trash do not work. They work again after the restore, with
   the same address, password, options and end date; a revoked or expired one stays so.
 - **Production.** There is still one per project: the row is the same, whether it is restored or
-  added again; added again under another board, it takes its grants along as above. After any
-  restore, with a live Production board, the shooting days left on boards that were in the trash
-  move to it (`adoptDays`): storyboards have no schedule to show them.
+  added again; added again under another board, it requires the same editor role on the trashed
+  board as a restore and takes its grants along as above. After any restore, with a live Production
+  board, the shooting days left on boards that were in the trash move to it (`adoptDays`):
+  storyboards have no schedule to show them.
 - **Cards.** A restore changes no document. A card deleted with its board comes back from
   the Trash of the board that held it (0026).
 - **Modules** (0121). The list shows every kind of board: a module that is off hides ways to
   create, not data.
 - **Two at once.** Creating a board, moving it to another parent, deleting and restoring wait for
   each other on the project's lock of 0123, and check the parent again under it: a board never ends
-  up under one in the trash, or under itself. Restoring a board that is not in the trash answers it
-  as it is.
+  up under one in the trash, or under itself. Restoring a board (or adding a trashed Production
+  board back) also takes the `project` row lock (`FOR UPDATE`, level 8 of 0134) after that lock
+  and before reading roles or copying inherited grants, so member removals and grant changes
+  serialize with it. Restoring a board that is not in the trash answers it as it is.
 - **No expiry, and no name.** The server does not record who deleted a board.
 
 `GET /projects/{projectId}/trashed-boards` and `POST /boards/{boardId}/restore` are additions to v1,

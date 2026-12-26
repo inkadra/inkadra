@@ -57,7 +57,11 @@ import {
   user,
 } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
-import { removeBoardGrants, revokeOutgrownInvitations } from '../invitations.ts';
+import {
+  removeBoardGrants,
+  revokeAddressedInvitations,
+  revokeOutgrownInvitations,
+} from '../invitations.ts';
 import type { Jobs } from '../jobs.ts';
 import { lockAccount, lockActiveAccount } from '../locks.ts';
 import { officeFiles } from '../media/office.ts';
@@ -785,6 +789,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
         .delete(projectMember)
         .where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, userId)));
       const removedGrants = await removeBoardGrants(tx, userId, projectId);
+      await revokeAddressedInvitations(tx, userId, projectId);
       await recordAudit(tx, {
         action: 'project.member_removed',
         actorId: actor.id,

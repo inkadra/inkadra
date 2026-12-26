@@ -1986,4 +1986,142 @@ describe.skipIf(!url)('sharing, invitations, tokens and accounts (needs DATABASE
         .where(and(eq(boardGrant.boardId, subA), eq(boardGrant.userId, as.owner.id))),
     ).toHaveLength(1);
   });
+
+  it('revokes pending email invitations addressed to a removed member in that project only', async () => {
+    // Ensure outsider's email is unverified so POST /invitations creates a pending email row.
+    await (await auth.$context).internalAdapter.updateUser(as.outsider.id, {
+      emailVerified: false,
+    });
+    const projA = await call('owner', 'POST', '/api/v1/projects', { name: 'Email Revoke A' });
+    expect(projA.status).toBe(201);
+    const pA = projA.body.id as string;
+    const subA = (
+      await call('owner', 'POST', `/api/v1/projects/${pA}/boards`, {
+        parentBoardId: projA.body.rootBoardId,
+        title: 'Board A',
+      })
+    ).body.id as string;
+
+    const projB = await call('owner', 'POST', '/api/v1/projects', { name: 'Email Revoke B' });
+    expect(projB.status).toBe(201);
+    const pB = projB.body.id as string;
+
+    // 1. Board email invitation to outsider with mixed case, plus a project email invitation to
+    //    outsider in projA, an invitation to outsider in projB, and one to another address in projA.
+    const mixedEmail = as.outsider.email.toUpperCase();
+    const boardInv = await call('owner', 'POST', '/api/v1/invitations', {
+      kind: 'email',
+      email: mixedEmail,
+      boardId: subA,
+      role: 'editor',
+    });
+    expect(boardInv.status).toBe(201);
+    const boardInvId = boardInv.body.invitation.id as string;
+    const boardInvToken = mailer.sent.at(-1)?.text.match(/\/join\/([^\s]+)/)?.[1] as string;
+    expect(boardInvToken).toBeTruthy();
+
+    const projInv = await call('owner', 'POST', '/api/v1/invitations', {
+      kind: 'email',
+      email: mixedEmail,
+      projectId: pA,
+      role: 'viewer',
+    });
+    expect(projInv.status).toBe(201);
+    const projInvId = projInv.body.invitation.id as string;
+
+    const otherProjInv = await call('owner', 'POST', '/api/v1/invitations', {
+      kind: 'email',
+      email: mixedEmail,
+      projectId: pB,
+      role: 'viewer',
+    });
+    expect(otherProjInv.status).toBe(201);
+    const otherProjInvId = otherProjInv.body.invitation.id as string;
+
+    const otherAddrInv = await call('owner', 'POST', '/api/v1/invitations', {
+      kind: 'email',
+      email: 'someone-else@example.com',
+      boardId: subA,
+      role: 'viewer',
+    });
+    expect(otherAddrInv.status).toBe(201);
+    const otherAddrInvId = otherAddrInv.body.invitation.id as string;
+
+    // 2. Outsider becomes a member of projA another way, then is removed.
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/projects/${pA}/members/${as.outsider.id}`, {
+          role: 'viewer',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await call('owner', 'DELETE', `/api/v1/projects/${pA}/members/${as.outsider.id}`)).status,
+    ).toBe(204);
+
+    // Both invitations in projA addressed to outsider are revoked and no longer open anything.
+    const [bRow] = await db
+      .select()
+      .from(invitationTable)
+      .where(eq(invitationTable.id, boardInvId));
+    const [pRow] = await db.select().from(invitationTable).where(eq(invitationTable.id, projInvId));
+    expect(bRow?.revokedAt).not.toBeNull();
+    expect(pRow?.revokedAt).not.toBeNull();
+    expect(
+      (
+        await call(
+          null,
+          'GET',
+          `/api/v1/invitations/by-token/${boardInvToken}`,
+          undefined,
+          '198.51.100.78',
+        )
+      ).body.status,
+    ).toBe('revoked');
+    expect(
+      (await call('outsider', 'POST', `/api/v1/invitations/by-token/${boardInvToken}/accept`))
+        .status,
+    ).toBe(404);
+    expect((await call('outsider', 'GET', `/api/v1/boards/${subA}`)).status).toBe(404);
+
+    // Invitations of other projects and to other addresses stay valid.
+    const [otherPRow] = await db
+      .select()
+      .from(invitationTable)
+      .where(eq(invitationTable.id, otherProjInvId));
+    const [otherARow] = await db
+      .select()
+      .from(invitationTable)
+      .where(eq(invitationTable.id, otherAddrInvId));
+    expect(otherPRow?.revokedAt).toBeNull();
+    expect(otherARow?.revokedAt).toBeNull();
+
+    // 3. Concurrent acceptInvitation and member removal serialize on the account lock.
+    await (await auth.$context).internalAdapter.updateUser(as.outsider.id, {
+      emailVerified: false,
+    });
+    const raceInv = await call('owner', 'POST', '/api/v1/invitations', {
+      kind: 'email',
+      email: as.outsider.email,
+      boardId: subA,
+      role: 'editor',
+    });
+    expect(raceInv.status).toBe(201);
+    const raceToken = mailer.sent.at(-1)?.text.match(/\/join\/([^\s]+)/)?.[1] as string;
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/projects/${pA}/members/${as.outsider.id}`, {
+          role: 'viewer',
+        })
+      ).status,
+    ).toBe(200);
+    const [removedRes, acceptedRes] = await Promise.all([
+      call('owner', 'DELETE', `/api/v1/projects/${pA}/members/${as.outsider.id}`),
+      call('outsider', 'POST', `/api/v1/invitations/by-token/${raceToken}/accept`),
+    ]);
+    expect(removedRes.status).toBe(204);
+    // Either removal ran first (accept -> 404) or accept ran first (200) and removal cleared it.
+    expect([200, 404]).toContain(acceptedRes.status);
+    expect((await call('outsider', 'GET', `/api/v1/boards/${subA}`)).status).toBe(404);
+  });
 });

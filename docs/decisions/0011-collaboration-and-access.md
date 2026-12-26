@@ -22,9 +22,12 @@ in without cookies; and people editing the same board need to see each other.
   someone whose role is above yours. Changing or removing existing project members and
   anything about owners stays with owners; a project always keeps one owner. Removing a member
   from a project, or a member leaving it, also removes their `board_grant` rows on boards of
-  that project (boards in the trash included) in the same transaction; to let them keep one
-  board, share it with them again afterwards. People who hold only board grants and no project
-  membership are unaffected.
+  that project (boards in the trash included) and revokes pending email invitations of that
+  project addressed to them in the same transaction; to let them keep one board, share it with
+  them again afterwards. Someone invited again does not get back the old board grants or
+  invitations, while their unexpired share links work again if their new role allows it; grants
+  left by removals made before this version stay until removed. People who hold only board grants
+  and no project membership are unaffected.
 - **What each role can do.** Viewers and commenters connect to board documents read-only, on
   the WebSocket as well as the API. Viewers do not download originals: `?download=1` is
   refused, and so are image originals once thumbnails exist (they see the 2048 px one); video,

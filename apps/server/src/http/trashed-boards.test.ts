@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
-import { board, boardGrant, projectMember, shareLink, shootingDay } from '../db/schema.ts';
+import { board, boardGrant, project, projectMember, shareLink, shootingDay } from '../db/schema.ts';
 import { lockProduction } from '../production.ts';
 import { DocViews, resolveLink } from '../share-links.ts';
 import { testDeps } from '../test-deps.ts';
@@ -565,5 +565,218 @@ describe.skipIf(!url)('boards in the trash (decision 0154, needs DATABASE_URL)',
   it('is announced by a capability', async () => {
     const { capabilities } = await ok(request('viewer', 'GET', '/instance/version'));
     expect(capabilities).toContain('trashed-boards');
+  });
+
+  it('serializes member removal with restore and Production re-add on the project row lock', async () => {
+    const container = await add('Lock container');
+    const child = await add('Lock child', container);
+    const memberId = people.viewer?.id as string;
+    await db.insert(boardGrant).values({ boardId: container, userId: memberId, role: 'editor' });
+    await remove(container);
+
+    // 1. Restore takes the project row lock after lockProduction: while a transaction holds the
+    //    project row lock and deletes the membership and grant, restore waits and copies nothing.
+    const waitedRestore = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: project.id })
+        .from(project)
+        .where(eq(project.id, projectId))
+        .for('update');
+      const pending = restore(child);
+      const blocked = vi.waitFor(async () => {
+        const rows = await db.execute(
+          sql`select 1 from pg_locks where locktype in ('tuple', 'transactionid') and not granted`,
+        );
+        expect(rows.length).toBeGreaterThan(0);
+      });
+      await Promise.race([pending, blocked]);
+      await tx
+        .delete(boardGrant)
+        .where(and(eq(boardGrant.boardId, container), eq(boardGrant.userId, memberId)));
+      return { pending };
+    });
+    await waitedRestore.pending;
+    expect((await grantsOn(child)).map((g) => g.userId)).not.toContain(memberId);
+    await restore(container);
+
+    // 2. While a restore transaction holds the project row lock and inserts a copied grant,
+    //    member removal waits for the commit and then removes the copied grant as well.
+    const waitedRemove = await db.transaction(async (tx) => {
+      await lockProduction(tx, projectId);
+      await tx
+        .select({ id: project.id })
+        .from(project)
+        .where(eq(project.id, projectId))
+        .for('update');
+      await tx.insert(boardGrant).values({ boardId: child, userId: memberId, role: 'editor' });
+      const removal = request('owner', 'DELETE', `/projects/${projectId}/members/${memberId}`);
+      const blocked = vi.waitFor(async () => {
+        const rows = await db.execute(
+          sql`select 1 from pg_locks where locktype in ('tuple', 'transactionid') and not granted`,
+        );
+        expect(rows.length).toBeGreaterThan(0);
+      });
+      await Promise.race([removal, blocked]);
+      return { removal };
+    });
+    expect((await waitedRemove.removal).statusCode).toBe(204);
+    expect((await grantsOn(child)).map((g) => g.userId)).not.toContain(memberId);
+
+    // Restore viewer membership for remaining tests.
+    await db.insert(projectMember).values({ projectId, userId: memberId, role: 'viewer' });
+
+    // 3. Re-adding a trashed Production board also takes the project row lock before copying grants.
+    const liveProd = (await live()).find((b) => b.kind === 'production');
+    const prodId = liveProd ? liveProd.id : await add('Production', root, 'production');
+    const prodBox = await add('Lock prod box');
+    const prodDest = await add('Lock prod dest');
+    await ok(request('owner', 'PATCH', `/boards/${prodId}`, { parentBoardId: prodBox }));
+    await db.insert(boardGrant).values({ boardId: prodBox, userId: memberId, role: 'editor' });
+    await remove(prodId);
+    const waitedProd = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: project.id })
+        .from(project)
+        .where(eq(project.id, projectId))
+        .for('update');
+      const pending = ok(
+        request('owner', 'POST', `/projects/${projectId}/boards`, {
+          parentBoardId: prodDest,
+          title: 'Production',
+          kind: 'production',
+        }),
+        201,
+      );
+      const blocked = vi.waitFor(async () => {
+        const rows = await db.execute(
+          sql`select 1 from pg_locks where locktype in ('tuple', 'transactionid') and not granted`,
+        );
+        expect(rows.length).toBeGreaterThan(0);
+      });
+      await Promise.race([pending, blocked]);
+      await tx
+        .delete(boardGrant)
+        .where(and(eq(boardGrant.boardId, prodBox), eq(boardGrant.userId, memberId)));
+      return { pending };
+    });
+    await waitedProd.pending;
+    expect((await grantsOn(prodId)).map((g) => g.userId)).not.toContain(memberId);
+  });
+
+  it('requires editor role on a trashed Production board when adding Production, and returns the role afterwards', async () => {
+    // Ensure the project has a Production board in the trash under a container.
+    const liveProd = (await live()).find((b) => b.kind === 'production');
+    const prodId = liveProd ? liveProd.id : await add('Production', root, 'production');
+    const prodParent = await add('Prod home');
+    const otherHome = await add('Other home');
+    await ok(request('owner', 'PATCH', `/boards/${prodId}`, { parentBoardId: prodParent }));
+
+    // 1. Project editor lowered to viewer on the trashed Production board gets 403 and nothing changes.
+    const editorId = people.editor?.id as string;
+    const guestId = people.guest?.id as string;
+    await db
+      .insert(boardGrant)
+      .values({ boardId: prodId, userId: editorId, role: 'viewer' })
+      .onConflictDoUpdate({
+        target: [boardGrant.boardId, boardGrant.userId],
+        set: { role: 'viewer', expiresAt: null },
+      });
+    await remove(prodId);
+
+    const refusedEditor = await request('editor', 'POST', `/projects/${projectId}/boards`, {
+      parentBoardId: otherHome,
+      title: 'Production',
+      kind: 'production',
+    });
+    expect(refusedEditor.statusCode).toBe(403);
+    const [stillTrashed] = await db.select().from(board).where(eq(board.id, prodId));
+    expect(stillTrashed?.deletedAt).not.toBeNull();
+    expect(stillTrashed?.parentBoardId).toBe(prodParent);
+
+    // 2. Board-only guest with editor grant on otherHome also gets 403 and nothing changes.
+    await db
+      .insert(boardGrant)
+      .values({ boardId: otherHome, userId: guestId, role: 'editor' })
+      .onConflictDoUpdate({
+        target: [boardGrant.boardId, boardGrant.userId],
+        set: { role: 'editor', expiresAt: null },
+      });
+    const refusedGuest = await request('guest', 'POST', `/projects/${projectId}/boards`, {
+      parentBoardId: otherHome,
+      title: 'Production',
+      kind: 'production',
+    });
+    expect(refusedGuest.statusCode).toBe(403);
+    const [stillTrashedAfterGuest] = await db.select().from(board).where(eq(board.id, prodId));
+    expect(stillTrashedAfterGuest?.deletedAt).not.toBeNull();
+
+    // 3. When editor has a temporary editor grant on the trashed Production board and a permanent
+    //    viewer grant on its old container, adding Production under otherHome succeeds and answers
+    //    with the lowered role afterwards ('viewer', not otherHome's 'editor').
+    await db
+      .insert(boardGrant)
+      .values([
+        { boardId: prodId, userId: editorId, role: 'editor', expiresAt: hours(1) },
+        { boardId: prodParent, userId: editorId, role: 'viewer', expiresAt: null },
+      ])
+      .onConflictDoUpdate({
+        target: [boardGrant.boardId, boardGrant.userId],
+        set: { role: sql`excluded.role`, expiresAt: sql`excluded.expires_at` },
+      });
+    const restoredProd = await ok(
+      request('editor', 'POST', `/projects/${projectId}/boards`, {
+        parentBoardId: otherHome,
+        title: 'Production',
+        kind: 'production',
+      }),
+      201,
+    );
+    expect(restoredProd.id).toBe(prodId);
+    expect(restoredProd.parentBoardId).toBe(otherHome);
+    expect(restoredProd.myRole).toBe('viewer');
+  });
+
+  it('re-checks the caller role inside the transaction after locking on restore', async () => {
+    const target = await add('Re-check restore');
+    const editorId = people.editor?.id as string;
+    await remove(target);
+
+    // Lower editor to viewer on the trashed board while restore waits on lockProduction.
+    const refusedGrant = await during(
+      () => request('editor', 'POST', `/boards/${target}/restore`),
+      (tx) =>
+        tx
+          .insert(boardGrant)
+          .values({ boardId: target, userId: editorId, role: 'viewer' })
+          .onConflictDoUpdate({
+            target: [boardGrant.boardId, boardGrant.userId],
+            set: { role: 'viewer', expiresAt: null },
+          }),
+    );
+    expect(refusedGrant.statusCode).toBe(403);
+    const [stillGone] = await db.select().from(board).where(eq(board.id, target));
+    expect(stillGone?.deletedAt).not.toBeNull();
+
+    // Clean up grant and test project-role demotion while waiting.
+    await db
+      .delete(boardGrant)
+      .where(and(eq(boardGrant.boardId, target), eq(boardGrant.userId, editorId)));
+    const refusedDemoted = await during(
+      () => request('editor', 'POST', `/boards/${target}/restore`),
+      (tx) =>
+        tx
+          .update(projectMember)
+          .set({ role: 'viewer' })
+          .where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, editorId))),
+    );
+    expect(refusedDemoted.statusCode).toBe(403);
+    const [stillGone2] = await db.select().from(board).where(eq(board.id, target));
+    expect(stillGone2?.deletedAt).not.toBeNull();
+
+    // Restore editor role for cleanliness.
+    await db
+      .update(projectMember)
+      .set({ role: 'editor' })
+      .where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, editorId)));
   });
 });
