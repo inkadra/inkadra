@@ -20,6 +20,7 @@ export * from './export-settings.ts';
 export * from './feedback.ts';
 export * from './feedback-redaction.ts';
 export * from './guests.ts';
+export * from './initials.ts';
 export * from './instance.ts';
 export * from './instance-admin.ts';
 export * from './load-test.ts';
