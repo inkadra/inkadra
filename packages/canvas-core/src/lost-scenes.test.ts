@@ -87,8 +87,10 @@ describe('scenes lost to a script without numbers', () => {
     expect(scenes(doc)).toEqual([]);
     expect(validateBoardDoc(doc)).toHaveLength(4);
     expect(storyboardOf(listElements(doc))[0]).toMatchObject({ scene: null });
-    expect(new TextDecoder().decode(Y.encodeStateAsUpdate(version))).toContain('11A');
-    expect(new TextDecoder().decode(Y.encodeStateAsUpdate(doc))).not.toContain('11A');
+    // As Yjs stores a text, after its length: a random id may hold the same characters.
+    const stored = '\u000311A';
+    expect(new TextDecoder().decode(Y.encodeStateAsUpdate(version))).toContain(stored);
+    expect(new TextDecoder().decode(Y.encodeStateAsUpdate(doc))).not.toContain(stored);
     expect(lostScenes(doc).map((l) => [l.scene.title, l.frames])).toEqual(
       PLACES.map((p) => [p, 2]),
     );

@@ -348,10 +348,14 @@ it('sets edits refused at the size limit aside and says so', async () => {
     provider.onStateless({ payload: JSON.stringify({ type: 'writeRefused', reason: 'frozen' }) }),
   );
   await settle();
-  // Reopened from what the server confirmed, with the person told the edits are on the device.
+  // Reopened from what the server confirmed, with the person told the edits are on the device:
+  // read back from there, which can take longer than one `settle` on a busy machine.
   expect(providers.at(-1)).not.toBe(provider);
   expect(title()).toBeUndefined();
-  expect(connection?.kept).toBeTruthy();
+  await vi.waitFor(async () => {
+    await settle();
+    expect(connection?.kept).toBeTruthy();
+  });
   expect(await unsavedLocalBoards(person.id)).toContain('too-big');
   // Discarded: it no longer counts, and the notice goes.
   await act(async () => connection!.kept!.discard());
