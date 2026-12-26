@@ -147,15 +147,21 @@ export function Projects() {
     try {
       const [active, archived] = await Promise.all([refreshProjects(), archivedProjects()]);
       const result = await projectOverviews([...active, ...archived]);
-      // What changed meanwhile: a rename is taken from the cache, a new project loads again.
+      // What changed meanwhile: a rename is taken from the cache; a project made, deleted or
+      // archived since loads again, without the ones that are gone.
       const cached = getCachedProjects();
+      const here = result.filter(
+        ({ project }) => !cached || !!project.archivedAt || cached.some((p) => p.id === project.id),
+      );
       setItems(
-        result.map((row) => ({
+        here.map((row) => ({
           ...row,
           project: cached?.find((p) => p.id === row.project.id) ?? row.project,
         })),
       );
-      missed = !!cached?.some((p) => !result.some((row) => row.project.id === p.id));
+      missed =
+        here.length < result.length ||
+        !!cached?.some((p) => !result.some((row) => row.project.id === p.id));
     } catch {
       setError(true);
     } finally {

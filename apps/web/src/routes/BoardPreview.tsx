@@ -82,7 +82,10 @@ export function BoardPreview({ boardId, project }: { boardId: string; project?: 
           {project ? <ProjectGlyph {...project.icon} /> : <Icon name="board" size={16} />}
         </span>
       )}
-      <span className="home__preview-summary">{summary}</span>
+      {/* Not one "Loading…" per card for a screen reader, of a list still far from the screen. */}
+      <span className="home__preview-summary" aria-hidden={(!preview && !failed) || undefined}>
+        {summary}
+      </span>
     </span>
   );
 }

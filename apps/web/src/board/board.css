@@ -5782,6 +5782,10 @@ button.card__play {
 .mcard__static {
   pointer-events: none;
 }
+/* A map that did not load is asked for again from the card. */
+.mcard__static .ink-btn {
+  pointer-events: auto;
+}
 .mcard__satellite-credit ~ .mcard__credit {
   display: none;
 }

@@ -92,11 +92,16 @@ const refreshOrRetry = () => {
   else refreshIfStale();
 };
 const subscribe = (listener: () => void) => {
-  if (listeners.size === 0) window.addEventListener('focus', refreshOrRetry);
+  if (listeners.size === 0) {
+    window.addEventListener('focus', refreshOrRetry);
+    window.addEventListener('online', refreshOrRetry);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener('focus', refreshOrRetry);
+    if (listeners.size > 0) return;
+    window.removeEventListener('focus', refreshOrRetry);
+    window.removeEventListener('online', refreshOrRetry);
   };
 };
 /**

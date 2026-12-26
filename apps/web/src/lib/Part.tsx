@@ -3,6 +3,7 @@ import { Button, Icon } from '@inkadra/ui';
 import { Component, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isChunkError, partErrorKey } from './chunks.ts';
+import { retryParts } from './lazy-part.tsx';
 import { useLate } from './use-late.ts';
 import './part.css';
 
@@ -46,18 +47,26 @@ export function PartError({ onRetry }: { onRetry?: () => void }) {
 /**
  * Around a part loaded on its own: if its file is missing, `fallback` takes its place and the rest
  * of the page stays, with what is being typed in it. Any other error goes on to the error page.
+ * Its `retry` asks for the file again; so does showing the part anew once this has gone.
  */
 export class PartBoundary extends Component<
-  { fallback: ReactNode; children: ReactNode },
+  { fallback: (retry: () => void) => ReactNode; children: ReactNode },
   { error: unknown }
 > {
   override state: { error: unknown } = { error: null };
   static getDerivedStateFromError(error: unknown) {
     return { error };
   }
+  override componentWillUnmount() {
+    if (this.state.error) retryParts();
+  }
+  retry = () => {
+    retryParts();
+    this.setState({ error: null });
+  };
   override render() {
     if (!this.state.error) return this.props.children;
     if (!isChunkError(this.state.error)) throw this.state.error;
-    return this.props.fallback;
+    return this.props.fallback(this.retry);
   }
 }

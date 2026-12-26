@@ -27,13 +27,17 @@ export function reloadForUpdate(): Promise<boolean> {
   return attempt;
 }
 
-async function tryReload(): Promise<boolean> {
+/** Whether the server can be reached now. */
+export async function serverAnswers(): Promise<boolean> {
   if (!navigator.onLine) return false;
-  const answers = await fetch('/api/v1/health', { cache: 'no-store' }).then(
+  return fetch('/api/v1/health', { cache: 'no-store' }).then(
     (response) => response.ok,
     () => false,
   );
-  if (!answers) return false;
+}
+
+async function tryReload(): Promise<boolean> {
+  if (!(await serverAnswers())) return false;
   try {
     if (Date.now() - Number(sessionStorage.getItem(RELOADED)) < 60_000) return false;
     if (hasUnsaved() || hasTyped()) {

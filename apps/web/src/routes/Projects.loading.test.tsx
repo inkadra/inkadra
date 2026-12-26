@@ -5,7 +5,7 @@ import type { Project } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../lib/api.ts';
 import { Projects } from './Projects.tsx';
 import { setCachedProjects } from './projects.ts';
@@ -34,7 +34,10 @@ const project = (id: string, name = id) =>
   }) as Project;
 const host = document.createElement('div');
 document.body.append(host);
-const root = createRoot(host);
+let root: ReturnType<typeof createRoot>;
+beforeEach(() => {
+  root = createRoot(host);
+});
 afterEach(async () => {
   await act(async () => root.unmount());
   setCachedProjects(null);
@@ -72,4 +75,30 @@ it('reads each project once, and takes in what changed while it was loading', as
   await act(async () => setCachedProjects(server));
   expect(asked('/projects/c/boards')).toBe(1);
   expect(host.textContent).toContain('c');
+});
+
+it('leaves out a project deleted while it was loading', async () => {
+  const waiting: Array<() => void> = [];
+  let server = [project('a', 'Kept'), project('b', 'Deleted')];
+  vi.mocked(api.get).mockImplementation(async (path) => {
+    if (path === '/projects') return { items: server, nextCursor: null };
+    if (path.endsWith('/boards') && waiting.length < 2)
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    return { items: [], nextCursor: null };
+  });
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <Projects />
+      </MemoryRouter>,
+    ),
+  );
+  // From the sidebar, which has its list before the page has its cards.
+  server = server.slice(0, 1);
+  await act(async () => setCachedProjects(server));
+  await act(async () => {
+    for (const answer of waiting) answer();
+  });
+  expect(host.textContent).toContain('Kept');
+  expect(host.textContent).not.toContain('Deleted');
 });

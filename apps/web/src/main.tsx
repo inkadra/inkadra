@@ -1,7 +1,7 @@
 import './zod-jitless.ts';
 import '@inkadra/ui/styles.css';
 import { TooltipProvider } from '@inkadra/ui';
-import { type ComponentType, lazy, StrictMode, Suspense } from 'react';
+import { type ComponentType, type ReactNode, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Outlet, type RouteObject, RouterProvider } from 'react-router';
 import { sweepLocalBoards } from './board/local-copies.ts';
@@ -9,6 +9,7 @@ import { installFeedbackDiagnostics } from './feedback/diagnostics.ts';
 import { i18nReady } from './i18n/index.ts';
 import { lazyRoute, navigationLeft, reloadOnPreloadError } from './lib/chunks.ts';
 import { DialogTexts } from './lib/DialogTexts.tsx';
+import { lazyPart } from './lib/lazy-part.tsx';
 import { Loading } from './lib/Part.tsx';
 import { SessionProvider, useSession } from './lib/session.tsx';
 import { AppContextMenu } from './menus/AppContextMenu.tsx';
@@ -27,7 +28,7 @@ installFeedbackDiagnostics();
 reloadOnPreloadError();
 followTyping();
 
-const TwoFactor = lazy(async () => ({
+const TwoFactor = lazyPart(async () => ({
   default: (await import('./routes/Settings.tsx')).TwoFactor,
 }));
 
@@ -60,8 +61,8 @@ const settingsPage = (load: () => Promise<ComponentType>) =>
 const loadGuest = page(async () => (await import('./guest/GuestPage.tsx')).GuestPage);
 
 /** A page that fails to load says so inside what is around it. */
-const inPlace = (children: RouteObject[]): RouteObject[] => [
-  { errorElement: <PageError />, children },
+const inPlace = (errorElement: ReactNode, children: RouteObject[]): RouteObject[] => [
+  { errorElement, children },
 ];
 
 const router: ReturnType<typeof createBrowserRouter> = createBrowserRouter([
@@ -88,7 +89,7 @@ const router: ReturnType<typeof createBrowserRouter> = createBrowserRouter([
             <Outlet />
           </PendingPage>
         ),
-        children: inPlace([
+        children: inPlace(<PageError />, [
           { path: '/login', element: <Login /> },
           {
             path: '/diagnostics',
@@ -111,7 +112,7 @@ const router: ReturnType<typeof createBrowserRouter> = createBrowserRouter([
       {
         // Settings open as a window over the current page, or over Home on a direct load.
         element: <AppLayout home={<Home />} />,
-        children: inPlace([
+        children: inPlace(<PageError launcher={false} />, [
           { index: true, element: <Home /> },
           {
             path: 'projects',
