@@ -50,7 +50,11 @@ export default defineConfig({
   test: { setupFiles: ['./src/test/no-network.ts'] },
   // Module workers (`{ type: 'module' }`) split their lazy imports: the screenplay worker loads
   // pdf.js only for a PDF, not for every Fountain, FDX or dropped .txt.
-  worker: { format: 'es' },
+  // Named apart from the page's own copy of pdf.js (pwa/plugin.ts).
+  worker: {
+    format: 'es',
+    rolldownOptions: { output: { chunkFileNames: 'assets/worker-[name]-[hash].js' } },
+  },
   build: {
     outDir: 'dist',
     sourcemap: true,

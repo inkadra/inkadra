@@ -99,23 +99,22 @@ function skipWaiting(waiting: ServiceWorker) {
 }
 
 /**
- * Tells the worker which build files this page has loaded, now and later: those outside the
- * precache are kept from their first use (decision 0155). Told again to a worker that takes over.
+ * Tells the worker which build files this page loaded without it: on a first visit there is none
+ * until the page is up. Those outside the precache are kept from their first use (decision 0155);
+ * a worker that controls the page sees them pass and keeps them itself.
  */
 function reportUsedFiles(sw: ServiceWorkerContainer) {
-  const paths = new Set<string>();
-  const report = () =>
-    void sw.ready.then(({ active }) => active?.postMessage({ type: 'used', paths: [...paths] }));
   new PerformanceObserver((list) => {
-    const before = paths.size;
-    for (const { name } of list.getEntries()) {
-      const url = new URL(name, location.href);
-      if (url.origin === location.origin && url.pathname.startsWith('/assets/'))
-        paths.add(url.pathname);
-    }
-    if (paths.size > before) report();
+    if (sw.controller) return;
+    const paths = list
+      .getEntries()
+      .map(({ name }) => new URL(name, location.href))
+      .filter((url) => url.origin === location.origin && url.pathname.startsWith('/assets/'))
+      .map((url) => url.pathname);
+    // Each time it is loaded, not once: a first try can have failed.
+    if (paths.length > 0)
+      void sw.ready.then(({ active }) => active?.postMessage({ type: 'used', paths }));
   }).observe({ type: 'resource', buffered: true });
-  sw.addEventListener('controllerchange', report);
 }
 
 const HOUR = 60 * 60 * 1000;

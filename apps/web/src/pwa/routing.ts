@@ -8,8 +8,34 @@ export const OFFLINE_PAGE = '/offline.html';
 
 /** Build files worth keeping: scripts, styles and fonts, all fingerprinted by Vite. */
 export function isKept(fileName: string): boolean {
-  return fileName === 'offline.js' || /^assets\/[^/]+\.(js|css|woff2)$/.test(fileName);
+  return fileName === 'offline.js' || /^assets\/[^/]+\.(m?js|css|woff2|ttf)$/.test(fileName);
 }
+
+const TYPES: Record<string, RegExp> = {
+  js: /javascript/,
+  mjs: /javascript/,
+  css: /^text\/css/,
+  html: /^text\/html/,
+  woff2: /font|octet-stream/,
+  ttf: /font|octet-stream/,
+};
+
+/**
+ * Whether `response` really is the build file `path`: a proxy or a sign-in portal can answer 200
+ * with a page of its own, which must never be kept under a fingerprinted name.
+ */
+export function isFile(path: string, response: Response): boolean {
+  const type = TYPES[path.split('.').at(-1) ?? ''];
+  return (
+    response.status === 200 &&
+    response.type === 'basic' &&
+    !response.redirected &&
+    !!type?.test(response.headers.get('content-type') ?? '')
+  );
+}
+
+/** `/assets/it-B4r-3RCk.js` → `/assets/it.js`: the same part of the app in another build. */
+export const part = (path: string) => path.replace(/-[\w-]{8}(?=\.\w+$)/, '');
 
 export type Route =
   /** One of this build's files: from the caches, or the network if it is not there yet. */

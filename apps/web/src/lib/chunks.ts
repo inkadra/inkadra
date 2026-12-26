@@ -1,28 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/**
- * A part of the app that no longer exists on the server: this tab still runs the build from
- * before a deploy (#832). Chrome, Firefox and Safari word it differently; Vite adds its own for
- * preloaded CSS.
- */
-export function isChunkError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    /dynamically imported module|Importing a module script failed|Unable to preload CSS/i.test(
-      error.message,
-    )
-  );
-}
+import { hasTyped, hasUnsaved } from '../pwa/busy.ts';
+import { isChunkError } from './chunk-error.ts';
+
+export { isChunkError };
 
 const RELOADED = 'inkadra:update-reload';
+/** Past this the page is not going away: a reload the browser gave up on, or the person stopped. */
+const RELOAD_MS = 10_000;
+
+let attempt: Promise<boolean> | null = null;
 
 /**
  * Reloads the page to pick up the new build, at most once a minute: if the reload does not
- * help, the error page says what happened instead of reloading in a loop. Never without a
- * network: the part is missing because of that, and a reload would lose the page.
+ * help, the error page says what happened instead of reloading in a loop. Answers whether the
+ * page is going away. Never when a reload would lose something: without a server to answer it,
+ * or with work or text that exists only on this page. Then the part says so, with a button.
  */
-export function reloadForUpdate(): boolean {
+export function reloadForUpdate(): Promise<boolean> {
+  attempt ??= tryReload().then((going) => {
+    if (going) setTimeout(() => (attempt = null), RELOAD_MS);
+    else attempt = null;
+    return going;
+  });
+  return attempt;
+}
+
+async function tryReload(): Promise<boolean> {
   if (!navigator.onLine) return false;
+  const answers = await fetch('/api/v1/health', { cache: 'no-store' }).then(
+    (response) => response.ok,
+    () => false,
+  );
+  if (!answers || hasUnsaved() || hasTyped()) return false;
   try {
     if (Date.now() - Number(sessionStorage.getItem(RELOADED)) < 60_000) return false;
     sessionStorage.setItem(RELOADED, String(Date.now()));
@@ -33,26 +43,61 @@ export function reloadForUpdate(): boolean {
   return true;
 }
 
+/** The network is back (true), or whoever waited has gone elsewhere (false). */
+function backOnline(left: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = () => {
+      window.removeEventListener('online', done);
+      left.removeEventListener('abort', done);
+      resolve(!left.aborted);
+    };
+    window.addEventListener('online', done);
+    left.addEventListener('abort', done);
+    if (left.aborted) done();
+  });
+}
+
 /**
  * A route's lazy module; one missing after a deploy reloads the page once, and one that cannot be
- * reached without a network opens when it is back: the page on screen stays until then.
+ * reached without a network opens when it is back, unless the person went elsewhere (`left`).
  */
-export async function lazyRoute<T>(load: () => Promise<T>): Promise<T> {
+export async function lazyRoute<T>(load: () => Promise<T>, left: AbortSignal): Promise<T> {
   try {
     return await load();
   } catch (error) {
-    if (isChunkError(error) && reloadForUpdate()) return new Promise<T>(() => {});
-    if (isChunkError(error) && !navigator.onLine) {
-      await new Promise((resolve) => window.addEventListener('online', resolve, { once: true }));
-      return lazyRoute(load);
-    }
+    if (!isChunkError(error)) throw error;
+    if (await reloadForUpdate()) await new Promise((resolve) => setTimeout(resolve, RELOAD_MS));
+    else if (!navigator.onLine && (await backOnline(left))) return lazyRoute(load, left);
     throw error;
   }
 }
 
-/** Vite's own signal that a module's dependencies could not be preloaded. */
-export function reloadOnPreloadError() {
-  window.addEventListener('vite:preloadError', (event) => {
-    if (reloadForUpdate()) event.preventDefault();
+/** Aborts when the navigation now starting gives way to another. */
+export function navigationLeft(router: {
+  state: { navigation: { location?: { key: string } | undefined } };
+  subscribe(listener: (state: typeof router.state) => void): () => void;
+}): AbortSignal {
+  const controller = new AbortController();
+  let mine = router.state.navigation.location?.key;
+  const stop = router.subscribe(({ navigation }) => {
+    mine ??= navigation.location?.key;
+    if (navigation.location?.key === mine) return;
+    controller.abort();
+    stop();
   });
+  return controller.signal;
+}
+
+/**
+ * What a part of the app that did not load says where there is room for one line: a catalogue key.
+ */
+export const partErrorKey = () =>
+  navigator.onLine ? 'home.loadError' : 'appError.unreachableTitle';
+
+/**
+ * Vite's own signal that a part of the app could not be loaded. The error still reaches whoever
+ * asked for the part, which shows it if the page stays.
+ */
+export function reloadOnPreloadError() {
+  window.addEventListener('vite:preloadError', () => void reloadForUpdate());
 }

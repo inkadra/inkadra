@@ -1907,6 +1907,16 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
   font: inherit;
   animation: mcard-live-in var(--ink-dur-base) var(--ink-ease-out);
 }
+/* Over the picture of the card, which stays under it. */
+.mcard__failed {
+  height: 100%;
+  overflow: auto;
+  border-radius: var(--ink-radius-xs);
+  background: var(--fcard-bg);
+}
+.mcard__failed .app-error {
+  padding: 8px;
+}
 @keyframes mcard-live-in {
   from {
     opacity: 0;

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dark } from '@inkadra/ui/tokens';
 import { build, type Plugin, type Rollup } from 'vite';
 import { LOCALES } from '../src/i18n/locales.ts';
-import { isKept, OFFLINE_PAGE } from '../src/pwa/routing.ts';
+import { isKept, OFFLINE_PAGE, part } from '../src/pwa/routing.ts';
 import { iconPng } from './icons.ts';
 import { APPLE_META, ICONS, offlinePage, offlineScript, themeColor, webManifest } from './pages.ts';
 
@@ -32,9 +32,9 @@ const ON_DEMAND = [
  */
 export function splitFiles(bundle: Rollup.OutputBundle) {
   const chunks = Object.values(bundle).filter((file) => file.type === 'chunk');
-  const holds = (chunk: Rollup.OutputChunk, part: RegExp) =>
-    chunk.moduleIds.some((id) => part.test(id));
-  const optional = (chunk: Rollup.OutputChunk) => ON_DEMAND.some((part) => holds(chunk, part));
+  const holds = (chunk: Rollup.OutputChunk, wanted: RegExp) =>
+    chunk.moduleIds.some((id) => wanted.test(id));
+  const optional = (chunk: Rollup.OutputChunk) => ON_DEMAND.some((wanted) => holds(chunk, wanted));
   const needed = new Set(['offline.js']);
   const todo = chunks.filter((chunk) => chunk.isEntry);
   for (let chunk = todo.pop(); chunk; chunk = todo.pop()) {
@@ -46,12 +46,16 @@ export function splitFiles(bundle: Rollup.OutputBundle) {
       todo.push(...chunks.filter((c) => c.fileName === name && !optional(c)));
   }
   // A static import would bring the part back into the precache without a word.
-  for (const part of ON_DEMAND)
-    if (!chunks.some((c) => holds(c, part) && !needed.has(c.fileName)))
-      throw new Error(`${part} is no longer a part of the app loaded on demand (pwa/plugin.ts).`);
+  for (const wanted of ON_DEMAND)
+    if (!chunks.some((c) => holds(c, wanted) && !needed.has(c.fileName)))
+      throw new Error(`${wanted} is no longer a part of the app loaded on demand (pwa/plugin.ts).`);
   const kept = Object.keys(bundle).filter(isKept).sort();
   const first = (name: string) => needed.has(name) || /\/inter-latin-\d.*\.woff2$/.test(name);
-  return { precache: kept.filter(first), onDemand: kept.filter((name) => !first(name)) };
+  const onDemand = kept.filter((name) => !first(name));
+  // An update finds the parts in use by name: two with one name would each bring the other.
+  const twice = onDemand.find((name, i) => onDemand.findIndex((n) => part(n) === part(name)) < i);
+  if (twice) throw new Error(`Two parts loaded on demand share a name: ${twice} (pwa/plugin.ts).`);
+  return { precache: kept.filter(first), onDemand };
 }
 
 /**
