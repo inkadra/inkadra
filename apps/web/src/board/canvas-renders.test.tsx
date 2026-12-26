@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { Canvas } from './Canvas.tsx';
 import { type BoardConnection, createSaveStore } from './connection.ts';
+import { plainText } from './note-text.ts';
 import { NO_PEERS } from './presence.ts';
 import { BoardStore } from './store.ts';
 
@@ -267,4 +268,25 @@ it('leaves the other columns alone while a card is dragged out of one', async ()
   await pointer('pointermove', 320, 720);
   expect(renders.cards.filter((id) => id.startsWith('column'))).toEqual([]);
   await pointer('pointerup', 320, 720);
+});
+
+it('shows the text of a note deleted and brought back in one update from elsewhere', async () => {
+  const other = new Y.Doc();
+  const body = () =>
+    other.getMap<Y.Map<unknown>>('elements').get(NEAR)?.get('body') as Y.XmlFragment;
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+  const paragraph = new Y.XmlElement('paragraph');
+  const text = new Y.XmlText('Sopralluogo al port');
+  paragraph.insert(0, [text]);
+  body().insert(0, [paragraph]);
+  await act(async () => Y.applyUpdate(doc, Y.encodeStateAsUpdate(other)));
+  expect(card(NEAR).textContent).toBe('Sopralluogo al port');
+
+  const undo = new Y.UndoManager(other.getMap('elements'), { trackedOrigins: new Set(['me']) });
+  text.insert(text.length, 'o');
+  other.transact(() => other.getMap('elements').delete(NEAR), 'me');
+  undo.undo();
+  await act(async () => Y.applyUpdate(doc, Y.encodeStateAsUpdate(other, Y.encodeStateVector(doc))));
+  expect(plainText(store.map(NEAR)?.get('body') as Y.XmlFragment)).toBe('Sopralluogo al porto');
+  expect(card(NEAR).textContent).toBe('Sopralluogo al porto');
 });

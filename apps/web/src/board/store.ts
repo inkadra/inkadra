@@ -193,9 +193,15 @@ export class BoardStore {
   private onChange = (events: Array<Y.YEvent<Y.AbstractType<unknown>>>) => {
     const { elements } = roots(this.doc);
     const touched = new Set<string>();
+    // Deleted and brought back in one update, as after a reload that gets a delete and its undo
+    // at once: maybe equal, but a new map, whose text the card must read instead of the old one.
+    const replaced = new Set<string>();
     for (const event of events) {
       if (event.target === elements) {
-        for (const key of event.changes.keys.keys()) touched.add(key);
+        for (const [key, { action }] of event.changes.keys) {
+          touched.add(key);
+          if (action === 'update') replaced.add(key);
+        }
         continue;
       }
       const [id, field] = event.path;
@@ -230,7 +236,7 @@ export class BoardStore {
       if (next && next.id !== id) this.exact = false;
       if (!next) {
         changed = byId.delete(id) || changed;
-      } else if (!old || !sameElement(old, next)) {
+      } else if (!old || replaced.has(id) || !sameElement(old, next)) {
         if (!old) added.push(id);
         byId.set(id, next);
         changed = true;
