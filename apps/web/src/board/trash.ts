@@ -39,7 +39,8 @@ export function restoreTrashItem(
   boardId: string,
 ): boolean {
   const { elements } = roots(store.doc);
-  if (elements.has(item.element.id)) return false;
+  // A card stored on the board but no longer readable is listed too: the saved one replaces it.
+  if (store.getSnapshot().byId.has(item.element.id)) return false;
   const source = versionStore(update, boardId);
   try {
     const original = source.map(item.element.id);
@@ -50,6 +51,8 @@ export function restoreTrashItem(
     if (parent !== null && parent !== UNSORTED && (!liveParent || !isContainer(liveParent))) {
       copy.set('parent', null);
     }
+    // Hidden from guests now, it stays so (decision 0013).
+    if (elements.get(item.element.id)?.get('guestHidden') === true) copy.set('guestHidden', true);
     store.undo.stopCapturing();
     store.doc.transact(() => elements.set(item.element.id, copy), LOCAL);
     store.undo.stopCapturing();

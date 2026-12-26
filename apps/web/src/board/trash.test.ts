@@ -116,6 +116,30 @@ describe('snapshot trash', () => {
     doc.destroy();
   });
 
+  it('replaces a card that is still stored but no longer readable, keeping it hidden from guests', () => {
+    const doc = createBoardDoc(boardId);
+    const note = createElement(doc, 'note', { x: 10, y: 20 }, {}, { userId: null });
+    const saved = Y.encodeStateAsUpdate(doc);
+    const stored = roots(doc).elements.get(note.id)!;
+    stored.set('guestHidden', true);
+    stored.delete('x');
+    const store = new BoardStore(doc);
+    const isLive = (id: string) => store.getSnapshot().byId.has(id);
+    const found = new Map<string, TrashItem>();
+    collectTrash(found, version, saved, boardId, isLive);
+    expect(restoreTrashItem(store, found.get(note.id)!, saved, boardId)).toBe(true);
+    expect(store.getSnapshot().byId.get(note.id)).toMatchObject({
+      x: 10,
+      y: 20,
+      guestHidden: true,
+    });
+    store.undo.undo();
+    expect(roots(doc).elements.has(note.id)).toBe(true);
+    expect(isLive(note.id)).toBe(false);
+    store.destroy();
+    doc.destroy();
+  });
+
   it('skips elements that are alive in the current document and keeps only the version id', () => {
     const doc = createBoardDoc(boardId);
     const kept = createElement(doc, 'note', { x: 0, y: 0 }, {}, { userId: null });
