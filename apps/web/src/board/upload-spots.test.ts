@@ -23,6 +23,21 @@ it('stacks files added together in columns, left to right, by their own heights'
   ]);
 });
 
+it('brings the columns into view, and leaves them where they were dropped', () => {
+  const at = { x: 700, y: 500 };
+  expect(groupSpots(at, heights, [], undefined, asIs)[0]).toEqual(at);
+  // 752 × 690: too wide from there, though the screen has the room.
+  const [first] = groupSpots(at, heights, [], screen, asIs);
+  expect(first?.x).toBeLessThanOrEqual(1400 - 752);
+  expect(first?.y).toBeLessThanOrEqual(1400 - 690);
+  // Taller and wider than a phone's screen: from its top left corner.
+  const phone = groupSpots({ x: 60, y: 300 }, heights, [], { x: 0, y: 0, w: 358, h: 660 }, asIs)[0];
+  expect(phone?.x).toBeGreaterThanOrEqual(0);
+  expect(phone?.x).toBeLessThanOrEqual(32);
+  expect(phone?.y).toBeGreaterThanOrEqual(0);
+  expect(phone?.y).toBeLessThanOrEqual(32);
+});
+
 it('keeps the columns together next to the cards of the board', () => {
   const taken = [{ x: 500, y: 500, w: 240, h: 240 }];
   const spots = groupSpots({ x: 100, y: 100 }, heights, taken, screen, asIs);

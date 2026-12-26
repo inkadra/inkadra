@@ -83,6 +83,8 @@ const shaped = (page: Page, ratios: number[]) =>
     .toEqual([...ratios].sort((a, b) => a - b));
 
 test('pictures of different shapes added together fill even columns', async ({ page, baseURL }) => {
+  // Tall enough for all of them: the board draws only the cards near the screen.
+  await page.setViewportSize({ width: 1440, height: 2200 });
   const { project } = await newProject(page, baseURL as string);
   await page.goto(`/p/${project.id}`);
   await synced(page);
@@ -101,6 +103,8 @@ test('pictures of different shapes added together fill even columns', async ({ p
   expect(await places()).toEqual(before);
 
   const all = await boxes(page);
+  // All in view, though the pictures were added at the middle of the screen.
+  for (const b of all) expect(b.left + b.width).toBeLessThanOrEqual(1440);
   const lefts = [...new Set(all.map((b) => Math.round(b.left)))].sort((a, b) => a - b);
   expect(lefts).toHaveLength(4);
   // 240 wide, 16 apart, at whatever zoom the board has.

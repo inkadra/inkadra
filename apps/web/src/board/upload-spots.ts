@@ -46,14 +46,15 @@ export async function cardHeights(files: readonly File[]): Promise<number[]> {
 
 /**
  * Where several files added together go: in columns, left to right, each card under the one above
- * it, as one block at the free spot nearest to `start` (`freeSpot`). Without room for the block
- * on a crowded board, each card takes its own free spot.
+ * it, as one block at the free spot nearest to `start` (`freeSpot`), inside `area` when given: a
+ * block larger than it starts at its top or left edge. Without room for the block on a crowded
+ * board, each card takes its own free spot.
  */
 export function groupSpots(
   start: Point,
   heights: readonly number[],
   taken: readonly Rect[],
-  area: Rect,
+  area: Rect | undefined,
   place: (p: Point) => Point,
 ): Point[] {
   const w = DEFAULT_WIDTH.image;
@@ -67,7 +68,13 @@ export function groupSpots(
     w: columns * (w + TIDY_GAPS.m) - TIDY_GAPS.m,
     h: Math.max(...heights.map((h, i) => top(i) + h)),
   };
-  const at = freeSpot(start, size, taken, area);
+  // One step of the search (32) more than the block, so that some spot of it always fits.
+  const room = area && {
+    ...area,
+    w: Math.max(area.w, size.w + 32),
+    h: Math.max(area.h, size.h + 32),
+  };
+  const at = freeSpot(start, size, taken, room);
   if (taken.some((r) => intersects(r, { ...at, ...size }))) {
     const sizes = heights.map((h) => ({ w, h }));
     return freeSpots(start, sizes, taken, area).map(place);

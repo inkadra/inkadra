@@ -1667,7 +1667,7 @@ export function Canvas({
   );
 
   const uploadFiles = useCallback(
-    async (files: File[], at: Point, verb?: 'added' | 'pasted') => {
+    async (files: File[], at: Point, verb?: 'added' | 'pasted', dropped = false) => {
       if (readOnly) return;
       const max = instance?.limits.uploadMaxBytes ?? 0;
       const tooBig = max > 0 ? files.filter((f) => f.size > max) : [];
@@ -1696,9 +1696,11 @@ export function Canvas({
       // document open: the files still go in.
       const closed = () => doc.isDestroyed || viewer.current;
       if (closed()) return;
+      // Dropped at a point, they start there; added otherwise, they come into view.
+      const area = dropped ? undefined : onScreen();
       const spots =
         accepted.length > 1
-          ? groupSpots(at, heights, store.getSnapshot().canvas.map(futureRect), onScreen(), place)
+          ? groupSpots(at, heights, store.getSnapshot().canvas.map(futureRect), area, place)
           : [place(at)];
       // The cards on the board now: a card made later in a planned spot is checked against them.
       const before = new Set(store.getSnapshot().canvas.map((el) => el.id));
@@ -3445,7 +3447,7 @@ export function Canvas({
           boardId,
           onInserted: () => frameInserted(frame.id, 'moved'),
         });
-      } else void uploadFiles(files, at);
+      } else void uploadFiles(files, at, undefined, true);
       return;
     }
     const uri = e.dataTransfer
