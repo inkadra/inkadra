@@ -1917,6 +1917,10 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
 .mcard__failed .app-error {
   padding: 8px;
 }
+.mcard__failed .ink-empty {
+  padding: 0;
+  border: 0;
+}
 @keyframes mcard-live-in {
   from {
     opacity: 0;
