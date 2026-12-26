@@ -235,8 +235,13 @@ export function ScenePlanButton({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   if (plans.length === 0)
     return create ? (
-      <Button icon="map" onClick={() => openPlan(create())}>
-        {t('board.plan.newForScene')}
+      <Button
+        icon="map"
+        aria-label={t('board.plan.newForScene')}
+        data-ink-tooltip={t('board.plan.newForScene')}
+        onClick={() => openPlan(create())}
+      >
+        <span className="film-compact-btn__label">{t('board.plan.newForScene')}</span>
       </Button>
     ) : null;
   const name = (p: PlanElement) =>
@@ -244,7 +249,13 @@ export function ScenePlanButton({
   return (
     <>
       <Button
-        {...(compact ? {} : { icon: 'map' as const })}
+        {...(compact
+          ? {}
+          : {
+              icon: 'map' as const,
+              'aria-label': t('board.plan.name'),
+              'data-ink-tooltip': t('board.plan.name'),
+            })}
         className={compact ? 'plan-chip' : undefined}
         onClick={(e) => {
           const [only] = plans;
@@ -256,7 +267,11 @@ export function ScenePlanButton({
         }}
       >
         {compact && <Icon name="map" size={12} />}
-        {compact ? t('board.plan.short') : t('board.plan.name')}
+        {compact ? (
+          t('board.plan.short')
+        ) : (
+          <span className="film-compact-btn__label">{t('board.plan.name')}</span>
+        )}
       </Button>
       {menu && (
         <ContextMenu

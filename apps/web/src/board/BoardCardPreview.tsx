@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { usePresetText } from '../lib/classifications.ts';
 import { formatClock } from '../lib/datetime.ts';
 import { pickVariant, useAsset } from './assets.ts';
-import { type PreviewEntry, useBoardPreview } from './board-previews.ts';
+import { type PreviewEntry, useBoardPreview, useEmptyPreviewRetry } from './board-previews.ts';
 import { loadCardView, saveCardView } from './canvas-prefs.ts';
 import { ScaleContext, useBoard } from './context.ts';
 import { SourceDot, storyboardDots, UNAVAILABLE_DOT } from './film/schedule-sources.tsx';
@@ -78,6 +78,14 @@ export function BoardCardPreview({
     saveCardView(userId, element.id, v);
   };
   const preview = entry && 'preview' in entry ? entry.preview : undefined;
+  const awaited = useEmptyPreviewRetry(
+    board.id,
+    version,
+    (view === 'storyboard' || view === 'shotlist') &&
+      !!preview &&
+      !preview.frames?.length &&
+      frameTotal(counts, preview) > 0,
+  );
   return (
     <div className="board-card">
       <div className="board-card__head">
@@ -112,7 +120,7 @@ export function BoardCardPreview({
           ? { role: 'tabpanel', id: `${tabsId}-panel`, 'aria-labelledby': `${tabsId}-${view}` }
           : {})}
       >
-        <ViewPreview view={view} entry={entry} counts={counts} />
+        <ViewPreview view={view} entry={entry} counts={counts} awaited={awaited} />
       </div>
     </div>
   );
@@ -166,15 +174,18 @@ function ViewPreview({
   view,
   entry,
   counts,
+  awaited,
 }: {
   view: BoardView;
   entry: PreviewEntry | undefined;
   counts: BoardCount | undefined;
+  /** The count has frames the preview does not show yet. */
+  awaited: boolean;
 }) {
   const { t } = useTranslation();
   const preview = entry && 'preview' in entry ? entry.preview : undefined;
-  if (!preview) {
-    if (entry?.status === 'denied' || entry?.status === 'error')
+  if (!preview || awaited) {
+    if (!preview && (entry?.status === 'denied' || entry?.status === 'error'))
       return <p className="board-card__note">{t('board.board.unavailable')}</p>;
     return (
       <p className="board-card__note" aria-busy="true">

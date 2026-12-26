@@ -167,6 +167,7 @@
     "continue": "Continua",
     "recentBoardsHint": "ordinate per ultima modifica",
     "noRecentBoards": "Ancora nessuna board. Creane una.",
+    "noBoardsYet": "Qui compariranno le tue board.",
     "activity": {
       "title": "Attività",
       "hint": "ultime 24 ore",
@@ -2304,6 +2305,20 @@
       "shot": "Girata",
       "retake": "Da rifare",
       "approved": "Approvata"
+    },
+    "statusCount": {
+      "draft_one": "{{count}} bozza",
+      "draft_other": "{{count}} bozze",
+      "todo_one": "{{count}} da girare",
+      "todo_other": "{{count}} da girare",
+      "ready_one": "{{count}} pronta",
+      "ready_other": "{{count}} pronte",
+      "shot_one": "{{count}} girata",
+      "shot_other": "{{count}} girate",
+      "retake_one": "{{count}} da rifare",
+      "retake_other": "{{count}} da rifare",
+      "approved_one": "{{count}} approvata",
+      "approved_other": "{{count}} approvate"
     },
     "pen": {
       "title": "Disegno · {{label}}",

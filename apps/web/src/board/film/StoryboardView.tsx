@@ -797,97 +797,99 @@ function SceneSection({
           }}
           onKeyDown={blurOnEnter}
         />
-        <span className="story__scene-meta">
-          {scene.omitted && `${t('film.scene.notInScript')} · `}
-          {t('film.total', { count: frames.length })}
-        </span>
-        <ScenePlanButton
-          plans={plansOfScene(store.getSnapshot().byId.values(), scene.id)}
-          onNew={readOnly ? undefined : () => addScenePlan(store, scene, userId)}
-        />
-        <SceneToBring
-          store={store}
-          scene={scene}
-          boardId={boardId}
-          projectId={projectId}
-          userId={userId}
-          readOnly={readOnly}
-        />
-        {/* An editor's pressed toggle already says the scene is hidden. */}
-        {(readOnly || !scene.guestHidden) && <GuestVisibility store={store} element={scene} />}
-        {!readOnly && scene.omitted && (
-          <>
-            <button
-              ref={menuButton}
-              type="button"
-              className="ink-iconbtn"
-              aria-label={t('film.scene.menu', { number: scene.number })}
-              data-ink-tooltip={t('film.scene.menu', { number: scene.number })}
-              aria-haspopup="menu"
-              aria-expanded={!!menuAt}
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setMenuAt((open) => (open ? null : { x: r.right - 230, y: r.bottom + 4 }));
-              }}
-            >
-              <Icon name="more" size={16} />
-            </button>
-            {menuAt && (
-              <ContextMenu
-                style={{ position: 'fixed', left: Math.max(8, menuAt.x), top: menuAt.y }}
-                anchor={menuButton}
-                label={t('film.scene.menu', { number: scene.number })}
-                onClose={(reason) => {
-                  setMenuAt(null);
-                  if (reason === 'escape') menuButton.current?.focus();
+        <div className="story__scene-tools">
+          <span className="story__scene-meta">
+            {scene.omitted && `${t('film.scene.notInScript')} · `}
+            {t('film.total', { count: frames.length })}
+          </span>
+          <ScenePlanButton
+            plans={plansOfScene(store.getSnapshot().byId.values(), scene.id)}
+            onNew={readOnly ? undefined : () => addScenePlan(store, scene, userId)}
+          />
+          <SceneToBring
+            store={store}
+            scene={scene}
+            boardId={boardId}
+            projectId={projectId}
+            userId={userId}
+            readOnly={readOnly}
+          />
+          {/* An editor's pressed toggle already says the scene is hidden. */}
+          {(readOnly || !scene.guestHidden) && <GuestVisibility store={store} element={scene} />}
+          {!readOnly && scene.omitted && (
+            <>
+              <button
+                ref={menuButton}
+                type="button"
+                className="ink-iconbtn"
+                aria-label={t('film.scene.menu', { number: scene.number })}
+                data-ink-tooltip={t('film.scene.menu', { number: scene.number })}
+                aria-haspopup="menu"
+                aria-expanded={!!menuAt}
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setMenuAt((open) => (open ? null : { x: r.right - 230, y: r.bottom + 4 }));
                 }}
-                items={[
-                  {
-                    label: t('film.scene.restore'),
-                    content: (
-                      <span className="story__menu-item">
-                        {t('film.scene.restore')}
-                        <small>{t('film.scene.restoreHint')}</small>
-                      </span>
-                    ),
-                    action: () => {
-                      store.undo.stopCapturing();
-                      set({ omitted: undefined });
+              >
+                <Icon name="more" size={16} />
+              </button>
+              {menuAt && (
+                <ContextMenu
+                  style={{ position: 'fixed', left: Math.max(8, menuAt.x), top: menuAt.y }}
+                  anchor={menuButton}
+                  label={t('film.scene.menu', { number: scene.number })}
+                  onClose={(reason) => {
+                    setMenuAt(null);
+                    if (reason === 'escape') menuButton.current?.focus();
+                  }}
+                  items={[
+                    {
+                      label: t('film.scene.restore'),
+                      content: (
+                        <span className="story__menu-item">
+                          {t('film.scene.restore')}
+                          <small>{t('film.scene.restoreHint')}</small>
+                        </span>
+                      ),
+                      action: () => {
+                        store.undo.stopCapturing();
+                        set({ omitted: undefined });
+                      },
                     },
-                  },
-                  { divider: true },
-                  {
-                    label: t('film.scene.deleteAll'),
-                    danger: true,
-                    content: (
-                      <span className="story__menu-item">
-                        {t('film.scene.deleteAll')}
-                        <small>{t('film.scene.deleteAllHint')}</small>
-                      </span>
-                    ),
-                    action: () => onDeleteOmitted(scene),
-                  },
-                ]}
-              />
-            )}
-          </>
-        )}
-        {!readOnly && !scene.omitted && (
-          <>
-            <button
-              type="button"
-              className="ink-iconbtn guest-toggle"
-              aria-label={t('guestVisibility.hide')}
-              data-ink-tooltip={t('guestVisibility.hide')}
-              aria-pressed={!!scene.guestHidden}
-              onClick={() => toggleGuestHidden(store, [scene.id])}
-            >
-              <GuestVisibilityIcon />
-            </button>
-            <IconButton icon="plus" label={t('film.frame.add')} onClick={onAddFrame} />
-            <IconButton icon="trash" label={t('film.scene.delete')} onClick={onDelete} />
-          </>
-        )}
+                    { divider: true },
+                    {
+                      label: t('film.scene.deleteAll'),
+                      danger: true,
+                      content: (
+                        <span className="story__menu-item">
+                          {t('film.scene.deleteAll')}
+                          <small>{t('film.scene.deleteAllHint')}</small>
+                        </span>
+                      ),
+                      action: () => onDeleteOmitted(scene),
+                    },
+                  ]}
+                />
+              )}
+            </>
+          )}
+          {!readOnly && !scene.omitted && (
+            <>
+              <button
+                type="button"
+                className="ink-iconbtn guest-toggle"
+                aria-label={t('guestVisibility.hide')}
+                data-ink-tooltip={t('guestVisibility.hide')}
+                aria-pressed={!!scene.guestHidden}
+                onClick={() => toggleGuestHidden(store, [scene.id])}
+              >
+                <GuestVisibilityIcon />
+              </button>
+              <IconButton icon="plus" label={t('film.frame.add')} onClick={onAddFrame} />
+              <IconButton icon="trash" label={t('film.scene.delete')} onClick={onDelete} />
+            </>
+          )}
+        </div>
       </header>
       {!collapsed && (
         <>

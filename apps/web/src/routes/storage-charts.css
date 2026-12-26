@@ -96,6 +96,9 @@
   background: var(--ink-text-muted);
 }
 @media (width < 768px) {
+  .settings-tiles.storage-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .storage-chart .settings-block__head {
     flex-wrap: wrap;
   }

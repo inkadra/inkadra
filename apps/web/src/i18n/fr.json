@@ -167,6 +167,7 @@
     "continue": "Continuer",
     "recentBoardsHint": "par dernière modification",
     "noRecentBoards": "Aucun tableau pour l’instant. Créez-en un.",
+    "noBoardsYet": "Vos tableaux apparaîtront ici.",
     "activity": {
       "title": "Activité",
       "hint": "dernières 24 heures",
@@ -2304,6 +2305,20 @@
       "shot": "Tourné",
       "retake": "À refaire",
       "approved": "Approuvé"
+    },
+    "statusCount": {
+      "draft_one": "{{count}} brouillon",
+      "draft_other": "{{count}} brouillons",
+      "todo_one": "{{count}} à tourner",
+      "todo_other": "{{count}} à tourner",
+      "ready_one": "{{count}} prêt",
+      "ready_other": "{{count}} prêts",
+      "shot_one": "{{count}} tourné",
+      "shot_other": "{{count}} tournés",
+      "retake_one": "{{count}} à refaire",
+      "retake_other": "{{count}} à refaire",
+      "approved_one": "{{count}} approuvé",
+      "approved_other": "{{count}} approuvés"
     },
     "pen": {
       "title": "Dessin · {{label}}",

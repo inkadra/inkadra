@@ -391,7 +391,7 @@
 }
 
 .home__more {
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
   text-decoration: none;
 }
 .home__more:hover {

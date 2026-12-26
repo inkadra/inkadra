@@ -1137,7 +1137,9 @@ export function DayPanel({
         <StaleChoice entry={entry} busy={busy} onReload={onReload} onKeep={onKeep} />
       )}
       <fieldset disabled={disabled}>
-        <legend className="ink-sr-only">{t('schedule.day', { date: draft.date })}</legend>
+        <legend className="ink-sr-only">
+          {t('schedule.day', { date: `${entry.index + 1} (${long})` })}
+        </legend>
         <div className="schedule__fields">
           <label htmlFor={`${idBase}-date`}>
             {t('schedule.date')}

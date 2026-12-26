@@ -161,7 +161,7 @@ test('a client approval reaches the table, the Kanban, the review and the export
   await expect(approved.locator('.kanban__card').first()).toContainText(
     'Stato di produzione: Girata',
   );
-  await expect(totals).toHaveText('Stato con approvazioni del cliente1 pronta2 approvata');
+  await expect(totals).toHaveText('Stato con approvazioni del cliente1 pronta2 approvate');
   await shoot(page, 'kanban', approved.locator('.kanban__card'));
 
   // CSV: the filtered shots, with the production status.

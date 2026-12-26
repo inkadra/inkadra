@@ -639,7 +639,7 @@
 }
 .fbadge--doc {
   background: var(--ink-tag-red-bg);
-  color: var(--ink-tag-red);
+  color: var(--ink-danger-fg);
 }
 .fbadge--text {
   background: var(--ink-accent-soft-bg);

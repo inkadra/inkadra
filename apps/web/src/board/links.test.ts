@@ -2,7 +2,7 @@ import { updateElement } from '@inkadra/canvas-core';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { api } from '../lib/api.ts';
-import { fillLinkPreview, normalizeNoteLink } from './links.ts';
+import { fillLinkPreview, normalizeNoteLink, typedUrl } from './links.ts';
 
 vi.mock('../lib/api.ts', () => ({ api: { post: vi.fn() } }));
 vi.mock('@inkadra/canvas-core', () => ({ updateElement: vi.fn() }));
@@ -60,4 +60,22 @@ it('normalizes note links, prepends https when missing, and rejects unsafe schem
   expect(normalizeNoteLink('https://')).toBeNull();
   expect(normalizeNoteLink('')).toBeNull();
   expect(normalizeNoteLink('   ')).toBeNull();
+});
+
+it('takes an address typed without a scheme and refuses what is not a link', () => {
+  expect(typedUrl(' example.com ')).toBe('https://example.com/');
+  expect(typedUrl('example.com/a?b=1#c')).toBe('https://example.com/a?b=1#c');
+  expect(typedUrl('caffè.it')).toBe('https://xn--caff-8oa.it/');
+  expect(typedUrl('localhost')).toBe('https://localhost/');
+  expect(typedUrl('localhost:3000/x')).toBe('https://localhost:3000/x');
+  expect(typedUrl('nas:8080')).toBe('https://nas:8080/');
+  expect(typedUrl('192.168.1.10')).toBe('https://192.168.1.10/');
+  expect(typedUrl('192.168.1.10:81/a')).toBe('https://192.168.1.10:81/a');
+  expect(typedUrl('[::1]:3000')).toBe('https://[::1]:3000/');
+  expect(typedUrl('http://nas')).toBe('http://nas/');
+  expect(typedUrl('medium.com/@someone')).toBe('https://medium.com/@someone');
+
+  for (const text of ['', 'sopralluoghi', 'due parole', 'fine.', '42', '1.5', '10:30', 'a@b.com'])
+    expect(typedUrl(text), text).toBeNull();
+  expect(typedUrl('ftp://example.com')).toBeNull();
 });

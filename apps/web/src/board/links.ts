@@ -19,6 +19,22 @@ export function webUrl(url: string | undefined): string | null {
 }
 
 /**
+ * What was typed in a field that makes a link card, as a web address, or null when it is not one.
+ * Without a scheme a bare word or an email is not one: the host needs a dot, a port or to be
+ * localhost.
+ */
+export function typedUrl(raw: string): string | null {
+  const text = raw.trim();
+  if (/^[a-z]+:\/\//i.test(text)) return webUrl(text);
+  const href = webUrl(`https://${text}`);
+  const host = text.split(/[/?#]/, 1)[0] ?? '';
+  if (!href || host.includes('@') || !/^localhost$|[^.]\.[^.]|:\d+$|^\[/i.test(host)) return null;
+  // The browser reads "42" and "1.5" as addresses: only a whole IP is one.
+  const name = host.replace(/:\d+$/, '');
+  return /^[\d.]+$/.test(name) && new URL(href).hostname !== name ? null : href;
+}
+
+/**
  * Normalizes and validates a link for note rich text.
  * Prepends https:// when no scheme is present (e.g. example.com -> https://example.com).
  * Validates protocol: allows http, https, mailto; rejects javascript:, data:, etc.

@@ -634,6 +634,13 @@
   font-size: 11px;
   cursor: pointer;
   pointer-events: auto;
+  position: relative;
+}
+/* 24 px to press on a 20 px tag. */
+.schedule__conflict-tag::after {
+  content: "";
+  position: absolute;
+  inset: -2px 0;
 }
 .schedule__conflict-tag:hover,
 .schedule__conflict-tag[aria-expanded="true"] {
@@ -682,8 +689,9 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.schedule__head.is-free {
-  opacity: 0.75;
+.schedule__head.is-free,
+.schedule__head.is-free .schedule__head-weekday {
+  color: var(--ink-text-muted);
 }
 .schedule__head-number {
   min-width: 28px;
@@ -734,6 +742,10 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Its taller hit area is not cut with its text. */
+.schedule__head-top > .schedule__conflict-tag {
+  overflow: clip visible;
 }
 .schedule__tag.is-danger {
   background: var(--ink-danger-bg);
@@ -975,7 +987,7 @@
 /* A scene planned as a whole (decision 0123). */
 .schedule__block--scene {
   --block-bg: var(--ink-tag-teal-bg);
-  --block-fg: var(--ink-tag-teal);
+  --block-fg: var(--ink-text-primary);
 }
 .schedule__block-select {
   position: relative;
@@ -1743,7 +1755,7 @@ fieldset.schedule__field > legend {
     white-space: nowrap;
   }
   .schedule__summary-link {
-    color: var(--ink-accent-primary);
+    color: var(--ink-accent-soft-fg);
     font-size: 13px;
   }
   .schedule__phone-foot {

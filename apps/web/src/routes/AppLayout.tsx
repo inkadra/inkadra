@@ -676,7 +676,6 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
         </Button>
         <span className="ink-sidebar__who">
           <span>{user.name}</span>
-          <small>{instance?.name}</small>
         </span>
         <span className="ink-sidebar__user-actions">
           <span className={setupPending ? 'instance-setup-reminder' : undefined}>
