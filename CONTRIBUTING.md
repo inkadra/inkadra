@@ -162,7 +162,9 @@ the change, may lower `min`, and the entry names that test by its title, which s
 - Every pull request needs green CI: the check **All checks** passes only when every gate in
   `.github/workflows/ci.yml` passed (lint, types and unit tests, end-to-end tests in Chromium,
   Firefox, WebKit and other time zones, the relay, performance, the secret scan, the workflow
-  lint, the image and the jobs that try it). In CI the server suites fail instead of skipping
+  lint, the image and the jobs that try it) or cannot be affected by the diff: a table in
+  `scripts/ci-plan.mjs` says which, and the merge queue always runs them all
+  ([decision 0152](docs/decisions/0152-what-ci-skips.md)). In CI the server suites fail instead of skipping
   when the database, Valkey or a media tool is missing.
 - `main` uses a merge queue with auto-merge disabled, so `gh pr merge` fails. Queue a green pull
   request with GraphQL:
@@ -220,7 +222,7 @@ permissions it needs, declared on the job. `actionlint` and `zizmor` check every
 `.github/workflows`. `scripts/test-proxy.sh <caddy|traefik|nginx> [all|split]` runs the reverse
 proxy checks locally against a built image (`INKADRA_TAG=…`).
 
-The `audit` job, a gate of **All checks**, fails on a high or critical advisory that has a fix
+The `quick` job, a gate of **All checks**, fails on a high or critical advisory that has a fix
 in the production dependencies of the workspace (`pnpm audit --prod --ignore-unfixable`) or of
 `relay/` (`npm audit --omit=dev`), the rule grype applies to the image. A new advisory fails
 every open pull request and the nightly run, so fix it in a pull request of its own: update the
