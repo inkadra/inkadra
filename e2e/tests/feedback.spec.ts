@@ -952,7 +952,7 @@ test('relay disclosure, mandatory preview, limits and admin switch', async ({ pa
   await page.getByRole('button', FORM).click();
   const dialog = page.getByRole('dialog', FORM);
   await expect(dialog).toContainText('lasciano questo server');
-  await expect(dialog).toContainText('32 MB totali');
+  await expect(dialog).toContainText('33,55 MB totali');
   await expect(dialog.getByRole('button', { name: 'Invia segnalazione', exact: true })).toHaveCount(
     0,
   );
@@ -1086,7 +1086,7 @@ test('with the relay down the report stays queued and everyone is told', async (
   await page
     .locator('input[type=file][multiple]')
     .setInputFiles([big('a.txt'), big('b.txt'), big('c.txt'), big('d.txt')]);
-  await expect(dialog.getByRole('alert')).toContainText('superano i 32 MB');
+  await expect(dialog.getByRole('alert')).toContainText('superano i 33,55 MB');
   await relayShots(page, 'relay-over-limit');
   await dialog.getByRole('button', { name: 'Anteprima', exact: true }).click();
   await expect(page.getByRole('dialog', PREVIEW)).toHaveCount(0);
