@@ -512,8 +512,9 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
 
   /**
    * Before any row of a grant change: both people (a deletion of either comes first or waits,
-   * and a gone or deactivated actor gets 401), then the project row, which a deletion of its
-   * sole owner locks before it deletes the boards and their grants (decision 0134).
+   * and a gone or deactivated actor gets 401), then the project row `FOR SHARE`, which excludes
+   * both project deletion/member changes (`FOR UPDATE`) and board restores (`FOR NO KEY UPDATE`)
+   * without blocking concurrent grant/invitation writes or FK checks (decision 0134).
    */
   async function lockGrant(tx: Tx, actorId: string, userId: string, projectId: string) {
     await lockActiveAccount(tx, actorId, userId);
@@ -521,7 +522,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       .select({ id: project.id })
       .from(project)
       .where(eq(project.id, projectId))
-      .for('key share');
+      .for('share');
     if (!live) throw new HttpError('not_found', 'Project not found.');
   }
 
@@ -833,7 +834,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
             .select({ id: project.id })
             .from(project)
             .where(eq(project.id, projectId))
-            .for('key share');
+            .for('share');
           if (!live) throw new HttpError('not_found', 'Project not found.');
           const mine = await checkManager(tx, { ...actor, role: self.role });
           // The answer is read before the commit: their deletion may come right after it.
@@ -931,7 +932,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
           .select({ id: project.id })
           .from(project)
           .where(eq(project.id, projectId))
-          .for('key share');
+          .for('share');
         if (!live) throw new HttpError('not_found', 'Project not found.');
       }
       await checkManager(tx, { ...actor, role: self.role });

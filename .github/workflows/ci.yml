@@ -196,7 +196,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -e
-          curl -fsSL -o "$RUNNER_TEMP/default.json" \
+          curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/default.json" \
             https://raw.githubusercontent.com/moby/profiles/7b5ccfab2d6b4e0aa64c6cce401a2705788eafeb/seccomp/default.json
           echo "15434cc9c9037d85b35027a60721bf45f381782b4283b01d94663366e71569f8  $RUNNER_TEMP/default.json" | sha256sum -c -
           jq '.syscalls += [{"names": ["clone", "clone3", "unshare", "setns", "mount", "umount2",
