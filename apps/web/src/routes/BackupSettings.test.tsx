@@ -118,7 +118,7 @@ it('offers files in the backups with their size, and saves the choice (#899)', a
   // Retention multiplies the space: 7 kept × (5904 bytes of tables in the last one + 5 MB of
   // files now), while the kept backup takes its 10 000 bytes today.
   expect(host.textContent).toContain(
-    'backups.mediaKept {"count":7,"total":"35 MB","used":"10 KB"}',
+    'backups.mediaKept {"count":7,"total":"35.04 MB","used":"10 KB"}',
   );
   expect(host.textContent).toContain('backups.withMedia');
   expect(host.textContent).toContain('backups.whereIn');

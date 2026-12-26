@@ -27,7 +27,7 @@ describe('storage limits in the app (decision 0081)', () => {
     expect(splitSize(1.5e12)).toEqual({ amount: '1.5', unit: 'TB' });
     expect(splitSize(100e6)).toEqual({ amount: '100', unit: 'MB' });
     expect(splitSize(1.1e6, 'it')).toEqual({ amount: '1,1', unit: 'MB' });
-    expect(formatBytes(20 * 1024 ** 3, 'en')).toBe('21 GB');
+    expect(formatBytes(20 * 1024 ** 3, 'en', { exact: true })).toBe('21.47 GB');
     expect(joinSize('2,5', 'GB')).toBe(2.5e9);
     expect(joinSize('0', 'GB')).toBeNull();
     expect(joinSize('abc', 'GB')).toBeNull();

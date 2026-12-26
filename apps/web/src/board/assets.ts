@@ -15,6 +15,13 @@ const inflight = new Map<string, Promise<PollOutcome>>();
 const pollers = new Map<string, Poller>();
 const POLL_MS = 2000;
 
+function touchCached(id: string) {
+  const value = cache.get(id);
+  if (value === undefined) return;
+  cache.delete(id);
+  cache.set(id, value);
+}
+
 function putCached(id: string, value: Asset | 'missing') {
   cache.delete(id);
   cache.set(id, value);
@@ -280,6 +287,7 @@ function subscribe(id: string, listener: () => void) {
     listeners.set(id, set);
   }
   set.add(listener);
+  touchCached(id);
   startPolling(id);
   return () => {
     set.delete(listener);
@@ -304,7 +312,9 @@ export function primeAsset(asset: Asset) {
 }
 
 export function getCachedAsset(id: string): Asset | 'missing' | undefined {
-  return cache.get(id);
+  const value = cache.get(id);
+  if (value !== undefined) touchCached(id);
+  return value;
 }
 
 export { fetchOnce as fetchAsset, load as loadAsset };

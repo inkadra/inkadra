@@ -124,7 +124,7 @@ function Breakdown({
                     </span>
                   )}
                 </th>
-                <td>{formatBytes(row.bytes, i18n.language)}</td>
+                <td>{formatBytes(row.bytes, i18n.language, { exact: true })}</td>
                 <td>{storagePercent(row.bytes, total, i18n.language)}</td>
               </tr>
             );
@@ -195,12 +195,16 @@ export function StorageCharts({ usage }: { usage: StorageUsage }) {
         <dl className="settings-tiles storage-tiles">
           <div>
             <dt>{t('settingsUi.storage.used')}</dt>
-            <dd>{formatBytes(usage.originalBytes + (usage.derivedBytes ?? 0), i18n.language)}</dd>
+            <dd>
+              {formatBytes(usage.originalBytes + (usage.derivedBytes ?? 0), i18n.language, {
+                exact: true,
+              })}
+            </dd>
             {usage.derivedBytes !== undefined && (
               <dd className="storage-tiles__detail">
                 {t('admin.storageCharts.usedDetail', {
-                  originals: formatBytes(usage.originalBytes, i18n.language),
-                  previews: formatBytes(usage.derivedBytes, i18n.language),
+                  originals: formatBytes(usage.originalBytes, i18n.language, { exact: true }),
+                  previews: formatBytes(usage.derivedBytes, i18n.language, { exact: true }),
                 })}
               </dd>
             )}

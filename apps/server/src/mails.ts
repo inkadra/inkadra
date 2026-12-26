@@ -145,7 +145,8 @@ export function serverAlertMail(
 ): Mail {
   const t = mailText(admin);
   const a = t.serverAlert;
-  const gb = (bytes: number | null) => (bytes === null ? '' : formatBytes(bytes, t.locale));
+  const gb = (bytes: number | null) =>
+    bytes === null ? '' : formatBytes(bytes, t.locale, { exact: true });
   const title = a.titles[alert.kind];
   const weeks = alert.weeksLeft ? a.weeks(Math.round(alert.weeksLeft)) : null;
   const storage = alert.kind === 'storage_limit' || alert.kind === 'storage_request';

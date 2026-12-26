@@ -9,7 +9,11 @@ import { openFeedback } from './state.ts';
 
 vi.mock('react-i18next', () => ({
   Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key} ${JSON.stringify(params)}` : key,
+    i18n: { language: 'en' },
+  }),
 }));
 vi.mock('../lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/api.ts')>()),
@@ -160,6 +164,31 @@ it('releases the screenshot it still holds when it goes away', async () => {
   expect(revoked).toEqual(created);
 });
 
+it('shows exact decimal limits computed from the real byte cap on refused files', async () => {
+  const { api } = await import('../lib/api.ts');
+  vi.mocked(api.get).mockResolvedValueOnce({
+    enabled: true,
+    guest: false,
+    destination: 'relay',
+    retentionDays: 30,
+    deviceVideos: true,
+  });
+  const finish = pendingCapture();
+  const root = await render();
+  await finish();
+  // 10.5 MB is just over the 10 MiB (10.49 MB) relay limit: limit must read 10.49 MB, not 10 MB.
+  const file = new File([new Uint8Array(10_500_000)], 'large.pdf', { type: 'application/pdf' });
+  const input = [...document.querySelectorAll<HTMLInputElement>('input[type="file"]')].find(
+    (el) => el.multiple,
+  );
+  expect(input).toBeDefined();
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  await act(async () => input?.dispatchEvent(new Event('change', { bubbles: true })));
+  expect(document.body.textContent).toContain('"size":"10.5 MB"');
+  expect(document.body.textContent).toContain('"limit":"10.49 MB"');
+  act(() => root.unmount());
+});
+
 it('releases every screenshot URL it made under StrictMode', async () => {
   // StrictMode's extra effect run closes the dialog once, which resets the form (development
   // only). Kept open here, so the screenshot lands while StrictMode runs updaters twice.
@@ -247,4 +276,29 @@ it('makes no screenshot when the form closed while the capture was running', asy
   await vi.waitFor(() => expect(created).toHaveLength(1));
   act(() => root.unmount());
   expect(revoked).toEqual(created);
+});
+
+it('shows exact decimal limits computed from the real byte cap on refused files', async () => {
+  const { api } = await import('../lib/api.ts');
+  vi.mocked(api.get).mockResolvedValueOnce({
+    enabled: true,
+    guest: false,
+    destination: 'relay',
+    retentionDays: 30,
+    deviceVideos: true,
+  });
+  const finish = pendingCapture();
+  const root = await render();
+  await finish();
+  // 10.5 MB is just over the 10 MiB (10.49 MB) relay limit: limit must read 10.49 MB, not 10 MB.
+  const file = new File([new Uint8Array(10_500_000)], 'large.pdf', { type: 'application/pdf' });
+  const input = [...document.querySelectorAll<HTMLInputElement>('input[type="file"]')].find(
+    (el) => el.multiple,
+  );
+  expect(input).toBeDefined();
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  await act(async () => input?.dispatchEvent(new Event('change', { bubbles: true })));
+  expect(document.body.textContent).toContain('"size":"10.5 MB"');
+  expect(document.body.textContent).toContain('"limit":"10.49 MB"');
+  act(() => root.unmount());
 });

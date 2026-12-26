@@ -115,7 +115,9 @@ function AdminGroups({ setup }: { setup: Setup }) {
           values={{
             instance: version,
             workspace: usage
-              ? formatBytes(usage.originalBytes + (usage.derivedBytes ?? 0), i18n.language)
+              ? formatBytes(usage.originalBytes + (usage.derivedBytes ?? 0), i18n.language, {
+                  exact: true,
+                })
               : undefined,
             updates: update ? t('updates.navAvailable', { version: update.version }) : undefined,
           }}

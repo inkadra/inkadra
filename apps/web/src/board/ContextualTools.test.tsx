@@ -84,8 +84,12 @@ it('keeps video information and preview independent without removing metadata', 
     expect(current.showInfo).toBe(false);
     expect(current.showPreview).toBeUndefined();
     expect(current.title).toBe('Video');
-    const preview = view.host.querySelectorAll<HTMLButtonElement>('[role=switch]')[1]!;
-    await act(async () => preview.click());
+    const preview = view.host.querySelectorAll<HTMLInputElement>('[role=switch]')[1]!;
+    // Enter toggles a focused switch without needing a click.
+    await act(async () => {
+      preview.focus();
+      preview.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
     await view.render();
     current = readElement(roots(view.doc).elements.get(view.element.id)!) as Extract<
       Element,

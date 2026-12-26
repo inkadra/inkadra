@@ -28,7 +28,8 @@ export function NoteBody({
 }) {
   useFragment(fragment);
   const nodes = fragment.toArray();
-  if (nodes.length === 0 || isEmpty(fragment)) return empty;
+  if (nodes.length === 0) return empty;
+  if (isEmpty(fragment)) return null;
   return <div className="note-text">{nodes.map((n, i) => renderNode(n, i))}</div>;
 }
 

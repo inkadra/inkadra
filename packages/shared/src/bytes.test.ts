@@ -24,4 +24,16 @@ describe('formatBytes', () => {
   it('stays in PB above it', () => {
     expect(formatBytes(2048 * 1000 ** 5, 'en')).toBe('2,048 PB');
   });
+
+  it('keeps up to two decimals (without trailing zeros) when exact is true', () => {
+    expect(formatBytes(12.5e9, 'en', { exact: true })).toBe('12.5 GB');
+    expect(formatBytes(49.6e9, 'en', { exact: true })).toBe('49.6 GB');
+    expect(formatBytes(50e9, 'en', { exact: true })).toBe('50 GB');
+    expect(formatBytes(10.4e6, 'en', { exact: true })).toBe('10.4 MB');
+    expect(formatBytes(10.1e6, 'en', { exact: true })).toBe('10.1 MB');
+    expect(formatBytes(20 * 1024 ** 3, 'en', { exact: true })).toBe('21.47 GB');
+    expect(formatBytes(10 * 1024 ** 2, 'en', { exact: true })).toBe('10.49 MB');
+    expect(formatBytes(999_999, 'en', { exact: true })).toBe('1 MB');
+    expect(formatBytes(0, 'en', { exact: true })).toBe('0 B');
+  });
 });

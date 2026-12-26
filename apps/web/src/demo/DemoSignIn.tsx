@@ -127,8 +127,8 @@ export function DemoStart({ demo }: { demo: DemoInfo }) {
           <Trans
             i18nKey="demo.ruleSpace"
             values={{
-              total: formatBytes(demo.storageBytes, i18n.language),
-              file: formatBytes(demo.fileBytes, i18n.language),
+              total: formatBytes(demo.storageBytes, i18n.language, { exact: true }),
+              file: formatBytes(demo.fileBytes, i18n.language, { exact: true }),
             }}
             components={{ b: <b /> }}
           />

@@ -548,11 +548,13 @@ export function FeedbackLauncher({ linkId }: { linkId?: string }) {
         item.error = t('feedback.relayNoDeviceVideo');
       else if (isVideo && file.size > videoLimit)
         item.error = t(relay ? 'feedback.relayVideoTooBig' : 'feedback.videoTooBig', {
-          size: formatBytes(file.size, i18n.language),
+          size: formatBytes(file.size, i18n.language, { exact: true }),
+          limit: formatBytes(videoLimit, i18n.language, { exact: true }),
         });
       else if (!isVideo && file.size > fileLimit)
         item.error = t(relay ? 'feedback.relayFileTooBig' : 'feedback.fileTooBig', {
-          size: formatBytes(file.size, i18n.language),
+          size: formatBytes(file.size, i18n.language, { exact: true }),
+          limit: formatBytes(fileLimit, i18n.language, { exact: true }),
         });
       else if (isVideo && (video || reviewed)) item.error = t('feedback.oneVideo');
       else if (!isVideo && count >= 5) item.error = t('feedback.tooMany');
@@ -737,7 +739,16 @@ export function FeedbackLauncher({ linkId }: { linkId?: string }) {
     phase !== 'done' &&
     phase !== 'off' &&
     (!!title || !!description || !!video || files.length > 0 || redactedAreas > 0);
-  const size = (bytes: number) => formatBytes(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
+  const relayLimitVars = {
+    file: size(FEEDBACK_RELAY_FILE_BYTES),
+    video: size(FEEDBACK_RELAY_VIDEO_BYTES),
+    total: size(FEEDBACK_RELAY_TOTAL_BYTES),
+  };
+  const dropLimitVars = {
+    file: size(FEEDBACK_FILE_BYTES),
+    video: size(FEEDBACK_VIDEO_BYTES),
+  };
   const typeTag = (
     <div className="feedback-head">
       <span className={`feedback-tag feedback-tag--${type}`}>{t(`feedback.types.${type}`)}</span>
@@ -905,7 +916,9 @@ export function FeedbackLauncher({ linkId }: { linkId?: string }) {
         {shotBlock()}
         {relay && !guest && (
           <p className="feedback-text" role={relayOver ? 'alert' : undefined}>
-            {t(relayOver ? 'feedback.relayTotalTooBig' : 'feedback.relayLimits')}
+            {relayOver
+              ? t('feedback.relayTotalTooBig', { limit: relayLimitVars.total })
+              : t('feedback.relayLimits', relayLimitVars)}
           </p>
         )}
         {!guest && (
@@ -961,7 +974,11 @@ export function FeedbackLauncher({ linkId }: { linkId?: string }) {
           <div className="feedback-drop">
             <Icon name="upload" size={20} />
             {t('feedback.dropHere')}
-            <span>{t(relay ? 'feedback.relayLimits' : 'feedback.dropLimits')}</span>
+            <span>
+              {relay
+                ? t('feedback.relayLimits', relayLimitVars)
+                : t('feedback.dropLimits', dropLimitVars)}
+            </span>
           </div>
         ) : (
           files.length > 0 && (
@@ -1373,7 +1390,9 @@ export function FeedbackLauncher({ linkId }: { linkId?: string }) {
                   <div className="feedback-send feedback-send--notes">
                     <p>
                       <Icon name="clock" size={14} />
-                      {t(relay ? 'feedback.relayRecordLimit' : 'feedback.recordLimit')}
+                      {relay
+                        ? t('feedback.relayRecordLimit', { limit: relayLimitVars.video })
+                        : t('feedback.recordLimit')}
                     </p>
                     <p>
                       <Icon name="eyeOff" size={14} />

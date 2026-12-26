@@ -203,13 +203,17 @@ function Trend({ status, actions }: { status: ServerStatus; actions: ServerActio
           name={t('server.advanced.memory')}
           meta={
             memory.limit
-              ? t('server.advanced.limit', { size: formatBytes(memory.limit, lang) })
+              ? t('server.advanced.limit', {
+                  size: formatBytes(memory.limit, lang, { exact: true }),
+                })
               : ''
           }
-          value={formatBytes(memory.used, lang)}
+          value={formatBytes(memory.used, lang, { exact: true })}
           hint={
             <>
-              {t('server.advanced.memoryMeta', { peak: formatBytes(memPeak, lang) })}
+              {t('server.advanced.memoryMeta', {
+                peak: formatBytes(memPeak, lang, { exact: true }),
+              })}
               {memShare !== null && (
                 <>
                   {' · '}
@@ -228,7 +232,7 @@ function Trend({ status, actions }: { status: ServerStatus; actions: ServerActio
             series={[{ label: t('server.advanced.memory'), tone: 'memory', values: memValues }]}
             max={mem.max}
             ticks={axis(mem.max)}
-            format={(v) => (v === 0 ? '0' : formatBytes(v, lang))}
+            format={(v) => (v === 0 ? '0' : formatBytes(v, lang, { exact: true }))}
             xLabels={labels}
             {...(mem.limit ? { limit: t('server.advanced.limitLine') } : {})}
           />
@@ -284,8 +288,8 @@ function Trend({ status, actions }: { status: ServerStatus; actions: ServerActio
           hint={
             network
               ? t('server.advanced.today', {
-                  in: formatBytes(network.todayIn, lang),
-                  out: formatBytes(network.todayOut, lang),
+                  in: formatBytes(network.todayIn, lang, { exact: true }),
+                  out: formatBytes(network.todayOut, lang, { exact: true }),
                 })
               : t('server.meters.network.unknown')
           }
@@ -325,7 +329,7 @@ function Space({ status }: { status: ServerStatus }) {
   const store = status.storage;
   const share = store.total ? store.used / store.total : null;
   const cell = (label: string, value: number, hint: ReactNode, extra?: ReactNode) => {
-    const [n, unit] = formatBytes(value, lang).split(/\s(?=\S+$)/);
+    const [n, unit] = formatBytes(value, lang, { exact: true }).split(/\s(?=\S+$)/);
     return (
       <div className="server-cell">
         <span className="server-cell__label">{label}</span>
@@ -352,7 +356,7 @@ function Space({ status }: { status: ServerStatus }) {
           store.used,
           store.total !== null && share !== null
             ? t('server.advanced.space.of', {
-                total: formatBytes(store.total, lang),
+                total: formatBytes(store.total, lang, { exact: true }),
                 share: percent(share, lang, 1),
               })
             : t('server.meters.storage.bucket'),

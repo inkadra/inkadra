@@ -28,7 +28,7 @@ describe('packages/ui primitive usage in apps/web', () => {
     const violations: string[] = [];
     for (const file of files) {
       const source = readFileSync(file, 'utf8');
-      if (/\brole\s*=\s*["']switch["']/.test(source)) violations.push(file);
+      if (/<[a-z][^>]*\brole\s*=\s*["']switch["']/s.test(source)) violations.push(file);
     }
     expect(violations).toEqual([]);
   });

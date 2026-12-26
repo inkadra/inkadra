@@ -137,7 +137,7 @@ export function StorageLimitsCards({ usage }: { usage: StorageUsage | null }) {
   const warnId = useId();
   if (error) return <p role="alert">{t('auth.errors.generic')}</p>;
   if (!limits) return null;
-  const size = (bytes: number) => formatBytes(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   const originals = usage?.originalBytes ?? limits.usedBytes;
   const derived = usage?.derivedBytes ?? 0;
   const used = usage ? originals + derived : limits.usedBytes;
@@ -274,7 +274,7 @@ export function StorageLimitsCards({ usage }: { usage: StorageUsage | null }) {
           >
             <span className="settings-value">
               {limits.uploadMaxSize > 0
-                ? formatBytes(limits.uploadMaxSize, i18n.language)
+                ? formatBytes(limits.uploadMaxSize, i18n.language, { exact: true })
                 : t('storageLimits.none')}
             </span>
           </Row>

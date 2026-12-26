@@ -270,7 +270,7 @@ it('formats admin storage in decimal units', async () => {
   vi.mocked(api.get).mockResolvedValue({ originalBytes: 11_193_874_222, items: [] });
   try {
     await render([]);
-    expect(host.querySelector('.projects-page__storage')?.textContent).toBe('11 GB');
+    expect(host.querySelector('.projects-page__storage')?.textContent).toBe('11.19 GB');
   } finally {
     session.role = 'member';
   }

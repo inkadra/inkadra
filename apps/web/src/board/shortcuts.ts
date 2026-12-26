@@ -148,21 +148,32 @@ export function insideDialog(target?: EventTarget | null): boolean {
   );
 }
 
+const NON_TEXT_INPUTS = new Set([
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'image',
+  'range',
+  'color',
+  'file',
+]);
+
 /** True when the key belongs to a text field, not to the canvas. */
 export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return (
-    target.isContentEditable ||
-    Boolean(target.closest('[contenteditable="true"]')) ||
-    target.tagName === 'INPUT' ||
-    target.tagName === 'TEXTAREA' ||
-    target.tagName === 'SELECT'
-  );
+  if (target.isContentEditable || target.closest('[contenteditable="true"]')) return true;
+  if (target instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(target.type);
+  return target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
 }
 
 /** Space belongs to focused controls; only the canvas background starts panning. */
 export function canSpacePan(target: EventTarget | null): boolean {
-  return !isTyping(target) && !(target instanceof Element && target.closest('button'));
+  return (
+    !isTyping(target) &&
+    !(target instanceof Element && target.closest('button, input, a[href], [role="switch"]'))
+  );
 }
 
 /** Elements that take the focus: a menu opened on one gives the focus back to it. */

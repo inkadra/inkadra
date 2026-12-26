@@ -353,7 +353,9 @@ export function Projects() {
     />
   );
   const storageNote =
-    usage !== null ? t('projectsPage.storage', { bytes: formatBytes(usage, i18n.language) }) : '';
+    usage !== null
+      ? t('projectsPage.storage', { bytes: formatBytes(usage, i18n.language, { exact: true }) })
+      : '';
   const change = (key: keyof typeof query, value: string) =>
     setQuery((q) => ({ ...q, [key]: value }));
   const filterCount = [query.status, query.type, query.person].filter((v) => v !== 'all').length;
@@ -399,7 +401,7 @@ export function Projects() {
                   >
                     {usage !== null
                       ? t('projectsPage.storageShort', {
-                          bytes: formatBytes(usage, i18n.language),
+                          bytes: formatBytes(usage, i18n.language, { exact: true }),
                         })
                       : t('projectsPage.storageError')}
                   </span>

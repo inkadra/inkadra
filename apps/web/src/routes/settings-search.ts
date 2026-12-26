@@ -308,7 +308,7 @@ export function searchData(
                 key: `usage:${row.userId}`,
                 group: 'settings',
                 label: t('settingsUi.find.usage', { name: row.name }),
-                sub: `${t(storage.title)} · ${formatBytes(row.bytes + (row.derivedBytes ?? 0), language())}`,
+                sub: `${t(storage.title)} · ${formatBytes(row.bytes + (row.derivedBytes ?? 0), language(), { exact: true })}`,
                 href: anchorHref(storage, `workspace.byUser:${row.userId}`),
                 icon: storage.icon,
                 rank,

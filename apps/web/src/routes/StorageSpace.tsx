@@ -56,8 +56,8 @@ export function SpaceMeter({
       aria-valuemax={limit}
       aria-valuenow={Math.min(used, limit)}
       aria-valuetext={t('storageSpace.of', {
-        used: formatBytes(used, i18n.language),
-        limit: formatBytes(limit, i18n.language),
+        used: formatBytes(used, i18n.language, { exact: true }),
+        limit: formatBytes(limit, i18n.language, { exact: true }),
       })}
     >
       <span style={{ width: share(originals) }} />
@@ -87,7 +87,7 @@ export function MySpaceCard() {
   const storage = useMyStorage();
   const [files, setFiles] = useState(false);
   if (!storage) return null;
-  const size = (bytes: number) => formatBytes(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   const used = storage.originalBytes + storage.derivedBytes;
   const { limit } = storage;
   const tone = spaceTone(used, limit, storage.warnPercent);
@@ -180,7 +180,7 @@ export function LargestFilesDialog({
       alive = false;
     };
   }, [open, path]);
-  const size = (bytes: number) => formatBytes(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   const loaded = files && (files.items.length > 0 || files.hiddenCount > 0) ? files : null;
   const total = loaded?.totalBytes;
   const counts = loaded ? filterCounts(loaded.items) : null;

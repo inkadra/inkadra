@@ -93,7 +93,7 @@ export function BackupSettings() {
   const time = (value: string) =>
     formatDateTime(value, { dateStyle: 'medium', timeStyle: 'short' });
   const size = (bytes: number | null) =>
-    bytes === null ? null : formatBytes(bytes, i18n.language);
+    bytes === null ? null : formatBytes(bytes, i18n.language, { exact: true });
   const last = data.items.find((b) => b.status !== 'running') ?? null;
   // Retention multiplies the space (#899): each kept backup holds its own copy of the files.
   const kept = data.items.filter((b) => b.status === 'ready' && b.fileName);

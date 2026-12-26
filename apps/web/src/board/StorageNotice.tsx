@@ -87,7 +87,7 @@ function NoticeView({ notice, onClose: close }: { notice: Notice; onClose: () =>
   const [details, setDetails] = useState(notice.kind === 'refused' && notice.total > 1);
   const [files, setFiles] = useState(false);
   const [asked, setAsked] = useState<'sent' | 'already' | null>(null);
-  const size = (bytes: number) => formatBytes(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   if (notice.kind === 'near')
     return (
       <div className="storage-notice">

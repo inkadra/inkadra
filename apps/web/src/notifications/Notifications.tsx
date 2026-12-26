@@ -272,7 +272,7 @@ export function describeNotification(
   if (type === 'server_alert') {
     const alert = n.serverAlert;
     const size = (bytes: number | null) =>
-      bytes === null ? '' : formatBytes(bytes, me?.locale ?? 'en');
+      bytes === null ? '' : formatBytes(bytes, me?.locale ?? 'en', { exact: true });
     const used = alert?.total != null && alert.free !== null ? alert.total - alert.free : null;
     return t(`notifications.type.server_alert_${alert?.kind ?? 'unknown'}`, {
       free: size(alert?.free ?? null),

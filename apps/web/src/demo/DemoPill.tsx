@@ -96,7 +96,7 @@ export function DemoBar({ demo }: { demo: DemoInfo }) {
     null;
   const used = space ? space.originalBytes + space.derivedBytes : 0;
   const limit = space?.limit ?? demo.storageBytes;
-  const size = (bytes: number) => formatBytes(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language, { exact: true });
   const remaining = timeLeft(left);
   const time = t(`demo.left.${remaining.unit}`, { count: remaining.value });
   const spaceText = t('demo.space', { used: size(used), limit: size(limit) });

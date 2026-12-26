@@ -5,9 +5,11 @@ import type { Asset } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 import { getCachedAsset, primeAsset, resetAssetCache, useAsset } from './assets.ts';
 import { CACHED_BOARD_BYTES, cacheBoard, cachedBoards } from './connection.ts';
 import { usePrefersReducedMotion } from './moving.tsx';
+import { NoteBody } from './note.tsx';
 import { BoardStore, LOCAL } from './store.ts';
 
 function ReducedMotionProbe({ onRead }: { onRead: (value: boolean) => void }) {
@@ -79,7 +81,7 @@ describe('board memory and listener bounds', () => {
     vi.unstubAllGlobals();
   });
 
-  it('evicts oldest unsubscribed cached assets past the cap while keeping subscribed ones', () => {
+  it('evicts the least recently used unsubscribed asset while keeping subscribed and touched ones', () => {
     const fakeAsset = (id: string): Asset =>
       ({
         id,
@@ -98,12 +100,33 @@ describe('board memory and listener bounds', () => {
     primeAsset(fakeAsset('pinned'));
     act(() => root.render(<AssetHolder id="pinned" />));
 
-    for (let i = 0; i < 2005; i++) primeAsset(fakeAsset(`a-${i}`));
+    for (let i = 0; i < 1999; i++) primeAsset(fakeAsset(`a-${i}`));
+    // Reading a-0 refreshes its recency, so a-1 is now the least recently used unsubscribed entry.
+    expect(getCachedAsset('a-0')).toBeDefined();
+    primeAsset(fakeAsset('a-1999'));
 
     expect(getCachedAsset('pinned')).toBeDefined();
-    expect(getCachedAsset('a-0')).toBeUndefined();
-    expect(getCachedAsset('a-2004')).toBeDefined();
+    expect(getCachedAsset('a-0')).toBeDefined();
+    expect(getCachedAsset('a-1')).toBeUndefined();
+    expect(getCachedAsset('a-1999')).toBeDefined();
     act(() => root.unmount());
+  });
+
+  it('keeps a note with only a blank paragraph blank while showing placeholder for an empty fragment', () => {
+    const doc = new Y.Doc();
+    const empty = doc.getXmlFragment('empty');
+    const blankParagraph = doc.getXmlFragment('blank');
+    blankParagraph.insert(0, [new Y.XmlElement('paragraph')]);
+
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    act(() => root.render(<NoteBody fragment={empty} empty={<span>Placeholder</span>} />));
+    expect(host.textContent).toBe('Placeholder');
+
+    act(() => root.render(<NoteBody fragment={blankParagraph} empty={<span>Placeholder</span>} />));
+    expect(host.textContent).toBe('');
+    act(() => root.unmount());
+    doc.destroy();
   });
 
   it('drops oldest saved boards past the byte budget without dropping unsaved boards', () => {

@@ -1,6 +1,6 @@
 import type { Alignment, Point, Rect, TidyGap, Viewport } from '@inkadra/canvas-core';
 import type { Element } from '@inkadra/doc-schema';
-import type { ModuleId } from '@inkadra/shared';
+import { formatBytes, type ModuleId } from '@inkadra/shared';
 import {
   type ContentKind,
   Icon,
@@ -1617,9 +1617,7 @@ export function UploadPanel() {
               {u.state === 'uploading' && !u.reconnecting && u.remainingSeconds !== null && (
                 <span className="ink-muted">
                   {t('board.uploads.transfer', {
-                    speed: new Intl.NumberFormat(i18n.language, {
-                      maximumFractionDigits: 1,
-                    }).format(u.bytesPerSecond / 1024 / 1024),
+                    speed: formatBytes(u.bytesPerSecond, i18n.language),
                     seconds: u.remainingSeconds,
                   })}
                 </span>

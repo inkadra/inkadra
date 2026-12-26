@@ -6,7 +6,10 @@ export function isContextualFocus(target: EventTarget | null): boolean {
 
 /** A control that Enter presses: the canvas must not read it as "edit the selected card". */
 export function isPressable(target: EventTarget | null): boolean {
-  return target instanceof Element && !!target.closest('button, a[href], summary');
+  return (
+    target instanceof Element &&
+    !!target.closest('button, a[href], summary, input, [role="switch"]')
+  );
 }
 
 /** Never take focus back from Search, comments, or another field outside the removed editor. */
