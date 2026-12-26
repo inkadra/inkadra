@@ -15311,7 +15311,7 @@
             }
           },
           "400": {
-            "description": "Invalid request",
+            "description": "Invalid request; also a newly linked `userId` without access to the project (a member, or a grant on one of its boards) or a character card that is not there. A link that does not change is not checked again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15420,7 +15420,7 @@
             }
           },
           "400": {
-            "description": "Invalid request",
+            "description": "Invalid request; also a newly linked `userId` without access to the project (a member, or a grant on one of its boards) or a character card that is not there. A link that does not change is not checked again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15539,7 +15539,7 @@
             }
           },
           "400": {
-            "description": "Invalid request",
+            "description": "Invalid request; also a newly linked `userId` without access to the project (a member, or a grant on one of its boards) or a character card that is not there. A link that does not change is not checked again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15899,7 +15899,7 @@
             }
           },
           "400": {
-            "description": "Invalid request",
+            "description": "Invalid request; also a newly linked `userId` without access to the project (a member, or a grant on one of its boards) or a character card that is not there. A link that does not change is not checked again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19900,6 +19900,18 @@
             "required": true,
             "name": "q",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10",
+              "description": "Only people with access to this project: its members and who has a grant on one of its boards. Needs the editor role on it. Servers that do not know it ignore it."
+            },
+            "required": false,
+            "description": "Only people with access to this project: its members and who has a grant on one of its boards. Needs the editor role on it. Servers that do not know it ignore it.",
+            "name": "projectId",
+            "in": "query"
           }
         ],
         "responses": {
@@ -19936,6 +19948,16 @@
           },
           "403": {
             "description": "Not allowed; also a token whose scope does not cover this route (decision 0137) or an administrator who must set up two-factor first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No project `projectId` you can open",
             "content": {
               "application/json": {
                 "schema": {
@@ -25271,7 +25293,7 @@
           }
         ],
         "summary": "Your confirmed clip destinations, most recently used first.",
-        "description": "At most 20 per user. Only boards the caller can currently edit are returned, checked before limit. Deleted boards and archived projects are excluded. The first item is the last board. Independent of /me/recent-boards.",
+        "description": "At most 20 per user. Only boards the caller can currently edit are returned, checked before limit. Deleted boards, the Production board and archived projects are excluded. The first item is the last board. Independent of /me/recent-boards.",
         "parameters": [
           {
             "schema": {
@@ -37087,7 +37109,7 @@
             }
           },
           "400": {
-            "description": "Invalid request",
+            "description": "Invalid request; also a board that takes no clips: the Production board, or any board of an archived project",
             "content": {
               "application/json": {
                 "schema": {

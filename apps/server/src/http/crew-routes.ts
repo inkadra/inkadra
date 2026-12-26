@@ -15,7 +15,13 @@ import {
 import { and, asc, desc, eq, inArray, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import * as Y from 'yjs';
-import { anyUuid, boardRoles, requireBoardRole, requireProjectRole } from '../access.ts';
+import {
+  anyUuid,
+  boardRoles,
+  requireBoardRole,
+  requireProjectRole,
+  touchesProject,
+} from '../access.ts';
 import { clearingAnswers } from '../attendance.ts';
 import type { Auth } from '../auth.ts';
 import { type BoardReader, docCharacters, storedCharacters } from '../board-content.ts';
@@ -27,7 +33,6 @@ import {
   boardElementIndex,
   crewMember,
   elementMove,
-  projectMember,
   shootingDay,
   user,
 } from '../db/schema.ts';
@@ -111,22 +116,15 @@ export function registerCrewRoutes(
     input: z.infer<typeof CrewMemberInput>,
     stored?: typeof crewMember.$inferSelect,
   ) => {
-    if (input.userId) {
+    // A crew row links only accounts that belong to the project (member or board grant); an
+    // unchanged link to a person who has left stays savable so the inspector can edit or unlink.
+    if (input.userId && input.userId !== stored?.userId) {
       const [account] = await db
         .select({ id: user.id })
         .from(user)
         .where(eq(user.id, input.userId));
-      if (!account) throw new HttpError('bad_request', 'Account not found.');
-      // A sandbox links only its own people: no account of another sandbox (decision 0132).
-      if (demo) {
-        const [member] = await db
-          .select({ id: projectMember.userId })
-          .from(projectMember)
-          .where(
-            and(eq(projectMember.projectId, projectId), eq(projectMember.userId, input.userId)),
-          );
-        if (!member) throw new HttpError('bad_request', 'Account not found.');
-      }
+      if (!account || !(await touchesProject(db, { id: input.userId }, projectId)))
+        throw new HttpError('bad_request', 'Account not found.');
     }
     // An unchanged link to a card deleted since stays savable: the inspector offers Unlink.
     const unchanged =

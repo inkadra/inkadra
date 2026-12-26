@@ -1,4 +1,15 @@
 {
   "comment": "Changes to /api/v1 since the base release, and to what packages/* export since the parent commit, each accepted on purpose as the exact line scripts/contract-check.mjs prints, with the PR that made it and why installed clients are safe (or BREAKING). CI fails on any other line, and warns on an openapi line it no longer prints: remove those once a release containing them is the base.",
-  "accepted": []
+  "accepted": [
+    {
+      "break": "openapi: #/paths/~1api~1v1~1users~1search/get/parameters/1: (absent) → {\"in\":\"query\",\"name\":\"projectId\",\"required\":false,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}}",
+      "pr": 1164,
+      "why": "Additive: an optional filter of the people search for one project (the crew's account picker), and its 404 for a project the caller cannot open. Requests without it answer as before."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1users~1search/get/responses/404: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
+      "pr": 1164,
+      "why": "Additive: an optional filter of the people search for one project (the crew's account picker), and its 404 for a project the caller cannot open. Requests without it answer as before."
+    }
+  ]
 }
