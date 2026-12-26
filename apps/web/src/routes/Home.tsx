@@ -50,7 +50,7 @@ export function greetingKey(hour: number) {
 export function Home() {
   const { t, i18n } = useTranslation();
   const { user } = useSession();
-  const { projects, shared, openInbox, unread, refreshUnread } = useProjects();
+  const { projects, shared, openSearch, openInbox, unread, refreshUnread } = useProjects();
   const navigate = useNavigate();
   const now = new Date();
   const firstName = user?.name.split(' ')[0] ?? '';
@@ -105,6 +105,12 @@ export function Home() {
 
   return (
     <div className="home">
+      {phone && (
+        <button type="button" className="home__search" data-tour="search" onClick={openSearch}>
+          <Icon name="search" size={16} />
+          {t('nav.search')}
+        </button>
+      )}
       <header className="home__head">
         <div className="home__title">
           <h1 data-feedback-secret>{t(greetingKey(now.getHours()), { name: firstName })}</h1>
