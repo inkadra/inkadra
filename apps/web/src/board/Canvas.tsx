@@ -260,6 +260,11 @@ import { arrowInArea, loadViewport, saveViewport, shiftViewport } from './viewpo
 import { easeZoom, wheelZoomFactor } from './wheel-zoom.ts';
 import { isVideoLink } from './youtube.ts';
 
+/** The size of a note's text at 100% (`.card` in board.css). */
+const NOTE_TEXT_PX = 13;
+/** Smaller than this on a phone's screen (a zoom under 69%), a new note opens full screen. */
+const READABLE_PX = 9;
+
 const DRAG_THRESHOLD = 3;
 /** Controls inside cards, which take the pointer instead of the canvas. */
 const INTERACTIVE = 'input, textarea, select, button, a, [contenteditable="true"], [data-no-drag]';
@@ -623,6 +628,9 @@ export function Canvas({
   const [storyPanel, setStoryPanel] = useState<string | null>(null);
   const [mapSheet, setMapSheet] = useState<string | null>(null);
   const [noteSheet, setNoteSheet] = useState<string | null>(null);
+  const isPhone = useIsPhone();
+  /** The new note whose full screen opened by itself: left empty, it disappears on closing. */
+  const newNote = useRef<string | null>(null);
   const [drawing, setDrawing] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   /** The set plan open for who cannot edit it (a guest, a viewer). */
@@ -908,6 +916,11 @@ export function Canvas({
     if (pendingText.current) editor.commands.insertContent(pendingText.current);
     pendingText.current = null;
   }, []);
+
+  // Only the first closing of a new note deletes it when empty.
+  useEffect(() => {
+    if (!noteSheet) newNote.current = null;
+  }, [noteSheet]);
 
   // Container size ------------------------------------------------------------
   useEffect(() => {
@@ -1638,7 +1651,12 @@ export function Canvas({
       }
       if (created) {
         select([created.id]);
-        setEditing(created.id);
+        if (type === 'note' && isPhone && NOTE_TEXT_PX * vp.current.zoom < READABLE_PX) {
+          setEditing(null);
+          pendingText.current = null;
+          newNote.current = created.id;
+          setNoteSheet(created.id);
+        } else setEditing(created.id);
       }
     },
     [
@@ -1655,6 +1673,7 @@ export function Canvas({
       storyboards,
       size,
       newSceneIn,
+      isPhone,
     ],
   );
 
@@ -3478,7 +3497,6 @@ export function Canvas({
     setViewedPlanId(editedEl.id);
     notify(t(planNotReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady'));
   }, [planNotReady, editedEl, setEditing, notify, t]);
-  const isPhone = useIsPhone();
   const { openScene } = usePlanNav();
   const boardScenes = useMemo(
     () => storyboardOf([...snap.byId.values()]).flatMap((g) => (g.scene ? [g.scene] : [])),
@@ -5002,7 +5020,17 @@ export function Canvas({
                 ? undefined
                 : { peers, presence, saves: conn.saves, status: conn.status, projectId, boardId }
             }
-            onClose={() => setNoteSheet(null)}
+            onClose={() => {
+              const body = store.map(noteSheet)?.get('body');
+              if (
+                newNote.current === noteSheet &&
+                !readOnly &&
+                body instanceof Y.XmlFragment &&
+                isEmpty(body)
+              )
+                deleteElements(doc, [noteSheet]);
+              setNoteSheet(null);
+            }}
             onEditOnCanvas={() => {
               setEditing(noteSheet);
               setNoteSheet(null);
