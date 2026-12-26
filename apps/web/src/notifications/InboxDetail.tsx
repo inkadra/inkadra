@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Element } from '@inkadra/doc-schema';
 import {
   type BoardDetail,
@@ -12,7 +13,6 @@ import { type FormEvent, lazy, Suspense, useCallback, useEffect, useRef, useStat
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { pickVariant, useAsset } from '../board/assets.ts';
-import { usePresetText } from '../board/film/fields.tsx';
 import {
   authorName,
   editableText,
@@ -24,6 +24,7 @@ import {
 import { canComment } from '../board/review-store.ts';
 import { FeedbackInbox } from '../feedback/FeedbackSettings.tsx';
 import { api } from '../lib/api.ts';
+import { usePresetText } from '../lib/classifications.ts';
 import { useProjects } from '../routes/projects-context.ts';
 import {
   avatarBg,

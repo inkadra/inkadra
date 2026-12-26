@@ -20,7 +20,7 @@ const { t } = vi.hoisted(() => ({
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
 const save = vi.hoisted(() => vi.fn((_blob: Blob, _name: string) => {}));
-vi.mock('../board/export/engine.ts', () => ({
+vi.mock('../board/export/download.ts', () => ({
   downloadBlob: save,
 }));
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

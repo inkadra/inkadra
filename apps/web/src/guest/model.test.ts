@@ -6,7 +6,7 @@ import type {
   GuestPick,
 } from '@inkadra/shared';
 import { describe, expect, it } from 'vitest';
-import { RequestError } from '../lib/api.ts';
+import { RequestError, retryAfterMs } from '../lib/api.ts';
 import {
   boardPath,
   boardTree,
@@ -18,7 +18,6 @@ import {
   knownRole,
   needsSession,
   onNoSession,
-  retryAfterMs,
   rightsOf,
   SESSION_REFRESH_MS,
   shotLabels,

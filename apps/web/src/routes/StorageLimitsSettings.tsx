@@ -77,7 +77,7 @@ export function SizeInput({
         }}
       />
       <Select
-        className="ink-input space-limit__unit"
+        className="ink-input"
         aria-label={t('storageLimits.unit', { label })}
         value={draft.unit}
         disabled={readOnly}
@@ -290,7 +290,7 @@ export function StorageLimitsCards({ usage }: { usage: StorageUsage | null }) {
           >
             <Select
               id={warnId}
-              className="ink-input space-limit__unit"
+              className="ink-input"
               value={String(limits.warnPercent)}
               disabled={warnLocked}
               onChange={(v) => void save({ warnPercent: Number(v) })}

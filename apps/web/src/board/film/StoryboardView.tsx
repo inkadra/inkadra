@@ -17,6 +17,7 @@ import { useSearchParams } from 'react-router';
 import { useRegisterActions } from '../../commands/actions.ts';
 import { duplicateInStore } from '../../commands/board-actions.ts';
 import { api } from '../../lib/api.ts';
+import { usePresetText } from '../../lib/classifications.ts';
 import { useListMotion } from '../../lib/list-motion.ts';
 import { useSession } from '../../lib/session.tsx';
 import { CardReview } from '../CardReview.tsx';
@@ -32,7 +33,7 @@ import { DrawingEditor } from './DrawingEditor.tsx';
 import { FramePanel } from './FramePanel.tsx';
 import { FramePicture } from './FramePicture.tsx';
 import { FrameVisibilityButton } from './FrameVisibilityButton.tsx';
-import { blurOnEnter, StatusChip, usePresetText } from './fields.tsx';
+import { blurOnEnter, StatusChip } from './fields.tsx';
 import { SceneToBring } from './SceneToBring.tsx';
 import { sceneName, useStoryboard } from './storyboard-data.ts';
 import {

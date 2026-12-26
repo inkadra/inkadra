@@ -20,8 +20,8 @@ import {
 } from '@inkadra/ui';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CopyButton } from '../board/ShareDialog.tsx';
 import { api, RequestError } from '../lib/api.ts';
+import { CopyButton } from '../lib/CopyButton.tsx';
 import { formatDateTime } from '../lib/datetime.ts';
 import { useSession } from '../lib/session.tsx';
 import { countMembers } from './member-count.ts';

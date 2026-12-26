@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { boardPath } from '../board/boards.ts';
-import { loadTagsForProjects, normaliseTag } from '../board/tags.tsx';
+import { loadTagsForProjects, normaliseTag } from '../board/project-tags.ts';
 import { type PaletteAction, rankActions, useContextActions } from '../commands/actions.ts';
 import { api } from '../lib/api.ts';
 import { useClassifications } from '../lib/classifications.ts';

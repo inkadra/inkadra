@@ -630,7 +630,6 @@
   flex: none;
 }
 .settings-input {
-  width: 280px;
   max-width: 100%;
 }
 .settings-value {
@@ -1216,9 +1215,6 @@
   .settings-row__control:has(> .ink-iconbtn:only-child),
   .settings-fold__chevron {
     width: auto;
-  }
-  .settings-input {
-    width: 100%;
   }
   .team-search {
     max-width: none;

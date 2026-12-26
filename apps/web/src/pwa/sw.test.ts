@@ -20,8 +20,21 @@ const cacheStorage = {
       addAll: async (urls: string[]) => {
         for (const url of urls) store.set(url, new Response(`cached ${url}`));
       },
+      add: async (url: string) => {
+        if (url === '/assets/gone-old00000.js') throw new TypeError('404');
+        store.set(url, new Response(`cached ${url}`));
+      },
       match: async (r: Request | string) => store.get(key(r))?.clone(),
+      keys: async () =>
+        [...store.keys()].map((url) => ({ url: new URL(url, worker.location).href })),
+      delete: async (r: { url: string }) => store.delete(key(r as Request)),
     };
+  },
+  match: async (r: Request) => {
+    for (const name of stores.keys()) {
+      const hit = await (await cacheStorage.open(name)).match(r);
+      if (hit) return hit;
+    }
   },
   keys: async () => [...stores.keys()],
   delete: async (name: string) => stores.delete(name),
@@ -66,6 +79,7 @@ beforeEach(async () => {
   vi.stubGlobal('caches', cacheStorage);
   vi.stubGlobal('fetch', network);
   vi.stubGlobal('__PRECACHE__', ['/offline.html', '/assets/index-abc.js']);
+  vi.stubGlobal('__ON_DEMAND__', ['/assets/it-new00000.js', '/assets/pdf-new00000.js']);
   vi.stubGlobal('__CACHE_VERSION__', 'v2');
   await import('./sw.ts');
 });
@@ -86,7 +100,7 @@ describe('service worker', () => {
     // A new version waits for the page to ask.
     expect(worker.skipWaiting).not.toHaveBeenCalled();
     await dispatch('activate');
-    expect([...stores.keys()].sort()).toEqual(['inkadra-v2', 'someone-else']);
+    expect([...stores.keys()].sort()).toEqual(['inkadra-used', 'inkadra-v2', 'someone-else']);
   });
 
   it('answers build files from the cache', async () => {
@@ -94,6 +108,43 @@ describe('service worker', () => {
     const response = await get('/assets/index-abc.js');
     expect(await response?.text()).toBe('cached /assets/index-abc.js');
     expect(network).not.toHaveBeenCalled();
+  });
+
+  it('keeps the other build files from their first use, and only those', async () => {
+    await dispatch('install');
+    expect(await (await get('/assets/it-new00000.js'))?.text()).toBe('from network');
+    await dispatch('message', {
+      data: { type: 'used', paths: ['/assets/it-new00000.js', '/assets/index-abc.js', '/x.js', 1] },
+    });
+    expect([...(stores.get('inkadra-used')?.keys() ?? [])]).toEqual(['/assets/it-new00000.js']);
+    expect(await (await get('/assets/it-new00000.js'))?.text()).toBe(
+      'cached /assets/it-new00000.js',
+    );
+  });
+
+  it('an update brings the parts in use, and leaves the old ones until it takes over', async () => {
+    const used = new Map([
+      ['/assets/it-old00000.js', new Response('old')],
+      ['/assets/other-old00000.js', new Response('old')],
+    ]);
+    stores.set('inkadra-used', used);
+    await dispatch('install');
+    expect([...used.keys()]).toEqual([
+      '/assets/it-old00000.js',
+      '/assets/other-old00000.js',
+      '/assets/it-new00000.js',
+    ]);
+    await dispatch('activate');
+    expect([...used.keys()]).toEqual(['/assets/it-new00000.js']);
+  });
+
+  it('installs even if a part in use cannot be downloaded', async () => {
+    vi.stubGlobal('__ON_DEMAND__', ['/assets/gone-old00000.js']);
+    vi.resetModules();
+    await import('./sw.ts');
+    stores.set('inkadra-used', new Map([['/assets/gone-older000.js', new Response('old')]]));
+    await dispatch('install');
+    expect(stores.get('inkadra-v2')?.size).toBe(2);
   });
 
   it('does not answer API requests at all', async () => {
@@ -124,7 +175,7 @@ describe('service worker', () => {
 
   it('falls back to the network when the cache cannot be read', async () => {
     await dispatch('install');
-    vi.spyOn(cacheStorage, 'open').mockRejectedValueOnce(new Error('quota'));
+    vi.spyOn(cacheStorage, 'match').mockRejectedValueOnce(new Error('quota'));
     const response = await get('/assets/index-abc.js');
     expect(await response?.text()).toBe('from network');
   });
@@ -150,6 +201,7 @@ describe('service worker', () => {
         });
       });
     expect(await ask(['/assets/index-abc.js'])).toBe(true);
+    expect(await ask(['/assets/index-abc.js', '/assets/it-new00000.js'])).toBe(true);
     expect(await ask(['/assets/index-abc.js', '/assets/index-old.css'])).toBe(false);
     expect(await ask('/assets/index-abc.js')).toBe(false);
   });

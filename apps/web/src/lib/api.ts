@@ -128,3 +128,15 @@ export const authApi = {
     }),
   signOut: () => request(`${AUTH_PREFIX}/sign-out`, { method: 'POST', body: '{}' }),
 };
+
+/** Milliseconds a `Retry-After` header asks to wait (seconds or an HTTP date), if any. */
+export function retryAfterMs(
+  header: string | null | undefined,
+  now = Date.now(),
+): number | undefined {
+  if (!header) return undefined;
+  const value = header.trim();
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+}

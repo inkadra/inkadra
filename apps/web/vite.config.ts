@@ -55,6 +55,14 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: true,
     rolldownOptions: {
+      // Importing one function of these packages brings only the files it needs, not the whole
+      // package (Yjs and the set plan) into the first load: no file of theirs does anything on
+      // import but declare.
+      treeshake: {
+        moduleSideEffects: [
+          { test: /[\\/]packages[\\/](canvas-core|doc-schema)[\\/]/, sideEffects: false },
+        ],
+      },
       output: {
         codeSplitting: {
           // zod-jitless.ts must run before any schema is created. Schemas live in chunks that
@@ -62,6 +70,9 @@ export default defineConfig({
           // runs as soon as Zod itself is loaded.
           groups: [
             { name: 'zod', test: /[\\/]node_modules[\\/]zod[\\/]|[\\/]src[\\/]zod-jitless\.ts$/ },
+            // What every page loads, in one file rather than one per set of pages sharing it:
+            // plain HTTP, common at home, downloads six at a time.
+            { name: 'shell', tags: ['$initial'] },
           ],
         },
       },

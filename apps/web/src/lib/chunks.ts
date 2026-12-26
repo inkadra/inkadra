@@ -18,9 +18,11 @@ const RELOADED = 'inkadra:update-reload';
 
 /**
  * Reloads the page to pick up the new build, at most once a minute: if the reload does not
- * help, the error page says what happened instead of reloading in a loop.
+ * help, the error page says what happened instead of reloading in a loop. Never without a
+ * network: the part is missing because of that, and a reload would lose the page.
  */
 export function reloadForUpdate(): boolean {
+  if (!navigator.onLine) return false;
   try {
     if (Date.now() - Number(sessionStorage.getItem(RELOADED)) < 60_000) return false;
     sessionStorage.setItem(RELOADED, String(Date.now()));
@@ -31,12 +33,19 @@ export function reloadForUpdate(): boolean {
   return true;
 }
 
-/** A route's lazy module; one missing after a deploy reloads the page once. */
+/**
+ * A route's lazy module; one missing after a deploy reloads the page once, and one that cannot be
+ * reached without a network opens when it is back: the page on screen stays until then.
+ */
 export async function lazyRoute<T>(load: () => Promise<T>): Promise<T> {
   try {
     return await load();
   } catch (error) {
     if (isChunkError(error) && reloadForUpdate()) return new Promise<T>(() => {});
+    if (isChunkError(error) && !navigator.onLine) {
+      await new Promise((resolve) => window.addEventListener('online', resolve, { once: true }));
+      return lazyRoute(load);
+    }
     throw error;
   }
 }

@@ -3,7 +3,7 @@ import { Button, Icon } from '@inkadra/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isRouteErrorResponse, useRouteError } from 'react-router';
-import { FeedbackLauncher } from '../feedback/Feedback.tsx';
+import { FeedbackLauncher } from '../feedback/LazyFeedback.tsx';
 import { openFeedback, useFeedbackStatus } from '../feedback/state.ts';
 import { isChunkError } from '../lib/chunks.ts';
 import { NoSessionProvider } from '../lib/session.tsx';

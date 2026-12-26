@@ -7,13 +7,13 @@
 export const OFFLINE_PAGE = '/offline.html';
 
 /** Build files worth keeping: scripts, styles and fonts, all fingerprinted by Vite. */
-export function isPrecached(fileName: string): boolean {
+export function isKept(fileName: string): boolean {
   return fileName === 'offline.js' || /^assets\/[^/]+\.(js|css|woff2)$/.test(fileName);
 }
 
 export type Route =
-  /** Answer from the precache; it holds exactly this build's files. */
-  | 'precache'
+  /** One of this build's files: from the caches, or the network if it is not there yet. */
+  | 'build'
   /** Network first; the offline page if the network fails. Never cached. */
   | 'navigate'
   /** Not handled: the browser fetches it as usual. */
@@ -43,7 +43,7 @@ export const SERVER_ROUTES = SERVER_PATHS.flatMap((p) => [p, `${p}/*`]).map((url
   source: 'network' as const,
 }));
 
-export function route(request: RequestLike, origin: string, precached: ReadonlySet<string>): Route {
+export function route(request: RequestLike, origin: string, build: ReadonlySet<string>): Route {
   if (request.method !== 'GET') return 'network';
   const url = new URL(request.url);
   if (url.origin !== origin || isServerPath(url.pathname)) return 'network';
@@ -52,6 +52,6 @@ export function route(request: RequestLike, origin: string, precached: ReadonlyS
   if (request.headers.has('range') || request.headers.has('authorization')) return 'network';
   if (request.mode === 'navigate')
     return url.pathname.startsWith('/assets/') ? 'network' : 'navigate';
-  if (url.search === '' && precached.has(url.pathname)) return 'precache';
+  if (url.search === '' && build.has(url.pathname)) return 'build';
   return 'network';
 }

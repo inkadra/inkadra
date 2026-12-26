@@ -29,3 +29,19 @@ it('reloads once for a missing route module, then lets the error page explain', 
   expect(reload).toHaveBeenCalledOnce();
   await expect(lazyRoute(() => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
 });
+
+it('keeps the page without a network, and opens the route when it is back', async () => {
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+  const load = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError('Importing a module script failed.'))
+    .mockResolvedValue('page');
+  const opened = lazyRoute(load);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(load).toHaveBeenCalledOnce();
+  online.mockReturnValue(true);
+  window.dispatchEvent(new Event('online'));
+  expect(await opened).toBe('page');
+  expect(reload).not.toHaveBeenCalled();
+});

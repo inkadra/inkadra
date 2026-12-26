@@ -9,7 +9,9 @@ type Registration = typeof import('./register.ts');
 let register: Registration;
 let setBusy: typeof import('./busy.ts')['setBusy'];
 let sw: EventTarget & { controller: Worker | null; register: ReturnType<typeof vi.fn> };
+let used: (urls: string[]) => void;
 let registration: EventTarget & {
+  active: Worker | null;
   waiting: Worker | null;
   installing: Worker | null;
   update: ReturnType<typeof vi.fn>;
@@ -46,6 +48,7 @@ beforeEach(async () => {
   reload.mockClear();
   vi.stubEnv('PROD', true);
   registration = Object.assign(new EventTarget(), {
+    active: null,
     waiting: null,
     installing: null,
     update: vi.fn().mockResolvedValue(undefined),
@@ -53,6 +56,7 @@ beforeEach(async () => {
   sw = Object.assign(new EventTarget(), {
     controller: new Worker(false),
     register: vi.fn().mockResolvedValue(registration),
+    ready: Promise.resolve(registration),
   });
   vi.stubGlobal('navigator', { serviceWorker: sw });
   vi.stubGlobal('window', { isSecureContext: true, location: { reload } });
@@ -74,6 +78,15 @@ beforeEach(async () => {
       };
     },
   );
+  vi.stubGlobal(
+    'PerformanceObserver',
+    class {
+      constructor(callback: (list: { getEntries: () => { name: string }[] }) => void) {
+        used = (urls) => callback({ getEntries: () => urls.map((name) => ({ name })) });
+      }
+      observe() {}
+    },
+  );
   register = await import('./register.ts');
   ({ setBusy } = await import('./busy.ts'));
   register.registerServiceWorker();
@@ -83,6 +96,27 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it('tells the worker which build files the page loads, and tells one that takes over again', async () => {
+  const first = new Worker(true);
+  registration.active = first;
+  used([
+    'https://inkadra.example/assets/it-1.js',
+    'https://inkadra.example/api/v1/me',
+    'https://elsewhere.example/assets/x.js',
+  ]);
+  await flush();
+  expect(first.postMessage).toHaveBeenCalledWith({ type: 'used', paths: ['/assets/it-1.js'] });
+  first.postMessage.mockClear();
+  used(['https://inkadra.example/assets/it-1.js']);
+  await flush();
+  expect(first.postMessage).not.toHaveBeenCalled();
+  const next = new Worker(true);
+  registration.active = next;
+  activate(next);
+  await flush();
+  expect(next.postMessage).toHaveBeenCalledWith({ type: 'used', paths: ['/assets/it-1.js'] });
 });
 
 describe('service worker updates across tabs', () => {

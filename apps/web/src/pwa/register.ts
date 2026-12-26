@@ -62,7 +62,7 @@ const reload = () => {
 };
 
 /**
- * Whether `worker` precaches every build file this page loaded, that is whether the page
+ * Whether `worker` knows every build file this page loaded, that is whether the page
  * already runs that version (it was opened after the deploy). Script and style names change
  * with their content, and the entry script's name with the names of the chunks it loads.
  */
@@ -96,6 +96,26 @@ function skipWaiting(waiting: ServiceWorker) {
     return;
   }
   waiting.postMessage({ type: 'skip-waiting' });
+}
+
+/**
+ * Tells the worker which build files this page has loaded, now and later: those outside the
+ * precache are kept from their first use (decision 0155). Told again to a worker that takes over.
+ */
+function reportUsedFiles(sw: ServiceWorkerContainer) {
+  const paths = new Set<string>();
+  const report = () =>
+    void sw.ready.then(({ active }) => active?.postMessage({ type: 'used', paths: [...paths] }));
+  new PerformanceObserver((list) => {
+    const before = paths.size;
+    for (const { name } of list.getEntries()) {
+      const url = new URL(name, location.href);
+      if (url.origin === location.origin && url.pathname.startsWith('/assets/'))
+        paths.add(url.pathname);
+    }
+    if (paths.size > before) report();
+  }).observe({ type: 'resource', buffered: true });
+  sw.addEventListener('controllerchange', report);
 }
 
 const HOUR = 60 * 60 * 1000;
@@ -164,7 +184,10 @@ export function registerServiceWorker() {
     setInterval(() => void registration.update().catch(() => {}), HOUR);
   };
 
-  const run = () => void start().catch(() => {});
+  const run = () => {
+    void start().catch(() => {});
+    reportUsedFiles(sw);
+  };
   if (document.readyState === 'complete') run();
   else window.addEventListener('load', run, { once: true });
 }

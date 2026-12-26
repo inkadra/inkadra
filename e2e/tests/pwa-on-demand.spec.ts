@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The service worker keeps what the app and a board need when it installs, and the rest from its
+// first use (decision 0155): a board opens offline, after an update too, and a part that is not
+// there never takes the page away.
+import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+
+const dist = () => process.env.E2E_WEB_DIST ?? '';
+const worker = () => join(dist(), 'sw.js');
+const asset = (pattern: RegExp) => {
+  const name = readdirSync(join(dist(), 'assets')).find((file) => pattern.test(file));
+  if (!name) throw new Error(`No ${pattern} in the build`);
+  return name;
+};
+const italian = () => asset(/^it-[\w-]{8}\.js$/);
+const engine = () => asset(/^engine-[\w-]{8}\.js$/);
+
+async function signIn(page: Page) {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('giulia@example.com');
+  await page.getByLabel('Password').fill('correct-horse-battery');
+  await page.getByRole('button', { name: 'Accedi' }).click();
+  await expect(page.getByRole('heading', { name: /Giulia$/ })).toBeVisible();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+}
+const openBoard = async (page: Page) => {
+  await page.getByRole('link', { name: 'Ultima corsa' }).first().click();
+  await expect(page.getByTestId('canvas')).toBeVisible();
+};
+const openExport = async (page: Page) => {
+  await page.getByRole('button', { name: 'Menu della board' }).click();
+  await page.getByRole('menuitem', { name: 'Esporta…' }).click();
+  await expect(page.locator('.export__preview').first()).toBeVisible();
+};
+/** The build files the worker keeps, by name. */
+const kept = (page: Page) =>
+  page.evaluate(async () => {
+    const all = await Promise.all(
+      (await caches.keys()).map(async (key) => (await caches.open(key)).keys()),
+    );
+    return all.flat().map((request) => new URL(request.url).pathname.split('/').at(-1) ?? '');
+  });
+
+test('a board opens and is edited offline, after an update too', async ({ page }) => {
+  const [it, original] = [italian(), readFileSync(worker(), 'utf8')];
+  const next = 'it-00000000.js';
+  await signIn(page);
+  // The language in use is kept from the first visit; nothing else that nobody used.
+  await expect.poll(() => kept(page)).toContain(it);
+  const files = await kept(page);
+  expect(files.some((file) => file.startsWith('BoardPage-'))).toBe(true);
+  for (const part of [/^engine-/, /^hls\.light-/, /^leaflet-/, /^fr-/, /^inter-greek-/])
+    expect(files.filter((file) => part.test(file))).toEqual([]);
+
+  try {
+    // A new build, whose Italian is another file and whose entry is not this page's.
+    // The server lists its files when it starts: this one is answered here.
+    await page
+      .context()
+      .route(`**/assets/${next}`, (route) =>
+        route.fulfill({ path: join(dist(), 'assets', it), contentType: 'text/javascript' }),
+      );
+    const entry = await page.locator('script[type="module"][src]').getAttribute('src');
+    const changed = original.replace(it, next).replace(`,${entry}`, '');
+    expect(changed).not.toContain(it);
+    expect(changed).not.toContain(entry);
+    writeFileSync(worker(), `${changed}\n// e2e ${Date.now()}\n`);
+    await page.reload();
+    await page.evaluate(async () => {
+      await (await navigator.serviceWorker.getRegistration())?.update();
+    });
+    const prompt = page.getByRole('status').filter({ hasText: 'Nuova versione disponibile' });
+    await expect(prompt).toBeVisible();
+    // It came with the update, before anyone opened the new version.
+    expect(await kept(page)).toContain(next);
+    const reloaded = page.waitForEvent('load');
+    await prompt.getByRole('button', { name: 'Aggiorna' }).click();
+    await reloaded;
+    await expect(page.getByRole('heading', { name: /Giulia$/ })).toBeVisible();
+
+    await openBoard(page);
+    await page.getByRole('link', { name: 'Home', exact: true }).click();
+    await expect(page.getByTestId('canvas')).toHaveCount(0);
+    await page.context().setOffline(true);
+    await openBoard(page);
+    await page.getByTestId('canvas').dblclick({ position: { x: 320, y: 500 } });
+    await expect(page.locator('[data-type="note"] [contenteditable="true"]')).toBeFocused();
+    await page.keyboard.type('Scritta offline');
+    await page.keyboard.press('Escape');
+    const note = page.locator('.canvas [data-el]').filter({ hasText: 'Scritta offline' });
+    await expect(note).toBeVisible();
+
+    // A part nobody used says it cannot be shown, and the board stays.
+    await openExport(page);
+    await expect(page.getByText('Impossibile disegnare l’anteprima.').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(note).toBeVisible();
+    await page.context().setOffline(false);
+    await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
+  } finally {
+    writeFileSync(worker(), original);
+  }
+});
+
+test('a tab open during an update reloads for a part that is gone, once', async ({ page }) => {
+  await signIn(page);
+  await openBoard(page);
+  await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
+  // With its compressed copies, which the server answers with.
+  const files = ['', '.br', '.gz'].map((ext) => join(dist(), 'assets', `${engine()}${ext}`));
+  for (const file of files) renameSync(file, `${file}.gone`);
+  try {
+    const reloaded = page.waitForEvent('load');
+    await openExport(page).catch(() => {});
+    await reloaded;
+  } finally {
+    for (const file of files) renameSync(`${file}.gone`, file);
+  }
+  await expect(page.getByTestId('canvas')).toBeVisible();
+  await openExport(page);
+  await expect(page.locator('.export__paper[data-status="ready"]').first()).toBeVisible();
+  // From here it is kept.
+  await expect.poll(() => kept(page)).toContain(engine());
+});

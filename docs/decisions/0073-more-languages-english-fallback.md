@@ -13,7 +13,8 @@ tag.
   dependency. The app renders after the first language is ready, so nobody sees English flash by.
   A failed or stalled download (10 seconds) is treated as a failed load, and the app carries on in
   English until the next page load.
-- **Offline.** The service worker precaches every script of the build, so all the language chunks
+- **Offline.** (Amended by [0155](0155-precache-only-the-essentials.md): only the languages used on
+  the device are kept.) The service worker precaches every script of the build, so all the language chunks
   are downloaded when the worker installs. Worker users lose some of the saving, and gain a language
   switch that works offline; the first paint of everyone else still carries one language less.
 - **Settings search** looks in the languages already loaded (the interface one and English), not in

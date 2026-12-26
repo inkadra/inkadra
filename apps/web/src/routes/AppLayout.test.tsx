@@ -11,7 +11,7 @@ import {
   useNavigate,
   useSearchParams,
 } from 'react-router';
-import { expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { insideDialog } from '../board/shortcuts.ts';
 import { AppLayout } from './AppLayout.tsx';
 
@@ -57,6 +57,9 @@ vi.mock('../notifications/Notifications.tsx', () => ({
     </button>
   ),
 }));
+
+// The settings pages bring it along (main.tsx): it is there when AppLayout asks for it.
+beforeAll(() => import('./SettingsWindow.tsx'));
 
 it.each(['/projects', '/'])(
   'preserves the outlet layout and restores sidebar Inbox focus at %s',

@@ -2,7 +2,7 @@
 import { Button, Dialog, DialogActions } from '@inkadra/ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { downloadKept, keptBoards, unsavedLocalBoards } from '../board/local-boards.ts';
+import { keptBoards, unsavedLocalBoards } from '../board/local-copies.ts';
 import { signOut } from './sign-out.ts';
 
 /**
@@ -46,17 +46,21 @@ export function useSignOut(
     if (!userId) return;
     setDownloading(true);
     setResult(undefined);
+    // Reading them takes Yjs, which only a board has loaded.
+    const local = import('../board/local-boards.ts');
     const done = { files: 0, readOnly: 0, failed: 0 };
     for (const board of kept)
-      await downloadKept(userId, board).then(
-        (restorable) => {
-          done.files++;
-          if (!restorable) done.readOnly++;
-        },
-        () => {
-          done.failed++;
-        },
-      );
+      await local
+        .then(({ downloadKept }) => downloadKept(userId, board))
+        .then(
+          (restorable) => {
+            done.files++;
+            if (!restorable) done.readOnly++;
+          },
+          () => {
+            done.failed++;
+          },
+        );
     setResult(done);
     setDownloading(false);
   };
