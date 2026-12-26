@@ -1463,3 +1463,89 @@ it.each<[string, Array<(board: Holders) => void>]>([
   }
   store.destroy();
 });
+
+/** A board of 400 cards as the server sends it: one of them invalid, one with a field of a newer app. */
+function largeUpdate() {
+  const doc = new Y.Doc();
+  const keys = core.keysAt([], 0, 400);
+  doc.transact(() => {
+    for (const [i, z] of keys.entries())
+      addElement(doc, {
+        id: `largecard${String(i).padStart(3, '0')}`,
+        type: 'color',
+        hex: '#808086',
+        x: i,
+        y: 0,
+        w: 240,
+        z,
+        parent: null,
+        createdBy: null,
+        createdAt: 1,
+      } as schema.Element);
+  });
+  roots(doc).elements.get('largecard007')!.set('w', 'invalid');
+  roots(doc).elements.get('largecard008')!.set('fromTheFuture', 'kept');
+  return Y.encodeStateAsUpdate(doc);
+}
+
+it('reads a large board that arrives in slices, with the cards one read gives', async () => {
+  const update = largeUpdate();
+  const doc = new Y.Doc();
+  const store = BoardStore.open(doc);
+  const listener = vi.fn();
+  store.subscribe(listener);
+  Y.applyUpdate(doc, update);
+  expect(store.hydrating).toBe(true);
+  expect(store.getSnapshot().byId.size).toBe(0);
+  // A colleague's edit while it loads does not end the slices.
+  const remote = new Y.Doc();
+  Y.applyUpdate(remote, update);
+  roots(remote).elements.get('largecard009')!.set('x', 900);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(remote));
+  expect(store.hydrating).toBe(true);
+  await store.whenHydrated;
+  expect(listener).toHaveBeenCalledOnce();
+  // What the document holds already is read at once.
+  const whole = BoardStore.open(doc);
+  expect(whole.hydrating).toBe(false);
+  expect(store.getSnapshot()).toEqual(whole.getSnapshot());
+  expect(store.getSnapshot().byId.size).toBe(399);
+  expect(store.getSnapshot().byId.has('largecard007')).toBe(false);
+  expect(store.getSnapshot().byId.get('largecard009')?.x).toBe(900);
+  expect(roots(doc).elements.get('largecard007')!.get('w')).toBe('invalid');
+  expect(roots(doc).elements.get('largecard008')!.get('fromTheFuture')).toBe('kept');
+  whole.destroy();
+  store.destroy();
+});
+
+it('shows an edit made while a large board loads at once, with the whole board, and can undo it', async () => {
+  const doc = new Y.Doc();
+  const store = BoardStore.open(doc);
+  Y.applyUpdate(doc, largeUpdate());
+  const listener = vi.fn();
+  store.subscribe(listener);
+  const note = createElement(doc, 'note', { x: 0, y: 0 }, {}, opts);
+  expect(store.hydrating).toBe(false);
+  expect(store.getSnapshot().byId.has(note.id)).toBe(true);
+  expect(store.getSnapshot().byId.size).toBe(400);
+  await store.whenHydrated;
+  expect(listener).toHaveBeenCalledOnce();
+  store.undo.undo();
+  expect(store.getSnapshot().byId.size).toBe(399);
+  expect(store.getSnapshot().byId.has(note.id)).toBe(false);
+  store.undo.redo();
+  expect(store.getSnapshot().byId.has(note.id)).toBe(true);
+  expect(sorted(doc)).toEqual(fromDoc(doc));
+  store.destroy();
+});
+
+it('reads a small board at once', () => {
+  const doc = new Y.Doc();
+  const store = BoardStore.open(doc);
+  const other = new Y.Doc();
+  const note = createElement(other, 'note', { x: 0, y: 0 }, {}, opts);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+  expect(store.hydrating).toBe(false);
+  expect(store.getSnapshot().byId.has(note.id)).toBe(true);
+  store.destroy();
+});

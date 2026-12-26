@@ -338,7 +338,7 @@ export function useBoardConnection(
     refusedDeletions.delete(cacheKey);
     const doc = new Y.Doc();
     if (cached) Y.applyUpdate(doc, cached.update);
-    const store = new BoardStore(doc);
+    const store = BoardStore.open(doc);
     let state: Omit<BoardConnection, 'store' | 'provider' | 'saves'> = {
       status: 'connecting',
       readOnly: cached?.readOnly ?? false,
@@ -705,6 +705,7 @@ export function useBoardConnection(
     let authenticated = false;
     let docTooNew = false;
     let copyTooNew = false;
+    let held = false;
     function update(patch: Partial<typeof state>) {
       if (patch.readOnly !== undefined) roleReadOnly = patch.readOnly;
       const was = state.status;
@@ -722,8 +723,18 @@ export function useBoardConnection(
       // The session ended: copies with nothing unsaved go, so none stays on a shared computer.
       if (state.status === 'signedOut' && was !== 'signedOut') void sweepLocalBoards();
       hold();
-      setConn({ store, provider, saves, merge, ...state });
+      // The cards of a large board are still being read: loading, not an empty board that is
+      // synced or offline.
+      held = store.hydrating;
+      const status =
+        held && (state.status === 'synced' || state.status === 'offline')
+          ? 'connecting'
+          : state.status;
+      setConn({ store, provider, saves, merge, ...state, status });
     }
+    const stopReading = store.subscribe(() => {
+      if (held && !store.hydrating) update({});
+    });
     const stopSchema = watchDocumentSchema(doc, (tooNew) => {
       docTooNew = tooNew;
       update({});
@@ -772,6 +783,7 @@ export function useBoardConnection(
         });
       doc.off('update', onEdit);
       stopSchema();
+      stopReading();
       stopSaves();
       setBusy(busy, false);
       // Destroying flushes what is still buffered: the shared socket closes only after that.

@@ -138,6 +138,54 @@ it('keeps the copy of a long session small, with what another tab stored in it',
   expect(read.getMap('meta').get('author')).toBe('Other tab');
 });
 
+it('reads the stored board once per open, and keeps one copy of it however often it opens', async () => {
+  const name = localBoardName('person', 'reopened');
+  const first = await openLocalBoard(name, 'reopened', new Y.Doc(), () => {}, typed);
+  // An edit whose base this device lacks waits in the copy across the opens.
+  const base = new Y.Doc();
+  base.getMap('meta').set('title', 'Server');
+  const missing = Y.encodeStateAsUpdate(base);
+  const before = Y.encodeStateVector(base);
+  base.getMap('meta').set('title', 'Waiting');
+  await rows(name, Y.encodeStateAsUpdate(base, before));
+  const other = new Y.Doc();
+  other.getMap('meta').set('author', 'Other tab');
+  await rows(name, Y.encodeStateAsUpdate(other));
+  await first.close();
+  const reads = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+  for (let i = 0; i < 3; i++) {
+    const doc = new Y.Doc();
+    reads.mockClear();
+    const copy = await openLocalBoard(name, 'reopened', doc, () => {}, typed);
+    expect(reads).toHaveBeenCalledOnce();
+    expect(doc.getMap('meta').get('author')).toBe('Other tab');
+    await copy.close();
+    expect(await rows(name)).toBe(1);
+  }
+  reads.mockRestore();
+  const doc = await stored(name);
+  Y.applyUpdate(doc, missing);
+  expect(titleOf(doc)).toBe('Waiting');
+});
+
+it('keeps an edit made while the copy opens, flagged unsaved', async () => {
+  const name = localBoardName('person', 'mid-open');
+  const doc = new Y.Doc();
+  let edited = false;
+  // As soon as the copy reaches the board, before it is stored again.
+  setTimeout(() => {
+    edited = true;
+    doc.getMap('meta').set('title', 'While it opened');
+  }, 0);
+  const copy = await openLocalBoard(name, 'mid-open', doc, () => {}, {
+    ...typed,
+    before: () => edited,
+  });
+  await copy.close();
+  expect(await unsavedLocalBoards('person')).toContain('mid-open');
+  expect(titleOf(await stored(name))).toBe('While it opened');
+});
+
 it('leaves an edit of another tab unsaved when it came in while the copy was made smaller', async () => {
   const name = localBoardName('person', 'trimmed');
   const doc = new Y.Doc();

@@ -52,6 +52,13 @@ withdrawn and the store shows nothing. A `schedule` that rejects ends hydration 
 never resolves stops it until `destroy()`, which also settles `whenHydrated`. Helpers of
 `canvas-core` read the document, not the store, until hydration ends.
 
+The web app opens its boards with `BoardStore.open(doc)`. Cards the document holds already (a board
+reopened in the same tab) are read at once: slices would only show them later. More than 200 cards
+arriving in one update while the store is empty are hydrated: nothing is shown until every card is
+read, and the board says it is synced or offline only then. An edit made on the device meanwhile
+ends hydration in the same task, so the edit is always found in the store with the whole board
+around it.
+
 ## 3. Save a validated snapshot
 
 After an open, when the app is idle, save `store.exportValidatedSnapshot(build)` (a string; null
