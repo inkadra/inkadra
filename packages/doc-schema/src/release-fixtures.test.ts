@@ -49,6 +49,7 @@ it('has the fixtures of the releases', () => {
       'v0.13.0',
       'v0.14.0',
       'v0.15.0',
+      'v0.16.0',
     ]),
   );
 });
