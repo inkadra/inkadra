@@ -255,7 +255,8 @@ function same(a: unknown, b: unknown): boolean {
   if (a instanceof Y.AbstractType || b instanceof Y.AbstractType) {
     if (!(a instanceof Y.AbstractType && b instanceof Y.AbstractType)) return false;
     if (a.constructor !== b.constructor) return false;
-    return JSON.stringify(a.toJSON()) === JSON.stringify(b.toJSON());
+    // Not as JSON text: the order of a Y.Map's keys can differ between two loads of one content.
+    return isDeepStrictEqual(a.toJSON(), b.toJSON());
   }
   return isDeepStrictEqual(a, b);
 }
