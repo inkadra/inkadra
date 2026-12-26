@@ -55,7 +55,10 @@ export function GuestPanel({
     return new Set(
       elements
         .filter(
-          (e) => e.type === 'plan' && !shown.has(e.id) && (said(e.id) || actions.reviews.has(e.id)),
+          (e) =>
+            e.type === 'plan' &&
+            !shown.has(e.id) &&
+            (said(e.id) || shownStatus(actions.reviews.get(e.id)?.status) !== 'none'),
         )
         .map((e) => e.id),
     );
@@ -92,9 +95,15 @@ export function GuestPanel({
   const label = (el: GuestElement) => labels.get(el.id) ?? t(`board.types.${el.type}`);
   /** How a card reads in the list: a plan that is not on the canvas says why it is here. */
   const listed = (el: GuestElement) => {
-    const count = discussed.has(el.id) ? actions.counts.get(el.id) : undefined;
+    if (!discussed.has(el.id)) return label(el);
+    const count = actions.counts.get(el.id);
     const said = count ? count.open + count.resolved : 0;
-    return said ? `${label(el)} · ${t('guest.comments.count', { count: said })}` : label(el);
+    const status = shownStatus(actions.reviews.get(el.id)?.status);
+    return [
+      label(el),
+      ...(said ? [t('guest.comments.count', { count: said })] : []),
+      ...(status === 'none' ? [] : [t(`guest.review.status.${status}`)]),
+    ].join(' · ');
   };
   const picked = (snapshot?.picks ?? []).filter((p) => p.pick === 'picked').length;
   const rejected = (snapshot?.picks ?? []).filter((p) => p.pick === 'rejected').length;

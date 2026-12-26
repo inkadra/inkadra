@@ -130,3 +130,36 @@ it('keeps the comments already made on a plan it does not draw within reach', as
     expect.anything(),
   );
 });
+
+it('says the decision on a plan it does not draw', async () => {
+  await open('storyboard', {
+    reviews: [
+      {
+        elementId: 'plan_scene1',
+        status: 'approved',
+        note: null,
+        changedAt: '2026-01-01T00:00:00.000Z',
+        changedBy: { kind: 'guest', name: 'Anna', isYou: true },
+      },
+    ],
+  });
+  expect(drawn()).not.toContain('plan_scene1');
+  expect(await options()).toEqual(['Whole board', '1A', 'Kitchen · Approved']);
+});
+
+it('leaves out a setup whose base plan the team hid, unless it was discussed', async () => {
+  const withoutBase = elements.filter((e) => e.id !== 'plan_scene1');
+  await open('storyboard', { elements: withoutBase });
+  expect(drawn()).not.toContain('plan_setup1');
+  expect(await options()).toEqual(['Whole board', '1A']);
+});
+
+it('names a discussed setup without a title by its variant', async () => {
+  const withoutBase = elements.filter((e) => e.id !== 'plan_scene1');
+  await open('storyboard', {
+    elements: withoutBase,
+    commentCounts: [{ elementId: 'plan_setup1', open: 1, resolved: 0 }],
+  });
+  expect(drawn()).not.toContain('plan_setup1');
+  expect(await options()).toEqual(['Whole board', '1A', 'Night · 1 comment']);
+});

@@ -229,6 +229,8 @@ export function cardLabel(el: Record<string, unknown>, max = 60): string | null 
     pick('caption') ??
     pick('title') ??
     pick('label') ??
+    // A setup of a set plan is often named only by its variant.
+    pick('variant') ??
     (el.type === 'note' ? proseText(el.body).trim() || null : null) ??
     pick('url');
   if (!text) return null;
@@ -310,8 +312,13 @@ export function drawnForGuests(
     e?.type === 'plan' && Array.isArray(e.sceneIds) && e.sceneIds.length > 0;
   const hidden = new Set(
     elements
-      // A setup without scenes of its own serves those of its base plan (decision 0117).
-      .filter((e) => ofScene(e) || (e.type === 'plan' && ofScene(byId.get(String(e.variantOf)))))
+      // A setup without scenes of its own serves those of its base plan (decision 0117). One whose
+      // base the team hid is left out too: what it serves cannot be known here.
+      .filter((e) => {
+        if (e.type !== 'plan' || !e.variantOf) return ofScene(e);
+        const base = byId.get(String(e.variantOf));
+        return !base || ofScene(e) || ofScene(base);
+      })
       .map((e) => e.id),
   );
   if (hidden.size === 0) return elements;
