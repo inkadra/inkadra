@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // @vitest-environment happy-dom
+import type { ProjectRole } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
@@ -16,6 +17,8 @@ const gone = vi.hoisted(() => () => {
 });
 vi.mock('./engine.ts', gone);
 vi.mock('./originals.ts', gone);
+
+const owner: ProjectRole = 'owner';
 
 it('says the original files could not be loaded, not that there are none', async () => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
@@ -36,7 +39,7 @@ it('says the original files could not be loaded, not that there are none', async
         initialWhat="selection"
         selection={new Set(['a'])}
         visible={null}
-        role="owner"
+        role={owner}
         onClose={() => {}}
       />,
     ),
