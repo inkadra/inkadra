@@ -1,10 +1,16 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { tempDir } from '../test-tmpdir.ts';
 import {
   copiesVideo,
   DEFAULT_PROXY_SETTINGS,
   decodesOnGpu,
+  extractVideoFrame,
   liveDecodable,
   MAX_INT32,
+  mediaTools,
   parseProbe,
   proxyArgs,
   proxyMaxBytes,
@@ -13,10 +19,12 @@ import {
   safeInput,
   shortCopy,
   sniffAudio,
+  sniffVideo,
   type VideoInfo,
   webPlayable,
 } from './video.ts';
 
+const tools = await mediaTools();
 const info = (over: Partial<VideoInfo> = {}): VideoInfo => ({
   durationMs: 10_000,
   width: 1920,
@@ -120,6 +128,41 @@ describe('parseProbe', () => {
     expect(claim('2147484')).toBeNull();
     expect(claim('1e300')).toBeNull();
     expect(claim('Infinity')).toBeNull();
+  });
+});
+
+describe('sniffVideo', () => {
+  it('takes a text that starts like an old QuickTime file for a text', () => {
+    expect(sniffVideo(Buffer.from('The free plan of the scene'))).toBeNull();
+  });
+
+  it.skipIf(!tools.ffmpeg)('names containers ffmpeg reads a frame from', async () => {
+    const dir = tempDir('inkadra-sniff-');
+    const ffmpeg = tools.ffmpeg ?? 'ffmpeg';
+    const make = (name: string, ...args: string[]) => {
+      const out = join(dir, name);
+      execFileSync(ffmpeg, [
+        ...['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x36:r=12:d=0.5'],
+        ...args,
+        out,
+      ]);
+      return out;
+    };
+    // An old QuickTime file: the `ftyp` atom of a new one turned into free space.
+    const old = make('old.mov', '-c:v', 'mpeg4');
+    const bytes = readFileSync(old);
+    bytes.write('free', 4, 'latin1');
+    writeFileSync(old, bytes);
+    const avchd = make('clip.m2ts', '-c:v', 'mpeg2video', '-mpegts_m2ts_mode', '1');
+    for (const [file, container] of [
+      [old, 'video/quicktime'],
+      [avchd, 'video/mp2t'],
+    ] as const) {
+      expect(sniffVideo(readFileSync(file).subarray(0, 256))).toBe(container);
+      const out = join(dir, `${container.slice(6)}.png`);
+      await extractVideoFrame(ffmpeg, file, out, 0, container);
+      expect(readFileSync(out).subarray(1, 4).toString()).toBe('PNG');
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { truncate } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -20,6 +20,7 @@ import {
   pendingFileDeletion,
   project,
 } from '../db/schema.ts';
+import { DELETION_GRACE_MS, sweepDeletions } from '../file-deletions.ts';
 import { projectFiles } from '../http/projects-routes.ts';
 import { requeueStuckProxies, retried, STUCK_PROXY_MS } from '../queues.ts';
 import {
@@ -948,11 +949,11 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
 
       describe('made again (decision 0128)', () => {
         const old = (id: string, name: string) => `variants/${id}/rOLD_-1-${name}.mp4`;
-        /** A 720p video with an old 480 and 720, its single copy of before, and no 2160. */
-        const video = async (names: Array<'480' | '720' | '2160'>) => {
+        /** A video with old rungs of these names and its single copy of before. */
+        const video = async (names: Array<'480' | '720' | '2160'>, size = '1280x720') => {
           const source = join(root, `source-${randomUUID()}.mov`);
           execFileSync(tools.ffmpeg ?? 'ffmpeg', [
-            ...['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=1280x720:r=12:d=0.5'],
+            ...['-v', 'error', '-f', 'lavfi', '-i', `color=c=red:s=${size}:r=12:d=0.5`],
             ...['-c:v', 'prores', '-pix_fmt', 'yuv422p10le', source],
           ]);
           const id = await upload(readFileSync(source), 'video/quicktime', 'again.mov');
@@ -995,6 +996,102 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
             .map((r) => r.key)
             .sort();
         const rungs: VideoRung[] = ['480', '720', '1080'];
+        const again = (id: string, over: object = {}) =>
+          runProxy(
+            { ...deps, ...over, proxies: { ...DEFAULT_PROXY_SETTINGS, rungs } },
+            id,
+            undefined,
+            { regenerate: true },
+          );
+        /** `storage` with `before` run ahead of every write of a copy. */
+        const writing = (before: (key: string) => Promise<void>) => ({
+          ...storage,
+          writeStream: async (...args: Parameters<typeof storage.writeStream>) => {
+            await before(args[0]);
+            await storage.writeStream(...args);
+          },
+        });
+        const filesOf = (id: string) =>
+          readdirSync(join(root, 'files', 'variants', id))
+            .filter((name) => name.endsWith('.mp4'))
+            .map((name) => `variants/${id}/${name}`)
+            .sort();
+        const keysOf = async (id: string) => (await rungsOfRow(id)).map((r) => r.key).sort();
+
+        it('fails only the rungs of a run that were not stored', async () => {
+          const id = await video([], '1920x1080');
+          const full = writing(async (key) => {
+            if (key.endsWith('-1080.mp4')) throw new Error('bucket full');
+          });
+          await again(id, { storage: full });
+          const rows = await db
+            .select({ name: assetRendition.name, status: assetRendition.status })
+            .from(assetRendition)
+            .where(eq(assetRendition.assetId, id));
+          expect(Object.fromEntries(rows.map((r) => [r.name, r.status]))).toEqual({
+            480: 'ready',
+            720: 'ready',
+            1080: 'failed',
+          });
+        });
+
+        it('leaves no file behind when two runs overlap', async () => {
+          const id = await video(['480', '720']);
+          let other: Promise<unknown> | undefined;
+          // The second run starts and ends while the first writes its first rung.
+          const slow = writing(async () => {
+            other ??= again(id);
+            await other;
+          });
+          await again(id, { storage: slow });
+          expect(filesOf(id)).toEqual(await keysOf(id));
+          expect(await recorded(id)).toEqual([]);
+        });
+
+        it('has a new file recorded for removal until its row is saved', async () => {
+          const id = await video(['480', '720']);
+          const kept = await keysOf(id);
+          const seen: boolean[] = [];
+          // A write that lasted almost as long as the sweep waits is not saved.
+          const day = writing(async (key) => {
+            seen.push((await recorded(id)).includes(key));
+            await db
+              .update(pendingFileDeletion)
+              .set({ createdAt: new Date(Date.now() - DELETION_GRACE_MS + 30 * 60_000) })
+              .where(eq(pendingFileDeletion.key, key));
+          });
+          await again(id, { storage: day });
+          expect(seen).toEqual([true, true]);
+          expect(await keysOf(id)).toEqual(kept);
+          expect(filesOf(id)).toEqual([...kept, proxyKey(id)].sort());
+          expect(await recorded(id)).toEqual([]);
+        });
+
+        it('keeps a single copy made while the sweep removes the one before', async () => {
+          const id = await upload(fixture('h264-opus.mkv'), 'video/x-matroska', 'swept.mkv');
+          await processAsset(withQueue().deps, id);
+          await storage.write(proxyKey(id), Buffer.from('old'), 'video/mp4');
+          await db.insert(pendingFileDeletion).values({
+            key: proxyKey(id),
+            createdAt: new Date(Date.now() - 2 * DELETION_GRACE_MS),
+          });
+          let made = false;
+          await sweepDeletions(db, {
+            ...storage,
+            remove: async (keys) => {
+              if (!made && keys.includes(proxyKey(id))) {
+                made = true;
+                await runProxy(deps, id);
+              }
+              await storage.remove(keys);
+            },
+          });
+          expect(made).toBe(true);
+          const copy = (await load(id)).variants.find((v) => v.size === 'proxy');
+          expect(await storage.size(copy?.storageKey ?? '')).toBe(copy?.bytes);
+          expect(filesOf(id)).toEqual([copy?.storageKey]);
+          expect(await recorded(id)).toEqual([]);
+        });
 
         it('stores every rung though old files are not removed, and records those', async () => {
           const id = await video(['480', '720', '2160']);
@@ -1002,12 +1099,7 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
             ...storage,
             remove: () => Promise.reject(new Error('bucket down')),
           };
-          await runProxy(
-            { ...deps, storage: broken, proxies: { ...DEFAULT_PROXY_SETTINGS, rungs } },
-            id,
-            undefined,
-            { regenerate: true },
-          );
+          await again(id, { storage: broken });
           const rows = await rungsOfRow(id);
           expect(rows.map((r) => r.name)).toEqual(['480', '720']);
           for (const { key } of rows) {
@@ -1022,26 +1114,15 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
 
         it('keeps the old copies until every new rung is stored', async () => {
           const id = await video(['480', '2160']);
-          const full = {
-            ...storage,
-            writeStream: async (...args: Parameters<typeof storage.writeStream>) => {
-              if (args[0].endsWith('-720.mp4')) throw new Error('bucket full');
-              await storage.writeStream(...args);
-            },
-          };
-          const run = (over: object) =>
-            runProxy(
-              { ...deps, ...over, proxies: { ...DEFAULT_PROXY_SETTINGS, rungs } },
-              id,
-              undefined,
-              { regenerate: true },
-            );
-          await run({ storage: full });
+          const full = writing(async (key) => {
+            if (key.endsWith('-720.mp4')) throw new Error('bucket full');
+          });
+          await again(id, { storage: full });
           expect((await rungsOfRow(id)).map((r) => r.name)).toEqual(['2160', '480', '720']);
           expect(await storage.size(old(id, '2160'))).not.toBeNull();
           expect(await storage.size(proxyKey(id))).not.toBeNull();
           // The next run makes what is missing, then takes the old ones away.
-          await run({});
+          await again(id);
           expect((await rungsOfRow(id)).map((r) => r.name)).toEqual(['480', '720']);
           for (const key of [old(id, '480'), old(id, '2160'), proxyKey(id)])
             expect(await storage.size(key)).toBeNull();

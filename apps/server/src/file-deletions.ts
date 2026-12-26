@@ -11,7 +11,7 @@ import {
   projectTransfer,
 } from './db/schema.ts';
 import { generationOf } from './media/ladder.ts';
-import { proxyKey, type Storage } from './storage.ts';
+import { isProxyKey, type Storage } from './storage.ts';
 
 /** How long a recorded removal waits before the sweep does it (#801). */
 export const DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
@@ -50,6 +50,52 @@ export async function clearDeletions(tx: Pick<Database, 'delete'>, keys: string[
 export async function removeFiles(db: Pick<Database, 'delete'>, storage: Storage, keys: string[]) {
   await storage.remove(keys);
   await clearDeletions(db, keys);
+}
+
+/**
+ * A new video copy is recorded for removal before it is written, so nothing is left behind if it
+ * never gets its row; this takes the record away in the transaction that saves the row. It
+ * throws well before the sweep may touch the record (DELETION_GRACE_MS): a write that took this
+ * long is not saved.
+ */
+export async function keepCopy(tx: Pick<Database, 'delete'>, key: string) {
+  const oldest = new Date(Date.now() - DELETION_GRACE_MS + 60 * 60 * 1000);
+  const [kept] = await tx
+    .delete(pendingFileDeletion)
+    .where(and(eq(pendingFileDeletion.key, key), gt(pendingFileDeletion.createdAt, oldest)))
+    .returning({ key: pendingFileDeletion.key });
+  if (!kept) throw new Error('The new video copy took too long to store.');
+}
+
+/**
+ * Removes the video copies among `keys` that are still recorded: one whose row was saved, though
+ * its transaction seemed to fail, is not. The lock waits for that transaction to end. Never
+ * throws: what fails is left to the sweep.
+ */
+export async function removeCopies(
+  deps: {
+    db: Database;
+    storage: Storage;
+    log?: { warn: (fields: Record<string, unknown>, message: string) => void };
+  },
+  keys: string[],
+) {
+  if (keys.length === 0) return;
+  try {
+    const recorded = await deps.db
+      .select({ key: pendingFileDeletion.key })
+      .from(pendingFileDeletion)
+      .where(inArray(pendingFileDeletion.key, keys))
+      .for('update');
+    if (recorded.length > 0)
+      await removeFiles(
+        deps.db,
+        deps.storage,
+        recorded.map((r) => r.key),
+      );
+  } catch (err) {
+    deps.log?.warn({ err, keys }, 'video copies left to the deletion sweep');
+  }
 }
 
 /**
@@ -168,7 +214,7 @@ async function sweepChunk(db: Database, storage: Storage, keys: string[]) {
           (r) => r.id,
         ),
   );
-  const copies = keys.filter((k) => generationOf(k) || k === proxyKey(assetIdOf(k) ?? ''));
+  const copies = keys.filter((k) => generationOf(k) || isProxyKey(k));
   const used = new Set(
     copies.length === 0
       ? []
@@ -176,12 +222,16 @@ async function sweepChunk(db: Database, storage: Storage, keys: string[]) {
           await db
             .select({ key: assetRendition.storageKey })
             .from(assetRendition)
-            .where(inArray(assetRendition.storageKey, copies))
+            .where(
+              and(inArray(assetRendition.assetId, ids), inArray(assetRendition.storageKey, copies)),
+            )
             .union(
               db
                 .select({ key: assetVariant.storageKey })
                 .from(assetVariant)
-                .where(inArray(assetVariant.storageKey, copies)),
+                .where(
+                  and(inArray(assetVariant.assetId, ids), inArray(assetVariant.storageKey, copies)),
+                ),
             )
         ).map((r) => r.key),
   );
