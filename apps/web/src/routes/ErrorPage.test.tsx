@@ -19,7 +19,7 @@ vi.mock('../feedback/state.ts', () => ({
   useFeedbackStatus: () => (reporting.enabled ? { enabled: true } : null),
   openFeedback: reporting.open,
 }));
-vi.mock('../feedback/Feedback.tsx', () => ({ FeedbackLauncher: () => null }));
+vi.mock('../feedback/LazyFeedback.tsx', () => ({ FeedbackLauncher: () => null }));
 vi.mock('../lib/session.tsx', () => ({
   NoSessionProvider: ({ children }: { children: ReactNode }) => children,
 }));
