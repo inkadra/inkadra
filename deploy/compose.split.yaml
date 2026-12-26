@@ -39,6 +39,9 @@ services:
       file: compose.yaml
       service: inkadra
     command: worker
+    environment:
+      # Every queue, whatever .env says: WORKER_QUEUES=office is for deploy/compose.office.yaml.
+      WORKER_QUEUES: all
     deploy:
       resources:
         limits:

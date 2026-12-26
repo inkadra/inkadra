@@ -27,6 +27,7 @@ import {
   checkBackupDir,
   copyReadable,
   copyWritable,
+  MEDIA_BYTES,
   nextBackupAt,
   reapStaleBackups,
   restoreBackup,
@@ -990,20 +991,29 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
       });
       expect(partial?.mediaBytes).toBe(3 * 'a rewritten picture'.length);
 
-      // More files than a restore can read: refused before anything is written.
-      const many = await startBackup(other, 'manual', null);
-      const refused = await runBackup(
-        {
-          ...backupDeps(),
-          db: other,
-          databaseUrl: fresh,
-          storage: files,
-          backupDir,
-          mediaFilesMax: 1,
-        },
-        many?.id as string,
-      );
-      expect(refused).toMatchObject({ status: 'failed', failure: 'internal' });
+      // More files than a restore can read: refused before anything is written. Every file of
+      // the archive counts, the moving thumbnail too.
+      const limited = async (mediaFilesMax: number) => {
+        const next = await startBackup(other, 'manual', null);
+        return runBackup(
+          {
+            ...backupDeps(),
+            db: other,
+            databaseUrl: fresh,
+            storage: files,
+            backupDir,
+            mediaFilesMax,
+          },
+          next?.id as string,
+        );
+      };
+      expect(await limited(3)).toMatchObject({ status: 'failed', failure: 'internal' });
+      expect(await limited(4)).toMatchObject({ status: 'ready', mediaCount: 4 });
+      const [estimate] = await admin.unsafe(MEDIA_BYTES);
+      expect(estimate).toEqual({
+        files: 4,
+        n: String(original.length + 2 * thumb.length + 512 * 1024),
+      });
       expect((await readdir(backupDir)).filter((n) => n.endsWith('.partial'))).toEqual([]);
     } finally {
       await admin.end({ timeout: 1 });

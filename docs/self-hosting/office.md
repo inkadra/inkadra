@@ -70,11 +70,13 @@ The `inkadra` container keeps its ordinary image and makes every other preview.
 
 With `WORKER_QUEUES=office` the worker takes the `office` queue and nothing else: no thumbnails,
 video copies, encoder detection, backups, exports, email or recurring jobs, which need the mounts
-and the GPU of the other containers. Set it on this worker only, never in `.env`. The overlay of
-0.15 and earlier does not set it: that worker keeps converting documents after an update, and
-keeps sharing every other job as before. Take the new file, or add
-`WORKER_QUEUES: office` under its `environment`, above all if you use a GPU, a backup folder or a
-bucket: such a worker could turn hardware encoding off or write backups to the wrong folder.
+and the GPU of the other containers. The overlay sets it on this worker only, and
+`deploy/compose.split.yaml` sets `WORKER_QUEUES=all` on the general `worker`: leave it out of
+`.env`, or a general worker of your own compose file would sit idle. The overlay of 0.15 and earlier
+does not set it: that worker keeps converting documents after an update, and keeps sharing every
+other job as before. Take the new file, or add `WORKER_QUEUES: office` under its `environment`,
+above all if you use a GPU, a backup folder or a bucket: such a worker could turn hardware encoding
+off or write backups to the wrong folder.
 
 **Files in a bucket:** `deploy/compose.s3.yaml` and `deploy/compose.rustfs.yaml` do not reach this
 worker. Put the bucket's settings in `.env`, `STORAGE_DRIVER=s3` included:
