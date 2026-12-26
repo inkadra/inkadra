@@ -49,7 +49,7 @@ import { loadBoardDays } from '../film/production-days.ts';
 import { notePictureIds } from '../note-text.ts';
 import { getReviews, useReviews } from '../review-store.ts';
 import type { BoardStore } from '../store.ts';
-import { headingFamily, loadHeadingFont } from '../theme.ts';
+import { headingFamily, loadHeadingFont, type Theme } from '../theme.ts';
 import { ExportCache } from './cache.ts';
 import { calendarDate } from './calendar-date.ts';
 import type {
@@ -89,6 +89,7 @@ import {
   framesOf,
   initialExportState,
   initialImage,
+  keptTheme,
   LogoTimeoutError,
   logoProblem,
   logoUrl,
@@ -188,15 +189,16 @@ export function ExportDialog(props: ExportDialogProps) {
   const [changed, setChanged] = useState(false);
   const dialog = useRef<DialogHandle>(null);
   const initialWhat = props.initialWhat;
-  const [fetched, setFetched] = useState<ExportSettings | 'failed' | null>(null);
+  const [fetched, setFetched] = useState<ExportSettings | { kept: Theme | undefined } | null>(null);
   useEffect(() => {
     let live = true;
     fetchExportSettings(projectId).then(
       (loaded) => {
         if (live) setFetched(loaded);
       },
-      () => {
-        if (live) setFetched('failed');
+      async () => {
+        const kept = await keptTheme(projectId);
+        if (live) setFetched({ kept });
       },
     );
     return () => {
@@ -205,11 +207,14 @@ export function ExportDialog(props: ExportDialogProps) {
   }, [projectId]);
   useEffect(() => {
     if (settingsLoaded || !fetched) return;
-    const loaded = fetched === 'failed' ? null : fetched;
+    const loaded = 'kept' in fetched ? null : fetched;
     const { format: pictureFormat, ...picture } = initialImage(loaded, imageEntry);
     setImage(picture);
     setSettings(loaded);
-    setReq(initialExportState(loaded, source, initialWhat, i18n.language));
+    setReq({
+      ...initialExportState(loaded, source, initialWhat, i18n.language),
+      ...('kept' in fetched && { theme: fetched.kept }),
+    });
     // A menu entry for a picture starts on the picture format and its content.
     if (imageEntry) setReq((r) => ({ ...r, format: pictureFormat, what: initialWhat ?? r.what }));
     if (props.pdfEntry) setReq((r) => ({ ...r, format: 'pdf' }));

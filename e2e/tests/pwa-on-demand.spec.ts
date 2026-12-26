@@ -4,9 +4,10 @@
 // there never takes the page away.
 import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createElement } from '@inkadra/canvas-core';
+import { addFrame, addScene, createElement } from '@inkadra/canvas-core';
 import { createBoardDoc } from '@inkadra/doc-schema';
 import { expect, type Page, test } from '@playwright/test';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { buildScriptPdf } from '../../apps/web/src/board/film/screenplay/fixtures/script-pdf.ts';
 import { signIn as apiSignIn, pushBoardDoc, uploadFile } from './perf/seed.ts';
 
@@ -203,5 +204,71 @@ test('a part used once works without a network, also one whose first try failed'
   await openImport();
   await choose();
   await expect(scenes.first()).toBeVisible();
+  await page.context().setOffline(false);
+});
+
+test('a PDF made offline keeps the heading font of the last one made online', async ({
+  page,
+  baseURL,
+}, info) => {
+  const cookie = await apiSignIn(baseURL!, {
+    name: 'Giulia',
+    email: 'giulia@example.com',
+    password: 'correct-horse-battery',
+  });
+  const headers = { origin: baseURL!, cookie };
+  const post = async (path: string, data: object) =>
+    (await page.request.post(`/api/v1${path}`, { headers, data })).json();
+  const project = await post('/projects', { name: 'Titoli offline' });
+  const storyboard = await post(`/projects/${project.id}/boards`, {
+    parentBoardId: project.rootBoardId,
+    kind: 'storyboard',
+    title: 'La salita',
+  });
+  const doc = createBoardDoc(storyboard.id);
+  const scene = addScene(doc, { number: '2', title: 'La salita' }, { userId: null });
+  addFrame(doc, scene.id, null, { action: 'Sentiero', shot: 'ws' }, { userId: null });
+  await pushBoardDoc(baseURL!, cookie, storyboard.id, doc);
+  const themed = await page.request.patch(`/api/v1/projects/${project.id}/export-settings`, {
+    headers,
+    data: { theme: { headingFont: 'fraunces' } },
+  });
+  expect(themed.ok()).toBe(true);
+
+  const exporter = page.getByRole('dialog', { name: /Esporta/ });
+  const open = async () => {
+    await page.getByRole('button', { name: 'Esporta PDF' }).click();
+    await expect(exporter.locator('.export__paper[data-status="ready"]').first()).toBeVisible();
+  };
+  const heading = exporter.getByRole('combobox', { name: 'Stile titoli' });
+  const board = `/p/${project.id}/b/${storyboard.id}?view=storyboard`;
+  await signIn(page);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const font = asset(/^fraunces-latin-600-normal-.*\.woff$/);
+  expect(await kept(page)).not.toContain(font);
+  await page.goto(board);
+  await open();
+  await expect.poll(() => kept(page)).toContain(font);
+
+  // A new page has neither the settings nor the fonts in memory.
+  await page.goto(board);
+  await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
+  await page.context().setOffline(true);
+  await open();
+  await expect(heading).toContainText('Fraunces');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    exporter.getByRole('button', { name: 'Esporta', exact: true }).click(),
+  ]);
+  const path = info.outputPath('offline.pdf');
+  await download.saveAs(path);
+  const pdf = await getDocument({
+    data: new Uint8Array(readFileSync(path)),
+    fontExtraProperties: true,
+  }).promise;
+  const first = await pdf.getPage(1);
+  await first.getOperatorList();
+  const fonts = [...first.commonObjs].map(([, font]) => (font as { name?: string }).name);
+  expect(fonts.join(' ')).toMatch(/Fraunces/);
   await page.context().setOffline(false);
 });

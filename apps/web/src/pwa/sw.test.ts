@@ -33,6 +33,7 @@ const TYPES: Record<string, string> = {
   js: 'text/javascript',
   mjs: 'text/javascript',
   ttf: 'font/ttf',
+  woff: 'font/woff',
 };
 /** An answer of the server; Node's own responses have no origin, a browser's are `basic`. */
 const answer = (body: string, type = 'text/html', status = 200) =>
@@ -91,6 +92,7 @@ beforeEach(async () => {
     '/assets/pdf-new00000.js',
     '/assets/pdf.worker.min-new00000.mjs',
     '/assets/Inter_400Regular-new00000.ttf',
+    '/assets/fraunces-latin-600-normal-new00000.woff',
   ]);
   vi.stubGlobal('__CACHE_VERSION__', 'v2');
   await import('./sw.ts');
@@ -129,6 +131,7 @@ describe('service worker', () => {
       '/assets/it-new00000.js',
       '/assets/pdf.worker.min-new00000.mjs',
       '/assets/Inter_400Regular-new00000.ttf',
+      '/assets/fraunces-latin-600-normal-new00000.woff',
     ];
     for (const path of paths) await get(path);
     await get('/x.js');

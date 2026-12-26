@@ -10,7 +10,8 @@ import {
   type UpdateExportSettings,
 } from '@inkadra/shared';
 import { api } from '../../lib/api.ts';
-import { resolveTheme } from '../theme.ts';
+import { readChoice, saveChoice } from '../film/calendar.ts';
+import { headingPdfUrl, resolveTheme, type Theme } from '../theme.ts';
 import { startUpload } from '../uploads.ts';
 import type { ExportRequest, ExportWhat } from './engine.ts';
 import { DEFAULT_BAND, type ImageOptions } from './image-format.ts';
@@ -85,15 +86,43 @@ export function initialImage(
  * The project's shared export settings (decision 0039): the dialog starts from them, editors
  * save their last choices back, and the logo is an asset of the project.
  */
-export function fetchExportSettings(projectId: string): Promise<ExportSettings> {
-  return api.get<ExportSettings>(`/projects/${projectId}/export-settings`);
+export async function fetchExportSettings(projectId: string): Promise<ExportSettings> {
+  return keepTheme(
+    projectId,
+    await api.get<ExportSettings>(`/projects/${projectId}/export-settings`),
+  );
 }
 
-export function saveExportSettings(
+export async function saveExportSettings(
   projectId: string,
   patch: UpdateExportSettings,
 ): Promise<ExportSettings> {
-  return api.patch<ExportSettings>(`/projects/${projectId}/export-settings`, patch);
+  return keepTheme(
+    projectId,
+    await api.patch<ExportSettings>(`/projects/${projectId}/export-settings`, patch),
+  );
+}
+
+const themeKey = (projectId: string) => `inkadra.export.theme:${projectId}`;
+
+function keepTheme(projectId: string, settings: ExportSettings): ExportSettings {
+  saveChoice(themeKey(projectId), JSON.stringify(resolveTheme(settings)));
+  return settings;
+}
+
+/**
+ * The project's theme as last read on this device, for a PDF made without the server. Only if its
+ * heading font is here too (decision 0155: kept from the first PDF drawn with it); without either
+ * the PDF is drawn in Inter.
+ */
+export async function keptTheme(projectId: string): Promise<Theme | undefined> {
+  try {
+    const theme: Theme = JSON.parse(readChoice(themeKey(projectId)) ?? '');
+    const url = headingPdfUrl(theme.headingFont);
+    return !url || (await fetch(url)).ok ? theme : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Letter in the United States and Canada, A4 everywhere else: what a null paper means. */

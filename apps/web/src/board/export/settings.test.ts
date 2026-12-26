@@ -4,9 +4,13 @@ import {
   type ExportSettings,
 } from '@inkadra/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { api } from '../../lib/api.ts';
+import { headingPdfUrl } from '../theme.ts';
 import {
+  fetchExportSettings,
   initialExportState,
   initialImage,
+  keptTheme,
   LogoTimeoutError,
   localePaper,
   logoProblem,
@@ -151,4 +155,30 @@ describe('uploadLogo', () => {
     });
     await expect(uploadLogo(file, 'p1', 'b1', 20)).rejects.toBeInstanceOf(LogoTimeoutError);
   });
+});
+
+it('keeps the theme for a PDF made offline, while its heading font is on the device', async () => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  });
+  const font = vi.fn(async (_url: string) => new Response('wOFF'));
+  vi.stubGlobal('fetch', font);
+  vi.spyOn(api, 'get').mockResolvedValueOnce({
+    ...DEFAULT_EXPORT_PREFERENCES,
+    theme: { accent: null, headingFont: 'fraunces' },
+    projectColor: 'teal',
+  });
+  // Never read here: Inter.
+  expect(await keptTheme('p1')).toBeUndefined();
+  await fetchExportSettings('p1');
+  expect(await keptTheme('p1')).toEqual({ color: 'teal', headingFont: 'fraunces' });
+  expect(font).toHaveBeenLastCalledWith(headingPdfUrl('fraunces'));
+  expect(await keptTheme('p2')).toBeUndefined();
+  // Its font never came to this device: a PDF in Inter, not one that cannot be drawn.
+  font.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  expect(await keptTheme('p1')).toBeUndefined();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
