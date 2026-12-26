@@ -579,4 +579,35 @@ describe('ExportDialog scene sheets', () => {
     expect(options.slice(0, 2)).toEqual(['Tutte le scene', 'Scene selezionate']);
     expect(getMock).toHaveBeenCalledWith('/boards/b1/schedule');
   });
+
+  it('shows the empty state, disables Export and downloads nothing for call sheets with no shooting days', async () => {
+    getMock.mockResolvedValue(freshSettings);
+    exportFileMock.mockReset().mockRejectedValue(new EmptyExportError());
+    downloadBlobMock.mockReset();
+    const store = { getSnapshot: () => ({ byId: new Map() }) } as unknown as BoardStore;
+    await act(async () => {
+      root.render(
+        <ExportDialog
+          source="production"
+          store={store}
+          projectId="p1"
+          boardId="b1"
+          projectName="La lunga notte"
+          boardTitle="Produzione"
+          boards={null}
+          selection={new Set()}
+          visible={null}
+          onClose={() => {}}
+        />,
+      );
+    });
+    const submit = () => host.querySelector<HTMLButtonElement>('.export__submit');
+    await act(async () => submit()?.click());
+    expect(exportFileMock).toHaveBeenCalledOnce();
+    expect(downloadBlobMock).not.toHaveBeenCalled();
+    expect(submit()?.disabled).toBe(true);
+    expect(host.querySelector('.export__empty')?.textContent).toContain(
+      lookup('export.emptyTitle'),
+    );
+  });
 });

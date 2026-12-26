@@ -81,6 +81,7 @@ export async function renderPdf(
     grey?: (img: PdfImage) => Promise<PdfImage | null>;
   } = {},
 ): Promise<Uint8Array> {
+  if (pages.length === 0) throw new RangeError('A PDF needs at least one page.');
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   pdf.setTitle(meta.title, { showInWindowTitleBar: true });

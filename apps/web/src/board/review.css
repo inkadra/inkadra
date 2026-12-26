@@ -543,7 +543,7 @@
 }
 
 /* On the board (#311) ---------------------------------------------------------- */
-/* A layer above the canvas, sized to it each frame; only its children take the pointer. */
+/* A layer above the canvas, sized to it (follow-cards.ts); only its children take the pointer. */
 .comments-on-board {
   position: fixed;
   z-index: 30;

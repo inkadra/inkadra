@@ -7,7 +7,7 @@ import {
   UNSORTED,
   validateBoardDoc,
 } from '@inkadra/doc-schema';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   addTodoItem,
@@ -23,7 +23,9 @@ import {
   moveToCanvas,
   pasteElements,
   sectionMembers,
+  setElementView,
   updateElement,
+  updateElements,
   updateTodoItem,
 } from './board.ts';
 
@@ -126,6 +128,29 @@ describe('board operations', () => {
     expect(validateBoardDoc(doc)).toEqual([]);
   });
 
+  it('puts each copy of many column cards right below its original, reading the board once', () => {
+    const doc = setup();
+    const col = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'A' }, opts);
+    const kids = Array.from({ length: 5 }, () =>
+      createElement(doc, 'note', { x: 0, y: 0 }, { parent: col.id }, opts),
+    ).map((e) => e.id);
+    const view = vi.fn(() => listElements(doc));
+    setElementView(doc, view);
+    // Out of order: the document's order decides, not the selection's.
+    const copies = duplicateElements(doc, [kids[3]!, kids[0]!, kids[1]!], { x: 0, y: 0 }, opts);
+    expect(view).toHaveBeenCalledTimes(1);
+    expect(childrenOf(listElements(doc), col.id).map((e) => e.id)).toEqual([
+      kids[0],
+      copies[0],
+      kids[1],
+      copies[1],
+      kids[2],
+      kids[3],
+      copies[2],
+      kids[4],
+    ]);
+  });
+
   it('copies and pastes across documents', () => {
     const doc = setup();
     const a = createElement(doc, 'todo', { x: 100, y: 100 }, { items: [] }, opts);
@@ -182,6 +207,36 @@ describe('board operations', () => {
     const el = listElements(doc)[0]!;
     expect(el.type === 'todo' && el.items[0]?.done).toBe(true);
     expect(el.type === 'todo' && el.title).toBe('Prima del 22');
+  });
+
+  it('refuses to delete required fields through updateElement(s) without mutating the document', () => {
+    const doc = setup();
+    const scene = createElement(
+      doc,
+      'scene',
+      { x: 0, y: 0 },
+      { number: '1', title: 'Station', location: 'STATION' },
+      opts,
+    );
+    const todo = createElement(doc, 'todo', { x: 0, y: 0 }, { title: 'Props', items: [] }, opts);
+    expect(() => updateElement(doc, scene.id, { number: undefined })).toThrow(RangeError);
+    expect(() => updateElement(doc, scene.id, { title: undefined })).toThrow(RangeError);
+    expect(() => updateElement(doc, scene.id, { parent: undefined })).toThrow(RangeError);
+    expect(() =>
+      updateElements(doc, [
+        { id: todo.id, patch: { title: 'Changed' } },
+        { id: scene.id, patch: { number: undefined } },
+      ]),
+    ).toThrow(RangeError);
+    // The failed batch wrote nothing, and optional fields can still be cleared.
+    expect(listElements(doc).find((e) => e.id === todo.id)).toMatchObject({ title: 'Props' });
+    updateElement(doc, scene.id, { location: undefined });
+    updateElement(doc, todo.id, { title: undefined });
+    expect(listElements(doc).find((e) => e.id === scene.id)).toMatchObject({
+      number: '1',
+      title: 'Station',
+    });
+    expect(validateBoardDoc(doc)).toEqual([]);
   });
 });
 

@@ -3,6 +3,7 @@ import { API_PREFIX } from '@inkadra/shared/constants';
 import { useSyncExternalStore } from 'react';
 import { Upload } from 'tus-js-client';
 import { setBusy, setUnsaved } from '../pwa/busy.ts';
+import { whenPictured } from './assets.ts';
 import { isPicture } from './file-kinds.ts';
 
 export interface UploadItem {
@@ -338,13 +339,20 @@ export function dismissRefused(batchId: number) {
 
 function dismiss(key: string) {
   const item = items.find((i) => i.key === key);
-  // A card that showed the preview of a finished upload keeps it (`previews`), and the browser
-  // frees it with the page; any other preview can no longer be reached once the item is gone.
-  const shown =
-    item?.state === 'done' && item.assetId && previews.get(item.assetId) === item.preview;
-  if (item?.preview && !shown) {
-    URL.revokeObjectURL(item.preview);
-    if (item.assetId && previews.get(item.assetId) === item.preview) previews.delete(item.assetId);
+  const { assetId, preview } = item ?? {};
+  if (preview) {
+    const release = () => {
+      URL.revokeObjectURL(preview);
+      if (assetId && previews.get(assetId) === preview) previews.delete(assetId);
+    };
+    // A card that showed the preview of a finished upload keeps it (`previews`), also through a
+    // delete and its undo, until the server has pictures of the file: every card prefers those.
+    // Any other preview can no longer be reached once the item is gone.
+    // shortcut: a file the server never makes pictures of keeps its preview until the page
+    // closes, being all its card has to show; count who shows it if such files become common.
+    if (item?.state === 'done' && assetId && previews.get(assetId) === preview)
+      whenPictured(assetId, release);
+    else release();
   }
   items = items.filter((i) => i.key !== key);
   changed();

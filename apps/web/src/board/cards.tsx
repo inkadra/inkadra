@@ -7,7 +7,7 @@ import {
   updateTodoItem,
 } from '@inkadra/canvas-core';
 import { CARD_COLORS, type ContentCounts, contentCounts, type Element } from '@inkadra/doc-schema';
-import type { Person, ProjectMember } from '@inkadra/shared';
+import type { Person } from '@inkadra/shared';
 import { Checkbox, fadeOutCopy, Icon, ProjectGlyph, tokens } from '@inkadra/ui';
 import type { Editor } from '@tiptap/react';
 import type { TFunction } from 'i18next';
@@ -26,7 +26,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Y from 'yjs';
-import { api } from '../lib/api.ts';
 import { pickVariant, useAsset } from './assets.ts';
 import { BoardCardPreview, showsPreview } from './BoardCardPreview.tsx';
 import { canRenameBoard, renameBoard } from './boards.ts';
@@ -58,6 +57,7 @@ import { NoteBody, NoteEditor } from './note.tsx';
 import { noteColor, SECTION_SURFACES } from './note-format.ts';
 import { useFragment } from './note-text.ts';
 import { PlanCard } from './plan/PlanCard.tsx';
+import { loadProjectMembers } from './project-members.ts';
 import { LOCAL } from './store.ts';
 import { TableCard } from './TableCard.tsx';
 import { TodoAssignment } from './TodoAssignment.tsx';
@@ -808,15 +808,14 @@ function TodoCard({
   const [people, setPeople] = useState<Person[]>([]);
   const [peopleFailed, setPeopleFailed] = useState(false);
   const [peopleAsked, askPeople] = useReducer((n: number) => n + 1, 0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: peopleAsked reloads an old list.
   useEffect(() => {
     if (guest) return;
     let alive = true;
-    api
-      .get<{ items: ProjectMember[] }>(`/projects/${projectId}/members`)
-      .then((r) => {
+    // Opening the list of people asks again: the one the card has may be old.
+    loadProjectMembers(projectId, peopleAsked > 0)
+      .then((members) => {
         if (alive) {
-          setPeople(r.items.map((m) => ({ ...m.user, email: null })));
+          setPeople(members);
           setPeopleFailed(false);
         }
       })

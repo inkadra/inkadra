@@ -1,11 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Element } from '@inkadra/doc-schema';
 import { light } from '@inkadra/ui/tokens';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { BoardStore } from '../store.ts';
 import type { Placed } from './board-model.ts';
 import type { CardContext } from './board-render.ts';
-import { cardPage, selectedCards } from './engine.ts';
+import { ExportCache } from './cache.ts';
+import {
+  cardPage,
+  type ExportEnv,
+  type ExportRequest,
+  exportFile,
+  selectedCards,
+} from './engine.ts';
 import type { Op } from './pages.ts';
+
+vi.mock('./fonts.ts', async (original) => ({
+  ...(await original<typeof import('./fonts.ts')>()),
+  loadFonts: async () => ({
+    measure: (text: string) => text.length * 6,
+    headingCovers: () => true,
+  }),
+}));
 
 const ctx = {
   colors: light,
@@ -117,4 +134,34 @@ describe('selectedCards', () => {
       }).map((c) => c.el.id),
     ).toEqual(['a', 'hidden']);
   });
+});
+
+it('refuses call sheets without shooting days, with or without a title page', async () => {
+  const store = new BoardStore(new Y.Doc());
+  const env = {
+    store,
+    selection: new Set(),
+    visible: null,
+    projectName: 'Harbour',
+    boardTitle: 'Production',
+    boards: [],
+    threads: [],
+    t: (key: string) => key,
+    language: 'en',
+    cache: new ExportCache(),
+  } as unknown as ExportEnv;
+  for (const titlePage of [true, false]) {
+    const request = {
+      format: 'pdf',
+      what: 'callsheets',
+      paper: 'a4',
+      orientation: 'portrait',
+      audience: 'team',
+      titlePage,
+      logo: null,
+      callSheet: true,
+    } as ExportRequest;
+    await expect(exportFile(request, env)).rejects.toMatchObject({ name: 'EmptyExportError' });
+  }
+  store.destroy();
 });

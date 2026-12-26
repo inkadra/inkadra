@@ -1383,6 +1383,8 @@ function BoardScreen({
     <div
       className={preview ? 'board-preview' : undefined}
       style={preview ? undefined : { display: 'contents' }}
+      // A tour waits for the cards before it chooses its steps (tutorial/start.ts).
+      aria-busy={(!preview && conn.status === 'connecting') || undefined}
       // The view under the header's tabs is their panel; phones pick views from a menu instead.
       {...(!isPhone && tabs.includes(view)
         ? { role: 'tabpanel', id: `${tabsId}-panel`, 'aria-labelledby': `${tabsId}-${view}` }

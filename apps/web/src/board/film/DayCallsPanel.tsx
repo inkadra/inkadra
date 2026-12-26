@@ -15,7 +15,7 @@ import {
   withDayCall,
 } from './day-calls.ts';
 import type { CalendarDay } from './ScheduleCalendar.tsx';
-import { clockLabel } from './schedule.ts';
+import { clockLabel, fieldClock } from './schedule.ts';
 
 /**
  * The "Convocazioni" tab of the day panel (decision 0092): who is called and only the
@@ -111,6 +111,7 @@ export function DayCallsPanel({
               value={person.ownCall}
               auto={draft.callTime}
               autoLabel={t('schedule.auto')}
+              suffix={fieldClock(person.call).suffix}
               clearLabel={t('timeField.clearNamed', {
                 name: t('dayCalls.callOf', { name: member.name }),
               })}

@@ -101,6 +101,19 @@ describe('storyboards', () => {
     expect(frameLabels(after).get(c.id)).toBe('5A');
   });
 
+  it('groups frames whatever the order they come in, and leaves out no orphan', () => {
+    const doc = createBoardDoc(boardId);
+    const scenes = [1, 2, 3].map(() => addScene(doc, {}, opts).id);
+    const frames = scenes.flatMap((id) =>
+      [0, 1, 2].map(() => addFrame(doc, id, null, {}, opts).id),
+    );
+    const orphan = addFrame(doc, null, null, {}, opts).id;
+    updateElement(doc, orphan, { parent: 'goneAAAAAAAA' });
+    const groups = storyboardOf(listElements(doc).reverse());
+    expect(groups.map((g) => g.scene?.id ?? null)).toEqual([...scenes, null]);
+    expect(groups.flatMap((g) => g.frames.map((f) => f.id))).toEqual([...frames, orphan]);
+  });
+
   it('undoes a new frame in one step', () => {
     const doc = createBoardDoc(boardId);
     const undo = new Y.UndoManager(doc.getMap('elements'), { trackedOrigins: new Set(['me']) });
@@ -110,6 +123,19 @@ describe('storyboards', () => {
     expect(listElements(doc)).toHaveLength(2);
     undo.undo();
     expect(listElements(doc)).toHaveLength(1);
+  });
+
+  it('ignores explicit undefined number and title in addScene and addScenes', () => {
+    const doc = createBoardDoc(boardId);
+    addScene(doc, { number: '4', title: 'Station' }, opts);
+    const next = addScene(doc, { number: undefined, title: undefined }, opts);
+    expect(next.number).toBe('5');
+    expect(next.title).toBe('');
+    const [batch] = addScenes(doc, [{ number: undefined, title: undefined, frames: [] }], opts);
+    expect(batch?.number).toBe('6');
+    expect(batch?.title).toBe('');
+    expect(listElements(doc).map((e) => e.id)).toContain(next.id);
+    expect(listElements(doc).map((e) => e.id)).toContain(batch?.id);
   });
 });
 

@@ -82,7 +82,15 @@ for (const width of [1280, 390]) {
         await expect(modulesSwitch(page, name)).toBeChecked();
       // Storyboard and Set plan off, for this person only.
       await modulesSwitch(page, 'Storyboard').click();
+      // Opening the board below must not cut the second save short.
+      const saved = page.waitForResponse(
+        (r) =>
+          r.url().endsWith('/me/preferences') &&
+          r.request().method() === 'PATCH' &&
+          r.request().postDataJSON().modulesOff?.length === 2,
+      );
       await modulesSwitch(page, 'Pianta del set').click();
+      expect((await saved).ok()).toBe(true);
       await expect(modulesSwitch(page, 'Storyboard')).not.toBeChecked();
       await expect(
         // Off says what stays, after the module's line (0124).

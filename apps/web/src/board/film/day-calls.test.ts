@@ -225,6 +225,23 @@ describe('your call', () => {
     expect(personalDayCall(d, [], undefined, me)).toBeNull();
     expect(personalDayCall(d, [], links, id(51))).toBeNull();
   });
+
+  it('sorts post-midnight calls after evening calls on an overnight shoot', () => {
+    const evening = member(12, { name: 'Ugo', role: 'Gaffer', userId: me, position: 1 });
+    const afterMidnight = member(13, { name: 'Ugo', role: 'Strike', userId: me, position: 2 });
+    const overnight = day({
+      callTime: '20:00',
+      wrap: null,
+      blocks: [block(1, [], 390)],
+      calls: [{ crewMemberId: afterMidnight.id, call: '01:00', pickup: null }],
+    });
+    expect(
+      personalDayCall(overnight, dayCrew(overnight, [afterMidnight, evening]), undefined, me),
+    ).toMatchObject({ label: 'Gaffer', start: 20 * 60 });
+    expect(
+      personalDayCall(overnight, dayCrew(overnight, [afterMidnight]), undefined, me),
+    ).toMatchObject({ label: 'Strike', start: 25 * 60 });
+  });
 });
 
 describe('sunrise and sunset', () => {

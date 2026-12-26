@@ -9,6 +9,7 @@ import {
   calendarToken,
   matchesToken,
   serializeCalendar,
+  shootingDayWrap,
   tokenHash,
 } from '../calendar.ts';
 import {
@@ -35,7 +36,7 @@ const FEED_FUTURE_DAYS = 365;
 const FEED_MAX_EVENTS = 2000;
 const FEED_DOC_BATCH = 25;
 /** Bump when the body changes for the same data, so clients do not keep a stale validator. */
-const FEED_VERSION = 2;
+const FEED_VERSION = 3;
 
 export function registerCalendarRoutes(
   app: FastifyInstance,
@@ -158,6 +159,7 @@ export function registerCalendarRoutes(
               date: shootingDay.date,
               callTime: shootingDay.callTime,
               wrap: shootingDay.wrap,
+              blocks: shootingDay.blocks,
               location: shootingDay.location,
               updatedAt: shootingDay.updatedAt,
             })
@@ -220,14 +222,22 @@ export function registerCalendarRoutes(
     for (const d of days) {
       const row = byId.get(d.boardId);
       if (!row) continue;
+      const computed = shootingDayWrap(d);
+      const effectiveWrap = computed?.wrap ?? null;
       events.push({
         uid: `shooting-${d.id}`,
         title: `${row.board.title} · ${row.name}`,
         description: times
-          ? `${texts.call(d.callTime, d.location, d.wrap === d.callTime ? null : d.wrap)}\n${link(row.board)}`
+          ? `${texts.call(d.callTime, d.location, effectiveWrap)}\n${link(row.board)}`
           : [d.location, link(row.board)].filter(Boolean).join('\n'),
         date: d.date,
-        ...(times ? { time: d.callTime, wrap: d.wrap } : {}),
+        ...(times
+          ? {
+              time: d.callTime,
+              wrap: effectiveWrap,
+              ...(computed ? { wrapDayOffset: computed.dayOffset } : {}),
+            }
+          : {}),
         timeZone: row.timeZone ?? undefined,
         location: d.location,
         // A change of the switch revises every shooting day (timed ↔ all-day): calendar apps

@@ -69,8 +69,12 @@ const LOW = 0.2;
 const TEXT_MATCH = 0.3;
 const SURE = 0.6;
 
+/** Required SceneElement fields: omitted in a draft (`undefined`) means keep the scene's value. */
+const REQUIRED_SCENE_FIELDS: ReadonlySet<SceneField> = new Set(['number', 'title']);
+
 function changesOf(draft: SceneFields, scene: SceneElement): SceneField[] {
   return SCENE_FIELDS.filter((field) => {
+    if (REQUIRED_SCENE_FIELDS.has(field) && draft[field] === undefined) return false;
     const a = draft[field] ?? '';
     const b = scene[field] ?? '';
     return field === 'synopsis'
@@ -296,13 +300,21 @@ export function applyRevision(
     const sceneOf = new Map(rows.flatMap((r) => (r.draft !== null ? [[r.draft, r.sceneId]] : [])));
     const gaps = new Map<number, NewScene[]>();
     let gap = 0;
+    // A new scene the draft gives no number continues from the highest one, whatever its gap.
+    let last = 0;
+    for (const { number } of [...scenes, ...draft]) {
+      const n = Number.parseInt(number ?? '', 10);
+      // The number after one of 12 digits would not fit in the field.
+      if (n > last && n < 1e11) last = n;
+    }
     for (const row of rows) {
       if (row.draft === null) continue;
       const id = sceneOf.get(row.draft);
       if (id) gap = (index.get(id) ?? scenes.length - 1) + 1;
       else if (row.status === 'new' && draft[row.draft]) {
         const list = gaps.get(gap) ?? [];
-        list.push(draft[row.draft] as NewScene);
+        const scene = draft[row.draft] as NewScene;
+        list.push(scene.number?.trim() ? scene : { ...scene, number: String(++last) });
         gaps.set(gap, list);
       }
     }
