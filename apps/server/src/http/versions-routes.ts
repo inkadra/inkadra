@@ -101,7 +101,10 @@ function toVersion(row: {
 const encodeCursor = (key: string, id: string) =>
   Buffer.from(JSON.stringify([key, id])).toString('base64url');
 
-function decodeCursor(cursor: string): [string, string] {
+/** 9999-12-31T23:59:59.999999Z in epoch microseconds: fits Postgres bigint and timestamptz. */
+const MAX_CURSOR_MICROS = 253_402_300_799_999_999n;
+
+export function decodeVersionCursor(cursor: string): [string, string] {
   try {
     const value = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
     if (
@@ -109,6 +112,7 @@ function decodeCursor(cursor: string): [string, string] {
       value.length === 2 &&
       typeof value[0] === 'string' &&
       /^\d{1,20}$/.test(value[0]) &&
+      BigInt(value[0]) <= MAX_CURSOR_MICROS &&
       Id.safeParse(value[1]).success
     )
       return [value[0], value[1]];
@@ -156,7 +160,7 @@ export function registerVersionRoutes(app: FastifyInstance, deps: Deps) {
     const { boardId } = BoardParams.parse(req.params);
     const query = BoardVersionQuery.parse(req.query);
     await requireBoardRole(db, actor, boardId, 'editor');
-    const after = query.cursor ? decodeCursor(query.cursor) : null;
+    const after = query.cursor ? decodeVersionCursor(query.cursor) : null;
     const rows = await db
       .select(listed)
       .from(boardVersion)

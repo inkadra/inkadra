@@ -125,3 +125,22 @@ it('offers to report a failure, and only a failure, while reporting is on', asyn
   window.removeEventListener('inkadra:feedback', open);
   await act(async () => setFeedbackStatus(null));
 });
+
+it('restarts the timer when message or action changes, but not on unrelated re-renders', async () => {
+  const onClose = vi.fn();
+  await act(async () => show(<Toast text="First" ok onClose={() => onClose()} />));
+  await act(async () => vi.advanceTimersByTime(TOAST_MS - 1000));
+  // Unrelated re-render with a new onClose closure keeps the remaining 1s.
+  await act(async () => show(<Toast text="First" ok onClose={() => onClose()} />));
+  await act(async () => vi.advanceTimersByTime(500));
+  expect(onClose).not.toHaveBeenCalled();
+
+  // Changing the text or adding an action restarts the full countdown.
+  await act(async () =>
+    show(<Toast text="Second" error onShow={() => {}} onClose={() => onClose()} />),
+  );
+  await act(async () => vi.advanceTimersByTime(TOAST_ACTION_MS - 1));
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTime(1));
+  expect(onClose).toHaveBeenCalledOnce();
+});

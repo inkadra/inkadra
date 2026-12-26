@@ -13,7 +13,7 @@ import {
   type UserPreferences,
   z,
 } from '@inkadra/shared';
-import { and, desc, eq, getTableColumns, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { notificationAccess } from '../access.ts';
 import type { Auth } from '../auth.ts';
@@ -90,6 +90,9 @@ export function registerNotificationRoutes(app: FastifyInstance, deps: Deps) {
     const actor = await requireActor(auth, req, db);
     const input = MarkAllRead.parse(req.body ?? {});
     const before = input.before ? new Date(input.before) : new Date();
+    // API timestamps carry milliseconds while Postgres keeps microseconds; include the whole
+    // millisecond of `before` so a row whose own `createdAt` was echoed back is never skipped.
+    const cutoff = new Date(before.getTime() + 1);
     await db
       .update(notification)
       .set({ readAt: new Date() })
@@ -97,7 +100,7 @@ export function registerNotificationRoutes(app: FastifyInstance, deps: Deps) {
         and(
           eq(notification.userId, actor.id),
           isNull(notification.readAt),
-          lte(notification.createdAt, before),
+          lt(notification.createdAt, cutoff),
           notificationAccess(actor.id),
         ),
       );
