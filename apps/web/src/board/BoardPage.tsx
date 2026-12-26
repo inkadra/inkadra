@@ -47,6 +47,7 @@ import { api, RequestError } from '../lib/api.ts';
 import { useHeaderContent } from '../lib/header.tsx';
 import { MODULE_GLYPHS, setModule, useModules } from '../lib/modules.ts';
 import { useIsPhone } from '../lib/phone.ts';
+import { useRetryOnline } from '../lib/retry-online.ts';
 import { useSession } from '../lib/session.tsx';
 import { useProjects } from '../routes/AppLayout.tsx';
 import { addBoard } from '../routes/add-storyboard.ts';
@@ -780,11 +781,20 @@ function BoardScreen({
     conn,
     detail ? canEdit(detail.myRole) : null,
   );
+  // Opened without a network: Share and the role come back with it. The browser can say online
+  // before the server answers, so a failed read (not a refusal) is tried again once synced.
+  const [unread, setUnread] = useState(false);
+  const online = useRetryOnline(!detail, !detail && unread && conn?.status === 'synced');
   useEffect(() => {
     let alive = true;
     void roleCheck;
+    void online;
     fetchBoard(boardId)
-      .then((d) => alive && setDetail(d))
+      .then((d) => {
+        if (!alive) return;
+        setDetail(d);
+        setUnread(false);
+      })
       .catch((err) => {
         if (!alive) return;
         // A refusal means the board is no longer ours to read; anything else (offline, a 503)
@@ -792,12 +802,13 @@ function BoardScreen({
         // again.
         const refused = err instanceof RequestError && err.status >= 400 && err.status < 500;
         setDetail((prev) => (!refused && prev?.id === boardId ? prev : null));
+        setUnread(!refused);
         if (!refused) roleCheckFailed();
       });
     return () => {
       alive = false;
     };
-  }, [boardId, roleCheck, roleCheckFailed]);
+  }, [boardId, roleCheck, roleCheckFailed, online]);
 
   // The card of a sub-board opens the view it shows (decision 0121); the board page falls back
   // to the board's first view when that one is off.
@@ -882,7 +893,6 @@ function BoardScreen({
         conn.store.undo.stopCapturing();
         applyImport(conn.store.doc, plan, { userId: user.id, origin: LOCAL });
         conn.store.undo.stopCapturing();
-        // The storyboard has no undo shortcut of its own: the toast takes the import back.
         setScriptToast(
           t('screenplay.imported', {
             scenes: t('screenplay.scenes', { count: plan.scenes.length }),
