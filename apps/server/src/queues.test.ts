@@ -199,3 +199,47 @@ it('routes Office documents to the office queue, read only by workers with Libre
   );
   await workers.close();
 });
+
+it('isolates daily maintenance step failures so remaining clean-up steps still run', async () => {
+  let deleteCalls = 0;
+  const db = {
+    select: () => ({
+      from: () => ({
+        where: () => ({ limit: () => ({}) }),
+      }),
+    }),
+    delete: () => ({
+      where: async () => {
+        deleteCalls += 1;
+        // Fail the first clean-up step (purgeNotifications); later steps should still run.
+        if (deleteCalls === 1) throw new Error('Notifications purge failed');
+        return { count: 0 };
+      },
+    }),
+    execute: vi.fn().mockResolvedValue([]),
+  } as unknown as Database;
+  const log = pino({ level: 'silent' });
+  const logError = vi.spyOn(log, 'error');
+  const workers = await startWorkers('redis://unused', log, {
+    db,
+    storage: {} as Storage,
+    tmpDir: '/unused',
+    heic: false,
+  });
+  try {
+    const run = harness.processors.get('maintenance');
+    if (!run) throw new Error('Maintenance worker missing');
+    await expect(run({ name: 'purge-notifications' })).rejects.toThrow(
+      'Notifications purge failed',
+    );
+    // purgeNotifications (1) failed, then purgeAudit + 3 retention steps (4) all ran.
+    expect(deleteCalls).toBe(5);
+    expect(db.execute).toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'purge-notifications' }),
+      'daily maintenance step failed',
+    );
+  } finally {
+    await workers.close();
+  }
+});

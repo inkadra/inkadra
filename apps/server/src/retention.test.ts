@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase, runMigrations } from './db/client.ts';
 import {
   auditEvent,
@@ -82,7 +82,7 @@ describe.skipIf(!url)('daily expired-row cleanup and index migration (needs DATA
     expect(left.map((r) => r.identifier).sort()).toEqual(['app-code:live', 'magic:recent-expired']);
   });
 
-  it('purges sessions 7 days after expiry in bounded batches', async () => {
+  it('purges sessions 7 days after expiry in bounded batches while keeping each account newest session', async () => {
     const oldAt = new Date(+now - SESSION_RETENTION_DAYS * DAY_MS - 60_000);
     const recentExpired = new Date(+now - 3 * DAY_MS);
     const live = new Date(+now + DAY_MS);
@@ -92,16 +92,60 @@ describe.skipIf(!url)('daily expired-row cleanup and index migration (needs DATA
         token: `old-sess-${i}`,
         userId,
         expiresAt: oldAt,
+        updatedAt: new Date(+oldAt - (i + 1) * 1000),
       })),
     );
     await db.insert(session).values([
-      { token: 'recent-expired-sess', userId, expiresAt: recentExpired },
-      { token: 'live-sess', userId, expiresAt: live },
+      { token: 'recent-expired-sess', userId, expiresAt: recentExpired, updatedAt: recentExpired },
+      { token: 'live-sess', userId, expiresAt: live, updatedAt: now },
     ]);
 
-    expect(await purgeExpiredSessions(db, now)).toEqual({ removed: 1003 });
+    // An inactive user whose only sessions expired months ago: keep their newest session so
+    // "Last active" (max(updated_at)) stays intact, while removing older expired rows.
+    const [inactive] = await db
+      .insert(user)
+      .values({
+        name: 'Inactive User',
+        email: 'inactive-cleanup@example.test',
+        emailVerified: true,
+      })
+      .returning();
+    const veryOld = new Date(+now - 180 * DAY_MS);
+    const newestInactiveAt = new Date(+now - 60 * DAY_MS);
+    await db.insert(session).values([
+      {
+        token: 'inactive-oldest',
+        userId: inactive!.id,
+        expiresAt: veryOld,
+        updatedAt: veryOld,
+      },
+      {
+        token: 'inactive-newest-expired',
+        userId: inactive!.id,
+        expiresAt: new Date(+now - 50 * DAY_MS),
+        updatedAt: newestInactiveAt,
+      },
+    ]);
+
+    const lastActiveOf = async (id: string) =>
+      (
+        await db.execute<{ last_active: string | null }>(
+          sql`select max(updated_at)::text as last_active from session where user_id = ${id}`,
+        )
+      )[0]?.last_active ?? null;
+    const beforeInactive = await lastActiveOf(inactive!.id);
+    const beforeOwner = await lastActiveOf(userId);
+
+    // 1003 old sessions of userId + 1 older expired session of inactive = 1004 removed.
+    expect(await purgeExpiredSessions(db, now)).toEqual({ removed: 1004 });
     const left = await db.select({ token: session.token }).from(session);
-    expect(left.map((r) => r.token).sort()).toEqual(['live-sess', 'recent-expired-sess']);
+    expect(left.map((r) => r.token).sort()).toEqual([
+      'inactive-newest-expired',
+      'live-sess',
+      'recent-expired-sess',
+    ]);
+    expect(await lastActiveOf(inactive!.id)).toBe(beforeInactive);
+    expect(await lastActiveOf(userId)).toBe(beforeOwner);
   });
 
   it('purges invitations 90 days after ending while keeping active, recent and audit events', async () => {
@@ -229,5 +273,19 @@ describe.skipIf(!url)('daily expired-row cleanup and index migration (needs DATA
       sessions: 0,
       invitations: 0,
     });
+  });
+
+  it('purgeExpiredRows isolates a failing sweep so the remaining sweeps still run', async () => {
+    const sessions = vi.fn().mockResolvedValue({ removed: 2 });
+    const invitations = vi.fn().mockResolvedValue({ removed: 3 });
+    await expect(
+      purgeExpiredRows(db, now, {
+        verifications: vi.fn().mockRejectedValue(new Error('verification step failed')),
+        sessions,
+        invitations,
+      }),
+    ).rejects.toThrow('verification step failed');
+    expect(sessions).toHaveBeenCalledTimes(1);
+    expect(invitations).toHaveBeenCalledTimes(1);
   });
 });

@@ -1795,7 +1795,7 @@ export const auditEvent = pgTable(
   },
   (t) => [
     index('audit_event_at_idx').on(t.at.desc().nullsFirst(), t.id.desc().nullsFirst()),
-    index('audit_event_action_idx').on(t.action, t.at.desc()),
+    index('audit_event_action_idx').on(t.action, t.at.desc().nullsFirst()),
     index('audit_event_actor_idx').on(t.actorId).where(sql`${t.actorId} is not null`),
     index('audit_event_target_idx')
       .on(t.targetType, t.targetId)

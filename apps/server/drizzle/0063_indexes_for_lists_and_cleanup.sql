@@ -1,4 +1,5 @@
 DROP INDEX "audit_event_at_idx";--> statement-breakpoint
+DROP INDEX "audit_event_action_idx";--> statement-breakpoint
 -- lock-ok: runs during startup migration before serving traffic; partial index on 365-day bounded audit_event
 CREATE INDEX "audit_event_target_idx" ON "audit_event" USING btree ("target_type","target_id") WHERE "audit_event"."target_type" is not null and "audit_event"."target_id" is not null;--> statement-breakpoint
 -- lock-ok: runs during startup migration before serving traffic; partial index on boards with covers
@@ -20,4 +21,6 @@ CREATE INDEX "session_expires_idx" ON "session" USING btree ("expires_at");--> s
 -- lock-ok: runs during startup migration before serving traffic; verification expiry index for daily cleanup
 CREATE INDEX "verification_expires_idx" ON "verification" USING btree ("expires_at");--> statement-breakpoint
 -- lock-ok: runs during startup migration before serving traffic; rebuilds audit_event_at_idx with DESC NULLS FIRST to match ORDER BY at DESC, id DESC
-CREATE INDEX "audit_event_at_idx" ON "audit_event" USING btree ("at" DESC NULLS FIRST,"id" DESC NULLS FIRST);
+CREATE INDEX "audit_event_at_idx" ON "audit_event" USING btree ("at" DESC NULLS FIRST,"id" DESC NULLS FIRST);--> statement-breakpoint
+-- lock-ok: runs during startup migration before serving traffic; rebuilds audit_event_action_idx with DESC NULLS FIRST to match ORDER BY at DESC
+CREATE INDEX "audit_event_action_idx" ON "audit_event" USING btree ("action","at" DESC NULLS FIRST);

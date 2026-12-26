@@ -44,7 +44,11 @@ import type { MonitorStore } from './monitor/store.ts';
 import { purgeNotifications, sendDigests, sendImmediateEmails } from './notifications.ts';
 import { enqueueReleaseNews, sendReleaseNews } from './release-news.ts';
 import { withRequestId } from './request-context.ts';
-import { purgeExpiredRows } from './retention.ts';
+import {
+  purgeExpiredInvitations,
+  purgeExpiredSessions,
+  purgeExpiredVerifications,
+} from './retention.ts';
 import { clearExpiredGuestNames } from './share-links.ts';
 import { settledWithin } from './shutdown.ts';
 import { lockUpload, type Storage, UPLOAD_EXPIRY_MS } from './storage.ts';
@@ -548,13 +552,50 @@ export async function startWorkers(
         const versions = await applyVersionRetention(deps.db);
         return { ...versions, writers: (await pruneWriters(deps.db)).removed };
       }
-      if (job.name === 'purge-notifications')
-        return {
-          ...(await purgeNotifications(deps.db)),
-          audit: (await purgeAudit(deps.db)).removed,
-          ...(await purgeExpiredRows(deps.db)),
-          storageTotals: await reconcileStorageTotals(deps.db),
+      if (job.name === 'purge-notifications') {
+        const errors: unknown[] = [];
+        const step = async <T>(name: string, work: () => Promise<T>, fallback: T): Promise<T> => {
+          try {
+            return await work();
+          } catch (err) {
+            log.error({ err, step: name }, 'daily maintenance step failed');
+            errors.push(err);
+            return fallback;
+          }
         };
+        const notifications = await step('purge-notifications', () => purgeNotifications(deps.db), {
+          removed: 0,
+        });
+        const audit = await step('purge-audit', () => purgeAudit(deps.db), { removed: 0 });
+        const verifications = await step(
+          'purge-verifications',
+          () => purgeExpiredVerifications(deps.db),
+          { removed: 0 },
+        );
+        const sessions = await step('purge-sessions', () => purgeExpiredSessions(deps.db), {
+          removed: 0,
+        });
+        const invitations = await step(
+          'purge-invitations',
+          () => purgeExpiredInvitations(deps.db),
+          { removed: 0 },
+        );
+        const storageTotals = await step(
+          'reconcile-storage-totals',
+          () => reconcileStorageTotals(deps.db),
+          { corrected: 0 },
+        );
+        if (errors.length === 1) throw errors[0];
+        if (errors.length > 1) throw new AggregateError(errors, 'daily maintenance failed');
+        return {
+          ...notifications,
+          audit: audit.removed,
+          verifications: verifications.removed,
+          sessions: sessions.removed,
+          invitations: invitations.removed,
+          storageTotals,
+        };
+      }
       if (job.name === 'access-expiry') return sweepAccessExpiry(deps.db);
       // Asks GitHub only when the stored answer is 6 hours old, or 15 minutes after a failure.
       if (job.name === 'update-check') return checkForUpdates(deps.db);

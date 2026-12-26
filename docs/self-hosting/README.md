@@ -577,7 +577,7 @@ The worker removes expired and aged-out records on a schedule in bounded batches
 | What | When it is removed | Schedule |
 | --- | --- | --- |
 | Verification rows (sign-in links, password resets, pending app authorizations) | **1 day** after expiry | Daily |
-| Expired sessions | **7 days** after expiry | Daily |
+| Expired sessions (each account's newest session is kept for "Last active") | **7 days** after expiry | Daily |
 | Revoked token notices (used to tell a client why a token stopped working) | **30 days** after revocation | Hourly |
 | In-app notifications | **90 days** after creation | Daily |
 | Ended invitations (expired, revoked, or used up after expiry; the activity log keeps its events) | **90 days** after they ended | Daily |
