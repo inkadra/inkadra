@@ -35,7 +35,6 @@ import { removeDeletedFiles, sweepDeletions } from './file-deletions.ts';
 import type { Jobs } from './jobs.ts';
 import { type LoadTestDeps, runLoadTestJob, sweepLoadTests } from './loadtest/runs.ts';
 import { type Mailer, noMailer } from './mailer.ts';
-import { recipesOf } from './media/ladder.ts';
 import { officeConverterInstalled } from './media/office.ts';
 import { type MediaDeps, markFailed, processAsset, proxySettings } from './media/process.ts';
 import { markProxyFailed, runProxy } from './media/proxy.ts';
@@ -377,10 +376,6 @@ export async function purgeUploads(
   return failed > 0 ? { removed, requeued, failed } : { removed, requeued };
 }
 
-/** The recipe copies are made with now: the regeneration redoes the others. */
-const currentRecipe = async (deps: Pick<MediaDeps, 'db' | 'proxies' | 'videoEnv'>) =>
-  recipesOf(await proxySettings(deps));
-
 /** A copy shown as queued or processing this long without a job is queued again. */
 export const STUCK_PROXY_MS = 15 * 60_000;
 
@@ -515,7 +510,7 @@ export async function startWorkers(
         return { measured: Boolean(measure) };
       }
       if (job.name === 'video-backfill') {
-        const again = await stepBackfill(deps.db, queues.jobs, await currentRecipe(deps));
+        const again = await stepBackfill(deps.db, queues.jobs, await proxySettings(deps));
         if (again) await queues.jobs.runVideoBackfill?.(60_000);
         return { again };
       }
@@ -1211,7 +1206,7 @@ export function inlineJobs(
     async runVideoBackfill(delayMs = 0) {
       const run = () => {
         backfills.delete(timer);
-        const step = currentRecipe(deps).then((recipe) => stepBackfill(deps.db, self, recipe));
+        const step = proxySettings(deps).then((settings) => stepBackfill(deps.db, self, settings));
         track(step.then((again) => (again ? self.runVideoBackfill?.(60_000) : undefined)));
       };
       const timer = setTimeout(run, delayMs);
