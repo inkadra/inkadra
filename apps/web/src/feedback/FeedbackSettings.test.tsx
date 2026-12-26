@@ -187,3 +187,13 @@ it('does not show retrying status when retrying a pending report fails', async (
   await act(async () => root.unmount());
   host.remove();
 });
+
+it('asks for the settings and the reports together', async () => {
+  vi.mocked(api.get).mockReturnValue(new Promise(() => {}));
+  const { host, root } = await open();
+  const asked = vi.mocked(api.get).mock.calls.map(([path]) => path);
+  expect(asked).toContain('/feedback/settings');
+  expect(asked).toContain('/feedback/reports');
+  await act(async () => root.unmount());
+  host.remove();
+});

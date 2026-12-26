@@ -195,8 +195,9 @@ function InboxDetailContent({
         return;
       }
       try {
-        const board = await api.get<BoardDetail>(`/boards/${notification.boardId}`);
-        if (!current()) return;
+        const boardRequest = api.get<BoardDetail>(`/boards/${notification.boardId}`);
+        // Awaited below, beside the comments: until then a failure is not an unhandled one.
+        boardRequest.catch(() => {});
         const targetId = refreshThreadId ?? notification.threadId;
         const loaded: CommentThread[] = [];
         let cursor: string | null = null;
@@ -232,6 +233,8 @@ function InboxDetailContent({
             setRepliesPaged(true);
           }
         }
+        const board = await boardRequest;
+        if (!current()) return;
         setBoardDetail(board);
         setThreads(loaded);
         setActiveThread(target && !target.deletedAt ? target : null);

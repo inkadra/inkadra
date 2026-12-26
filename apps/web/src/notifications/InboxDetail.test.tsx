@@ -398,3 +398,12 @@ it('reads the selected frame label, thumbnail and shot metadata from the board',
   store.destroy();
   doc.destroy();
 });
+
+it('asks for the board and its comments together', async () => {
+  vi.mocked(api.get).mockReturnValue(new Promise(() => {}));
+  await render('a');
+  expect(vi.mocked(api.get).mock.calls.map(([path]) => path)).toEqual([
+    '/boards/b',
+    '/boards/b/comments?status=all',
+  ]);
+});

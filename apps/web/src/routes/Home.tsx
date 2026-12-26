@@ -285,7 +285,8 @@ export function Home() {
                         <span className="home__project-text">
                           <span className="home__name">{row.project.name}</span>
                           <span className="ink-muted home__when">
-                            {t('projectsPage.boards', { count: row.boards.length })} ·{' '}
+                            {row.boards &&
+                              `${t('projectsPage.boards', { count: row.boards.length })} · `}
                             {relativeTime(row.activity, i18n.language)}
                           </span>
                         </span>

@@ -42,28 +42,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Only the most recent refresh applies: an older one finishing late must not bring back
     // the language (or user) it read before a newer save.
     const call = ++latest.current;
-    const [inst, me] = await Promise.all([
+    // One authenticated probe supplies the version and the enrollment decision. Missing
+    // metadata must not prevent startup; only the explicit policy denial gates the workspace.
+    // It starts with the rest, to spare a round trip: signed out, the server answers 401.
+    let required = false;
+    const [inst, me, probe] = await Promise.all([
       api.get<Instance>('/instance'),
       api.get<User>('/me').catch((err) => {
         if (err instanceof RequestError && err.status === 401) return null;
         throw err;
       }),
+      api.get<InstanceVersion>('/instance/version').catch((err) => {
+        required =
+          err instanceof RequestError &&
+          err.status === 403 &&
+          (err.details as { reason?: string } | undefined)?.reason === 'admin_two_factor_required';
+        return null;
+      }),
     ]);
-    // One authenticated probe supplies the version and the enrollment decision. Missing
-    // metadata must not prevent startup; only the explicit policy denial gates the workspace.
-    let required = false;
-    const identity = me
-      ? await api.get<InstanceVersion>('/instance/version').catch((err) => {
-          required =
-            err instanceof RequestError &&
-            err.status === 403 &&
-            (err.details as { reason?: string } | undefined)?.reason ===
-              'admin_two_factor_required';
-          return null;
-        })
-      : null;
+    const identity = me ? probe : null;
     if (call !== latest.current) return;
-    setEnrollmentRequired(required);
+    setEnrollmentRequired(!!me && required);
     setVersion(identity?.version);
     setCapabilities(identity?.capabilities);
     setAssetLookup(identity?.capabilities?.includes(ASSET_LOOKUP_CAPABILITY) ?? false);
