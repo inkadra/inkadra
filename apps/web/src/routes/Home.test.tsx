@@ -100,6 +100,32 @@ it('shows clean empty states and no Today card without data', async () => {
   );
 });
 
+it('opens the search from the top of Home on a phone only', async () => {
+  const openSearch = vi.fn();
+  context({ openSearch });
+  respond({});
+  await render();
+  expect(host.querySelector('.home__search')).toBeNull();
+  act(() => root.unmount());
+
+  const original = window.matchMedia;
+  window.matchMedia = vi.fn().mockReturnValue({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }) as unknown as typeof matchMedia;
+  try {
+    root = createRoot(host);
+    await render();
+    const search = host.querySelector<HTMLButtonElement>('.home__search');
+    expect(search?.textContent).toBe('nav.search');
+    act(() => search?.click());
+    expect(openSearch).toHaveBeenCalledOnce();
+  } finally {
+    window.matchMedia = original;
+  }
+});
+
 it('offers no templates to people who cannot create projects', async () => {
   context({ canCreateProjects: false });
   respond({});
