@@ -128,6 +128,14 @@
 .canvas--moving .canvas__world {
   will-change: transform;
 }
+/* Nothing to see: an area under all the cards drawn, when they are many. While the world has a
+   layer of its own, Chromium merges the cards that clip their content into it only when they lie
+   on something as large as all of them. Otherwise each has its own layer, and sorting a thousand
+   takes most of every frame. */
+.canvas__ground {
+  position: absolute;
+  pointer-events: none;
+}
 
 /* Cards ------------------------------------------------------------------------ */
 

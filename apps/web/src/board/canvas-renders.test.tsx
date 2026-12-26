@@ -171,6 +171,26 @@ it('draws the arrows near the view, and again only when one of them changes', as
   expect(arrow(AWAY)).not.toBeNull();
 });
 
+it('lays one area under the cards when hundreds are drawn, so they share a layer', async () => {
+  const area = () => host.querySelector<HTMLElement>('.canvas__world > .canvas__ground');
+  expect(area()).toBeNull();
+  const keys = keysAt([], 0, 500);
+  await act(async () =>
+    doc.transact(() => {
+      for (const [i, z] of keys.entries()) {
+        const id = `note_many_${String(i).padStart(4, '0')}`;
+        addElement(doc, { ...at, id, type: 'note', x: 100 + i, y: 300, z });
+      }
+    }),
+  );
+  const { left, top, width } = area()!.style;
+  expect([left, top, width]).toEqual(['100px', '100px', '699px']);
+  // Before the cards: under them.
+  expect(area()?.previousElementSibling).toBeNull();
+  await pan(4600, 4600);
+  expect(area()).toBeNull();
+});
+
 it('keeps a selected arrow drawn wherever the view goes, and arrows on the cards they join', async () => {
   const line = () => arrow(ATTACHED)?.querySelector('.arrows__line')?.getAttribute('d');
   const before = line();

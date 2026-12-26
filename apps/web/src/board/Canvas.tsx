@@ -392,6 +392,13 @@ const REFIT_MS = 2000;
 /** How long the world stays on its own compositor layer after the viewport last moved. */
 const SETTLE_MS = 160;
 
+/**
+ * Cards drawn at once from which they share the world's layer while the view moves
+ * (`.canvas__ground`). With fewer, a layer each costs little and zooms a bit faster:
+ * docs/testing/canvas-performance.md.
+ */
+const GROUND_FROM = 500;
+
 type Gesture =
   | { kind: 'pan'; last: Point; raw: Viewport }
   | {
@@ -3593,6 +3600,11 @@ export function Canvas({
         (selection.has(el.id) || editing === el.id || intersects(store.rectOf(el), drawnArea)),
     );
   }, [snap, drawnArea, selection, editing, store, sizeVersion]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
+  const ground = useMemo(
+    () => (visible.length < GROUND_FROM ? null : boundsOf(visible.map((el) => store.rectOf(el)))),
+    [visible, store, sizeVersion],
+  );
 
   // shortcut: only pictures placed on the canvas autoplay on a large board, not those inside a
   // column or group (no canvas rect without measuring the DOM); they still play on hover.
@@ -4550,6 +4562,13 @@ export function Canvas({
           }
           style={{ transform: worldTransform }}
         >
+          {ground && (
+            <div
+              className="canvas__ground"
+              aria-hidden="true"
+              style={{ left: ground.x, top: ground.y, width: ground.w, height: ground.h }}
+            />
+          )}
           <PlayingContext.Provider value={playing}>
             {visible.map((el) => (
               <Card
