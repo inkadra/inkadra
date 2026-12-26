@@ -305,6 +305,18 @@ export function useAsset(id: string | undefined): Asset | 'missing' | undefined 
   );
 }
 
+/** Calls `then` once the server has made pictures of this asset, asking until it has. */
+export function whenPictured(id: string, then: () => void) {
+  const check = () => {
+    const asset = cache.get(id);
+    if (!asset || asset === 'missing' || asset.status !== 'ready' || !asset.variants.length) return;
+    stop();
+    then();
+  };
+  const stop = subscribe(id, check);
+  check();
+}
+
 /** Subscribes to every asset of a space-separated key, for the hooks over many assets. */
 function useSubscribeAll(key: string) {
   return useCallback(

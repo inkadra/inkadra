@@ -47,6 +47,11 @@ const { FakeUpload } = vi.hoisted(() => {
 });
 
 vi.mock('tus-js-client', () => ({ Upload: FakeUpload }));
+const server = vi.hoisted(() => ({ asset: {} as Record<string, unknown> }));
+vi.mock('../lib/api.ts', async (original) => ({
+  ...(await original<typeof import('../lib/api.ts')>()),
+  api: { get: async () => ({ ...server.asset }) },
+}));
 
 // A fixed date, like a file picked twice from disk: `lastModified` is part of the fingerprint
 // and Node's File takes it from the real clock, which fake timers do not stop.
@@ -229,6 +234,31 @@ it.each([
   expect(revoked).toHaveBeenCalledTimes(shown ? 0 : 1);
   created.mockRestore();
   revoked.mockRestore();
+});
+
+it('releases a preview a card showed once the server has pictures of the file', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+  const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const asset = { id: 'asset-1', kind: 'image', mime: 'image/png', url: '/file', variants: [] };
+  server.asset = { ...asset, status: 'processing' };
+  const file = new File(['x'], 'shot.png', { type: 'image/png' });
+  startUpload({ file, projectId: 'p', boardId: 'b', onAsset: vi.fn() });
+  await flush();
+  const upload = FakeUpload.all.at(-1)!;
+  upload.options.onAfterResponse!({} as never, { getHeader: () => 'asset-1' } as never);
+  expect(localPreview('asset-1')).toBe('blob:preview');
+  upload.options.onSuccess!({} as never);
+  // No card is mounted, as after a delete that can still be undone: the preview waits.
+  await vi.advanceTimersByTimeAsync(20_000);
+  server.asset = { ...asset, status: 'ready' };
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(localPreview('asset-1')).toBe('blob:preview');
+  expect(revoked).not.toHaveBeenCalled();
+  server.asset = { ...asset, status: 'ready', variants: [{ width: 480, url: '/480' }] };
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(revoked).toHaveBeenCalledExactlyOnceWith('blob:preview');
+  expect(localPreview('asset-1')).toBeNull();
+  vi.restoreAllMocks();
 });
 
 it('forgets the preview of a cancelled upload a card had shown', async () => {

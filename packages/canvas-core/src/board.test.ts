@@ -7,7 +7,7 @@ import {
   UNSORTED,
   validateBoardDoc,
 } from '@inkadra/doc-schema';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   addTodoItem,
@@ -23,6 +23,7 @@ import {
   moveToCanvas,
   pasteElements,
   sectionMembers,
+  setElementView,
   updateElement,
   updateTodoItem,
 } from './board.ts';
@@ -124,6 +125,29 @@ describe('board operations', () => {
     expect(copiedBody.toString()).toContain('Logline');
     expect(all.find((e) => e.id === copy)?.x).toBe(20);
     expect(validateBoardDoc(doc)).toEqual([]);
+  });
+
+  it('puts each copy of many column cards right below its original, reading the board once', () => {
+    const doc = setup();
+    const col = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'A' }, opts);
+    const kids = Array.from({ length: 5 }, () =>
+      createElement(doc, 'note', { x: 0, y: 0 }, { parent: col.id }, opts),
+    ).map((e) => e.id);
+    const view = vi.fn(() => listElements(doc));
+    setElementView(doc, view);
+    // Out of order: the document's order decides, not the selection's.
+    const copies = duplicateElements(doc, [kids[3]!, kids[0]!, kids[1]!], { x: 0, y: 0 }, opts);
+    expect(view).toHaveBeenCalledTimes(1);
+    expect(childrenOf(listElements(doc), col.id).map((e) => e.id)).toEqual([
+      kids[0],
+      copies[0],
+      kids[1],
+      copies[1],
+      kids[2],
+      kids[3],
+      copies[2],
+      kids[4],
+    ]);
   });
 
   it('copies and pastes across documents', () => {
