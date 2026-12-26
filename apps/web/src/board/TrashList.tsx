@@ -2,6 +2,7 @@
 import { frameLabels, storyboardOf } from '@inkadra/canvas-core';
 import { type Element, noteImageAssetIds } from '@inkadra/doc-schema';
 import { Button, Icon } from '@inkadra/ui';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Y from 'yjs';
 import { formatDateTime } from '../lib/datetime.ts';
@@ -125,13 +126,27 @@ export function TrashList({
 }
 
 function Thumb({ element }: { element: Element }) {
-  const asset = useAsset(assetOf(element));
+  const [broken, setBroken] = useState('');
+  // The preview of a link or a map is a picture too, but its file name says nothing in a title.
+  const preview = 'imageAssetId' in element ? element.imageAssetId : undefined;
+  const asset = useAsset(preview || assetOf(element));
   // Without variants pickVariant falls back to the original, too heavy for a row.
   const src = asset && asset !== 'missing' && asset.variants.length ? pickVariant(asset, 128) : '';
-  if (src) return <img className="versions__thumb" src={src} alt="" loading="lazy" />;
+  if (src && src !== broken)
+    return (
+      <img
+        className="versions__thumb"
+        src={src}
+        alt=""
+        loading="lazy"
+        onError={() => setBroken(src)}
+      />
+    );
+  const icon =
+    element.type === 'arrow' ? 'arrow' : TOOLS.find(({ type }) => type === element.type)?.icon;
   return (
     <span className="versions__thumb">
-      <Icon name={TOOLS.find(({ type }) => type === element.type)?.icon ?? 'file'} size={16} />
+      <Icon name={icon ?? 'file'} size={16} />
     </span>
   );
 }

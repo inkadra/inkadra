@@ -53,6 +53,7 @@ export function TrashPanel({
     const abort = new AbortController();
     const { signal } = abort;
     setItems([]);
+    setWords(new Map());
     setLoading(true);
     const load = async () => {
       const found = new Map<string, TrashItem>();

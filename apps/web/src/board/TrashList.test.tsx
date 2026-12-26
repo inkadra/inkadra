@@ -96,3 +96,47 @@ it('names every deleted card by its own words, never by its id', async () => {
     doc.destroy();
   }
 });
+
+it('shows the picture of a link or a map, and the icon when a picture does not load', async () => {
+  await i18n.changeLanguage('en');
+  const element = (type: string, fields: object) =>
+    ({
+      element: { id: type, type, ...fields },
+      versionId: 'v',
+      savedAt: new Date().toISOString(),
+    }) as unknown as TrashItem;
+  primeAsset(asset(picture, 'preview.jpg', [{ width: 320, url: '/preview.webp' }]));
+  primeAsset(asset(heavy, 'map.png', [{ width: 320, url: '/map.webp' }]));
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <TrashList
+          items={[
+            element('link', { url: 'https://example.com/', imageAssetId: picture }),
+            element('map', { name: '', imageAssetId: heavy }),
+            element('arrow', {}),
+          ]}
+          words={new Map()}
+          disabled={false}
+          onRestore={vi.fn()}
+        />,
+      ),
+    );
+    const pictures = () => [...host.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+    expect(pictures()).toEqual(['/preview.webp', '/map.webp']);
+    // The file of a preview is not what the card is called.
+    expect([...host.querySelectorAll('strong')].map((el) => el.textContent)).toEqual([
+      'https://example.com/',
+      'Map',
+      'Arrow',
+    ]);
+    await act(async () => host.querySelector('img')!.dispatchEvent(new Event('error')));
+    expect(pictures()).toEqual(['/map.webp']);
+    expect(host.querySelector('li')!.querySelector('.versions__thumb svg')).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    resetAssetCache();
+  }
+});
