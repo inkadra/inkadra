@@ -1184,3 +1184,43 @@ it('reverts only the failed notification preference when a concurrent change suc
     host.remove();
   }
 });
+
+it('marks all read up to the newest shown notification timestamp regardless of device clock', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  // Device clock is behind the server timestamps of shown notifications.
+  const newestShown = new Date(Date.now() + 60_000).toISOString();
+  const olderShown = new Date(Date.now() + 30_000).toISOString();
+  vi.mocked(api.get).mockResolvedValue({
+    items: [
+      { ...baseNotification, id: 'n-new', createdAt: newestShown, readAt: null },
+      { ...baseNotification, id: 'n-old', createdAt: olderShown, readAt: null },
+    ],
+    nextCursor: null,
+  });
+  vi.mocked(api.post).mockResolvedValue({});
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <NotificationList
+            unread={2}
+            onClose={vi.fn()}
+            onNavigate={vi.fn()}
+            onCount={vi.fn().mockResolvedValue(undefined)}
+          />
+        </MemoryRouter>,
+      ),
+    );
+    const readAll = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === 'notifications.readAll',
+    );
+    await act(async () => readAll?.click());
+    expect(api.post).toHaveBeenCalledWith('/me/notifications/read-all', { before: newestShown });
+    expect(host.querySelectorAll('li.notification.is-unread')).toHaveLength(0);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

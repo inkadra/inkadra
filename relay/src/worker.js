@@ -198,12 +198,15 @@ async function report(request, env) {
     if (await meter(env).used(ticket.split('.')[1])) throw new HttpError(409, 'duplicate');
 
     const form = await boundedFormData(request);
+    const rawReport = form.get('report');
+    if (typeof rawReport !== 'string') throw new HttpError(400, 'report');
     let meta;
     try {
-      meta = JSON.parse(form.get('report'));
+      meta = JSON.parse(rawReport);
     } catch {
       throw new HttpError(400, 'report');
     }
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new HttpError(400, 'report');
     const r = sanitizeReport(meta);
     const files = collectFiles(form);
     const gh = github(env);

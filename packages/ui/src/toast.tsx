@@ -64,19 +64,34 @@ export function Toast({
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [stale, setStale] = useState(false);
-  const time = onShow || onUndo ? TOAST_ACTION_MS : TOAST_MS;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const report = error ? texts.onReport : undefined;
+  const hasShow = !!onShow;
+  const hasUndo = !!onUndo;
+  const hasReport = !!report;
+  const time = hasShow || hasUndo ? TOAST_ACTION_MS : TOAST_MS;
+  const toastKey = `${text}\0${hasShow}\0${showLabel ?? ''}\0${hasUndo}\0${hasReport}`;
   const left = useRef(time);
+  const activeKey = useRef(toastKey);
   const held = hovered || focused;
   useEffect(() => {
+    if (activeKey.current !== toastKey) {
+      activeKey.current = toastKey;
+      left.current = time;
+    }
     if (held) return;
     const start = Date.now();
-    const timer = setTimeout(onClose, left.current);
+    const key = toastKey;
+    const timer = setTimeout(() => onCloseRef.current(), Math.max(0, left.current));
     return () => {
       clearTimeout(timer);
-      left.current -= Date.now() - start;
+      if (activeKey.current === key)
+        left.current = Math.max(0, left.current - (Date.now() - start));
     };
-  }, [held, onClose]);
+  }, [held, toastKey, time]);
   useEffect(() => {
+    setStale(false);
     if (!history) return;
     const done = () => setStale(true);
     history.on('stack-item-added', done);
@@ -86,8 +101,7 @@ export function Toast({
       history.off('stack-item-popped', done);
     };
   }, [history]);
-  const report = error ? texts.onReport : undefined;
-  const actions = !!onShow || !!onUndo || !!report;
+  const actions = hasShow || hasUndo || hasReport;
   return (
     <div
       ref={ref}
@@ -153,6 +167,7 @@ export function Toast({
             <Icon name="close" size={13} />
           </button>
           <span
+            key={toastKey}
             className="ink-toast__bar"
             aria-hidden="true"
             data-held={held || undefined}
