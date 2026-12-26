@@ -775,7 +775,7 @@
       "deletedTitle": "Ce tableau a été supprimé",
       "deletedBody": "Le tableau ou son projet a été supprimé pendant qu’il était ouvert.",
       "trashTitle": "Ce tableau est dans la corbeille",
-      "trashBody": "Il a été mis à la corbeille pendant qu’il était ouvert. Les responsables du projet peuvent le restaurer.",
+      "trashBody": "Il a été mis à la corbeille pendant qu’il était ouvert. Toute personne qui peut modifier le projet peut le restaurer depuis le menu ⋯ du projet, « Tableaux dans la corbeille ».",
       "kept": "Les modifications faites ici et pas encore enregistrées restent sur cet appareil.",
       "back": "Retour aux projets"
     },
@@ -3844,15 +3844,29 @@
     "action": "Supprimer le tableau…",
     "options": "Options du tableau : {{name}}",
     "title": "Supprimer « {{name}} » ?",
-    "body": "Ce tableau sera retiré du projet.",
-    "bodyWithChildren_one": "Ce tableau et son sous-tableau seront retirés du projet.",
-    "bodyWithChildren_other": "Ce tableau et ses {{count}} sous-tableaux seront retirés du projet.",
+    "body": "Ce tableau va dans la corbeille du projet. Toute personne qui peut modifier le projet peut le restaurer depuis le menu ⋯ du projet, « Tableaux dans la corbeille ».",
+    "bodyWithChildren_one": "Ce tableau et son sous-tableau vont dans la corbeille du projet. Toute personne qui peut modifier le projet peut les restaurer ensemble depuis le menu ⋯ du projet, « Tableaux dans la corbeille ».",
+    "bodyWithChildren_other": "Ce tableau et ses {{count}} sous-tableaux vont dans la corbeille du projet. Toute personne qui peut modifier le projet peut les restaurer ensemble depuis le menu ⋯ du projet, « Tableaux dans la corbeille ».",
     "productionNote": "Les jours de tournage et l’équipe restent dans la corbeille ; ajouter Production à nouveau les ramène.",
     "cardHint": "Ou retirez uniquement la carte de ce canevas pour garder le tableau dans la barre latérale.",
     "cardOnly": "Retirer seulement la carte",
     "confirm": "Supprimer le tableau",
     "deleted": "« {{name}} » supprimé",
     "error": "Impossible de supprimer le tableau. Réessayez."
+  },
+  "boardTrash": {
+    "menu": "Tableaux dans la corbeille…",
+    "title": "Tableaux dans la corbeille",
+    "lead": "Un tableau revient là où il était, avec les sous-tableaux supprimés en même temps. Si le tableau qui le contenait n’existe plus, il revient dans le tableau principal du projet.",
+    "subBoards_one": "avec {{count}} sous-tableau",
+    "subBoards_other": "avec {{count}} sous-tableaux",
+    "since": "Dans la corbeille depuis le {{date}}",
+    "restore": "Restaurer",
+    "restoreNamed": "Restaurer « {{name}} »",
+    "restored": "« {{name}} » restauré.",
+    "restoreError": "Impossible de restaurer « {{name}} ». Réessayez.",
+    "loadError": "Impossible de charger les tableaux de la corbeille.",
+    "empty": "Aucun tableau dans la corbeille"
   },
   "groups": {
     "new": "Nouveau groupe",
@@ -5900,6 +5914,10 @@
           "5": {
             "title": "Scènes disparues",
             "text": "Si une mise à jour depuis un scénario sans numéros a retiré des scènes, voyez-les et récupérez-les ici."
+          },
+          "6": {
+            "title": "Récupérer un tableau",
+            "text": "Un tableau supprimé revient depuis le menu ⋯ du projet, « Tableaux dans la corbeille », avec ses sous-tableaux."
           }
         },
         "where": "Ouvrez les versions (l’horloge en haut à droite du tableau) et relancez la visite de là."

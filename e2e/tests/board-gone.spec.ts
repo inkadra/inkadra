@@ -155,7 +155,7 @@ test('a board moved to the trash says it can be restored, with nothing set aside
 
   const state = page.locator('.board-state');
   await expect(state.getByText('Questa board è nel cestino')).toBeVisible(AT_ONCE);
-  await expect(state).toContainText('Chi gestisce il progetto può ripristinarla');
+  await expect(state).toContainText('Chi può modificare il progetto può ripristinarla');
   await expect(status).toHaveText('Board nel cestino');
   await expect(state.getByRole('button')).toHaveText(['Torna ai progetti']);
   // The project stays; the board leaves its tree.

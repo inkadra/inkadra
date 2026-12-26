@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./constants": "./src/constants.ts",
     "./bytes": "./src/bytes.ts",
+    "./initials": "./src/initials.ts",
     "./permissions": "./src/permissions.ts",
     "./notification-words/it": "./src/notification-words-it.ts",
     "./notification-words/es": "./src/notification-words-es.ts",

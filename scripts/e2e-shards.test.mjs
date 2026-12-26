@@ -19,7 +19,20 @@ test('every normal spec runs exactly once and CLI regexes match only its full pa
   const shards = assignShards(files, durations, 7);
   assert.deepEqual(shards.flat().sort(), files);
   assert.ok(shards.every((shard) => shard.length > 0));
-  assert.ok(!files.some((file) => file.includes('/perf/') || file.endsWith('/first-run.spec.ts')));
+  assert.ok(
+    !files.some(
+      (file) =>
+        file.includes('/perf/') ||
+        file.endsWith('/first-run.spec.ts') ||
+        file.endsWith('/password-reset.spec.ts') ||
+        file.endsWith('/oidc-sign-in.spec.ts'),
+    ),
+  );
+  const fileSet = new Set(files);
+  assert.deepEqual(
+    Object.keys(durations).filter((file) => !fileSet.has(file)),
+    [],
+  );
   for (const file of files) {
     const filter = new RegExp(fileFilter(file));
     assert.deepEqual(

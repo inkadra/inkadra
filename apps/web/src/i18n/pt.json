@@ -775,7 +775,7 @@
       "deletedTitle": "Este quadro foi excluído",
       "deletedBody": "O quadro ou o projeto dele foi excluído enquanto estava aberto.",
       "trashTitle": "Este quadro está na lixeira",
-      "trashBody": "Ele foi movido para a lixeira enquanto estava aberto. Quem gerencia o projeto pode restaurá-lo.",
+      "trashBody": "Ele foi movido para a lixeira enquanto estava aberto. Quem pode editar o projeto pode restaurá-lo pelo menu ⋯ do projeto, “Quadros na lixeira”.",
       "kept": "As alterações feitas aqui e ainda não salvas ficam neste dispositivo.",
       "back": "Voltar aos projetos"
     },
@@ -3844,15 +3844,29 @@
     "action": "Excluir quadro…",
     "options": "Opções do quadro: {{name}}",
     "title": "Excluir “{{name}}”?",
-    "body": "Este quadro será removido do projeto.",
-    "bodyWithChildren_one": "Este quadro e seu subquadro serão removidos do projeto.",
-    "bodyWithChildren_other": "Este quadro e seus {{count}} subquadros serão removidos do projeto.",
+    "body": "Este quadro vai para a lixeira do projeto. Quem pode editar o projeto pode restaurá-lo pelo menu ⋯ do projeto, “Quadros na lixeira”.",
+    "bodyWithChildren_one": "Este quadro e seu subquadro vão para a lixeira do projeto. Quem pode editar o projeto pode restaurá-los juntos pelo menu ⋯ do projeto, “Quadros na lixeira”.",
+    "bodyWithChildren_other": "Este quadro e seus {{count}} subquadros vão para a lixeira do projeto. Quem pode editar o projeto pode restaurá-los juntos pelo menu ⋯ do projeto, “Quadros na lixeira”.",
     "productionNote": "Os dias de filmagem e a equipe ficam na lixeira; adicionar Produção novamente os traz de volta.",
     "cardHint": "Ou remova apenas o card deste canvas para manter o quadro na barra lateral.",
     "cardOnly": "Remover só o card",
     "confirm": "Excluir quadro",
     "deleted": "“{{name}}” excluído",
     "error": "Não foi possível excluir o quadro. Tente novamente."
+  },
+  "boardTrash": {
+    "menu": "Quadros na lixeira…",
+    "title": "Quadros na lixeira",
+    "lead": "Um quadro volta para onde estava, com os subquadros excluídos junto com ele. Se o quadro que o continha não existe mais, ele volta para o quadro principal do projeto.",
+    "subBoards_one": "com {{count}} subquadro",
+    "subBoards_other": "com {{count}} subquadros",
+    "since": "Na lixeira desde {{date}}",
+    "restore": "Restaurar",
+    "restoreNamed": "Restaurar “{{name}}”",
+    "restored": "“{{name}}” restaurado.",
+    "restoreError": "Não foi possível restaurar “{{name}}”. Tente novamente.",
+    "loadError": "Não foi possível carregar os quadros da lixeira.",
+    "empty": "Nenhum quadro na lixeira"
   },
   "groups": {
     "new": "Novo grupo",
@@ -5900,6 +5914,10 @@
           "5": {
             "title": "Cenas que sumiram",
             "text": "Se uma atualização de um roteiro sem números tirou cenas, veja e recupere aqui."
+          },
+          "6": {
+            "title": "Recupere um quadro",
+            "text": "Um quadro excluído volta pelo menu ⋯ do projeto, “Quadros na lixeira”, com seus subquadros."
           }
         },
         "where": "Abra as versões (o relógio no canto superior direito do quadro) e inicie o tour de novo a partir de lá."

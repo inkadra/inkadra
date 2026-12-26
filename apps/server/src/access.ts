@@ -80,9 +80,13 @@ export function effectiveRoles(
 ): Map<string, Effective> {
   const parent = new Map(boards.map((b) => [b.id, b.parentBoardId]));
   const out = new Map<string, Effective>();
+  // Boards that hold each other in the data have no root above them: theirs is the project's.
+  const root = boards.find((b) => b.parentBoardId === null)?.id;
+  const top = effectiveRole(root ? [root] : [], grants, projectRole);
   const resolve = (id: string): Effective => {
     const known = out.get(id);
     if (known) return known;
+    out.set(id, top);
     const own = grants.get(id);
     const up = parent.get(id);
     const result: Effective = own

@@ -271,7 +271,8 @@ keeps the draft (0089). From step 6, creating a day on any other board is refuse
 
 ### Not built
 
-A route that brings a board back from the trash, moves between
+A route that brings a board back from the trash (added by
+[0154](0154-restore-deleted-boards.md)), moves between
 projects, a server projection of storyboards for the calendar, scene sheets of several
 storyboards from the Production board, a command that reverses the move, notifications about
 days.
