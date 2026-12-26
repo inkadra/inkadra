@@ -1586,19 +1586,31 @@ export function createCollabServer(deps: {
             return stored(document);
           }
           const schemaVersion = document.getMap('meta').get('schemaVersion') as number;
-          const elementCount = document.getMap('elements').size;
           try {
             const asked = performance.now();
             let began = 0;
+            let versionAt: Date | null = null;
             const write = db.transaction(async (tx) => {
               began = performance.now();
               // A database that stopped answering fails the store (retried) instead of holding it.
               await tx.execute(sql.raw(`set local statement_timeout = ${STORE_TIMEOUT_MS}`));
               await fenceCollabWrite(tx, deps.fence?.epoch);
+              // Decision 0013: when the last automatic version is more than an hour old, the
+              // board as it was until now becomes one, together with the write that replaces it.
+              const now = deps.now?.() ?? new Date();
+              const last = lastAutoAt.get(boardId);
+              const elapsed = last === undefined ? Infinity : now.getTime() - last;
+              // Recheck the database if the clock moves backwards.
+              if (elapsed < 0 || elapsed >= AUTO_VERSION_EVERY_MS)
+                versionAt = await takeAutoVersion(tx, boardId, now).catch((err) => {
+                  log.error({ err, boardId }, 'automatic board version not saved');
+                  return null;
+                });
               return storeIfBoardExists(tx, boardId, state, schemaVersion);
             });
             const written = await (closing ? within(write, SHUTDOWN_STORE_MS) : write);
             storeTimes.record(began - asked, performance.now() - asked);
+            if (written && versionAt) lastAutoAt.set(boardId, (versionAt as Date).getTime());
             if (!written) {
               log.info({ boardId }, 'board deleted while open: document not stored');
               return stored(document);
@@ -1670,20 +1682,6 @@ export function createCollabServer(deps: {
             }
             // Search and file access (decision 0148) keep what was indexed before.
             reportBoard('board_index_failed', boardId, err);
-          }
-          // Decision 0013: an automatic version when the last one is more than an hour old.
-          try {
-            const now = deps.now?.() ?? new Date();
-            const last = lastAutoAt.get(boardId);
-            const elapsed = last === undefined ? Infinity : now.getTime() - last;
-            // Recheck the database if the clock moves backwards.
-            if (elapsed < 0 || elapsed >= AUTO_VERSION_EVERY_MS) {
-              const snap = { state, schemaVersion, elementCount };
-              const takenAt = await takeAutoVersion(db, boardId, snap, now);
-              lastAutoAt.set(boardId, takenAt.getTime());
-            }
-          } catch (err) {
-            log.error({ err, boardId }, 'automatic board version not saved');
           }
         })();
       } finally {

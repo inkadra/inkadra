@@ -25,7 +25,8 @@ import { prepareImageDrawings } from './image-drawing.ts';
 
 /**
  * Saved states of board documents (decision 0013): automatic versions taken while a board is
- * edited, named ones people save, and the state a restore replaced. Each is a full Yjs update.
+ * edited (the state a store replaces), named ones people save, and the state a restore replaced.
+ * Each is a full Yjs update.
  *
  * Files are not copied into versions: a version refers to assets by id like the live board.
  * Anything that ever removes files nobody uses must therefore also look inside
@@ -87,17 +88,22 @@ async function expireEarlierVersions(tx: Tx, boardId: string, kind: 'auto' | 're
 }
 
 /**
- * Called by the collaboration server when an automatic version may be due: takes a version
- * version unless the board has one from the last hour. The newest automatic version of a day
- * is the one kept for 30 days, so the earlier ones of the same day go back to 48 hours.
- * Returns the latest automatic version's time, so the caller can skip checks for an hour.
+ * Called by the collaboration server in the transaction of a store, before it writes, when an
+ * automatic version may be due: saves the board as it is stored until now, unless it has an
+ * automatic version from the last hour. Saving what the store replaces, not what it brings, keeps
+ * the end of a session even when the next one starts with a mistake. The version is dated `now`,
+ * the last moment the board was like that, as a restore's backup is.
+ * The newest automatic version of a day is the one kept for 30 days, so the earlier ones of the
+ * same day go back to 48 hours.
+ * Returns the latest automatic version's time, so the caller can skip checks for an hour, or null
+ * when there is none: nothing was stored yet, or the board's latest version is already the same.
+ * A savepoint: when it fails, the store goes on.
  */
 export async function takeAutoVersion(
-  db: Database,
+  db: Pick<Database, 'transaction'>,
   boardId: string,
-  snap: VersionState,
   now: Date,
-): Promise<Date> {
+): Promise<Date | null> {
   return db.transaction(async (tx) => {
     await lockBoard(tx, boardId);
     const [recent] = await tx
@@ -113,16 +119,44 @@ export async function takeAutoVersion(
       .orderBy(desc(boardVersion.createdAt))
       .limit(1);
     if (recent) return recent.createdAt;
+    const [stored] = await tx
+      .select({
+        elementCount: sql<number | null>`case when ${boardDoc.indexedAt} >= ${boardDoc.updatedAt}
+          then (${boardDoc.counts}->>'elementCount')::int end`,
+        // Its columns by name: Drizzle leaves out the table, and here they would be the version's.
+        saved: sql<boolean | null>`(
+          select v.size = board_doc.size and v.state = board_doc.state
+          from board_version v where v.board_id = ${boardId}
+          order by v.created_at desc, v.id desc limit 1)`,
+      })
+      .from(boardDoc)
+      .where(eq(boardDoc.boardId, boardId));
+    if (!stored || stored.saved) return null;
+    const elementCount = stored.elementCount ?? (await countStored(tx, boardId));
     await expireEarlierVersions(tx, boardId, 'auto', now);
-    await tx.insert(boardVersion).values({
-      boardId,
-      kind: 'auto',
-      ...stateColumns(snap),
-      createdAt: now,
-      expiresAt: new Date(now.getTime() + DAILY_KEEP_MS),
-    });
+    // Copied inside the database: a large board is not read into this process.
+    await tx.execute(sql`
+      insert into board_version
+        (board_id, kind, state, schema_version, size, element_count, created_at, expires_at)
+      select board_id, 'auto', state, schema_version, size, ${elementCount}::int,
+        ${now.toISOString()}::timestamptz,
+        ${new Date(now.getTime() + DAILY_KEEP_MS).toISOString()}::timestamptz
+      from board_doc where board_id = ${boardId}`);
     return now;
   });
+}
+
+/** The cards of a stored board whose index is missing or behind, so its counts are not of it. */
+async function countStored(tx: Tx, boardId: string): Promise<number> {
+  const [row] = await tx
+    .select({ state: boardDoc.state })
+    .from(boardDoc)
+    .where(eq(boardDoc.boardId, boardId));
+  const doc = new Y.Doc();
+  if (row) Y.applyUpdate(doc, row.state);
+  const count = roots(doc).elements.size;
+  doc.destroy();
+  return count;
 }
 
 const stateColumns = (snap: VersionState) => ({
