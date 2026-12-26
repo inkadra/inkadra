@@ -70,11 +70,11 @@
   font-size: 12px;
   white-space: nowrap;
 }
-/* The status takes the room that is left: its text shows whole or, if it does not fit beside the
-   icon, wraps out of sight (it stays read and in the tooltip). Narrower, as beside the comments,
-   the controls wrap instead. */
+/* Saved or saving, the status takes the room that is left: its text shows whole or, if it does not
+   fit beside the icon, wraps out of sight (it stays read and in the tooltip). Narrower, as beside
+   the comments, and for what needs attention (not saved, a conflict), the controls wrap instead. */
 @container schedule-bar (width >= 960px) {
-  .schedule__status {
+  .schedule__status:not(.is-alert, .is-warn) {
     flex: 1000 1 14px;
     flex-wrap: wrap;
     justify-content: flex-end;
@@ -86,11 +86,6 @@
   /* As tall as the line, so it keeps its place alone. */
   .schedule__status > svg {
     min-height: 18px;
-  }
-  .schedule__status-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 }
 .schedule__status > svg {
