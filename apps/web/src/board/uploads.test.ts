@@ -261,6 +261,30 @@ it('releases a preview a card showed once the server has pictures of the file', 
   vi.restoreAllMocks();
 });
 
+it.each([
+  ['failed', { status: 'failed' }],
+  ['ready without pictures', { status: 'ready' }],
+])('keeps the preview and stops asking about a file that is %s', async (_, settled) => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+  const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const removed = vi.spyOn(document, 'removeEventListener');
+  const asset = { id: 'asset-1', kind: 'image', mime: 'image/png', url: '/file', variants: [] };
+  server.asset = { ...asset, ...settled };
+  const file = new File(['x'], 'shot.png', { type: 'image/png' });
+  startUpload({ file, projectId: 'p', boardId: 'b', onAsset: vi.fn() });
+  await flush();
+  const upload = FakeUpload.all.at(-1)!;
+  upload.options.onAfterResponse!({} as never, { getHeader: () => 'asset-1' } as never);
+  expect(localPreview('asset-1')).toBe('blob:preview');
+  upload.options.onSuccess!({} as never);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(revoked).not.toHaveBeenCalled();
+  expect(localPreview('asset-1')).toBe('blob:preview');
+  // Nobody listens for it any more.
+  expect(removed).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+  vi.restoreAllMocks();
+});
+
 it('forgets the preview of a cancelled upload a card had shown', async () => {
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
   const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});

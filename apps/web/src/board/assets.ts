@@ -305,13 +305,17 @@ export function useAsset(id: string | undefined): Asset | 'missing' | undefined 
   );
 }
 
-/** Calls `then` once the server has made pictures of this asset, asking until it has. */
+/**
+ * Calls `then` once the server has made pictures of this asset, asking until it has; never for a
+ * file that settles without any.
+ */
 export function whenPictured(id: string, then: () => void) {
   const check = () => {
     const asset = cache.get(id);
-    if (!asset || asset === 'missing' || asset.status !== 'ready' || !asset.variants.length) return;
-    stop();
-    then();
+    const pictured =
+      !!asset && asset !== 'missing' && asset.status === 'ready' && asset.variants.length > 0;
+    if (pictured || !needsPolling(id)) stop();
+    if (pictured) then();
   };
   const stop = subscribe(id, check);
   check();
