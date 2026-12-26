@@ -3,6 +3,7 @@ import { Transform } from 'node:stream';
 import {
   CURRENT_SCHEMA_VERSION,
   migrateBoardDoc,
+  readElement,
   roots,
   SchemaTooNewError,
   validateBoardDoc,
@@ -97,7 +98,17 @@ async function optionalJson<T extends z.ZodType>(
   return zip.has(name) ? zip.json(name, schema, json) : empty;
 }
 
-/** Loads and checks a document of the archive, migrated to this server's schema. */
+/** The cards of a document that do not validate: kept as stored, never shown. */
+function unreadableIds(doc: Y.Doc): Set<string> {
+  const ids = new Set<string>();
+  for (const [id, map] of roots(doc).elements.entries()) if (!readElement(map)) ids.add(id);
+  return ids;
+}
+
+/**
+ * Loads and checks a document of the archive, migrated to this server's schema. Cards that cannot
+ * be read stay in it, as on a running server; anything else that is not valid refuses the import.
+ */
 async function loadDoc(zip: ZipReader, name: string, boardId: string): Promise<Y.Doc> {
   const doc = new Y.Doc();
   const state = await zip.buffer(name, LIMITS.documentBytes);
@@ -115,7 +126,10 @@ async function loadDoc(zip: ZipReader, name: string, boardId: string): Promise<Y
   }
   if (roots(doc).elements.size > LIMITS.elements)
     throw new ArchiveError('too_large', `${name} has too many elements.`);
-  const issues = validateBoardDoc(doc);
+  const unreadable = unreadableIds(doc);
+  const issues = validateBoardDoc(doc).filter(
+    (i) => i.elementId === '' || !unreadable.has(i.elementId),
+  );
   if (issues.length > 0)
     throw new ArchiveError('invalid_archive', `${name}: ${issues[0]?.message ?? 'invalid'}`);
   return doc;
@@ -276,9 +290,15 @@ export async function importProject(
     // Documents first: a bad one fails the import before any file is written. Each is loaded,
     // checked and dropped; the import reads it again when it writes it, so memory holds one
     // document at a time whatever the size of the project.
+    const unreadableCards: NonNullable<TransferSummary['unreadableCards']> = [];
     for (const b of boards) {
       const name = `boards/${b.id}/document.yjs`;
-      if (zip.has(name)) (await loadDoc(zip, name, boardIds.get(b.id) as string)).destroy();
+      if (!zip.has(name)) continue;
+      const boardId = boardIds.get(b.id) as string;
+      const doc = await loadDoc(zip, name, boardId);
+      const count = unreadableIds(doc).size;
+      if (count) unreadableCards.push({ boardId, title: b === root ? meta.name : b.title, count });
+      doc.destroy();
     }
     for (const v of versions) {
       const id = boardIds.get(v.boardId);
@@ -693,6 +713,7 @@ export async function importProject(
         comments: created.commentCount,
         skippedFiles,
         remappedPeople,
+        ...(unreadableCards.length ? { unreadableCards } : {}),
       },
     };
   } catch (err) {

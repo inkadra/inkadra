@@ -2,6 +2,13 @@
 
 Amended by [0148](0148-file-access-by-board.md): an export also needs a role on every board of the project, the trash included, that may download originals; otherwise it is refused (403) with the reason, and the archive stays complete.
 
+Amended: a card that does not validate no longer refuses the archive. An export writes documents as
+stored and a running server tolerates such a card, so one of them made a whole backup useless. The
+import keeps it in the document as stored, in boards and versions, with the ids it refers to
+rewritten like any other card's; it is not shown, and the trash can bring back a readable state from
+an imported version. The import's summary says how many there are and on which boards
+(`unreadableCards`); those only in a version are not counted. Every other check stays strict.
+
 ## Context
 
 Two 1.0 criteria are "export a project and reimport it on a fresh instance gives the same
