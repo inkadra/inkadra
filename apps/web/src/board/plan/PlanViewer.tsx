@@ -11,6 +11,7 @@ import {
 import type { PlanIcon } from '@inkadra/doc-schema';
 import { Button, Icon, IconButton, Tabs, Toast } from '@inkadra/ui';
 import {
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useId,
@@ -144,8 +145,11 @@ export function PlanViewer({
   scope?: ExportEnv['scope'];
   onSwitch?: (id: string) => void;
   onClose: () => void;
-  /** Why it opened read-only for someone who may edit it (its lists, canvas-core planListsReason). */
-  notice?: string | undefined;
+  /**
+   * Why it opened read-only for someone who may edit it: its lists (canvas-core planListsReason)
+   * or a module that is off. Its words are a status of their own, apart from any button.
+   */
+  notice?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const setupTabsId = useId();
@@ -244,11 +248,6 @@ export function PlanViewer({
           </Button>
         </div>
       </header>
-      {notice && (
-        <p className="plan-float plan-canvas__toast" role="status">
-          {notice}
-        </p>
-      )}
       <div className="plan-view__body">
         <div
           ref={surface.surface}
@@ -288,6 +287,8 @@ export function PlanViewer({
         </div>
         <Legend plan={shown} guest={guest} />
       </div>
+      {/* After the drawing, which would cover it. */}
+      {notice && <div className="plan-float plan-canvas__toast">{notice}</div>}
       {failed && <Toast text={t('export.failed')} error onClose={closeFailed} />}
     </div>,
     document.body,

@@ -17,6 +17,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAuth } from '../auth.ts';
+import { rememberClipBoard } from '../clip-board-history.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
 import {
@@ -259,6 +260,15 @@ describe.skipIf(!url)('token scopes (decision 0137)', () => {
         text: 'a zebra seen by a viewer',
         tags: [],
       },
+      {
+        boardId: archived,
+        elementId: 'card-archived-0001',
+        projectId: archived,
+        type: 'note',
+        title: 'Archived card',
+        text: 'a zebra archived note',
+        tags: [],
+      },
     ]);
     await db.insert(crewMember).values({
       projectId: mine,
@@ -331,7 +341,7 @@ describe.skipIf(!url)('token scopes (decision 0137)', () => {
     expect(z.strictObject({ items: z.array(SearchHitV030) }).parse(res.json()).items).toHaveLength(
       items.length,
     );
-    expect(items.map((h) => h.boardId).sort()).toEqual([myBoard, production].sort());
+    expect(items.map((h) => h.boardId)).toEqual([myBoard]);
     for (const hit of items)
       expect(hit).toMatchObject({
         kind: 'board',
@@ -343,6 +353,9 @@ describe.skipIf(!url)('token scopes (decision 0137)', () => {
         boardKind: null,
         myRole: 'owner',
       });
+    // Crew, shooting days and archived boards do not match a Clipper search.
+    for (const q of ['Crewperson', 'wrangler', 'farm', 'Archived', 'Old'])
+      expect(SearchResult.parse((await search(`q=${q}&limit=20`)).json()).items).toEqual([]);
     // Nothing of what matched is in the answer: text, titles, tags, ids, crew, dates, places.
     for (const word of [
       'zebra',
@@ -446,11 +459,36 @@ describe.skipIf(!url)('token scopes (decision 0137)', () => {
     const readOnly = await call(token, 'GET', `/projects/${viewed}/boards`);
     expect(readOnly.statusCode).toBe(404);
     expect(readOnly.json()).toEqual(unknown.json());
+    // Archived projects are also hidden from a Clipper token.
+    const archivedBoards = await call(token, 'GET', `/projects/${archived}/boards`);
+    expect(archivedBoards.statusCode).toBe(404);
+    expect(archivedBoards.json()).toEqual(unknown.json());
+    // Production boards cannot receive clips and are refused by POST /clip.
+    const toProduction = await call(token, 'POST', '/clip', {
+      boardId: production,
+      text: 'Not a canvas',
+    });
+    expect(toProduction.statusCode).toBe(400);
     // One editable board is enough for the readable tree.
     expect((await call(token, 'GET', `/projects/${granted}/boards`)).statusCode).toBe(200);
-    // A full token still reads the read-only project's boards.
+    // A full token still reads the read-only and archived project's boards.
     const full = (await issueToken(db, me, { name: 'Phone', client: 'mobile' })).token;
     expect((await call(full, 'GET', `/projects/${viewed}/boards`)).statusCode).toBe(200);
+    expect((await call(full, 'GET', `/projects/${archived}/boards`)).statusCode).toBe(200);
+    // A board of an archived project is hidden from the pickers and refused, whatever the token.
+    for (const bearer of [token, full]) {
+      const toArchived = await call(bearer, 'POST', '/clip', { boardId: archived, text: 'Late' });
+      expect(toArchived.statusCode).toBe(400);
+      expect(toArchived.json().error.message).toContain('archived');
+    }
+    // A recent board that became none a clip can go to is not offered.
+    await rememberClipBoard(db, me, production);
+    const recent = (await call(token, 'GET', '/me/clip-boards')).json().items;
+    expect(recent.map((b: { id: string }) => b.id)).not.toContain(production);
+    // Even a full token cannot clip to a Production board.
+    expect(
+      (await call(full, 'POST', '/clip', { boardId: production, text: 'Not a canvas' })).statusCode,
+    ).toBe(400);
   });
 
   it('pages the projects of a Clipper token among admitted projects only', async () => {
@@ -622,13 +660,14 @@ describe.skipIf(!url)('token scopes (decision 0137)', () => {
     const { token } = await clipperSignIn();
     const projects = (await call(token, 'GET', '/projects?limit=200')).json();
     const boards = (await call(token, 'GET', `/projects/${mine}/boards`)).json();
-    // Valid against the current contract, not guaranteed against 0.3.0's (a later icon, a
-    // production board): the 0.3.0 Clipper reads the JSON without validating it.
+    // Valid against the current contract, not guaranteed against 0.3.0's (a later icon): the
+    // 0.3.0 Clipper reads the JSON without validating it. Production boards cannot receive clips
+    // and are omitted from a Clipper token's board list.
     page(Project).parse(projects);
     page(Board).parse(boards);
     expect(page(ProjectV030).safeParse(projects).success).toBe(false);
-    expect(boards.items).toContainEqual(expect.objectContaining({ kind: 'production' }));
-    expect(page(BoardV030).safeParse(boards).success).toBe(false);
+    expect(boards.items).not.toContainEqual(expect.objectContaining({ kind: 'production' }));
+    expect(boards.items).toContainEqual(expect.objectContaining({ id: myBoard }));
     // Every field the released pickers read is there.
     for (const p of projects.items)
       for (const key of ['id', 'name', 'rootBoardId', 'archivedAt', 'myRole'])

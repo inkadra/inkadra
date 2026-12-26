@@ -15,7 +15,7 @@ import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
 import type { Jobs } from '../jobs.ts';
 import { mapUserAgent, readCapped, renderMap, viewAround } from '../media/maps.ts';
-import { ENQUEUE_TIMEOUT_MS, within } from '../queues.ts';
+import { processFilesLater } from '../queues.ts';
 import { RateLimiter } from '../rate-limits.ts';
 import { FetchRefused, safeFetch } from '../safe-fetch.ts';
 import type { Storage } from '../storage.ts';
@@ -194,12 +194,7 @@ export function registerMapPreviews(app: FastifyInstance, deps: Deps) {
         req.log.warn({ err }, 'map picture not made');
       }
     }
-    if (imageAssetId)
-      await within(
-        jobs.processAsset(imageAssetId),
-        ENQUEUE_TIMEOUT_MS,
-        'The job queue did not answer.',
-      ).catch((err) => req.log.error({ err, id: imageAssetId }, 'map picture not queued'));
+    if (imageAssetId) await processFilesLater({ db, jobs }, [imageAssetId], req.log);
     return {
       lat: place?.lat ?? null,
       lon: place?.lon ?? null,

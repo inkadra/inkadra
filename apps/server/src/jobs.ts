@@ -5,6 +5,8 @@
 export interface Jobs {
   /** Thumbnails, EXIF, palette and checksum of an uploaded asset. */
   processAsset(assetId: string): Promise<void>;
+  /** Whether an asset is waiting or running in the queues that process it, Office's included. */
+  processQueued?(assetId: string): Promise<boolean>;
   /**
    * The playable MP4 copy of a video browsers cannot play (decision 0048), queued by the
    * worker after the poster; missing where nothing makes them.

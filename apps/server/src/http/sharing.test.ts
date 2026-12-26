@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { eq, like, sql } from 'drizzle-orm';
+import { eq, inArray, like, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { claimSetup, createAuth } from '../auth.ts';
@@ -11,10 +11,13 @@ import {
   asset,
   assetRendition,
   assetVariant,
+  board,
+  boardGrant,
   instanceSetting,
   invitation as invitationTable,
   personalToken,
   project,
+  projectMember,
   session as sessionTable,
   user,
   verification,
@@ -1107,6 +1110,42 @@ describe.skipIf(!url)('sharing, invitations, tokens and accounts (needs DATABASE
     expect((await call('viewer', 'GET', '/api/v1/users/search?q=out')).status).toBe(403);
     const found = await call('editor', 'GET', '/api/v1/users/search?q=out');
     expect(found.body.items.map((p: { email: string }) => p.email)).toEqual([as.outsider.email]);
+    // Within one project: its members and the people with a grant on one of its boards.
+    const names = async (who: Who, projectId: string, q: string) => {
+      const res = await call(who, 'GET', `/api/v1/users/search?q=${q}&projectId=${projectId}`);
+      return res.status === 200 ? res.body.items.map((p: { id: string }) => p.id) : res.status;
+    };
+    const [elsewhere, inside] = await db
+      .insert(project)
+      .values([
+        { name: 'Elsewhere', position: 'a0' },
+        { name: 'Inside', position: 'a1' },
+      ])
+      .returning();
+    const [insideRoot] = await db
+      .insert(board)
+      .values({ projectId: inside!.id, title: 'Root', position: 'a0' })
+      .returning();
+    await db.insert(projectMember).values([
+      { projectId: elsewhere!.id, userId: as.editor.id, role: 'editor' as const },
+      { projectId: elsewhere!.id, userId: as.outsider.id, role: 'viewer' as const },
+      { projectId: inside!.id, userId: as.editor.id, role: 'editor' as const },
+      { projectId: inside!.id, userId: as.viewer.id, role: 'viewer' as const },
+    ]);
+    expect(await names('editor', elsewhere!.id, 'out')).toEqual([as.outsider.id]);
+    expect(await names('editor', inside!.id, 'out')).toEqual([]);
+    expect(await names('editor', inside!.id, 'view')).toEqual([as.viewer.id]);
+    const ended = { boardId: insideRoot!.id, userId: as.outsider.id, role: 'viewer' as const };
+    await db.insert(boardGrant).values({ ...ended, expiresAt: new Date(Date.now() - 1000) });
+    expect(await names('editor', inside!.id, 'out')).toEqual([]);
+    await db
+      .update(boardGrant)
+      .set({ expiresAt: null })
+      .where(eq(boardGrant.boardId, insideRoot!.id));
+    expect(await names('editor', inside!.id, 'out')).toEqual([as.outsider.id]);
+    expect(await names('viewer', inside!.id, 'out')).toBe(403);
+    expect(await names('outsider', inside!.id, 'view')).toBe(404);
+    await db.delete(project).where(inArray(project.id, [elsewhere!.id, inside!.id]));
     // Someone who shares no project is found only by a verified exact address.
     const [stranger] = await db
       .insert(user)
