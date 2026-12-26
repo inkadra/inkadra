@@ -369,7 +369,8 @@ export function useBoardConnection(
     };
     /**
      * Deletes the copy, its unsaved edits set aside first (`keepAside`): the server will not
-     * take them. If they cannot be set aside (a full disk), the copy stays, still unsaved.
+     * take them. If they cannot be set aside (a full disk), the copy stays, still unsaved. So does
+     * one that never opened (no `closing`): what it holds is not in the board, so not set aside.
      */
     const setAside = (closing: Promise<void> | undefined, unsaved: boolean, why?: () => void) => {
       if (!localName) return;
@@ -383,7 +384,21 @@ export function useBoardConnection(
           },
           () => {},
         );
-      void dropLocalBoard(localName, settled);
+      if (closing) void dropLocalBoard(localName, settled);
+    };
+    // While the copy opens: what a refusal does once it has, with the edits it holds.
+    let opening = !!localName;
+    let leave: ((opened: LocalBoard | null) => void) | null = null;
+    /** The server refused our edits: sets them aside, then reopens from what it confirmed. */
+    const refuse = (unsaved: boolean, why?: () => void) => {
+      refused = true;
+      leave = (opened) => {
+        leave = null;
+        setAside(opened?.close(), unsaved || edited || !!opened?.unsaved, why);
+        local = null;
+        if (alive) setReload((value) => value + 1);
+      };
+      if (!opening) leave(local);
     };
     /**
      * The server said the person can no longer open the board (removed, or the board is in the
@@ -458,8 +473,13 @@ export function useBoardConnection(
         { before: () => edited, is: (origin) => origin !== provider && origin !== LOCAL_ORIGIN },
       )
         .then((opened) => {
+          opening = false;
           if (dropped) {
-            setAside(opened.close(), edited || opened.unsaved);
+            setAside(opened.close(), refused || edited || opened.unsaved);
+            return;
+          }
+          if (leave) {
+            leave(opened.tooNew ? null : opened);
             return;
           }
           if (!alive || refused) {
@@ -482,7 +502,10 @@ export function useBoardConnection(
           mark();
         })
         // No IndexedDB (a private window may refuse it): the board works from memory, as before.
-        .catch(() => {});
+        .catch(() => {
+          opening = false;
+          if (!dropped) leave?.(null);
+        });
     const socket = shareSocket ? acquireSharedSocket(boardDocName(boardId)) : undefined;
     // Shared-socket providers use sessionAwareness so reloading or remounting the same board on an
     // open socket gets a fresh routing key and never collides with the closing server connection.
@@ -540,12 +563,9 @@ export function useBoardConnection(
           // A rejected Yjs struct leaves a clock gap. Reopen from confirmed state before
           // sending further edits; never cache the unaccepted additions.
           if (!roleReadOnly && !refused) {
-            refused = true;
             carryDeletions = true;
             // The refused edits stay on the device, set aside, and the person is told.
-            setAside(local?.close(), edited);
-            local = null;
-            setReload((value) => value + 1);
+            refuse(edited);
           }
         }
         if (msg?.type === 'asset') refetchAsset(msg.assetId);
@@ -685,11 +705,8 @@ export function useBoardConnection(
       }
       // Our edits refused every time: set aside, and reopened from what the server confirmed.
       // The reopened board holds none of them, so it reloads at most once per run of resets.
-      refused = true;
       // Said once they are set aside: earlier edits set aside are not what the server refused.
-      setAside(local?.close(), true, () => setRefusedBoard(boardId));
-      local = null;
-      setReload((value) => value + 1);
+      refuse(true, () => setRefusedBoard(boardId));
     };
     const onEdit = (_update: Uint8Array, origin: unknown) => {
       // The copy on the device loading is not an edit: its own flag says if it holds some.

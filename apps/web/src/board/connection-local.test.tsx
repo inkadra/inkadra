@@ -25,6 +25,7 @@ import {
 import {
   keepAside,
   keptBoards,
+  keptUpdate,
   RestoreError,
   sweepLocalBoards,
   unsavedLocalBoards,
@@ -350,17 +351,55 @@ it('sets edits refused at the size limit aside and says so', async () => {
   await settle();
   // Reopened from what the server confirmed, with the person told the edits are on the device:
   // read back from there, which can take longer than one `settle` on a busy machine.
-  expect(providers.at(-1)).not.toBe(provider);
-  expect(title()).toBeUndefined();
   await vi.waitFor(async () => {
     await settle();
     expect(connection?.kept).toBeTruthy();
   });
+  expect(providers.at(-1)).not.toBe(provider);
+  expect(title()).toBeUndefined();
   expect(await unsavedLocalBoards(person.id)).toContain('too-big');
   // Discarded: it no longer counts, and the notice goes.
   await act(async () => connection!.kept!.discard());
   expect(connection?.kept).toBeNull();
   expect(await unsavedLocalBoards(person.id)).not.toContain('too-big');
+});
+
+it('sets the edits of the copy aside when the refusal comes before it has opened', async () => {
+  for (const refusal of ['frozen', 'reset'] as const) {
+    const id = `slow-${refusal}`;
+    await editOffline(id, 'In the copy');
+    await reload();
+    // A slow device: another context holds the copy's lock.
+    let letGo = () => {};
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    void navigator.locks.request(`inkadra-copy:inkadra-board:${person.id}:${id}`, {}, () => held);
+    const provider = await open(id);
+    await act(async () => {
+      provider.document.getMap('meta').set('author', 'Typed here');
+      if (refusal === 'frozen')
+        provider.onStateless({
+          payload: JSON.stringify({ type: 'writeRefused', reason: 'frozen' }),
+        });
+      else for (let i = 0; i < RESET_LIMIT; i++) provider.closeDocument(RESET_REASON);
+    });
+    await settle();
+    await act(async () => letGo());
+    await vi.waitFor(async () => {
+      await settle();
+      expect(connection?.kept).toBeTruthy();
+    });
+    expect(providers.at(-1)).not.toBe(provider);
+    expect(title()).toBeUndefined();
+    const kept = new Y.Doc();
+    Y.applyUpdate(kept, await keptUpdate(person.id, id));
+    expect(kept.getMap('meta').toJSON()).toMatchObject({
+      title: 'In the copy',
+      author: 'Typed here',
+    });
+    await close();
+  }
 });
 
 it('keeps the copy when refused edits cannot be set aside, without reopening into them', async () => {
