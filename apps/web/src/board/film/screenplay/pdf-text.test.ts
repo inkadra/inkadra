@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { type PdfPage, parseFountain, pdfPagesToFountain } from '@inkadra/canvas-core/screenplay';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { expect, it } from 'vitest';
 import { buildScriptPdf } from './fixtures/script-pdf.ts';
@@ -16,7 +17,15 @@ async function pagesOf(bytes: Uint8Array): Promise<PdfPage[]> {
       width: 612,
       items: items.flatMap((i) =>
         'str' in i
-          ? [{ str: i.str, x: i.transform[4] ?? 0, y: i.transform[5] ?? 0, height: i.height }]
+          ? [
+              {
+                str: i.str,
+                x: i.transform[4] ?? 0,
+                y: i.transform[5] ?? 0,
+                height: i.height,
+                width: i.width,
+              },
+            ]
           : [],
       ),
     });
@@ -136,4 +145,134 @@ it('does not take a first page with action for a title page', () => {
   );
   expect(script.scenes[0]).toMatchObject({ prelude: true });
   expect(script.scenes).toHaveLength(2);
+});
+
+/** One heading a page, each with what the left and the right margin print beside it. */
+async function headings(font: StandardFonts, rows: Array<[string, string, string]>) {
+  const doc = await PDFDocument.create();
+  const face = await doc.embedFont(font);
+  for (const [left, heading, right] of rows) {
+    const sheet = doc.addPage([612, 792]);
+    if (left) sheet.drawText(left, { x: 54, y: 700, size: 12, font: face });
+    sheet.drawText(heading, { x: 108, y: 700, size: 12, font: face });
+    if (right) sheet.drawText(right, { x: 533, y: 700, size: 12, font: face });
+    sheet.drawText('Mara waits.', { x: 108, y: 670, size: 12, font: face });
+  }
+  const pages = await pagesOf(await doc.save());
+  // As a reader that does not say how wide a run is.
+  const bare = pages.map((p) => ({ ...p, items: p.items.map(({ width: _, ...i }) => i) }));
+  return [pages, bare].map((source) =>
+    parseFountain(pdfPagesToFountain(source)).scenes.map((s) => [s.number, s.heading]),
+  );
+}
+
+it.each([StandardFonts.Courier, StandardFonts.Helvetica])(
+  'reads the scene numbers of a revised shooting script in either margin (%s)',
+  async (font) => {
+    const numbers = ['12', '12A', 'A1', 'AA12', '12AA', '12-A', '12.1'];
+    const rows = numbers.flatMap(
+      (n): Array<[string, string, string]> => [
+        [n, 'INT. KITCHEN - NIGHT', n],
+        [n, 'INT. KITCHEN - NIGHT', ''],
+        ['', 'INT. KITCHEN - NIGHT', n],
+      ],
+    );
+    const expected = rows.map(([left, heading, right]) => [left || right, heading]);
+    for (const scenes of await headings(font, rows)) expect(scenes).toEqual(expected);
+  },
+);
+
+/** A line as items, `[text, x]`, with a paragraph under it; heights as an exporter may give them. */
+const lineOf = (runs: Array<[string, number]>, height = 12) =>
+  parseFountain(
+    pdfPagesToFountain([
+      {
+        width: 612,
+        items: [
+          ...runs.map(([str, x]) => ({ str, x, y: 700, height, width: str.length * 7.2 })),
+          { str: 'Mara waits.', x: 108, y: 670, height, width: 79 },
+        ],
+      },
+    ]),
+  ).scenes.map((s) => [s.number, s.heading, s.time]);
+
+it('leaves the marks of a revised line out of its heading and number', () => {
+  const heading: [string, number] = ['INT. KITCHEN - NIGHT', 108];
+  const read = [['12A', 'INT. KITCHEN - NIGHT', 'night']];
+  for (const left of [[], [['12A', 54]]] as Array<Array<[string, number]>>) {
+    expect(lineOf([...left, heading, ['12A', 500], ['*', 560]])).toEqual(read);
+    expect(lineOf([...left, heading, ['12A', 500], ['*', 526]])).toEqual(read);
+    expect(lineOf([...left, heading, ['12A *', 500]])).toEqual(read);
+  }
+  expect(lineOf([['12A', 54], heading, ['*', 560]])).toEqual(read);
+  expect(lineOf([['12A INT. KITCHEN - NIGHT 12A *', 54]])).toEqual(read);
+  // Only at the end of the line: one inside the heading is its text.
+  expect(
+    lineOf([
+      ['INT. BAR *', 108],
+      ['NOVA - NIGHT', 187],
+      ['*', 560],
+    ])[0]?.[1],
+  ).toBe('INT. BAR * NOVA - NIGHT');
+});
+
+it.each([0, -12])('keeps the number beside the text when runs are %i high', (height) => {
+  const rows = lineOf(
+    [
+      ['INT. ROOM', 108],
+      ['12', 180],
+    ],
+    height,
+  );
+  expect(rows.map(([number, heading]) => [number, heading])).toEqual([[undefined, 'INT. ROOM 12']]);
+});
+
+it('reads a number in both margins when a long heading ends near the right one', () => {
+  const heading = 'INT. THE OLD WAREHOUSE BY THE RIVER, SECOND FLOOR - NIGHT';
+  const end = 108 + heading.length * 7.2;
+  expect(
+    lineOf([
+      ['12A', 54],
+      [heading, 108],
+      ['12A', end + 22],
+    ])[0]?.slice(0, 2),
+  ).toEqual(['12A', heading]);
+  // A place that shares the number of its scene, a space after the word before.
+  expect(
+    lineOf([
+      ['12', 54],
+      ['INT. ROOM', 108],
+      ['12', 180],
+    ])[0]?.slice(0, 2),
+  ).toEqual(['12', 'INT. ROOM 12']);
+});
+
+it('keeps the numbers that belong to a heading', async () => {
+  const rows: Array<[string, string, string]> = [
+    ['', 'INT. ROOM 12', ''],
+    ['', 'EXT. HIGHWAY 61', ''],
+    ['', 'INT. APARTMENT 4B', ''],
+    ['', 'INT. HOUSE - DAY 1', ''],
+    ['', 'INT. OFFICE - 12:00', ''],
+    ['12', 'INT. ROOM 12', ''],
+    ['12', 'INT. ROOM 12', '12'],
+    ['', 'INT. ROOM 12', '12A'],
+    ['', 'EXT. ROAD TO THE OLD MILL BEHIND THE STATION, KM 12', '7'],
+  ];
+  const expected = rows.map(([left, heading, right]) => [left || right || undefined, heading]);
+  for (const scenes of await headings(StandardFonts.Courier, rows))
+    expect(scenes).toEqual(expected);
+});
+
+it('reads a line that comes as one run, without positions', () => {
+  const script = parseFountain(
+    pdfPagesToFountain([
+      page([54, 707, '12AA INT. HALL - DAY 12AA'], [108, 681, 'Empty.']),
+      page([108, 707, 'INT. ROOM 12'], [108, 681, 'Empty.']),
+    ]),
+  );
+  expect(script.scenes.map((s) => [s.number, s.heading])).toEqual([
+    ['12AA', 'INT. HALL - DAY'],
+    [undefined, 'INT. ROOM 12'],
+  ]);
 });

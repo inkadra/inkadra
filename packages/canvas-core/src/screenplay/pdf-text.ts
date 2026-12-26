@@ -7,6 +7,8 @@ export interface PdfItem {
   x: number;
   y: number;
   height: number;
+  /** How wide it is printed; without it, a Courier width is assumed. */
+  width?: number;
 }
 
 export interface PdfPage {
@@ -38,17 +40,55 @@ const TITLE_META =
 const TRANSITION_WORD = /\b(?:TO|FADE|DISSOLVE|CUT|SMASH|STACCO|DISSOLVENZA)\b/;
 const TERMINAL = /[.!?…:"”»)]$/;
 
-/** `1 EXT. HOUSE - NIGHT` (the number in the margin) → `EXT. HOUSE - NIGHT #1#`. */
-function numbered(text: string): string {
-  const m = /^(\d+[A-Z]?)\s+(.+)$/.exec(text);
-  if (!m?.[2] || !HEADING.test(m[2])) return text;
-  const number = m[1] as string;
-  // Shooting scripts repeat the number in the right margin: HOUSE - NIGHT 1.
-  const body = m[2].endsWith(` ${number}`) ? m[2].slice(0, -number.length - 1).trimEnd() : m[2];
-  return `${body} #${number}#`;
-}
+/** Scene numbers of a shooting script: 12, 12A, 12AA, A12, 12-A, 12.1. */
+const NUMBER = '[A-Z]{0,2}\\d+(?:[-.]?[A-Z]{1,2}|[-.]\\d+)?';
+const LEFT_NUMBER = new RegExp(`^(${NUMBER})\\s+(.+)$`);
+const ONLY_NUMBER = new RegExp(`^${NUMBER}$`);
 
-const isHeading = (text: string) => HEADING.test(numbered(text.trim()).replace(/#[^#\s]+#$/, ''));
+/** The height of a run; some exporters print it as 0 or upside down. */
+const heightOf = (item: PdfItem) => Math.abs(item.height) || 12;
+
+const isHeading = (text: string) => HEADING.test(text);
+
+const textOf = (row: PdfItem[]) =>
+  row
+    .map((i) => i.str)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * The text of a line, a scene number in either margin written as Fountain does:
+ * `12A EXT. HOUSE - NIGHT` → `EXT. HOUSE - NIGHT #12A#`. A number at the end is the margin's only
+ * when it is printed apart from the heading: `INT. ROOM 12` is a place. The asterisks that mark a
+ * revised line (`12A *`) are not part of the heading.
+ */
+function lineText(items: PdfItem[]): string {
+  if (!LEFT_NUMBER.test(textOf(items)) && !HEADING.test(textOf(items))) return textOf(items);
+  const row = items.map((i) => ({ ...i, str: i.str.trim() }));
+  while (row.length > 1 && /^[\s*]+$/.test(row.at(-1)?.str ?? '')) row.pop();
+  const last = row.at(-1);
+  if (last) last.str = last.str.replace(/\s\*+$/, '').trimEnd();
+  const text = textOf(row);
+  const m = LEFT_NUMBER.exec(text);
+  const left = m?.[2] && HEADING.test(m[2]) ? m[1] : undefined;
+  if (!left && !HEADING.test(text)) return textOf(items);
+  const before = row.at(-2);
+  if (last && before && ONLY_NUMBER.test(last.str)) {
+    const end = before.x + (before.width ?? before.str.length * heightOf(before) * 0.6);
+    // The left margin's number repeated needs only more than a space: a long heading ends near it.
+    if (last.x - end > heightOf(last) * (last.str === left ? 0.7 : 2)) {
+      const body = textOf(row.slice(0, -1));
+      const heading = left ? body.slice(left.length).trim() : body;
+      if (HEADING.test(heading)) return `${heading} #${left ?? last.str}#`;
+    }
+  }
+  if (!left) return text;
+  const body = m?.[2] ?? '';
+  // A line that came as one run has no positions: the number of the left margin, repeated.
+  const repeated = row.length === 1 && body.endsWith(` ${left}`);
+  return `${repeated ? body.slice(0, -left.length - 1).trimEnd() : body} #${left}#`;
+}
 
 /** Items grouped into lines, top to bottom (exporters often write the footer first). */
 function linesOf(items: PdfItem[]): Line[] {
@@ -63,12 +103,8 @@ function linesOf(items: PdfItem[]): Line[] {
     lines.push({
       x: first.x,
       y: first.y,
-      height: Math.abs(first.height) || 12,
-      text: row
-        .map((i) => i.str)
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim(),
+      height: heightOf(first),
+      text: lineText(row),
     });
     row = [];
   };
@@ -214,7 +250,7 @@ export function pdfPagesToFountain(source: PdfPage[]): string {
         line.text.length <= 30 &&
         TRANSITION_WORD.test(line.text) &&
         !/\p{Ll}/u.test(line.text);
-      const plain = numbered(line.text);
+      const plain = line.text;
       const flush = !right && line.x < margin + 3;
       // A parenthetical that wraps stays one line: "(a Daniele senza neanche\nguardarlo)".
       const wraps = same && Math.abs((lead?.x ?? 0) - line.x) < 3 && paren;

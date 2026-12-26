@@ -51,6 +51,9 @@ describe.skipIf(!url)('frame of a video: limits (needs DATABASE_URL)', () => {
       headers: { cookie, origin: config.PUBLIC_URL },
       payload: { name },
     });
+    // The first bytes of an MP4: the route reads the container from them.
+    const storageKey = `originals/${randomUUID()}`;
+    await deps.storage.write(storageKey, Buffer.from('\0\0\0\x18ftypisom'), 'video/mp4');
     const [row] = await db
       .insert(asset)
       .values({
@@ -59,12 +62,12 @@ describe.skipIf(!url)('frame of a video: limits (needs DATABASE_URL)', () => {
         mime: 'video/mp4',
         filename: 'video.mp4',
         size: 10,
-        storageKey: `originals/${randomUUID()}`,
+        storageKey,
         status: 'ready',
         durationMs: 10_000,
       })
       .returning();
-    return { cookie, id: row?.id as string };
+    return { cookie, id: row?.id as string, storageKey };
   }
   const frame = (who: { cookie: string; id: string }, time = 1) =>
     app.inject({
@@ -95,6 +98,31 @@ describe.skipIf(!url)('frame of a video: limits (needs DATABASE_URL)', () => {
     const who = await person('limited');
     for (let i = 0; i < 12; i += 1) expect((await frame(who, 99)).statusCode).toBe(404);
     expect((await frame(who, 1)).statusCode).toBe(429);
+    expect(extract).not.toHaveBeenCalled();
+  });
+
+  it('reads the container from the bytes of the file', async () => {
+    const who = await person('declared');
+    extract.mockImplementation(async (_ffmpeg, _file, out) => writeFile(out, 'picture'));
+    const tsHead = Buffer.alloc(400);
+    for (const at of [4, 196]) tsHead.set([0x47, 0x40, 0, 0x10], at);
+    const heads = [
+      ['video/webm', Buffer.from([0x1a, 0x45, 0xdf, 0xa3])],
+      ['video/quicktime', Buffer.from('\0\0\0\x14ftypqt  ')],
+      // Before `ftyp`, and AVCHD: four bytes before each packet.
+      ...['free', 'wide', 'mdat', 'moov'].map(
+        (atom) => ['video/quicktime', Buffer.from(`\0\0\0\x08${atom}`)] as const,
+      ),
+      ['video/mp2t', tsHead],
+    ] as const;
+    for (const [container, head] of heads) {
+      await deps.storage.write(who.storageKey, head, 'video/mp4');
+      expect((await frame(who)).statusCode).toBe(200);
+      expect(extract.mock.lastCall?.[4]).toBe(container);
+    }
+    extract.mockClear();
+    await deps.storage.write(who.storageKey, Buffer.from('#EXTM3U'), 'video/mp4');
+    expect((await frame(who)).statusCode).toBe(404);
     expect(extract).not.toHaveBeenCalled();
   });
 

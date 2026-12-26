@@ -18,3 +18,7 @@ if (typeof window !== 'undefined') window.fetch = refuse;
 
 // React's act() warns on every call unless the environment says it supports it.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// The browser the tests run in is British: its clock and dates do not depend on the machine.
+if (typeof navigator !== 'undefined')
+  Object.defineProperty(navigator, 'language', { value: 'en-GB', configurable: true });

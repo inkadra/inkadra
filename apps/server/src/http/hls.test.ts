@@ -1,5 +1,19 @@
-import { describe, expect, it } from 'vitest';
-import { hlsFile, masterPlaylist, proxyRendition, type RenditionRow, toPlayback } from './hls.ts';
+import { DEFAULT_VIDEO_SETTINGS } from '@inkadra/shared';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { describe, expect, it, vi } from 'vitest';
+import type { Database } from '../db/client.ts';
+import type { asset } from '../db/schema.ts';
+import { DEFAULT_PROXY_SETTINGS } from '../media/video.ts';
+import type { Storage } from '../storage.ts';
+import {
+  hlsFile,
+  type LiveContext,
+  masterPlaylist,
+  proxyRendition,
+  type RenditionRow,
+  sendHls,
+  toPlayback,
+} from './hls.ts';
 
 const row = (name: RenditionRow['name'], over: Partial<RenditionRow> = {}): RenditionRow => ({
   assetId: 'a1',
@@ -93,5 +107,59 @@ describe('hlsFile', () => {
     expect(hlsFile('master.mp4')).toBeNull();
     expect(hlsFile('../proxy.mp4')).toBeNull();
     expect(hlsFile('360.m3u8')).toBeNull();
+  });
+});
+
+describe('live rungs', () => {
+  it('are announced and encoded with the quality and the values of Settings → Video', async () => {
+    const file = vi.fn(async (..._args: unknown[]) => null);
+    const custom = { '1080': { target: 10_000_000, peak: 15_000_000, quality: 19 } };
+    const context = {
+      sessions: { reserve: () => true, file },
+      encoder: { backend: 'nvenc', label: '' },
+      proxies: DEFAULT_PROXY_SETTINGS,
+      settings: async () => ({ ...DEFAULT_VIDEO_SETTINGS, quality: 'high', custom }),
+    } as unknown as LiveContext;
+    const video = {
+      id: 'a1',
+      kind: 'video',
+      status: 'ready',
+      durationMs: 9_000,
+      width: 1920,
+      height: 1080,
+      videoCodec: 'h264',
+      audioCodec: 'aac',
+      frameRate: 25,
+      mediaInfo: { pixelFormat: 'yuv420p', bits: 8 },
+    } as typeof asset.$inferSelect;
+    const db = { select: () => ({ from: () => ({ where: async () => [] }) }) };
+    const get = async (name: string) => {
+      let sent: unknown;
+      const reply = {
+        header: () => reply,
+        status: () => reply,
+        send: (body: unknown) => {
+          sent = body;
+          return reply;
+        },
+      };
+      await sendHls(
+        {} as FastifyRequest,
+        reply as unknown as FastifyReply,
+        db as unknown as Database,
+        {} as Storage,
+        video,
+        name,
+        { notFound: () => null, ranged: () => null, fileHeaders: () => {} },
+        { context, who: { id: 'u', group: 'u' } },
+      );
+      return String(sent);
+    };
+    const master = await get('master.m3u8');
+    // 720p at the peak of High, 1080p at the custom one, plus the sound.
+    expect(master).toContain('BANDWIDTH=6878000,');
+    expect(master).toContain('BANDWIDTH=15128000,AVERAGE-BANDWIDTH=10128000,');
+    await get('live/1080/seg-0.m4s');
+    expect(file.mock.lastCall?.at(-1)).toMatchObject({ quality: 'high', custom });
   });
 });

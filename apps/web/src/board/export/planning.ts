@@ -20,6 +20,7 @@ import {
   locationsOfDay,
   serveLines,
   sheetShot,
+  withSceneCast,
 } from '../film/call-sheet.ts';
 import {
   byDepartment,
@@ -61,7 +62,7 @@ export async function loadPlanning(
  * export never builds these sections.
  */
 export function callSheetSections(
-  day: ShootingDay,
+  planned: ShootingDay,
   shotLabel: (id: string) => string | undefined,
   t: TFunction,
   elements: ReadonlyMap<string, Element> = new Map(),
@@ -69,6 +70,7 @@ export function callSheetSections(
   /** Character cards of other boards that crew rows link, and the project's clock for the sun. */
   more: { characters?: readonly CrewCharacter[]; timeZone?: string | undefined } = {},
 ): CallSheetSection[] {
+  const day = withSceneCast(planned, elements);
   const times = keyTimes(day);
   const locations = locationsOfDay(day, elements);
   const address = dayAddress(day, elements);

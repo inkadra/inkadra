@@ -133,3 +133,31 @@ it('hides the files choice from servers that do not know it', async () => {
   expect(host.querySelector('[data-tour="backups-media"]')).toBeNull();
   expect(host.textContent).toContain('backups.where');
 });
+
+it('reverts only the failed backup setting when a concurrent change succeeds', async () => {
+  const initial = overview([]);
+  vi.mocked(api.get).mockResolvedValue(initial);
+  let rejectToggle!: (err: unknown) => void;
+  let resolveRetention!: (v: unknown) => void;
+  vi.mocked(api.patch)
+    .mockImplementationOnce(() => new Promise((_res, rej) => (rejectToggle = rej)))
+    .mockImplementationOnce(() => new Promise((res) => (resolveRetention = res)));
+
+  await act(async () => root.render(<BackupSettings />));
+  const toggle = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const select = host.querySelector<HTMLButtonElement>('.ink-select')!;
+
+  await act(async () => toggle.click());
+  expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+
+  vi.mocked(api.get).mockResolvedValue({
+    ...initial,
+    settings: { ...initial.settings, retention: 30 },
+  });
+  await act(async () => chooseSelect(select, '30'));
+  await act(async () => resolveRetention({ ...initial.settings, retention: 30 }));
+  await act(async () => rejectToggle(new RequestError(500, 'internal', 'fail')));
+
+  expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+  expect(host.querySelector<HTMLButtonElement>('.ink-select')?.dataset.value).toBe('30');
+});

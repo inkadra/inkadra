@@ -1,18 +1,9 @@
-import type { InstanceMember } from '@inkadra/shared';
 import { IconButton } from '@inkadra/ui';
-import {
-  type ReactNode,
-  type SyntheticEvent,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, type SyntheticEvent, useId, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
-import { api } from '../lib/api.ts';
 import { useSession } from '../lib/session.tsx';
+import { useMemberCount } from './member-count.ts';
 import { SaveStatus, SettingsNav } from './SettingsShell.tsx';
 import { ServerViewToggle } from './server/ServerSettings.tsx';
 import { useRevealAnchor } from './settings-anchor.ts';
@@ -21,23 +12,6 @@ import { useIsPhone } from './settings-ui.tsx';
 import './settings.css';
 
 type Setup = { checks: Array<{ id: string; ok: boolean }> | null; error: boolean };
-
-/** Active members, shown next to Members in the navigation. */
-function useMemberCount(admin: boolean): number | null {
-  const [count, setCount] = useState<number | null>(null);
-  useEffect(() => {
-    if (!admin) return;
-    let alive = true;
-    api
-      .get<{ items: InstanceMember[] }>('/instance/members')
-      .then((r) => alive && setCount(r.items.filter((m) => !m.deactivatedAt).length))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [admin]);
-  return count;
-}
 
 /**
  * Settings as a modal window over the page that opened them (a full-screen sheet on phones).

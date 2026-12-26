@@ -9,6 +9,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next';
 import { api, RequestError } from '../lib/api.ts';
 import { formatDateTime } from '../lib/datetime.ts';
+import { createOptimisticObject } from '../lib/optimistic.ts';
 import { useIsPhone } from '../lib/phone.ts';
 import { AutosaveText, Badge, Card, Row, Tile } from '../routes/settings-ui.tsx';
 import { openFeedback, STATUS_CHANGED, useFeedbackStatus } from './state.ts';
@@ -121,10 +122,12 @@ function ReportList({
                     onClick={() => {
                       setRetrying(r.id);
                       setRetried(null);
-                      void onRetry(r.id).finally(() => {
-                        setRetrying(null);
-                        setRetried(r.id);
-                      });
+                      void onRetry(r.id)
+                        .then(
+                          () => setRetried(r.id),
+                          () => {},
+                        )
+                        .finally(() => setRetrying(null));
                     }}
                   >
                     {t('feedback.retryRefused')}
@@ -205,11 +208,14 @@ function ReportList({
 export function FeedbackSettings() {
   const { t } = useTranslation();
   const [settings, setSettings] = useState<Settings | null>(null);
+  const tracker = useRef(createOptimisticObject<Settings>());
   const [reports, setReports] = useState<FeedbackReport[]>([]);
   const [error, setError] = useState('');
   const phone = useIsPhone();
   const refresh = useCallback(async () => {
-    setSettings(await api.get<Settings>('/feedback/settings'));
+    const since = tracker.current.version();
+    const fetched = await api.get<Settings>('/feedback/settings');
+    setSettings(tracker.current.sync(fetched, since));
     setReports((await api.get<{ items: FeedbackReport[] }>('/feedback/reports')).items);
   }, []);
   useEffect(() => {
@@ -232,8 +238,9 @@ export function FeedbackSettings() {
     try {
       await api.post(`/feedback/reports/${id}/retry`, {});
       await reload();
-    } catch {
+    } catch (err) {
       setError(t('feedback.retryFailed'));
+      throw err;
     }
   }
 
@@ -245,16 +252,31 @@ export function FeedbackSettings() {
     setReports((list) => list.filter((r) => r.id !== id));
   }
 
-  async function save(next: FeedbackSettingsInput) {
-    setSettings((old) => old && { ...old, ...next });
+  async function save(patch: Partial<FeedbackSettingsInput>): Promise<boolean> {
+    if (!settings) return false;
     setError('');
     // GitHub needs a repository: the choice waits on this page until one is named.
-    if (next.destination === 'github' && !next.repository) return;
+    const preview = { ...settings, ...patch };
+    if (preview.destination === 'github' && !preview.repository) {
+      setSettings(preview);
+      return true;
+    }
+    const staged = tracker.current.stage(settings, patch);
+    setSettings(staged.next);
+    const body: FeedbackSettingsInput = {
+      destination: staged.next.destination,
+      repository: staged.next.repository,
+      guests: staged.next.guests,
+      retentionDays: staged.next.retentionDays,
+    };
     try {
-      setSettings(await api.put<Settings>('/feedback/settings', next));
+      setSettings(staged.commit(await api.put<Settings>('/feedback/settings', body)));
       window.dispatchEvent(new Event(STATUS_CHANGED));
+      return true;
     } catch {
+      setSettings(staged.rollback());
       setError(t('feedback.saveFailed'));
+      return false;
     }
   }
   if (!settings)
@@ -299,7 +321,13 @@ export function FeedbackSettings() {
                     reason: refused[0]?.failure ?? '',
                   })}
                 </p>
-                <Button onClick={() => void save(input).then(refresh)}>
+                <Button
+                  onClick={() =>
+                    void save(input)
+                      .then((ok) => (ok ? refresh() : undefined))
+                      .catch(() => {})
+                  }
+                >
                   {t('feedback.retryRefused')}
                 </Button>
               </div>
@@ -310,7 +338,13 @@ export function FeedbackSettings() {
               <Icon name="warning" size={14} />
               <div>
                 <p>{t('feedback.relayUncertainBanner', { count: uncertain })}</p>
-                <Button onClick={() => void save(input).then(refresh)}>
+                <Button
+                  onClick={() =>
+                    void save(input)
+                      .then((ok) => (ok ? refresh() : undefined))
+                      .catch(() => {})
+                  }
+                >
                   {t('feedback.retryRefused')}
                 </Button>
               </div>
@@ -346,7 +380,7 @@ export function FeedbackSettings() {
               aria-label={t('feedback.destination')}
               value={settings.destination}
               onChange={(destination) =>
-                void save({ ...input, destination: destination as Settings['destination'] })
+                void save({ destination: destination as Settings['destination'] })
               }
               options={(['relay', 'github', 'inbox', 'off'] as const).map((value) => ({
                 value,
@@ -384,7 +418,9 @@ export function FeedbackSettings() {
                   label={t('feedback.repository')}
                   value={settings.repository ?? ''}
                   maxLength={140}
-                  save={(repository) => save({ ...input, repository })}
+                  save={async (repository) => {
+                    if (!(await save({ ...input, repository }))) throw new Error();
+                  }}
                 />
               </Row>
             )}
@@ -433,7 +469,7 @@ export function FeedbackSettings() {
           <Switch
             aria-label={t('feedback.allowGuests')}
             checked={settings.guests}
-            onChange={(e) => void save({ ...input, guests: e.target.checked })}
+            onChange={(e) => void save({ guests: e.target.checked })}
           />
         </Row>
         <Row
@@ -446,7 +482,6 @@ export function FeedbackSettings() {
             value={String(settings.retentionDays)}
             onChange={(value) =>
               void save({
-                ...input,
                 retentionDays: Number(value) as FeedbackSettingsInput['retentionDays'],
               })
             }

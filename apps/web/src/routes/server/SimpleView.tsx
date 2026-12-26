@@ -669,7 +669,9 @@ function ForAdmins({ status, checks }: { status: ServerStatus; checks: Diagnosti
         >
           <Button
             icon="copy"
-            onClick={() => void navigator.clipboard?.writeText(technicalSummary(status, checks))}
+            onClick={() =>
+              void navigator.clipboard?.writeText(technicalSummary(status, checks)).catch(() => {})
+            }
           >
             {t('server.details.copy')}
           </Button>

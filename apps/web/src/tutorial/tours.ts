@@ -412,6 +412,8 @@ export const TOURS: Tour[] = [
       // Edits set aside on the device (#898): the notice's button, then the board menu's entry.
       { anchor: 'kept-restore', media: 'versions', side: 'bottom' },
       { anchor: 'board-menu', media: 'versions', side: 'bottom' },
+      // Scenes a script update took off the board (decision 0153): only while the notice is there.
+      { anchor: 'lost-scenes', media: 'versions', side: 'bottom' },
     ],
   },
   {

@@ -9,6 +9,7 @@ import { i18nReady } from '../i18n/index.ts';
 import { chooseSelect } from '../test/select.ts';
 import { guestApi } from './api.ts';
 import { GuestBoardScreen } from './GuestBoard.tsx';
+import { shotsToReview } from './model.ts';
 
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 
@@ -162,4 +163,21 @@ it('names a discussed setup without a title by its variant', async () => {
   });
   expect(drawn()).not.toContain('plan_setup1');
   expect(await options()).toEqual(['Whole board', '1A', 'Night · 1 comment']);
+});
+
+it('leaves out the plan of an omitted scene as well, unless it was discussed', async () => {
+  const omitted = elements.map((e) => (e.type === 'scene' ? { ...e, omitted: true } : e));
+  expect(shotsToReview(omitted)).toEqual([]);
+  await open('storyboard', { elements: omitted });
+  expect(drawn()).toEqual(['frame_00001', 'plan_loose1', 'scene_00001']);
+  expect((await options()).join()).not.toMatch(/Kitchen|Night/);
+
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await open('storyboard', {
+    elements: omitted,
+    commentCounts: [{ elementId: 'plan_scene1', open: 1, resolved: 0 }],
+  });
+  expect(drawn()).not.toContain('plan_scene1');
+  expect(await options()).toContain('Kitchen · 1 comment');
 });

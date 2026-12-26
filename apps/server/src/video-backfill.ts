@@ -1,10 +1,12 @@
-import { VIDEO_RUNGS, type VideoBackfill } from '@inkadra/shared';
-import { eq, type SQL, sql } from 'drizzle-orm';
+import type { VideoBackfill, VideoRung } from '@inkadra/shared';
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import type { Database } from './db/client.ts';
-import { instanceSetting } from './db/schema.ts';
+import { asset, type assetRendition, instanceSetting } from './db/schema.ts';
 import { HttpError } from './http/errors.ts';
 import type { Jobs } from './jobs.ts';
-import type { Recipes } from './media/ladder.ts';
+import { recipesOf, videoPlan } from './media/ladder.ts';
+import { type LiveRow, rowInfo } from './media/live.ts';
+import type { ProxySettings } from './media/video.ts';
 
 type Reader = Pick<Database, 'select' | 'execute'>;
 
@@ -14,6 +16,9 @@ const KEY = 'video-backfill';
 export const BACKFILL_BLOCK = 200;
 /** Queued regenerations past which the next block waits. */
 const BACKLOG = 50;
+
+/** Past every asset id. */
+const LAST_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 
 interface State {
   scope: 'missing' | 'outdated';
@@ -25,44 +30,118 @@ interface State {
   cursor: string | null;
 }
 
-/**
- * Videos whose copies are missing although they would get the ladder now: none was made
- * (skipped by an older limit, failed, restored from a backup), or a heavy original that plays.
- * The worker decides for good (videoPlan); this only chooses whom to ask.
- */
-const missing = (recipes: Recipes) => sql`(a.kind = 'video' and a.status = 'ready'
-  and not exists(select 1 from asset_rendition r
-    where r.asset_id = a.id and r.status = 'ready' and ${sameRecipe(recipes)})
-  and not exists(select 1 from asset_variant v where v.asset_id = a.id and v.size = 'proxy')
-  and (a.proxy_status in ('skipped', 'failed') or (a.proxy_status is null and (
-    least(a.width, a.height) > 1080 or a.frame_rate > 60
-    or (a.duration_ms > 0 and a.size * 8000.0 / a.duration_ms > 12000000)))))`;
+/** What the choice reads of a video and of its rungs. */
+type Video = LiveRow & Pick<typeof asset.$inferSelect, 'size' | 'proxyStatus'>;
+type Rung = Pick<typeof assetRendition.$inferSelect, 'name' | 'status' | 'recipe'>;
 
 /**
- * Videos with copies made otherwise: a single copy of before the ladder (not a remux of light
- * H.264, which stays as it is), or rungs of another recipe; and the missing ones.
+ * Whether a regeneration with these settings (applyVideoSettings) has something to make for a
+ * video: `missing`, it has no copies and would get some; `outdated`, it has a single copy of
+ * before the ladder, or rungs that are not those of now (another recipe, no longer chosen,
+ * chosen since, failed). The rule is the worker's own, videoPlan, on what the row tells: the
+ * container is not in it, but without a copy status the original plays in the browser (or the
+ * row is older than the copies, and its codec tells), and with one it does not.
  */
-const outdated = (recipes: Recipes) => sql`(a.kind = 'video' and a.status = 'ready' and (
-  ${missing(recipes)}
-  or (exists(select 1 from asset_variant v where v.asset_id = a.id and v.size = 'proxy')
-    and not (a.video_codec = 'h264' and least(a.width, a.height) <= 1080))
-  or exists(select 1 from asset_rendition r where r.asset_id = a.id and not ${sameRecipe(recipes)})))`;
+export function copiesNeeded(
+  row: Video,
+  rungs: Rung[],
+  /** It has the single `proxy` copy. */
+  single: boolean,
+  settings: ProxySettings,
+  /** Of these settings; given by a caller with many videos. */
+  recipes = recipesOf(settings),
+): State['scope'] | null {
+  // Not a video ffmpeg opens.
+  if (!row.videoCodec && !row.width) return null;
+  const known = rowInfo(row);
+  // What older rows do not say is taken for the most common, which plays.
+  const videoCodec = known.videoCodec ?? 'h264';
+  const info = { ...known, videoCodec, pixelFormat: known.pixelFormat ?? 'yuv420p' };
+  const container =
+    row.proxyStatus !== null
+      ? 'video/quicktime'
+      : ['vp8', 'vp9'].includes(videoCodec)
+        ? 'video/webm'
+        : 'video/mp4';
+  const plan = videoPlan(container, info, row.size, settings);
+  if (plan.kind !== 'ladder' && plan.kind !== 'remux') return null;
+  if (!single && !rungs.some((r) => r.status === 'ready'))
+    return row.proxyStatus === 'queued' || row.proxyStatus === 'processing' ? null : 'missing';
+  if (plan.kind !== 'ladder') return null;
+  const chosen = plan.rungs;
+  const made = (name: VideoRung) =>
+    rungs.some((r) => r.name === name && r.status !== 'failed' && r.recipe === recipes[name]);
+  return single || rungs.some((r) => !chosen.includes(r.name)) || !chosen.every(made)
+    ? 'outdated'
+    : null;
+}
 
-/** The rung `r` was made with the recipe of its name (custom values differ by rung). */
-const sameRecipe = (recipes: Recipes) =>
-  sql`(r.recipe = case r.name ${sql.join(
-    VIDEO_RUNGS.map((name) => sql`when ${name} then ${recipes[name]}`),
-    sql` `,
-  )} end)`;
+/** `name status recipe`, comma separated: none of them holds a space or a comma. */
+const parseRungs = (text: string | null) =>
+  (text?.split(',') ?? []).map((rung) => {
+    const [name, status, recipe] = rung.split(' ');
+    return { name, status, recipe } as Rung;
+  });
 
-export const needsCopies = (scope: State['scope'], recipes: Recipes): SQL =>
-  scope === 'missing' ? missing(recipes) : outdated(recipes);
+/** Videos read at a time. */
+const PAGE = 2000;
 
-export async function countNeeding(db: Reader, scope: State['scope'], recipes: Recipes) {
-  const [row] = await db.execute<{ n: string }>(
-    sql`select count(*)::text as n from asset a where ${needsCopies(scope, recipes)}`,
-  );
-  return Number(row?.n ?? 0);
+/** The videos of `scope` past `after`, by id; `outdated` includes the missing ones. */
+export async function* needingCopies(
+  db: Reader,
+  scope: State['scope'],
+  settings: ProxySettings,
+  after: string | null = null,
+) {
+  const recipes = recipesOf(settings);
+  let cursor = after;
+  for (;;) {
+    const videos = await db
+      .select({
+        id: asset.id,
+        kind: asset.kind,
+        status: asset.status,
+        size: asset.size,
+        durationMs: asset.durationMs,
+        width: asset.width,
+        height: asset.height,
+        videoCodec: asset.videoCodec,
+        audioCodec: asset.audioCodec,
+        frameRate: asset.frameRate,
+        mediaInfo: asset.mediaInfo,
+        proxyStatus: asset.proxyStatus,
+        // One row a video, as text: the settings page counts the whole library when it opens.
+        rungs: sql<
+          string | null
+        >`(select string_agg(r.name || ' ' || r.status || ' ' || r.recipe, ',')
+          from asset_rendition r where r.asset_id = "asset"."id")`,
+        single: sql<boolean>`exists (select 1 from asset_variant v
+          where v.asset_id = "asset"."id" and v.size = 'proxy')`,
+      })
+      .from(asset)
+      .where(
+        and(
+          eq(asset.kind, 'video'),
+          eq(asset.status, 'ready'),
+          cursor ? gt(asset.id, cursor) : undefined,
+        ),
+      )
+      .orderBy(asc(asset.id))
+      .limit(PAGE);
+    if (videos.length === 0) return;
+    for (const v of videos) {
+      const need = copiesNeeded(v, parseRungs(v.rungs), v.single, settings, recipes);
+      if (need && (scope === 'outdated' || need === scope)) yield v.id;
+    }
+    if (videos.length < PAGE) return;
+    cursor = videos.at(-1)?.id ?? null;
+  }
+}
+
+export async function countNeeding(db: Reader, scope: State['scope'], settings: ProxySettings) {
+  let n = 0;
+  for await (const _ of needingCopies(db, scope, settings)) n += 1;
+  return n;
 }
 
 async function readState(db: Pick<Database, 'select'>): Promise<State | null> {
@@ -93,7 +172,7 @@ export async function startBackfill(
   db: Database,
   jobs: Jobs,
   scope: State['scope'],
-  recipes: Recipes,
+  settings: ProxySettings,
 ) {
   if (!jobs.makeProxy || !jobs.runVideoBackfill)
     throw new HttpError('conflict', 'This server makes no video copies.');
@@ -102,7 +181,7 @@ export async function startBackfill(
   await writeState(db, {
     scope,
     status: 'running',
-    total: await countNeeding(db, scope, recipes),
+    total: await countNeeding(db, scope, settings),
     queued: 0,
     startedAt: new Date().toISOString(),
     cursor: null,
@@ -123,24 +202,23 @@ export async function stopBackfill(db: Database, jobs: Jobs) {
  * assets at a low priority, so uploads go first, once fewer than 50 wait. Returns whether it
  * should run again.
  */
-export async function stepBackfill(db: Database, jobs: Jobs, recipes: Recipes) {
+export async function stepBackfill(db: Database, jobs: Jobs, settings: ProxySettings) {
   const state = await readState(db);
   if (state?.status !== 'running' || !jobs.makeProxy) return false;
   const waiting = (await jobs.regenerationsWaiting?.()) ?? 0;
   if (waiting >= BACKLOG) return true;
-  const rows = await db.execute<{ id: string }>(
-    sql`select a.id from asset a where ${needsCopies(state.scope, recipes)}
-      ${state.cursor ? sql`and a.id > ${state.cursor}` : sql``}
-      order by a.id limit ${BACKFILL_BLOCK}`,
-  );
-  for (const { id } of rows) await jobs.makeProxy(id, { regenerate: true });
+  const ids: string[] = [];
+  for await (const id of needingCopies(db, state.scope, settings, state.cursor))
+    if (ids.push(id) === BACKFILL_BLOCK) break;
+  for (const id of ids) await jobs.makeProxy(id, { regenerate: true });
   const next: State = {
     ...state,
-    queued: state.queued + rows.length,
-    cursor: rows.at(-1)?.id ?? state.cursor,
+    queued: state.queued + ids.length,
+    // A block that is not full read every video there is: the next step has none to look at.
+    cursor: ids.length < BACKFILL_BLOCK ? LAST_ID : (ids.at(-1) ?? null),
   };
   // Every block queued and none left waiting: done.
-  if (rows.length === 0 && waiting === 0) {
+  if (ids.length === 0 && waiting === 0) {
     await writeState(db, { ...next, status: 'done' });
     return false;
   }
