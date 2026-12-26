@@ -984,7 +984,8 @@ describe.skipIf(!url)('shooting schedule (needs DATABASE_URL)', () => {
       const block = input.blocks[0] as ShootingDayInput['blocks'][number];
       plan = {
         ...input,
-        date: '2026-12-08',
+        // Not over yet: answers of past days are kept.
+        date: '2099-12-08',
         blocks: names.map((name, i) => ({
           ...block,
           id: crypto.randomUUID(),
@@ -1045,8 +1046,19 @@ describe.skipIf(!url)('shooting schedule (needs DATABASE_URL)', () => {
       expect(gone.statusCode).toBe(204);
       expect(await answered()).toBe(false);
     });
-    it('clears them when the account is taken off the row', async () => {
+    it('clears them on every day when the account is taken off the row', async () => {
+      const first = dayId;
+      const made = await request('owner', 'POST', base(), {
+        ...plan,
+        date: '2099-12-09',
+        blocks: plan.blocks.map((block) => ({ ...block, id: crypto.randomUUID() })),
+      });
+      dayId = made.json().id;
+      await request('actor', 'PUT', `${base()}/${dayId}/attendance`, { status: 'confirmed' });
+      expect(await answered()).toBe(true);
       await edit(early, { userId: null });
+      expect(await answered()).toBe(false);
+      dayId = first;
       expect(await answered()).toBe(false);
     });
     it('clears them when the person plays somebody called at another time', async () => {
@@ -1061,6 +1073,42 @@ describe.skipIf(!url)('shooting schedule (needs DATABASE_URL)', () => {
       // Playing the early one too moves their first call.
       expect((await link(nameOf(0), people.actor?.id)).statusCode).toBe(204);
       expect(await answered()).toBe(false);
+    });
+    it('keeps those of a day that is over: they say who came', async () => {
+      const date = (days: number) =>
+        new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      const move = (to: string) =>
+        db.update(shootingDay).set({ date: to }).where(eq(shootingDay.id, dayId));
+      await move(date(-3));
+      await edit(early, { userId: null });
+      expect(await answered()).toBe(true);
+      await edit(early, { userId: people.actor?.id });
+      // Yesterday may not be over everywhere.
+      await move(date(-1));
+      await edit(early, { userId: null });
+      expect(await answered()).toBe(false);
+    });
+    it('clears that of a guest of the board called by a role another row is named after', async () => {
+      const stranger = people.stranger?.id;
+      const granted = await request('owner', 'PUT', `/boards/${boardId}/grants/${stranger}`, {
+        role: 'viewer',
+      });
+      expect(granted.statusCode).toBeLessThan(300);
+      const guest = await add({ name: 'Guest actor', role: nameOf(1), userId: stranger });
+      const put = { status: 'confirmed' };
+      const saved = await request('stranger', 'PUT', `${base()}/${dayId}/attendance`, put);
+      expect(saved.statusCode).toBe(200);
+      const theirs = async () =>
+        (await request('owner', 'GET', `${base()}/attendance`))
+          .json()
+          .responses.some(
+            (r: { dayId: string; userId: string }) => r.dayId === dayId && r.userId === stranger,
+          );
+      await edit(guest, { phone: '+39 02 000 0002', department: 'cast' });
+      expect(await theirs()).toBe(true);
+      await edit(guest, { role: 'Nobody' });
+      expect(await theirs()).toBe(false);
+      expect(await answered()).toBe(true);
     });
     it('keeps them through a merge of two rows of the same person', async () => {
       const twin = await add({ name: nameOf(0) });

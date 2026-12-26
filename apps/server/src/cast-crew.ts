@@ -55,8 +55,12 @@ export async function cardBoards(
 }
 
 /** The character cards of each allowed board, read once per board and per request. */
-export function characterCards(db: Source, reader: CharacterReader, allowed: ReadonlySet<string>) {
-  const boards = new Map<string, Promise<CrewCharacter[]>>();
+export function characterCards(
+  db: Source,
+  reader: CharacterReader,
+  allowed: ReadonlySet<string>,
+  boards = new Map<string, Promise<CrewCharacter[]>>(),
+) {
   return (boardId: string) => {
     if (!allowed.has(boardId)) return Promise.resolve([] as CrewCharacter[]);
     let cards = boards.get(boardId);

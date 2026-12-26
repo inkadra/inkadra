@@ -7,7 +7,8 @@ import {
   scheduleTimes,
   withSceneCast,
 } from '@inkadra/shared';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import { projectRole } from './access.ts';
 import type { BoardReader } from './board-content.ts';
 import { cardBoards, characterCards, crewCastKeys, sceneCards } from './cast-crew.ts';
 import type { Database } from './db/client.ts';
@@ -21,6 +22,13 @@ import { crewMember, shootingDay, shootingDayAttendance } from './db/schema.ts';
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 type PlannedDay = Pick<ShootingDayInput, 'callTime' | 'wrap' | 'blocks' | 'calls'>;
+
+/**
+ * Whether a day is over everywhere: its answers are then the record of who came. A day has no time
+ * zone, so it ends at noon UTC of the next date (UTC-12), and a night shoot up to 24 hours later.
+ */
+const isOver = (date: string) =>
+  date <= new Date(Date.now() - 60 * 3_600_000).toISOString().slice(0, 10);
 
 /** When each linked person is first called on a day, in minutes from the shooting date. */
 export function firstCalls(
@@ -43,12 +51,14 @@ export function firstCalls(
 
 /**
  * Reads the crew as it is now and tells, for a day (`withSceneCast`), when each account is called:
- * its own call and its first scene, as one text to compare.
+ * its own call and its first scene, as one text to compare. `boards` keeps the character cards
+ * read, for a second reading in the same request.
  */
 export async function crewCalls(
   tx: Transaction,
   reader: BoardReader | undefined,
   projectId: string,
+  boards?: Parameters<typeof characterCards>[3],
 ): Promise<(day: PlannedDay) => Map<string, string>> {
   const roster = await tx.select().from(crewMember).where(eq(crewMember.projectId, projectId));
   const allowed = await cardBoards(
@@ -56,7 +66,17 @@ export async function crewCalls(
     projectId,
     roster.flatMap((row) => (row.character ? [row.character.boardId] : [])),
   );
-  const keys = await crewCastKeys(roster, characterCards(tx, reader, allowed));
+  const keys = await crewCastKeys(roster, characterCards(tx, reader, allowed, boards));
+  // Somebody with a grant on one board only answers by their own rows (`castLinksOf`): a role that
+  // another row's name takes from them still calls them.
+  for (const row of roster) {
+    if (!row.userId || !row.role.trim() || castNameKey(row.department) !== 'cast') continue;
+    if (keys[roster.indexOf(row)]?.has(castNameKey(row.role))) continue;
+    if ((await projectRole(tx, { id: row.userId }, projectId)) !== null) continue;
+    const own = roster.filter((other) => other.userId === row.userId);
+    const ownKeys = await crewCastKeys(own, characterCards(tx, reader, allowed, boards));
+    for (const [i, other] of own.entries()) keys[roster.indexOf(other)] = ownKeys[i] ?? new Set();
+  }
   const links = roster.flatMap(({ userId }, i) =>
     userId ? [...(keys[i] ?? [])].map((castKey) => ({ castKey, userId })) : [],
   );
@@ -90,26 +110,29 @@ export async function crewCalls(
   };
 }
 
-/** Clears the answers on a day of the people whose call is not what it was. */
+/** Clears the answers, on each day, of the people whose call is not what it was. */
 export async function clearMoved(
   tx: Transaction,
-  dayId: string,
-  was: ReadonlyMap<string, string>,
-  now: ReadonlyMap<string, string>,
+  days: ReadonlyArray<{
+    id: string;
+    was: ReadonlyMap<string, string>;
+    now: ReadonlyMap<string, string>;
+  }>,
 ) {
-  const moved = [...new Set([...was.keys(), ...now.keys()])].filter(
-    (userId) => was.get(userId) !== now.get(userId),
-  );
-  if (moved.length)
-    await tx
-      .delete(shootingDayAttendance)
-      .where(
-        and(eq(shootingDayAttendance.dayId, dayId), inArray(shootingDayAttendance.userId, moved)),
-      );
+  const moved = days.flatMap(({ id, was, now }) => {
+    const people = [...new Set([...was.keys(), ...now.keys()])].filter(
+      (userId) => was.get(userId) !== now.get(userId),
+    );
+    return people.length
+      ? [and(eq(shootingDayAttendance.dayId, id), inArray(shootingDayAttendance.userId, people))]
+      : [];
+  });
+  if (moved.length) await tx.delete(shootingDayAttendance).where(or(...moved));
 }
 
 /**
- * Runs a write of the project's crew and clears the answers it makes stale, on every day. Locks
+ * Runs a write of the project's crew and clears the answers it makes stale, on every day not over
+ * yet. `movesCalls`: the write also rewrites the day calls of its rows (a merge, a delete). Locks
  * first, in the order of the other writers: the crew, its rows, then the days, by id; an answer
  * being given holds its day, so it is stored before and checked here, or after and refused.
  */
@@ -118,6 +141,7 @@ export async function clearingAnswers<T>(
   reader: BoardReader | undefined,
   projectId: string,
   write: () => Promise<T>,
+  { movesCalls = false } = {},
 ): Promise<T> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${projectId}, 0))`);
   await tx
@@ -132,20 +156,21 @@ export async function clearingAnswers<T>(
     .where(eq(shootingDay.projectId, projectId))
     .orderBy(asc(shootingDay.id))
     .for('update');
-  const answered = planned.length
+  const open = planned.filter((day) => !isOver(day.date));
+  const answered = open.length
     ? await tx
         .selectDistinct({ id: shootingDayAttendance.dayId })
         .from(shootingDayAttendance)
         .where(
           inArray(
             shootingDayAttendance.dayId,
-            planned.map((day) => day.id),
+            open.map((day) => day.id),
           ),
         )
     : [];
   if (!answered.length) return write();
   const ids = new Set(answered.map((day) => day.id));
-  const days = planned.filter((day) => ids.has(day.id));
+  const days = open.filter((day) => ids.has(day.id));
   const cards = await sceneCards(tx, reader, {
     projectId,
     boardId: '',
@@ -153,26 +178,26 @@ export async function clearingAnswers<T>(
       day.blocks.map((block) => ({ ...block, sceneBoardId: block.sceneBoardId ?? day.boardId })),
     ),
   });
-  const before = await crewCalls(tx, reader, projectId);
+  const boards: Parameters<typeof characterCards>[3] = new Map();
+  const before = await crewCalls(tx, reader, projectId, boards);
   const read = days.map((day) => withSceneCast(day, cards));
   const was = read.map((day) => before(day));
   const result = await write();
-  const after = await crewCalls(tx, reader, projectId);
-  // A merge or a delete rewrites the day calls of its rows.
-  const calls = new Map(
-    (
-      await tx
+  const after = await crewCalls(tx, reader, projectId, boards);
+  const moved = movesCalls
+    ? await tx
         .select({ id: shootingDay.id, calls: shootingDay.calls })
         .from(shootingDay)
         .where(inArray(shootingDay.id, [...ids]))
-    ).map((day) => [day.id, day.calls]),
+    : [];
+  const calls = new Map(moved.map((day) => [day.id, day.calls]));
+  await clearMoved(
+    tx,
+    read.map((day, i) => ({
+      id: day.id,
+      was: was[i] ?? new Map(),
+      now: after({ ...day, calls: calls.get(day.id) ?? day.calls }),
+    })),
   );
-  for (const [i, day] of read.entries())
-    await clearMoved(
-      tx,
-      day.id,
-      was[i] ?? new Map(),
-      after({ ...day, calls: calls.get(day.id) ?? day.calls }),
-    );
   return result;
 }

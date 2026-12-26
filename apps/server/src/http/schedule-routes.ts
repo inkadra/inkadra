@@ -421,7 +421,8 @@ export function registerScheduleRoutes(
     });
     const callsOf = await crewCalls(tx, boardReader, projectId);
     const was = callsOf(withSceneCast(before, cards));
-    await clearMoved(tx, dayId, was, callsOf(withSceneCast(updated, cards)));
+    const now = callsOf(withSceneCast(updated, cards));
+    await clearMoved(tx, [{ id: dayId, was, now }]);
     return updated;
   };
   app.put(`${base}/:dayId`, async (req) => {

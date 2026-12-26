@@ -89,6 +89,9 @@ export function registerCrewRoutes(
       : Promise.resolve([]);
   const clearing = <T>(tx: Transaction, projectId: string, write: () => Promise<T>) =>
     clearingAnswers(tx, boardReader, projectId, write);
+  /** A merge and a delete also rewrite the day calls of their rows. */
+  const clearingCalls = <T>(tx: Transaction, projectId: string, write: () => Promise<T>) =>
+    clearingAnswers(tx, boardReader, projectId, write, { movesCalls: true });
   const characters = (boardId: string) =>
     boardReader?.characters ? boardReader.characters(boardId) : storedCharacters(db, boardId);
   // Project membership is intentional: a grant on one board must not disclose project contacts.
@@ -346,7 +349,7 @@ export function registerCrewRoutes(
     const { revision, from, fromRevision } = MergeCrewMember.parse(req.body);
     if (from === memberId) throw new HttpError('bad_request', 'A row cannot merge with itself.');
     const row = await db.transaction((tx) =>
-      clearing(tx, projectId, async () => {
+      clearingCalls(tx, projectId, async () => {
         // Both rows are locked before the days are read: a day save holding them `for share`
         // commits first and its call is moved below, or waits and then drops the removed row.
         const rows = await tx
@@ -480,7 +483,7 @@ export function registerCrewRoutes(
     await requireProjectRole(db, actor, projectId, 'editor');
     const { revision } = Revision.parse(req.body);
     await db.transaction((tx) =>
-      clearing(tx, projectId, async () => {
+      clearingCalls(tx, projectId, async () => {
         const [row] = await tx
           .delete(crewMember)
           .where(
