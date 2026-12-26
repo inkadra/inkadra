@@ -1,6 +1,7 @@
 import type { BoardCount } from '@inkadra/shared';
-import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { Suspense, useSyncExternalStore } from 'react';
 import type { ImportPlan } from '../board/film/screenplay/plan.ts';
+import { lazyPart } from '../lib/lazy-part.tsx';
 
 /**
  * A board to fill from an imported screenplay once it syncs.
@@ -158,7 +159,7 @@ export function forgetSeededCounts(
 }
 
 // The board connection and store load with the first seed, not with every page (#774).
-const ProjectSetupSeed = lazy(async () => ({
+const ProjectSetupSeed = lazyPart(async () => ({
   default: (await import('./ProjectSetupSeed.tsx')).ProjectSetupSeed,
 }));
 

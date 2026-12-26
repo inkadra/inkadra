@@ -39,8 +39,12 @@ it('asks for the preview only once the card comes near the screen', async () => 
   onScreen = false;
   await act(async () => root.render(<BoardPreview boardId="far" />));
   expect(api.get).not.toHaveBeenCalled();
+  // Every card of a long list would say "Loading…" to a screen reader.
+  const summary = () => host.querySelector('.home__preview-summary');
+  expect(summary()?.getAttribute('aria-hidden')).toBe('true');
   await act(async () => observers[0]?.());
   expect(api.get).toHaveBeenCalledOnce();
+  expect(summary()?.hasAttribute('aria-hidden')).toBe(false);
 });
 it('shows one cover image and never overlays board text or drawings', async () => {
   vi.mocked(api.get).mockResolvedValue({

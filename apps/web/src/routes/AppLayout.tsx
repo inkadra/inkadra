@@ -76,6 +76,8 @@ import { FeedbackEntry } from '../feedback/FeedbackEntry.tsx';
 import { FeedbackLauncher } from '../feedback/LazyFeedback.tsx';
 import { canCreateProjects } from '../lib/access.ts';
 import { HeaderContext, type HeaderParts } from '../lib/header.tsx';
+import { lazyPart } from '../lib/lazy-part.tsx';
+import { useMissingPart, useRetryPage } from '../lib/missing-part.ts';
 import { Loading, PartBoundary, PartError } from '../lib/Part.tsx';
 import { useIsPhone } from '../lib/phone.ts';
 import { usePreferences } from '../lib/preferences.ts';
@@ -118,7 +120,7 @@ import './mobile-shell.css';
 // not import the shell.
 export { useProjects } from './projects-context.ts';
 
-const SettingsWindow = lazy(async () => ({
+const SettingsWindow = lazyPart(async () => ({
   default: (await import('./SettingsWindow.tsx')).SettingsWindow,
 }));
 // Like the feedback launcher: without its file there are no tours, and the app stays.
@@ -235,6 +237,23 @@ function UnderlayNavigation({ open, children }: { open: boolean; children: React
   );
 }
 
+/** The window did not load, and often the page in it neither: Retry asks for both. */
+function SettingsMissing({ onRetry, onClose }: { onRetry: () => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const retryPage = useRetryPage();
+  const [failure] = useState(() => ({}));
+  const retry = useCallback(() => {
+    retryPage();
+    onRetry();
+  }, [retryPage, onRetry]);
+  const why = useMissingPart(failure, retry);
+  return (
+    <Dialog open title={t('nav.settings')} onClose={onClose}>
+      {why ? <PartError why={why} onRetry={retry} /> : <Loading />}
+    </Dialog>
+  );
+}
+
 export function AppLayout({ home }: { home?: ReactNode }) {
   const { user } = useSession();
   const url = useLocation();
@@ -287,7 +306,9 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   const [headerContent, setHeaderContent] = useState<HeaderParts | null>(null);
   const [searching, setSearching] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
-  const pendingPage = usePendingPage();
+  const pending = usePendingPage();
+  // Settings open over the page underneath, which stays in sight while they load.
+  const pendingPage = pending !== null && !isSettingsPath(pending);
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
   // On a desktop the Inbox is a page of the shell; a phone keeps its own layout.
   const phone = useIsPhone();
@@ -904,6 +925,11 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
                 </LocationContext.Provider>
               </UnderlayNavigation>
             </div>
+            {pending !== null && !pendingPage && (
+              <p className="ink-sr-only" role="status">
+                {t('comments.loading')}
+              </p>
+            )}
             {inboxOpen && (
               <NotificationList
                 fixed
@@ -955,11 +981,7 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
         />
         {overlay.settings && (
           <PartBoundary
-            fallback={
-              <Dialog open title={t('nav.settings')} onClose={closeSettings}>
-                <PartError />
-              </Dialog>
-            }
+            fallback={(retry) => <SettingsMissing onRetry={retry} onClose={closeSettings} />}
           >
             <Suspense fallback={<Loading />}>
               <SettingsWindow

@@ -923,8 +923,6 @@ export function Canvas({
     noteEditor.current = editor;
     setEditorVersion((n) => n + 1);
     if (!editor) return;
-    // Focus now rather than on the editor's own deferred autofocus, so no key falls in between.
-    editor.commands.focus('end');
     if (pendingText.current) editor.commands.insertContent(pendingText.current);
     pendingText.current = null;
   }, []);

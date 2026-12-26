@@ -9,7 +9,7 @@ import {
   notificationPath,
 } from '@inkadra/shared';
 import { Button, Icon, IconButton, kindStyle, ProjectGlyph } from '@inkadra/ui';
-import { type FormEvent, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { pickVariant, useAsset } from '../board/assets.ts';
@@ -25,6 +25,7 @@ import { canComment } from '../board/review-store.ts';
 import { FeedbackInbox } from '../feedback/FeedbackSettings.tsx';
 import { api } from '../lib/api.ts';
 import { usePresetText } from '../lib/classifications.ts';
+import { lazyPart } from '../lib/lazy-part.tsx';
 import { useProjects } from '../routes/projects-context.ts';
 import {
   avatarBg,
@@ -53,7 +54,7 @@ export function InboxSkeleton() {
   );
 }
 
-const ConnectedInboxDetail = lazy(async () => ({
+const ConnectedInboxDetail = lazyPart(async () => ({
   default: (await import('./InboxConnected.tsx')).ConnectedInboxDetail,
 }));
 
