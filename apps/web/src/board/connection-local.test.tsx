@@ -1085,7 +1085,9 @@ it('sends the offline edits of a closed tab from the tab still open', async () =
     open.provider.onSynced();
     open.provider.confirm();
   });
-  await vi.waitFor(() => expect(open.meta.get('first')).toBe('Offline, in the closed tab'));
+  await act(() =>
+    vi.waitFor(() => expect(open.meta.get('first')).toBe('Offline, in the closed tab')),
+  );
   expect(open.provider.sent()).toBe(sent + 1);
   expect(await unsavedLocalBoards(person.id)).toContain('two-tabs');
   // Confirmed too: nothing is unsaved any more.

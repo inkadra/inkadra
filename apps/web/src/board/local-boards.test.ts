@@ -103,6 +103,148 @@ it('never says a copy is saved while it holds what this tab does not', async () 
   await Promise.all([tabA.close(), tabB.close()]);
 });
 
+/** The rows of a copy, and one more as another tab would write it. */
+async function rows(name: string, add?: Uint8Array): Promise<number> {
+  const open = indexedDB.open(name);
+  await new Promise((resolve) => {
+    open.onsuccess = resolve;
+  });
+  const updates = open.result.transaction('updates', 'readwrite').objectStore('updates');
+  if (add) updates.add(add);
+  const count = updates.count();
+  await new Promise((resolve) => {
+    count.onsuccess = resolve;
+  });
+  open.result.close();
+  return count.result;
+}
+const typed = { before: () => false, is: (origin: unknown) => origin === null };
+
+it('keeps the copy of a long session small, with what another tab stored in it', async () => {
+  const name = localBoardName('person', 'long');
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'long', doc, () => {}, typed);
+  const other = new Y.Doc();
+  other.getMap('meta').set('author', 'Other tab');
+  await rows(name, Y.encodeStateAsUpdate(other));
+  for (let i = 0; i < 600; i++) doc.getMap('meta').set('title', `Edit ${i}`);
+  // Confirmed before the other tab's edit came in with the rest: that one is still to send.
+  await vi.waitFor(() => expect(doc.getMap('meta').get('author')).toBe('Other tab'), 5000);
+  await vi.waitFor(async () => expect(await rows(name)).toBeLessThan(5), 5000);
+  expect(await unsavedLocalBoards('person')).toContain('long');
+  await copy.close();
+  const read = await stored(name);
+  expect(titleOf(read)).toBe('Edit 599');
+  expect(read.getMap('meta').get('author')).toBe('Other tab');
+});
+
+it('leaves an edit of another tab unsaved when it came in while the copy was made smaller', async () => {
+  const name = localBoardName('person', 'trimmed');
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'trimmed', doc, () => {}, typed);
+  for (let i = 0; i < 600; i++) doc.getMap('meta').set('title', `Edit ${i}`);
+  const other = new Y.Doc();
+  other.getMap('meta').set('author', 'Other tab');
+  await rows(name, Y.encodeStateAsUpdate(other));
+  // The server confirms this tab's edits just before the edit comes in.
+  const { transaction } = IDBDatabase.prototype;
+  const spy = vi.spyOn(IDBDatabase.prototype, 'transaction');
+  const trimmed = new Promise<void>((resolve) => {
+    spy.mockImplementation(function (this: IDBDatabase, ...args) {
+      const tx = transaction.apply(this, args);
+      if (String(args[0]) === 'updates' && doc.getMap('meta').get('author') === undefined) {
+        spy.mockRestore();
+        copy.mark(false);
+        resolve();
+      }
+      return tx;
+    });
+  });
+  await trimmed;
+  await vi.waitFor(() => expect(doc.getMap('meta').get('author')).toBe('Other tab'));
+  await turn();
+  expect(await unsavedLocalBoards('person')).toContain('trimmed');
+  copy.mark(false);
+  await vi.waitFor(async () => expect(await unsavedLocalBoards('person')).not.toContain('trimmed'));
+  await copy.close();
+});
+
+it('writes the last mark last, also when two come at once', async () => {
+  const name = localBoardName('person', 'marks');
+  const copy = await openLocalBoard(name, 'marks', new Y.Doc(), () => {});
+  copy.mark(true);
+  copy.mark(false);
+  await turn();
+  expect(await unsavedLocalBoards('person')).not.toContain('marks');
+  copy.mark(false);
+  copy.mark(true);
+  await turn();
+  expect(await unsavedLocalBoards('person')).toContain('marks');
+  await copy.close();
+});
+
+it('sends an edit left in the copy once what it waits for arrives', async () => {
+  const name = localBoardName('person', 'waiting');
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'waiting', doc, () => {}, typed);
+  copy.mark(true);
+  // Another tab edits something the server has not sent here yet.
+  const other = new Y.Doc();
+  other.getMap('meta').set('title', 'Server');
+  const missing = Y.encodeStateAsUpdate(other);
+  const before = Y.encodeStateVector(other);
+  other.getMap('meta').set('title', 'Other tab');
+  await rows(name, Y.encodeStateAsUpdate(other, before));
+  copy.mark(false);
+  await turn();
+  expect(await unsavedLocalBoards('person')).toContain('waiting');
+  // A provider sends every update that is not its own.
+  const sent: unknown[] = [];
+  const provider = {};
+  doc.on('update', (_: Uint8Array, origin: unknown) => {
+    if (origin !== provider) sent.push(titleOf(doc));
+  });
+  Y.applyUpdate(doc, missing, provider);
+  copy.mark(false);
+  await turn();
+  expect(sent).toEqual(['Other tab']);
+  expect(await unsavedLocalBoards('person')).toContain('waiting');
+  copy.mark(false);
+  await turn();
+  expect(await unsavedLocalBoards('person')).not.toContain('waiting');
+  await copy.close();
+});
+
+it('leaves what a newer build stored in the copy where it is', async () => {
+  const name = localBoardName('person', 'newer-tab');
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'newer-tab', doc, () => {}, typed);
+  copy.mark(true);
+  const newer = new Y.Doc();
+  newer.getMap('meta').set('schemaVersion', CURRENT_SCHEMA_VERSION + 1);
+  await rows(name, Y.encodeStateAsUpdate(newer));
+  copy.mark(false);
+  await turn();
+  expect(doc.getMap('meta').get('schemaVersion')).toBeUndefined();
+  expect(await unsavedLocalBoards('person')).toContain('newer-tab');
+  await copy.close();
+});
+
+it('brings nothing into a board already closed', async () => {
+  const name = localBoardName('person', 'closing');
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'closing', doc, () => {}, typed);
+  copy.mark(true);
+  const other = new Y.Doc();
+  other.getMap('meta').set('title', 'Other tab');
+  await rows(name, Y.encodeStateAsUpdate(other));
+  copy.mark(false);
+  await copy.close();
+  await turn();
+  expect(titleOf(doc)).toBeUndefined();
+  expect(await unsavedLocalBoards('person')).toContain('closing');
+});
+
 it('lets a copy deleted elsewhere go without breaking the document', async () => {
   const name = localBoardName('person', 'deleted-under');
   const doc = new Y.Doc();

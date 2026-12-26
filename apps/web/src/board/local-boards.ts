@@ -6,7 +6,7 @@ import {
   migrateBoardDoc,
   roots,
 } from '@inkadra/doc-schema';
-import { IndexeddbPersistence } from 'y-indexeddb';
+import { IndexeddbPersistence, PREFERRED_TRIM_SIZE } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 /**
@@ -196,24 +196,79 @@ export async function openLocalBoard(
     let lost = false;
     let closed: Promise<void> | null = null;
     // Every edit is stored with the flag, in one transaction: another tab may have cleared it.
-    const storeUpdate = persistence._storeUpdate;
-    doc.off('update', storeUpdate);
+    // shortcut: private fields of y-indexeddb (`_storeUpdate`, `_dbref`, `_dbsize`, `_storeTimeout`,
+    // `_storeTimeoutId`); check them when it is upgraded.
+    doc.off('update', persistence._storeUpdate);
     let missed = false;
+    /** The rows of `updates` written here since the copy was last read: the board has them. */
+    const own = new Set<IDBValidKey>();
+    /** How often edits another tab had left in the copy came into the board. */
+    let brought = 0;
+    /**
+     * Brings into the board what other tabs stored since the copy was last read, then goes on.
+     * What still waits for something, or was written by a newer build, stays there unread, and
+     * nothing goes on.
+     */
+    const catchUp = (tx: IDBTransaction, next: () => void) => {
+      const updates = tx.objectStore('updates');
+      const unread = IDBKeyRange.lowerBound(persistence._dbref);
+      const keys = updates.getAllKeys(unread);
+      const stored = updates.getAll(unread);
+      stored.onsuccess = () => {
+        const others: Uint8Array[] = stored.result.filter((_, i) => !own.has(keys.result[i] ?? 0));
+        const rest = others.length > 0 && Y.mergeUpdates(others);
+        if (rest && !Y.snapshotContainsUpdate(Y.snapshot(doc), rest)) {
+          if (lost || closed) return;
+          // Read apart first, as when the copy opens.
+          const scratch = new Y.Doc();
+          Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc));
+          Y.applyUpdate(scratch, rest);
+          const whole = !scratch.store.pendingStructs && !scratch.store.pendingDs;
+          const readable = getSchemaVersion(scratch) <= CURRENT_SCHEMA_VERSION;
+          scratch.destroy();
+          if (!whole || !readable) return;
+          brought++;
+          Y.applyUpdate(doc, rest, persistence);
+        }
+        const last = keys.result.at(-1);
+        if (last !== undefined) persistence._dbref = Number(last) + 1;
+        own.clear();
+        next();
+      };
+    };
+    /** Replaces what was read of the copy with the board as it is, as y-indexeddb does. */
+    const trim = () => {
+      persistence._storeTimeoutId = null;
+      try {
+        const tx = (persistence.db as IDBDatabase).transaction('updates', 'readwrite');
+        catchUp(tx, () => {
+          const updates = tx.objectStore('updates');
+          updates.delete(IDBKeyRange.upperBound(persistence._dbref, true));
+          updates.add(Y.encodeStateAsUpdate(doc));
+          persistence._dbsize = 1;
+        });
+      } catch {
+        // The database closed under it: `versionchange` lets the copy go.
+      }
+    };
     const store = (update: Uint8Array, origin: unknown) => {
-      if (lost || closed) return;
+      if (lost || closed || origin === persistence) return;
+      const edit = edits.is(origin);
       const db = persistence.db;
-      if (origin === persistence || !edits.is(origin)) return storeUpdate(update, origin);
       // Before the database opens, the edit is stored with the board's state once it has.
       // shortcut: then the flag follows in a transaction of its own, a few milliseconds later.
       if (!db) {
-        missed = true;
-        return storeUpdate(update, origin);
+        missed ||= edit;
+        return;
       }
       try {
         const tx = db.transaction(['updates', 'custom'], 'readwrite');
-        tx.objectStore('custom').put(1, 'unsaved');
-        tx.objectStore('updates').add(update);
-        persistence._dbsize += 1;
+        if (edit) tx.objectStore('custom').put(1, 'unsaved');
+        const added = tx.objectStore('updates').add(update);
+        added.onsuccess = () => own.add(added.result);
+        if (++persistence._dbsize < PREFERRED_TRIM_SIZE) return;
+        clearTimeout(persistence._storeTimeoutId);
+        persistence._storeTimeoutId = setTimeout(trim, persistence._storeTimeout);
       } catch {
         // The database closed under it: `versionchange` lets the copy go.
       }
@@ -233,42 +288,26 @@ export async function openLocalBoard(
     );
     await persistence.whenSynced;
     if (missed && !lost) void persistence.set('unsaved', 1).catch(() => {});
-    /** Clears the flag, unless the copy held something the board here did not. */
-    const clear = () => {
-      const tx = persistence.db?.transaction(['updates', 'custom'], 'readwrite');
-      if (!tx) return;
-      const updates = tx.objectStore('updates');
-      const unread = IDBKeyRange.lowerBound(persistence._dbref);
-      const keys = updates.getAllKeys(unread);
-      const stored = updates.getAll(unread);
-      stored.onsuccess = () => {
-        let more = false;
-        const found = () => {
-          more = true;
-        };
-        doc.on('update', found);
-        doc.transact(() => {
-          for (const update of stored.result) Y.applyUpdate(doc, update);
-        }, persistence);
-        doc.off('update', found);
-        const last = keys.result.at(-1);
-        if (last !== undefined) persistence._dbref = Number(last) + 1;
-        // Waiting for something the board does not have yet: not all is here.
-        if (more || doc.store.pendingStructs || doc.store.pendingDs) return;
-        tx.objectStore('custom').put(0, 'unsaved');
-      };
-    };
     return {
       tooNew: false,
       unsaved: flag === 1,
       mark: (unsaved) => {
         if (lost || closed) return;
-        if (unsaved) {
-          void persistence.set('unsaved', 1).catch(() => {});
-          return;
-        }
+        // Opened at once, both ways: the last call is the last written.
         try {
-          clear();
+          const tx = (persistence.db as IDBDatabase).transaction(
+            ['updates', 'custom'],
+            'readwrite',
+          );
+          const flag = tx.objectStore('custom');
+          const was = brought;
+          if (unsaved) flag.put(1, 'unsaved');
+          else
+            catchUp(tx, () => {
+              // Not if the copy held something to send, or the board waits for what it lacks.
+              if (brought === was && !doc.store.pendingStructs && !doc.store.pendingDs)
+                flag.put(0, 'unsaved');
+            });
         } catch {
           // The database closed under it: `versionchange` lets the copy go.
         }
