@@ -128,7 +128,7 @@ describe('a first visit', () => {
     await vi.advanceTimersByTimeAsync(1000);
     activate(first);
     expect(register.useUpdate()).toBeNull();
-    used([file], performance.now() + 1);
+    used([file], Number.POSITIVE_INFINITY);
     await flush();
     expect(
       first.postMessage.mock.calls.filter(([m]) => m.type === 'used' && m.paths.length),
