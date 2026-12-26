@@ -49,6 +49,7 @@ import {
   effectiveRoles,
   leaveUploadBoard,
   live,
+  liveGrant,
   projectGrants,
   projectRole,
   requireBoardRole,
@@ -169,7 +170,7 @@ const visibleTo = (userId: string) =>
     or ${board.id} in (
       with recursive granted as (
         select g.board_id as id from board_grant g
-        where g.user_id = ${userId} and ${live('g')}
+        where g.user_id = ${userId} and ${liveGrant('g')}
         union
         select c.id from board c join granted on c.parent_board_id = granted.id
       )
@@ -241,7 +242,7 @@ async function keepInheritedGrants(
       from board_grant g
       join unnest(${`{${leaving.join(',')}}`}::uuid[]) with ordinality c(id, depth)
         on c.id = g.board_id
-      where ${live('g')}
+      where ${liveGrant('g')}
     )
     insert into board_grant (board_id, user_id, role, granted_by, expires_at, expiry_warned_at)
     select ${boardId}::uuid, user_id,

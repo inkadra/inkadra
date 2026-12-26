@@ -30,11 +30,18 @@ import {
   effectiveRole,
   higher,
   live,
+  liveGrant,
   projectRole,
   requireBoardRole,
   requireProjectRole,
 } from '../access.ts';
-import { mergeInvitedRole, readExpiry, widensEnd } from '../access-expiry.ts';
+import {
+  hasExpiredMember,
+  mergeInvitedRole,
+  readExpiry,
+  sweepEndedMembership,
+  widensEnd,
+} from '../access-expiry.ts';
 import { recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
 import { type BoardNotifier, noNotices } from '../board-notices.ts';
@@ -514,16 +521,27 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
    * Before any row of a grant change: both people (a deletion of either comes first or waits,
    * and a gone or deactivated actor gets 401), then the project row `FOR SHARE`, which excludes
    * both project deletion/member changes (`FOR UPDATE`) and board restores (`FOR NO KEY UPDATE`)
-   * without blocking concurrent grant/invitation writes or FK checks (decision 0134).
+   * without blocking concurrent grant/invitation writes or FK checks (decision 0134). When
+   * `sweepExpired` is set and the target still has an expired, unswept project membership, takes
+   * `FOR NO KEY UPDATE` instead and sweeps that membership first so the new grant is kept
+   * (decision 0156).
    */
-  async function lockGrant(tx: Tx, actorId: string, userId: string, projectId: string) {
+  async function lockGrant(
+    tx: Tx,
+    actorId: string,
+    userId: string,
+    projectId: string,
+    { sweepExpired = false }: { sweepExpired?: boolean } = {},
+  ) {
     await lockActiveAccount(tx, actorId, userId);
+    const expired = sweepExpired && (await hasExpiredMember(tx, userId, projectId));
     const [live] = await tx
       .select({ id: project.id })
       .from(project)
       .where(eq(project.id, projectId))
-      .for('share');
+      .for(expired ? 'no key update' : 'share');
     if (!live) throw new HttpError('not_found', 'Project not found.');
+    if (expired) await sweepEndedMembership(tx, userId, projectId);
   }
 
   /**
@@ -558,7 +576,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
     if (!target) throw new HttpError('not_found', 'User not found.');
     const { board: found } = await checkGrant(db, actor, boardId, userId, role);
     const saved = await db.transaction(async (tx) => {
-      await lockGrant(tx, actor.id, userId, found.projectId);
+      await lockGrant(tx, actor.id, userId, found.projectId, { sweepExpired: true });
       const [still] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId));
       if (!still) throw new HttpError('not_found', 'User not found.');
       const mine = await checkGrant(tx, actor, boardId, userId, role);
@@ -683,7 +701,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       where m.user_id = ${actor.id} and m.role in ('owner', 'editor') and ${live('m')}
       union all
       select 1 from ${boardGrant} g
-      where g.user_id = ${actor.id} and g.role in ('owner', 'editor') and ${live('g')}
+      where g.user_id = ${actor.id} and g.role in ('owner', 'editor') and ${liveGrant('g')}
       limit 1`);
     if (!sharer) throw new HttpError('forbidden', 'Only people who can share can search.');
     const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -705,7 +723,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
                 or exists (
                   select 1 from ${boardGrant} g join ${board} b on b.id = g.board_id
                   where b.project_id = ${projectId} and b.deleted_at is null
-                    and g.user_id = ${user.id} and ${live('g')}))`,
+                    and g.user_id = ${user.id} and ${liveGrant('g')}))`,
               )
             : or(
                 // Only a verified address is found by exact match: rights given through it reach
@@ -830,12 +848,14 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
             .from(user)
             .where(eq(user.id, existing.id));
           if (!still) throw new HttpError('not_found', 'User not found.');
+          const expired = await hasExpiredMember(tx, existing.id, projectId);
           const [live] = await tx
             .select({ id: project.id })
             .from(project)
             .where(eq(project.id, projectId))
-            .for('share');
+            .for(expired ? 'no key update' : 'share');
           if (!live) throw new HttpError('not_found', 'Project not found.');
+          if (expired) await sweepEndedMembership(tx, existing.id, projectId);
           const mine = await checkManager(tx, { ...actor, role: self.role });
           // The answer is read before the commit: their deletion may come right after it.
           const entry = () => entryFor(tx as unknown as Database, target, existing.id);

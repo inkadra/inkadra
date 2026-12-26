@@ -1,7 +1,7 @@
 import type { AcceptedInvitation, InvitationPreview, ProjectRole } from '@inkadra/shared';
-import { and, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { activeGrant, activeMember, atLeast, boardAccess, projectRole } from './access.ts';
-import { mergeInvitedRole } from './access-expiry.ts';
+import { hasExpiredMember, mergeInvitedRole, sweepEndedMembership } from './access-expiry.ts';
 import type { Database } from './db/client.ts';
 import {
   board,
@@ -96,6 +96,7 @@ export async function revokeOutgrownInvitations(
   tx: Pick<Database, 'select' | 'execute' | 'update'>,
   invitedBy: string,
   projectId: string,
+  now = new Date(),
 ) {
   const pending = await tx
     .select()
@@ -109,13 +110,10 @@ export async function revokeOutgrownInvitations(
     );
   const outgrown: string[] = [];
   for (const row of pending)
-    if (invitationStatus(row) === 'valid' && !(await inviterHoldsRole(tx, row)))
+    if (invitationStatus(row, now) === 'valid' && !(await inviterHoldsRole(tx, row)))
       outgrown.push(row.id);
   if (outgrown.length > 0)
-    await tx
-      .update(invitation)
-      .set({ revokedAt: new Date() })
-      .where(inArray(invitation.id, outgrown));
+    await tx.update(invitation).set({ revokedAt: now }).where(inArray(invitation.id, outgrown));
 }
 
 /**
@@ -128,6 +126,7 @@ export async function removeBoardGrants(
   userId: string,
   projectId: string,
   boardId?: string,
+  now = new Date(),
 ) {
   const removed = await tx
     .delete(boardGrant)
@@ -143,23 +142,30 @@ export async function removeBoardGrants(
       ),
     )
     .returning({ boardId: boardGrant.boardId, role: boardGrant.role });
-  if (!boardId || removed.length > 0) await revokeOutgrownInvitations(tx, userId, projectId);
+  if (!boardId || removed.length > 0) await revokeOutgrownInvitations(tx, userId, projectId, now);
   return removed;
 }
 
 /**
  * Revokes the pending email invitations of a project (to the project or any of its boards)
- * addressed to `userId`, matched case-insensitively. Call inside the member-removal transaction
- * after locking the person's account and the project (decision 0134).
+ * addressed to `userId`, matched case-insensitively. When `createdAtOrBefore` is given (expiry),
+ * only invitations created at or before that timestamp are revoked so invitations sent after a
+ * membership ended stay usable (decision 0156). Call inside the transaction after locking the
+ * person's account and the project (decision 0134).
  */
 export async function revokeAddressedInvitations(
   tx: Pick<Database, 'select' | 'update'>,
   userId: string,
   projectId: string,
+  now = new Date(),
+  createdAtOrBefore?: Date | string,
 ) {
   const [target] = await tx.select({ email: user.email }).from(user).where(eq(user.id, userId));
   if (!target?.email) return;
-  const now = new Date();
+  const cutoff =
+    createdAtOrBefore === undefined
+      ? undefined
+      : sql`${createdAtOrBefore instanceof Date ? createdAtOrBefore.toISOString() : createdAtOrBefore}::timestamptz`;
   await tx
     .update(invitation)
     .set({ revokedAt: now })
@@ -172,6 +178,7 @@ export async function revokeAddressedInvitations(
         gt(invitation.expiresAt, now),
         or(isNull(invitation.accessExpiresAt), gt(invitation.accessExpiresAt, now)),
         sql`lower(${invitation.email}) = ${target.email.toLowerCase()}`,
+        cutoff ? lte(invitation.createdAt, cutoff) : undefined,
       ),
     );
 }
@@ -289,12 +296,15 @@ export async function acceptInvitation(
       .where(eq(invitation.id, invitationId));
     if (!about) throw new HttpError('not_found', 'This invitation can no longer be used.');
     await lockActiveAccount(tx, userId, ...(about.invitedBy ? [about.invitedBy] : []));
-    if (about.projectId)
+    if (about.projectId) {
+      const expired = await hasExpiredMember(tx, userId, about.projectId);
       await tx
         .select({ id: project.id })
         .from(project)
         .where(eq(project.id, about.projectId))
-        .for('share');
+        .for(expired ? 'no key update' : 'share');
+      if (expired) await sweepEndedMembership(tx, userId, about.projectId);
+    }
     const [row] = await tx
       .select()
       .from(invitation)

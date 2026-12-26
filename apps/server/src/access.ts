@@ -38,11 +38,30 @@ export { atLeast, type GuestAction, guestCan } from '@inkadra/shared';
  */
 export const activeMember = () =>
   or(isNull(projectMember.expiresAt), gt(projectMember.expiresAt, sql`now()`));
+/**
+ * Active board grants: the grant itself has not ended, and the person does not hold an expired
+ * (unswept) project membership on that board's project (decision 0156).
+ */
 export const activeGrant = () =>
-  or(isNull(boardGrant.expiresAt), gt(boardGrant.expiresAt, sql`now()`));
-/** The same conditions for raw SQL, on the given table alias (`m`, `g`, …). */
+  and(
+    or(isNull(boardGrant.expiresAt), gt(boardGrant.expiresAt, sql`now()`)),
+    sql`not exists (
+      select 1 from ${board} _b
+      join ${projectMember} _m on _m.project_id = _b.project_id
+      where _b.id = ${boardGrant.boardId}
+        and _m.user_id = ${boardGrant.userId}
+        and _m.expires_at is not null
+        and _m.expires_at <= now()
+    )`,
+  );
+/** The same condition for raw SQL on a `project_member` alias (`m`, `a`, `b`, …). */
 export const live = (alias: string) =>
   sql.raw(`(${alias}.expires_at is null or ${alias}.expires_at > now())`);
+/** Raw SQL equivalent of `activeGrant()` for a `board_grant` alias (`g`, …) (decision 0156). */
+export const liveGrant = (alias: string) =>
+  sql.raw(
+    `((${alias}.expires_at is null or ${alias}.expires_at > now()) and not exists (select 1 from board _b join project_member _m on _m.project_id = _b.project_id where _b.id = ${alias}.board_id and _m.user_id = ${alias}.user_id and _m.expires_at is not null and _m.expires_at <= now()))`,
+  );
 
 export function higher(a: ProjectRole, b: ProjectRole): boolean {
   return rank[a] > rank[b];
@@ -745,7 +764,7 @@ export async function boardChains(
     )
     select up.start, up.id, g.role as grant_role, m.role as project_role
     from up
-    left join board_grant g on g.board_id = up.id and g.user_id = ${actor.id} and ${live('g')}
+    left join board_grant g on g.board_id = up.id and g.user_id = ${actor.id} and ${liveGrant('g')}
     left join project_member m on m.project_id = up.project_id and m.user_id = ${actor.id}
       and ${live('m')}
     order by up.start, up.depth`);
@@ -778,7 +797,7 @@ export function boardReadable(boardId: SQLWrapper, userId: string) {
       )
       select 1 from up where
         exists (select 1 from board_grant g where g.board_id = up.id and g.user_id = ${userId}
-          and ${live('g')})
+          and ${liveGrant('g')})
         or exists (select 1 from project_member m
           where m.project_id = up.project_id and m.user_id = ${userId} and ${live('m')})
     )`;
@@ -795,7 +814,7 @@ export function notificationAccess(userId: string) {
         where m.project_id = ${notification.projectId} and m.user_id = ${userId} and ${live('m')})
       or exists (select 1 from board_grant g join board b on b.id = g.board_id
         where b.project_id = ${notification.projectId} and b.deleted_at is null
-          and g.user_id = ${userId} and ${live('g')})
+          and g.user_id = ${userId} and ${liveGrant('g')})
     ))
   )`;
 }
@@ -821,7 +840,7 @@ export async function boardRolesForPeople(
     select people.id as user_id,
       coalesce(
         (select g.role from up join board_grant g on g.board_id = up.id
-         where g.user_id = people.id and ${live('g')} order by up.depth limit 1),
+         where g.user_id = people.id and ${liveGrant('g')} order by up.depth limit 1),
         (select m.role from project_member m where m.user_id = people.id and ${live('m')}
          and m.project_id = (select project_id from up limit 1))
       ) as role

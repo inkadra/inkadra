@@ -2,6 +2,11 @@
 
 Accepted, 2026-10.
 
+Amended by [0156](0156-project-expiry-ends-all-access.md): when a project membership ends at its
+end date, the person loses all access to that project (board grants, trashed boards included, and
+pending email invitations addressed to them), with one `access_expired` notification for the
+project; `activeGrant`/`liveGrant` ignore those grants immediately before the sweep runs.
+
 **Context.** Studios bring in people for a limited time: a colourist for two weeks, a client
 until delivery. Today their role stays until someone remembers to remove it. Some instances
 also want only a few people to start projects, while everyone keeps working in the projects
