@@ -7,6 +7,8 @@ export interface PdfItem {
   x: number;
   y: number;
   height: number;
+  /** How wide it is printed; without it, a Courier width is assumed. */
+  width?: number;
 }
 
 export interface PdfPage {
@@ -38,17 +40,46 @@ const TITLE_META =
 const TRANSITION_WORD = /\b(?:TO|FADE|DISSOLVE|CUT|SMASH|STACCO|DISSOLVENZA)\b/;
 const TERMINAL = /[.!?…:"”»)]$/;
 
-/** `1 EXT. HOUSE - NIGHT` (the number in the margin) → `EXT. HOUSE - NIGHT #1#`. */
-function numbered(text: string): string {
-  const m = /^(\d+[A-Z]?)\s+(.+)$/.exec(text);
-  if (!m?.[2] || !HEADING.test(m[2])) return text;
-  const number = m[1] as string;
-  // Shooting scripts repeat the number in the right margin: HOUSE - NIGHT 1.
-  const body = m[2].endsWith(` ${number}`) ? m[2].slice(0, -number.length - 1).trimEnd() : m[2];
-  return `${body} #${number}#`;
-}
+/** Scene numbers of a shooting script: 12, 12A, 12AA, A12, 12-A, 12.1. */
+const NUMBER = '[A-Z]{0,2}\\d+(?:[-.]?[A-Z]{1,2}|[-.]\\d+)?';
+const LEFT_NUMBER = new RegExp(`^(${NUMBER})\\s+(.+)$`);
+const ONLY_NUMBER = new RegExp(`^${NUMBER}$`);
 
-const isHeading = (text: string) => HEADING.test(numbered(text.trim()).replace(/#[^#\s]+#$/, ''));
+const isHeading = (text: string) => HEADING.test(text);
+
+const textOf = (row: PdfItem[]) =>
+  row
+    .map((i) => i.str)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * The text of a line, a scene number in either margin written as Fountain does:
+ * `12A EXT. HOUSE - NIGHT` → `EXT. HOUSE - NIGHT #12A#`. A number at the end is the margin's only
+ * when it is printed apart from the heading: `INT. ROOM 12` is a place.
+ */
+function lineText(row: PdfItem[]): string {
+  const text = textOf(row);
+  const m = LEFT_NUMBER.exec(text);
+  const left = m?.[2] && HEADING.test(m[2]) ? m[1] : undefined;
+  if (!left && !HEADING.test(text)) return text;
+  const last = row.at(-1);
+  const before = row.at(-2);
+  if (last && before && ONLY_NUMBER.test(last.str.trim())) {
+    const end = before.x + (before.width ?? before.str.length * before.height * 0.6);
+    if (last.x - end > last.height * 2) {
+      const body = textOf(row.slice(0, -1));
+      const heading = left ? body.slice(left.length).trim() : body;
+      if (HEADING.test(heading)) return `${heading} #${left ?? last.str.trim()}#`;
+    }
+  }
+  if (!left) return text;
+  const body = m?.[2] ?? '';
+  // A line that came as one run has no positions: the number of the left margin, repeated.
+  const repeated = row.length === 1 && body.endsWith(` ${left}`);
+  return `${repeated ? body.slice(0, -left.length - 1).trimEnd() : body} #${left}#`;
+}
 
 /** Items grouped into lines, top to bottom (exporters often write the footer first). */
 function linesOf(items: PdfItem[]): Line[] {
@@ -64,11 +95,7 @@ function linesOf(items: PdfItem[]): Line[] {
       x: first.x,
       y: first.y,
       height: Math.abs(first.height) || 12,
-      text: row
-        .map((i) => i.str)
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim(),
+      text: lineText(row),
     });
     row = [];
   };
@@ -214,7 +241,7 @@ export function pdfPagesToFountain(source: PdfPage[]): string {
         line.text.length <= 30 &&
         TRANSITION_WORD.test(line.text) &&
         !/\p{Ll}/u.test(line.text);
-      const plain = numbered(line.text);
+      const plain = line.text;
       const flush = !right && line.x < margin + 3;
       // A parenthetical that wraps stays one line: "(a Daniele senza neanche\nguardarlo)".
       const wraps = same && Math.abs((lead?.x ?? 0) - line.x) < 3 && paren;
