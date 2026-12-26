@@ -64,6 +64,7 @@ import {
 } from './film-status.ts';
 import { type ShotGroupBy, useShotGroupBy } from './group-by.ts';
 import { ShotlistKanban } from './ShotlistKanban.tsx';
+import { useSidePanel } from './side-panel.ts';
 import { useSlugline, useStoryboard } from './storyboard-data.ts';
 import { useUndoableDelete } from './undoable-delete.tsx';
 import { ViewOptions } from './ViewOptions.tsx';
@@ -151,6 +152,11 @@ export function ShotList({
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
+  const sidePanel = useSidePanel();
+  const openFrame = (id: string | null) => {
+    sidePanel.show();
+    setSelected(id);
+  };
   const [drawing, setDrawing] = useState<string | null>(null);
   const { remove, toast } = useUndoableDelete(store, readOnly);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -401,7 +407,7 @@ export function ShotList({
       }
     }
     const f = addFrame(store.doc, targetSceneId, null, {}, opts);
-    setSelected(f.id);
+    openFrame(f.id);
   };
 
   const addFrameInStatus = (targetCol: KanbanColumnKey) => {
@@ -417,7 +423,7 @@ export function ShotList({
         ? { approved: true }
         : { status: targetCol === 'todo' ? undefined : targetCol };
     const f = addFrame(store.doc, sceneId, null, fields, opts);
-    setSelected(f.id);
+    openFrame(f.id);
   };
 
   const bulkChangeStatus = (targetStatus: ShotDisplayStatus) => {
@@ -1017,7 +1023,7 @@ export function ShotList({
               labels={labels}
               boardAspect={boardAspect}
               selected={selected}
-              onSelect={setSelected}
+              onSelect={openFrame}
               readOnly={readOnly}
               onAddFrame={addFrameInStatus}
             />
@@ -1074,7 +1080,9 @@ export function ShotList({
                             className={
                               selected === f.id || isSelectedRow ? 'is-selected' : undefined
                             }
-                            onClick={() => setSelected((s) => (s === f.id ? null : f.id))}
+                            onClick={() =>
+                              openFrame(selected === f.id && !sidePanel.hidden ? null : f.id)
+                            }
                           >
                             {!readOnly && (
                               <td className="shots__select-col">
@@ -1280,7 +1288,7 @@ export function ShotList({
           </div>
         )}
 
-        {currentFrame && (
+        {currentFrame && !sidePanel.hidden && (
           <FramePanel
             key={currentFrame.id}
             store={store}
@@ -1292,7 +1300,7 @@ export function ShotList({
             boardId={boardId}
             readOnly={readOnly}
             id="shot-frame-panel"
-            takeFocus={phone && cardOrigin.current === currentFrame.id}
+            takeFocus={sidePanel.takeFocus || (phone && cardOrigin.current === currentFrame.id)}
             onClose={() => setSelected(null)}
             onDraw={() => setDrawing(currentFrame.id)}
             onDelete={() => remove([currentFrame.id])}

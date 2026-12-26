@@ -51,6 +51,27 @@
     padding-inline: 8px;
   }
 }
+.schedule__range-short {
+  display: none;
+}
+/* Too narrow for the title in one row, as beside the comments: it takes its short form, whole,
+   and the controls wrap. */
+@container schedule-bar (width < 960px) {
+  .schedule__range {
+    flex: none;
+    overflow: visible;
+  }
+  .schedule__range-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .schedule__range-short {
+    display: inline;
+  }
+}
 .schedule__status {
   display: inline-flex;
   align-items: center;
