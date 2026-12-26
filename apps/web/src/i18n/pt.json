@@ -5896,6 +5896,10 @@
           "4": {
             "title": "De um arquivo baixado",
             "text": "Você baixou as alterações? No menu do quadro, Restaurar alterações de um arquivo… as traz de volta ao mesmo quadro. Baixá-las não as remove deste dispositivo."
+          },
+          "5": {
+            "title": "Cenas que sumiram",
+            "text": "Se uma atualização de um roteiro sem números tirou cenas, veja e recupere aqui."
           }
         },
         "where": "Abra as versões (o relógio no canto superior direito do quadro) e inicie o tour de novo a partir de lá."
@@ -7347,6 +7351,29 @@
     "lateLost_one": "Uma parte não pôde ir junto: confira essa cena.",
     "lateLost_other": "Algumas partes não puderam ir junto: confira essas {{count}} cenas.",
     "empty": "“{{title}}” agora está vazio: você pode excluí-lo."
+  },
+  "lostScenes": {
+    "notice_one": "1 cena sumiu deste quadro após uma atualização de um roteiro sem números. Ela pode ser recuperada.",
+    "notice_other": "{{count}} cenas sumiram deste quadro após uma atualização de um roteiro sem números. Elas podem ser recuperadas.",
+    "open": "Ver e recuperar…",
+    "menu_one": "Recuperar a cena que sumiu ({{count}})",
+    "menu_other": "Recuperar as cenas que sumiram ({{count}})",
+    "title_one": "Recuperar 1 cena",
+    "title_other": "Recuperar {{count}} cenas",
+    "lead_one": "Ela volta ao lugar com os frames que ainda contém. O resto do quadro não muda.",
+    "lead_other": "Elas voltam ao lugar com os frames que ainda contêm. O resto do quadro não muda.",
+    "list": "Cenas para recuperar",
+    "looking": "Procurando os números das cenas nas versões salvas…",
+    "undo": "Depois você pode desfazer a recuperação.",
+    "newNumber": "Número novo: o anterior não está nas versões salvas que podem ser lidas",
+    "sameNumber": "Outra cena do quadro já tem este número",
+    "omitted": "Continua omitida",
+    "failed": "Não foi possível ler as versões salvas.",
+    "retry": "Tentar novamente",
+    "confirm_one": "Recuperar a cena",
+    "confirm_other": "Recuperar as cenas",
+    "done_one": "1 cena recuperada",
+    "done_other": "{{count}} cenas recuperadas"
   },
   "filterBar": {
     "filters": "Filtros",

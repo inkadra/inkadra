@@ -5896,6 +5896,10 @@
           "4": {
             "title": "Aus einer heruntergeladenen Datei",
             "text": "Änderungen heruntergeladen? Im Board-Menü holt „Änderungen aus Datei wiederherstellen…“ sie in dasselbe Board zurück. Das Herunterladen entfernt sie nicht von diesem Gerät."
+          },
+          "5": {
+            "title": "Verschwundene Szenen",
+            "text": "Hat eine Aktualisierung aus einem Drehbuch ohne Nummern Szenen entfernt, siehst du sie hier und stellst sie wieder her."
           }
         },
         "where": "Öffne die Versionen (die Uhr oben rechts im Board) und starte die Tour dort erneut."
@@ -7347,6 +7351,29 @@
     "lateLost_one": "Ein Teil konnte nicht mitkommen: Prüfe diese Szene.",
     "lateLost_other": "Teile konnten nicht mitkommen: Prüfe diese {{count}} Szenen.",
     "empty": "„{{title}}“ ist jetzt leer: Du kannst es löschen."
+  },
+  "lostScenes": {
+    "notice_one": "1 Szene ist nach einer Aktualisierung aus einem Drehbuch ohne Nummern von diesem Board verschwunden. Sie lässt sich wiederherstellen.",
+    "notice_other": "{{count}} Szenen sind nach einer Aktualisierung aus einem Drehbuch ohne Nummern von diesem Board verschwunden. Sie lassen sich wiederherstellen.",
+    "open": "Ansehen und wiederherstellen…",
+    "menu_one": "Verschwundene Szene wiederherstellen ({{count}})",
+    "menu_other": "Verschwundene Szenen wiederherstellen ({{count}})",
+    "title_one": "1 Szene wiederherstellen",
+    "title_other": "{{count}} Szenen wiederherstellen",
+    "lead_one": "Sie kehrt mit den Frames, die sie noch enthält, an ihren Platz zurück. Der Rest des Boards ändert sich nicht.",
+    "lead_other": "Sie kehren mit den Frames, die sie noch enthalten, an ihren Platz zurück. Der Rest des Boards ändert sich nicht.",
+    "list": "Szenen zum Wiederherstellen",
+    "looking": "Die Szenennummern werden in den gespeicherten Versionen gesucht…",
+    "undo": "Du kannst die Wiederherstellung danach rückgängig machen.",
+    "newNumber": "Neue Nummer: Die alte steht nicht in den lesbaren gespeicherten Versionen",
+    "sameNumber": "Eine andere Szene auf dem Board hat diese Nummer schon",
+    "omitted": "Bleibt entfallen",
+    "failed": "Die gespeicherten Versionen lassen sich nicht lesen.",
+    "retry": "Erneut versuchen",
+    "confirm_one": "Szene wiederherstellen",
+    "confirm_other": "Szenen wiederherstellen",
+    "done_one": "1 Szene wiederhergestellt",
+    "done_other": "{{count}} Szenen wiederhergestellt"
   },
   "filterBar": {
     "filters": "Filter",

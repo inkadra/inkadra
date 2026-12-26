@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { isContainer } from '@inkadra/canvas-core';
+import { isContainer, recoverScenes } from '@inkadra/canvas-core';
 import { type Element, roots, UNSORTED } from '@inkadra/doc-schema';
 import type { BoardVersion } from '@inkadra/shared';
 import { type BoardStore, LOCAL } from './store.ts';
@@ -38,6 +38,14 @@ export function restoreTrashItem(
   update: Uint8Array,
   boardId: string,
 ): boolean {
+  const { element } = item;
+  // A scene that lost its number is still on the board, unread: it only takes the number back.
+  if (element.type === 'scene') {
+    store.undo.stopCapturing();
+    const found = recoverScenes(store.doc, new Map([[element.id, element.number]]), LOCAL);
+    store.undo.stopCapturing();
+    if (found.length) return true;
+  }
   const { elements } = roots(store.doc);
   if (elements.has(item.element.id)) return false;
   const source = versionStore(update, boardId);
