@@ -247,6 +247,18 @@ draft, so a comment reaches a guest only when you choose so each time.
   <img src="screenshots/guide/comments-light.png" alt="The comments panel: Show on board, the filters Open, Mentions and replies and Resolved, and two threads, one with a reply">
 </picture>
 
+## Sharing and members
+
+A project's **Share** dialog lists its members and their role (Owner, Editor, Commenter or Viewer).
+Any board inside the project can also be shared on its own, either to give a project member a
+different role on that board or to invite someone who is not a member of the project.
+
+When a member is removed from a project, or leaves it, their access on the project's single boards
+is removed with it (boards in the trash included), and any pending invitations they can no longer
+give are withdrawn. If they should keep access to one board, share that board with them again
+afterwards. People who were invited only to single boards and are not project members are not
+affected.
+
 ## Classifications
 
 Administrators set the instance's lists in **Settings → Classifications**: project types, tags, and

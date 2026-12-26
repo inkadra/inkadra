@@ -53,6 +53,7 @@ import {
   invitedRole,
   inviterCanGrant,
   inviterHoldsRole,
+  removeBoardGrants,
   revokeOutgrownInvitations,
 } from '../invitations.ts';
 import { notTestAccount } from '../loadtest/accounts.ts';
@@ -615,10 +616,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
     await db.transaction(async (tx) => {
       await lockGrant(tx, actor.id, userId, found.projectId);
       const mine = await checkGrant(tx, actor, boardId, userId);
-      const removed = await tx
-        .delete(boardGrant)
-        .where(and(eq(boardGrant.boardId, boardId), eq(boardGrant.userId, userId)))
-        .returning({ userId: boardGrant.userId, role: boardGrant.role });
+      const removed = await removeBoardGrants(tx, userId, mine.board.projectId, boardId);
       if (removed.length === 0) throw new HttpError('not_found', 'No grant on this board.');
       await recordAudit(tx, {
         action: 'board.grant_removed',
@@ -629,7 +627,6 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
         ip: req.ip,
         details: { userId, role: removed[0]?.role ?? null },
       });
-      await revokeOutgrownInvitations(tx, userId, mine.board.projectId);
     });
     notices.recheckAccess();
     return reply.status(204).send();

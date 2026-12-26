@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { eq, like, sql } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { claimSetup, createAuth } from '../auth.ts';
@@ -11,6 +11,8 @@ import {
   asset,
   assetRendition,
   assetVariant,
+  auditEvent,
+  boardGrant,
   instanceSetting,
   invitation as invitationTable,
   personalToken,
@@ -1740,5 +1742,248 @@ describe.skipIf(!url)('sharing, invitations, tokens and accounts (needs DATABASE
     expect(members.body.items.map((m: { user: { id: string } }) => m.user.id)).not.toContain(
       as.newbie.id,
     );
+  });
+
+  it('removes board grants (including trashed boards), revokes invitations and suspends share links when a member is removed or leaves', async () => {
+    const made = await call('owner', 'POST', '/api/v1/projects', { name: 'Leaving Project' });
+    expect(made.status).toBe(201);
+    const pId = made.body.id as string;
+    const pRoot = made.body.rootBoardId as string;
+    const subA = (
+      await call('owner', 'POST', `/api/v1/projects/${pId}/boards`, {
+        parentBoardId: pRoot,
+        title: 'Live Sub',
+      })
+    ).body.id as string;
+    const subTrashed = (
+      await call('owner', 'POST', `/api/v1/projects/${pId}/boards`, {
+        parentBoardId: pRoot,
+        title: 'Trashed Sub',
+      })
+    ).body.id as string;
+
+    // A second project where viewer also holds a board grant: must remain untouched.
+    const otherProj = await call('owner', 'POST', '/api/v1/projects', { name: 'Other Project' });
+    const otherSub = (
+      await call('owner', 'POST', `/api/v1/projects/${otherProj.body.id}/boards`, {
+        parentBoardId: otherProj.body.rootBoardId,
+        title: 'Other Sub',
+      })
+    ).body.id as string;
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/boards/${otherSub}/grants/${as.viewer.id}`, {
+          role: 'editor',
+        })
+      ).status,
+    ).toBe(200);
+
+    // Add viewer as member + board grants on both subA and subTrashed, plus a board-only guest on subA.
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/projects/${pId}/members/${as.viewer.id}`, {
+          role: 'viewer',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/boards/${subA}/grants/${as.viewer.id}`, {
+          role: 'editor',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/boards/${subTrashed}/grants/${as.viewer.id}`, {
+          role: 'editor',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/boards/${subA}/grants/${as.outsider.id}`, {
+          role: 'viewer',
+        })
+      ).status,
+    ).toBe(200);
+
+    // Viewer creates a share link and a pending board invitation via their editor board grant on subA.
+    const shareRes = await call('viewer', 'POST', `/api/v1/boards/${subA}/share-links`, {
+      role: 'guest_view',
+    });
+    expect(shareRes.status).toBe(201);
+    const shareToken = (shareRes.body.url as string).split('/s/')[1] as string;
+    expect((await call(null, 'GET', `/api/v1/guest/by-token/${shareToken}`)).status).toBe(200);
+
+    const invRes = await call('viewer', 'POST', '/api/v1/invitations', {
+      kind: 'link',
+      boardId: subA,
+      role: 'viewer',
+    });
+    expect(invRes.status).toBe(201);
+    const invId = invRes.body.invitation.id as string;
+    const invToken = (invRes.body.invitation.url as string).split('/join/')[1] as string;
+    expect(
+      (
+        await call(
+          null,
+          'GET',
+          `/api/v1/invitations/by-token/${invToken}`,
+          undefined,
+          '198.51.100.77',
+        )
+      ).body.status,
+    ).toBe('valid');
+
+    // Move subTrashed to the trash while viewer still holds a grant on it.
+    expect((await call('owner', 'DELETE', `/api/v1/boards/${subTrashed}`)).status).toBe(204);
+
+    // 1. Owner removes viewer: loses membership and both board grants (live + trashed).
+    expect(
+      (await call('owner', 'DELETE', `/api/v1/projects/${pId}/members/${as.viewer.id}`)).status,
+    ).toBe(204);
+    expect((await call('viewer', 'GET', `/api/v1/boards/${subA}`)).status).toBe(404);
+    const remainingAfterRemove = await db
+      .select()
+      .from(boardGrant)
+      .where(eq(boardGrant.userId, as.viewer.id));
+    expect(remainingAfterRemove.map((g) => g.boardId)).not.toContain(subA);
+    expect(remainingAfterRemove.map((g) => g.boardId)).not.toContain(subTrashed);
+    expect(remainingAfterRemove.map((g) => g.boardId)).toContain(otherSub);
+
+    // Share link created by viewer is suspended; pending board invitation is revoked.
+    expect((await call(null, 'GET', `/api/v1/guest/by-token/${shareToken}`)).status).toBe(403);
+    const [revokedInv] = await db
+      .select()
+      .from(invitationTable)
+      .where(eq(invitationTable.id, invId));
+    expect(revokedInv?.revokedAt).not.toBeNull();
+    expect(
+      (
+        await call(
+          null,
+          'GET',
+          `/api/v1/invitations/by-token/${invToken}`,
+          undefined,
+          '198.51.100.77',
+        )
+      ).body.status,
+    ).toBe('revoked');
+
+    // Single audit event for the removal recording how many board grants went with it.
+    const removedAudit = await db
+      .select()
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.projectId, pId),
+          eq(auditEvent.action, 'project.member_removed'),
+          eq(auditEvent.targetId, as.viewer.id),
+        ),
+      );
+    expect(removedAudit).toHaveLength(1);
+    expect(removedAudit[0]?.details).toEqual({
+      role: 'viewer',
+      left: false,
+      boardGrants: 2,
+    });
+    const grantAudit = await db
+      .select()
+      .from(auditEvent)
+      .where(and(eq(auditEvent.projectId, pId), eq(auditEvent.action, 'board.grant_removed')));
+    expect(grantAudit).toHaveLength(0);
+
+    // 2. Member leaving alone also loses live and trashed board grants, share link and invitation.
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/projects/${pId}/members/${as.viewer.id}`, {
+          role: 'viewer',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/boards/${subA}/grants/${as.viewer.id}`, {
+          role: 'editor',
+        })
+      ).status,
+    ).toBe(200);
+    await db.insert(boardGrant).values({
+      boardId: subTrashed,
+      userId: as.viewer.id,
+      role: 'viewer',
+      grantedBy: as.owner.id,
+    });
+    const leaveShareRes = await call('viewer', 'POST', `/api/v1/boards/${subA}/share-links`, {
+      role: 'guest_view',
+    });
+    expect(leaveShareRes.status).toBe(201);
+    const leaveShareToken = (leaveShareRes.body.url as string).split('/s/')[1] as string;
+    const leaveInvRes = await call('viewer', 'POST', '/api/v1/invitations', {
+      kind: 'link',
+      boardId: subA,
+      role: 'viewer',
+    });
+    expect(leaveInvRes.status).toBe(201);
+    const leaveInvId = leaveInvRes.body.invitation.id as string;
+
+    expect(
+      (await call('viewer', 'DELETE', `/api/v1/projects/${pId}/members/${as.viewer.id}`)).status,
+    ).toBe(204);
+    expect((await call('viewer', 'GET', `/api/v1/boards/${subA}`)).status).toBe(404);
+    const remainingAfterLeave = await db
+      .select()
+      .from(boardGrant)
+      .where(eq(boardGrant.userId, as.viewer.id));
+    expect(remainingAfterLeave.map((g) => g.boardId)).not.toContain(subA);
+    expect(remainingAfterLeave.map((g) => g.boardId)).not.toContain(subTrashed);
+    expect(remainingAfterLeave.map((g) => g.boardId)).toContain(otherSub);
+    expect((await call(null, 'GET', `/api/v1/guest/by-token/${leaveShareToken}`)).status).toBe(403);
+    const [revokedLeaveInv] = await db
+      .select()
+      .from(invitationTable)
+      .where(eq(invitationTable.id, leaveInvId));
+    expect(revokedLeaveInv?.revokedAt).not.toBeNull();
+    const leftAudit = await db
+      .select()
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.projectId, pId),
+          eq(auditEvent.action, 'project.member_removed'),
+          eq(auditEvent.targetId, as.viewer.id),
+        ),
+      );
+    expect(leftAudit).toHaveLength(2);
+    expect(leftAudit.map((e) => e.details)).toContainEqual({
+      role: 'viewer',
+      left: true,
+      boardGrants: 2,
+    });
+
+    // 3. Board-only guest (no project membership) is untouched.
+    expect(
+      (await call('owner', 'DELETE', `/api/v1/projects/${pId}/members/${as.outsider.id}`)).status,
+    ).toBe(404);
+    expect((await call('outsider', 'GET', `/api/v1/boards/${subA}`)).status).toBe(200);
+
+    // 4. Last owner still cannot leave, and keeps any custom board grant.
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/boards/${subA}/grants/${as.owner.id}`, {
+          role: 'owner',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await call('owner', 'DELETE', `/api/v1/projects/${pId}/members/${as.owner.id}`)).status,
+    ).toBe(409);
+    expect(
+      await db
+        .select()
+        .from(boardGrant)
+        .where(and(eq(boardGrant.boardId, subA), eq(boardGrant.userId, as.owner.id))),
+    ).toHaveLength(1);
   });
 });

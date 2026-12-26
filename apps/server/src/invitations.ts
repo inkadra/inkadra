@@ -118,6 +118,35 @@ export async function revokeOutgrownInvitations(
       .where(inArray(invitation.id, outgrown));
 }
 
+/**
+ * Removes a person's board grants on one board or on every board of a project (boards in the trash
+ * included) and revokes the pending invitations in that project they can no longer give. Call
+ * inside the transaction after locking the account and the project (decision 0134).
+ */
+export async function removeBoardGrants(
+  tx: Pick<Database, 'delete' | 'select' | 'execute' | 'update'>,
+  userId: string,
+  projectId: string,
+  boardId?: string,
+) {
+  const removed = await tx
+    .delete(boardGrant)
+    .where(
+      and(
+        eq(boardGrant.userId, userId),
+        boardId
+          ? eq(boardGrant.boardId, boardId)
+          : inArray(
+              boardGrant.boardId,
+              tx.select({ id: board.id }).from(board).where(eq(board.projectId, projectId)),
+            ),
+      ),
+    )
+    .returning({ boardId: boardGrant.boardId, role: boardGrant.role });
+  if (!boardId || removed.length > 0) await revokeOutgrownInvitations(tx, userId, projectId);
+  return removed;
+}
+
 export async function findInvitation(db: Database, token: string): Promise<InvitationRow | null> {
   const [row] = await db
     .select()
