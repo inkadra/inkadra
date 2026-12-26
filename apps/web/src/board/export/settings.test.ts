@@ -179,6 +179,9 @@ it('keeps the theme for a PDF made offline, while its heading font is on the dev
   // Its font never came to this device: a PDF in Inter, not one that cannot be drawn.
   font.mockRejectedValueOnce(new TypeError('Failed to fetch'));
   expect(await keptTheme('p1')).toBeUndefined();
+  // A value this version does not know.
+  stored.set('inkadra.export.theme:p1', '{"color":"mauve","headingFont":"inter"}');
+  expect(await keptTheme('p1')).toBeUndefined();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });

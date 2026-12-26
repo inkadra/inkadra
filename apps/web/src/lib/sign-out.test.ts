@@ -30,6 +30,8 @@ it('removes local boards, cached preferences and feedback drafts for the person 
   localStorage.setItem('inkadra.preferences', '{"dotGrid":true}');
   localStorage.setItem('inkadra.feedback.draft:u-del', '{"title":"Draft"}');
   localStorage.setItem('inkadra.feedback.draft:other', '{"title":"Keep"}');
+  localStorage.setItem('inkadra.export.theme:p1', '{"color":"teal","headingFont":"fraunces"}');
+  localStorage.setItem('inkadra.export.theme:p2', '{"color":"blue","headingFont":"inter"}');
 
   const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
   await clearDeviceAndReload('u-del');
@@ -39,4 +41,5 @@ it('removes local boards, cached preferences and feedback drafts for the person 
   expect(localStorage.getItem('inkadra.preferences')).toBeNull();
   expect(localStorage.getItem('inkadra.feedback.draft:u-del')).toBeNull();
   expect(localStorage.getItem('inkadra.feedback.draft:other')).toBe('{"title":"Keep"}');
+  expect(Object.keys(localStorage).filter((key) => key.includes('export.theme'))).toEqual([]);
 });

@@ -7,6 +7,8 @@ import {
   EXPORT_LOGO_TYPES,
   type ExportPreferences,
   type ExportSettings,
+  ThemeColor,
+  ThemeFont,
   type UpdateExportSettings,
 } from '@inkadra/shared';
 import { api } from '../../lib/api.ts';
@@ -117,7 +119,11 @@ function keepTheme(projectId: string, settings: ExportSettings): ExportSettings 
  */
 export async function keptTheme(projectId: string): Promise<Theme | undefined> {
   try {
-    const theme: Theme = JSON.parse(readChoice(themeKey(projectId)) ?? '');
+    const stored = JSON.parse(readChoice(themeKey(projectId)) ?? '');
+    const theme: Theme = {
+      color: ThemeColor.parse(stored.color),
+      headingFont: ThemeFont.parse(stored.headingFont),
+    };
     const url = headingPdfUrl(theme.headingFont);
     return !url || (await fetch(url)).ok ? theme : undefined;
   } catch {
