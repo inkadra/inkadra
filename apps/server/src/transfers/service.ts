@@ -259,12 +259,14 @@ async function notify(
  * archives no row points to any more.
  */
 export async function sweepTransfers(
-  deps: Pick<TransferDeps, 'db' | 'dataDir'> & { jobs?: Pick<Jobs, 'processAsset'> },
+  deps: Pick<TransferDeps, 'db' | 'dataDir'> & {
+    jobs?: Pick<Jobs, 'processAsset' | 'processQueued'>;
+  },
 ) {
   const { db, dataDir } = deps;
   const now = Date.now();
   // Files whose thumbnail job could not be queued (an import that finished while the queue
-  // was down): queue them again. A job still waiting or running makes this a no-op.
+  // was down): queue them again, unless a job is waiting or running.
   let requeued = 0;
   if (deps.jobs) {
     const stuck = await db
@@ -273,6 +275,14 @@ export async function sweepTransfers(
       .where(and(eq(asset.status, 'processing'), lt(asset.createdAt, new Date(now - STALLED_MS))))
       .limit(1000);
     for (const row of stuck) {
+      if (await deps.jobs.processQueued?.(row.id)) continue;
+      // Read after the queues: a job saves its outcome before it ends, so a file still
+      // `processing` with no job is stuck, and one finished since the list above is left alone.
+      const [still] = await db
+        .select({ id: asset.id })
+        .from(asset)
+        .where(and(eq(asset.id, row.id), eq(asset.status, 'processing')));
+      if (!still) continue;
       await deps.jobs.processAsset(row.id);
       requeued += 1;
     }

@@ -26,7 +26,7 @@ import { asset } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
 import type { Jobs } from '../jobs.ts';
 import { sniffImage } from '../media/heic.ts';
-import { ENQUEUE_TIMEOUT_MS, removeFilesLater, within } from '../queues.ts';
+import { processFilesLater, removeFilesLater } from '../queues.ts';
 import { FetchRefused, type SafeResponse, safeFetch } from '../safe-fetch.ts';
 import { originalKey, type Storage } from '../storage.ts';
 import { reserveSpace } from '../storage-limits.ts';
@@ -319,19 +319,9 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
     };
   }
 
-  /**
-   * Assets of a clip whose card is (or may be) on the board. Never fails and never waits more
-   * than a moment: if the queue is down, the upload purge queues assets still pending a day
-   * later, and an add that lands late is a no-op thanks to the job id.
-   */
-  async function process(ids: string[], log: FastifyBaseLogger) {
-    if (ids.length === 0) return;
-    await within(
-      Promise.all(ids.map((id) => jobs.processAsset(id))),
-      ENQUEUE_TIMEOUT_MS,
-      'The job queue did not answer.',
-    ).catch((err) => log.error({ err, ids }, 'clip assets not queued'));
-  }
+  /** Assets of a clip whose card is (or may be) on the board. */
+  const process = (ids: string[], log: FastifyBaseLogger) =>
+    processFilesLater({ db, jobs }, ids, log);
 
   /**
    * Assets of a clip that did not make it onto the board. With no rows left, nothing would find

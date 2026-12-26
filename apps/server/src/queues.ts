@@ -165,6 +165,12 @@ async function clearFinishedJob(queue: Queue, jobId: string) {
   if (old && ['completed', 'failed'].includes(await old.getState())) await old.remove();
 }
 
+/** Whether the job is waiting or running, a retry to come included. */
+async function isQueued(queue: Queue, jobId: string) {
+  const state = await (await queue.getJob(jobId))?.getState();
+  return ['waiting', 'active', 'delayed', 'prioritized', 'waiting-children'].includes(state ?? '');
+}
+
 /**
  * True once BullMQ will not run the job again: its attempts are used up, or it ended before
  * them (a timeout, or a file that crashed the worker twice).
@@ -211,6 +217,10 @@ export function createQueues(
         ...KEEP,
       });
     },
+    async processQueued(assetId) {
+      // In this order: the first job of an Office document ends once it has queued the second.
+      return (await isQueued(media, `process-${assetId}`)) || isQueued(office, `office-${assetId}`);
+    },
     async makeProxy(assetId, opts) {
       const jobId = `proxy-${assetId}`;
       await clearFinishedJob(proxies, jobId);
@@ -249,11 +259,7 @@ export function createQueues(
         if ((job.data as { regenerate?: boolean }).regenerate) await job.remove().catch(() => {});
     },
     async proxyQueued(assetId) {
-      const job = await proxies.getJob(`proxy-${assetId}`);
-      if (!job) return false;
-      return ['waiting', 'active', 'delayed', 'prioritized', 'waiting-children'].includes(
-        await job.getState(),
-      );
+      return isQueued(proxies, `proxy-${assetId}`);
     },
     async convertOffice(assetId) {
       const jobId = `office-${assetId}`;
@@ -920,6 +926,32 @@ export async function removeFilesLater(
     void removeDeletedFiles(deps.db, deps.storage, keys).catch((e) =>
       log?.error({ err: e, files: keys.length }, 'Files not removed: the sweep will retry'),
     );
+  }
+}
+
+/**
+ * Queues files whose bytes are all stored for processing, never failing the request nor waiting
+ * long (#758). They leave `pending` first: they are served from now on, and the hourly sweep of
+ * files left `processing` (`sweepTransfers`) queues those the queue does not take here.
+ */
+export async function processFilesLater(
+  deps: { db: Pick<Database, 'update'>; jobs: Pick<Jobs, 'processAsset'> },
+  ids: string[],
+  log: Pick<Logger, 'error'>,
+) {
+  if (ids.length === 0) return;
+  try {
+    await deps.db
+      .update(asset)
+      .set({ status: 'processing' })
+      .where(and(inArray(asset.id, ids), eq(asset.status, 'pending')));
+    await within(
+      Promise.all(ids.map((id) => deps.jobs.processAsset(id))),
+      ENQUEUE_TIMEOUT_MS,
+      'The job queue did not answer.',
+    );
+  } catch (err) {
+    log.error({ err, ids }, 'files not queued for processing');
   }
 }
 

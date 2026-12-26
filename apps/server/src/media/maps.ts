@@ -170,8 +170,9 @@ const CACHE_BYTES = 32 * 1024 * 1024;
 let cacheBytes = 0;
 
 function remember(url: string, body: Buffer) {
+  // Two requests for the same new tile both end here: the second replaces the first.
+  cacheBytes += body.length - (tileCache.get(url)?.length ?? 0);
   tileCache.set(url, body);
-  cacheBytes += body.length;
   for (const [key, old] of tileCache) {
     if (tileCache.size <= CACHE_ENTRIES && cacheBytes <= CACHE_BYTES) break;
     tileCache.delete(key);

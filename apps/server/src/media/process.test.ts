@@ -10,7 +10,7 @@ import type { VideoRung } from '@inkadra/shared';
 import { eq, inArray, like, sql } from 'drizzle-orm';
 import pino from 'pino';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase, runMigrations } from '../db/client.ts';
 import {
   asset,
@@ -38,6 +38,8 @@ import { writeZip } from '../transfers/zip.ts';
 import { chooseVideoEncoder, forgetVideoEncoder, readVideoEncoder } from './encoder-setting.ts';
 import { photoshopFixture } from './fixtures/photoshop.ts';
 import { SOFTWARE_ENCODER } from './hwaccel.ts';
+import { convertOffice } from './office.ts';
+import { renderFirstPage } from './pdf.ts';
 import {
   ANIMATED_CAPS,
   fitsAnimatedCaps,
@@ -54,6 +56,15 @@ import {
   resetMediaTools,
   sniffVideo,
 } from './video.ts';
+
+vi.mock('./office.ts', async (original) => {
+  const real = await original<typeof import('./office.ts')>();
+  return { ...real, convertOffice: vi.fn(real.convertOffice) };
+});
+vi.mock('./pdf.ts', async (original) => {
+  const real = await original<typeof import('./pdf.ts')>();
+  return { ...real, renderFirstPage: vi.fn(real.renderFirstPage) };
+});
 
 const url = process.env.DATABASE_URL;
 const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url));
@@ -435,6 +446,45 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
     expect(variants[0]).toMatchObject({ width: 256, height: 512 });
   });
 
+  it('never holds a large picture decoded at its full size, and keeps its real size', async () => {
+    const large = await sharp({
+      create: { width: 6000, height: 3000, channels: 3, background: '#336699' },
+    })
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+    const id = await upload(large, 'image/jpeg', 'large.jpg');
+    const decoded = vi.spyOn(sharp.prototype, 'toBuffer');
+    try {
+      await processAsset(deps, id);
+      const sizes = await Promise.all(
+        decoded.mock.results.map(async ({ value }) => {
+          const out = (await value) as Buffer | { data: Buffer };
+          return Buffer.isBuffer(out) ? out.length : out.data.length;
+        }),
+      );
+      expect(Math.max(...sizes)).toBe(2048 * 4096 * 3);
+    } finally {
+      decoded.mockRestore();
+    }
+    const { row, variants } = await load(id);
+    expect([row?.width, row?.height]).toEqual([3000, 6000]);
+    expect(variants.map((v) => [v.size, v.width, v.height])).toEqual([
+      ['256', 256, 512],
+      ['512', 512, 1024],
+      ['1024', 1024, 2048],
+      ['2048', 2048, 4096],
+    ]);
+  });
+
+  it('asks storage to remove nothing for a first upload', async () => {
+    const remove = vi.fn(storage.remove);
+    const counting = { ...deps, storage: { ...storage, remove } };
+    await processAsset(counting, await upload(await stillPng(), 'image/png', 'still.png'));
+    await processAsset(counting, await upload(await animatedGif(3), 'image/gif', 'first.gif'));
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it('writes moving thumbnails beside the posters of an animated GIF', async () => {
     const id = await upload(await animatedGif(3), 'image/gif', 'loop.gif');
     const result = await processAsset(deps, id);
@@ -748,6 +798,47 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
       };
       expect(px(20)[0]).toBeGreaterThan(200);
       expect(px(thumb.info.height - 20)[2]).toBeGreaterThan(200);
+    });
+
+    it.skipIf(!poppler)('leaves no file of an Office conversion that fails half-way', async () => {
+      const id = await upload(Buffer.from('docx'), 'application/msword', 'script.docx');
+      vi.mocked(convertOffice).mockResolvedValueOnce(
+        fileURLToPath(new URL('./fixtures/two-pages.pdf', import.meta.url)),
+      );
+      const real = vi.mocked(renderFirstPage).getMockImplementation();
+      vi.mocked(renderFirstPage).mockImplementation(async (tool, file, out, page) =>
+        page === 2 ? null : (real?.(tool, file, out, page) ?? null),
+      );
+      const written: string[] = [];
+      const write: typeof storage.write = (...args) => {
+        written.push(args[0]);
+        return storage.write(...args);
+      };
+      try {
+        await processAsset({ ...deps, storage: { ...storage, write } }, id);
+      } finally {
+        if (real) vi.mocked(renderFirstPage).mockImplementation(real);
+      }
+      expect(written).toContain(officeKey(id, 'page-1.webp'));
+      const left = [];
+      for (const key of written) if ((await storage.size(key)) !== null) left.push(key);
+      expect(left).toEqual([officeKey(id, 'manifest.json')]);
+      expect(await load(id)).toMatchObject({ row: { status: 'ready' }, variants: [] });
+    });
+
+    it.skipIf(!poppler)('leaves no Office thumbnail when one cannot be stored', async () => {
+      const id = await upload(Buffer.from('docx'), 'application/msword', 'treatment.docx');
+      vi.mocked(convertOffice).mockResolvedValueOnce(
+        fileURLToPath(new URL('./fixtures/two-pages.pdf', import.meta.url)),
+      );
+      const write: typeof storage.write = async (key, ...rest) => {
+        if (key === variantKey(id, '512')) throw new Error('storage does not answer');
+        return storage.write(key, ...rest);
+      };
+      await processAsset({ ...deps, storage: { ...storage, write } }, id);
+      expect(await storage.size(variantKey(id, '256'))).toBeNull();
+      expect(await storage.size(officeKey(id, 'page-1.webp'))).toBeNull();
+      expect(await load(id)).toMatchObject({ row: { status: 'ready' }, variants: [] });
     });
 
     it('keeps encrypted and broken PDFs ready, without thumbnails', async () => {
