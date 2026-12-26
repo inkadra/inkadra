@@ -164,7 +164,7 @@ test('a client approval reaches the table, the Kanban, the review and the export
   await expect(totals).toHaveText('Stato con approvazioni del cliente1 pronta2 approvata');
   await shoot(page, 'kanban', approved.locator('.kanban__card'));
 
-  // CSV: every shot, with the production status, whatever the filters.
+  // CSV: the filtered shots, with the production status.
   await page.getByRole('tab', { name: 'Tabella' }).click();
   await shoot(page, 'table', page.locator('td:last-child .film-chip'));
   await filter('Stato di produzione', 'Pronta');
@@ -175,10 +175,9 @@ test('a client approval reaches the table, the Kanban, the review and the export
   const rows = readFileSync(await (await csv).path(), 'utf8')
     .trim()
     .split('\r\n');
-  expect(rows).toHaveLength(4);
-  expect(rows[1]).toContain('Girata');
-  expect(rows[2]).toContain('Pronta');
-  expect(rows[3]).toContain('Approvata');
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toContain('Il banco');
+  expect(rows[1]).toContain('Pronta');
 
   // PDF, as downloaded: "approved only" takes the client's approval and the team's.
   await page.getByRole('button', { name: 'Esporta', exact: true }).click();
