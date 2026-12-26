@@ -1219,6 +1219,8 @@ describe.skipIf(!url)('project export and import (needs DATABASE_URL)', () => {
     compress?: boolean;
     withFile?: boolean;
     extraRoot?: string;
+    /** A value among the elements that is no card at all. */
+    notACard?: boolean;
   }) {
     const ids = {
       root: '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a20',
@@ -1227,6 +1229,7 @@ describe.skipIf(!url)('project export and import (needs DATABASE_URL)', () => {
     const at = new Date().toISOString();
     const doc = createBoardDoc(ids.root);
     if (file.extraRoot) doc.getMap(file.extraRoot).set('done', true);
+    if (file.notACard) doc.getMap('elements').set('plain-0001', 'text');
     addElement(doc, {
       id: 'image-00001',
       type: 'image',
@@ -1494,6 +1497,23 @@ describe.skipIf(!url)('project export and import (needs DATABASE_URL)', () => {
         expect(cards.get('image-00001')?.has('x')).toBe(false);
       }
     }
+
+    // One that rewriting the ids makes readable again is not counted.
+    const mended = await docOf(firstBoard);
+    for (const id of ['unknown-0001', 'garbage-0001']) roots(mended).elements.delete(id);
+    roots(mended).elements.get('image-00001')?.set('x', 0);
+    roots(mended).elements.get('image-00001')?.set('rotation', 999);
+    await storeDoc(target.db, firstBoard, mended);
+    const mendedPath = join(tempDir('inkadra-unreadable-'), 'm.zip');
+    await exportProject(importDeps(), first.projectId, mendedPath);
+    const clean = await importProject(importDeps(), mendedPath, owner.id);
+    expect(clean.summary.elements).toBe(2);
+    expect(clean.summary.unreadableCards).toBeUndefined();
+
+    // An entry that is no card at all refuses the archive.
+    await expect(
+      importProject(importDeps(), await handmade({ data: png, notACard: true }), owner.id),
+    ).rejects.toMatchObject({ reason: 'invalid_archive' });
 
     // The rest of the document is checked as strictly as before.
     const odd = await docOf(firstBoard);

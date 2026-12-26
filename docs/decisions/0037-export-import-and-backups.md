@@ -78,7 +78,10 @@ go through the normal media pipeline (thumbnails, EXIF, palette), queued like up
 a worker they are processed inside the web process as uploads are.
 
 Projects, boards, files, comments and versions get new ids; references are rewritten in rows
-and inside documents (`assetId`, `imageAssetId`, board cards, `meta.boardId`, `createdBy`).
+and inside documents (`assetId`, `imageAssetId`, `references`, a set plan's `background`,
+`boardId`, `createdBy`, `assigneeId`, pictures and mentions in text). They are found by the name
+of the field, not by the type of the card, so a card kept although it cannot be read points
+outside the project no more than the others do.
 Element ids stay, so comments, reviews and schedule blocks still point at their cards.
 
 People are never matched. Matching by email would let anyone who writes an archive by hand

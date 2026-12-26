@@ -117,6 +117,9 @@ async function loadDoc(zip: ZipReader, name: string, boardId: string): Promise<Y
   } catch {
     throw new ArchiveError('invalid_archive', `${name} is not a Yjs document.`);
   }
+  for (const card of roots(doc).elements.values() as Iterable<unknown>)
+    if (!(card instanceof Y.Map))
+      throw new ArchiveError('invalid_archive', `${name}: an element is not a card.`);
   try {
     migrateBoardDoc(doc, boardId);
   } catch (err) {
@@ -290,15 +293,9 @@ export async function importProject(
     // Documents first: a bad one fails the import before any file is written. Each is loaded,
     // checked and dropped; the import reads it again when it writes it, so memory holds one
     // document at a time whatever the size of the project.
-    const unreadableCards: NonNullable<TransferSummary['unreadableCards']> = [];
     for (const b of boards) {
       const name = `boards/${b.id}/document.yjs`;
-      if (!zip.has(name)) continue;
-      const boardId = boardIds.get(b.id) as string;
-      const doc = await loadDoc(zip, name, boardId);
-      const count = unreadableIds(doc).size;
-      if (count) unreadableCards.push({ boardId, title: b === root ? meta.name : b.title, count });
-      doc.destroy();
+      if (zip.has(name)) (await loadDoc(zip, name, boardIds.get(b.id) as string)).destroy();
     }
     for (const v of versions) {
       const id = boardIds.get(v.boardId);
@@ -399,9 +396,15 @@ export async function importProject(
     // of each board below finds nothing left to bring back and takes no lock.
     const tags = new Set<string>();
     const text: string[] = [];
+    // Counted here, as each board is stored: rewriting its ids makes some cards readable again.
+    const unreadableCards: NonNullable<TransferSummary['unreadableCards']> = [];
     for (const b of boards) {
-      const doc = await document(`boards/${b.id}/document.yjs`, boardIds.get(b.id) as string);
+      const boardId = boardIds.get(b.id) as string;
+      const doc = await document(`boards/${b.id}/document.yjs`, boardId);
       try {
+        const count = unreadableIds(doc).size;
+        if (count)
+          unreadableCards.push({ boardId, title: b === root ? meta.name : b.title, count });
         for (const e of entriesFor(doc)) {
           for (const t of e.tags) tags.add(t);
           if (e.type === 'frame' || e.type === 'todo') text.push(e.text);
