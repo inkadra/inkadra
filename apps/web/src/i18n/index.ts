@@ -1,6 +1,6 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { localeBackend } from './backend.ts';
+import { localeBackend, retryOnline } from './backend.ts';
 import en from './en.json';
 import { LOCALES, type Locale } from './locales.ts';
 
@@ -54,6 +54,7 @@ export const i18nReady = i18n
 
 // Guarded so modules importing i18n also load in Node test runs.
 if (typeof document !== 'undefined') {
+  retryOnline(i18n);
   i18n.on('languageChanged', (lng) => {
     document.documentElement.lang = lng;
   });

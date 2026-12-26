@@ -1,6 +1,7 @@
 # 0015 · An installable web app with a hand-written service worker
 
-Accepted, 2026-10.
+Accepted, 2026-10. Amended by [0155](0155-precache-only-the-essentials.md): the worker precaches what
+the app and a board need, and keeps the other files of the build from their first use.
 
 **Context.** People want Inkadra in its own window and on their phone's home screen before the
 mobile app exists. Browsers install a site that has a web app manifest and, for the full

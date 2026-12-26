@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { clearLocalBoards } from '../board/local-boards.ts';
+import { clearLocalBoards } from '../board/local-copies.ts';
 import { authApi } from './api.ts';
 
 /**

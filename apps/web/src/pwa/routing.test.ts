@@ -1,9 +1,9 @@
 import { URLPattern } from 'urlpattern-polyfill';
 import { describe, expect, it } from 'vitest';
-import { isPrecached, type RequestLike, route, SERVER_ROUTES } from './routing.ts';
+import { isKept, type RequestLike, route, SERVER_ROUTES } from './routing.ts';
 
 const origin = 'https://inkadra.example.com';
-const precached = new Set(['/offline.html', '/assets/index-Bzm8OgW2.js', '/assets/app-1a2b.css']);
+const build = new Set(['/offline.html', '/assets/index-Bzm8OgW2.js', '/assets/app-1a2b.css']);
 
 function request(
   path: string,
@@ -18,12 +18,12 @@ function request(
   };
 }
 const navigation = (path: string) => request(path, { mode: 'navigate' });
-const how = (r: RequestLike) => route(r, origin, precached);
+const how = (r: RequestLike) => route(r, origin, build);
 
 describe('service worker routing', () => {
-  it('serves this build’s scripts and styles from the precache', () => {
-    expect(how(request('/assets/index-Bzm8OgW2.js'))).toBe('precache');
-    expect(how(request('/assets/app-1a2b.css'))).toBe('precache');
+  it('serves this build’s scripts and styles from the caches', () => {
+    expect(how(request('/assets/index-Bzm8OgW2.js'))).toBe('build');
+    expect(how(request('/assets/app-1a2b.css'))).toBe('build');
   });
 
   it('leaves other /assets files to the network', () => {
@@ -114,16 +114,18 @@ describe('static routes', () => {
   });
 });
 
-describe('precache list', () => {
-  it('keeps fingerprinted scripts, styles and woff2 fonts only', () => {
-    expect(isPrecached('assets/index-Bzm8OgW2.js')).toBe(true);
-    expect(isPrecached('assets/BoardPage-MVUSs2IG.css')).toBe(true);
-    expect(isPrecached('assets/inter-latin-400-normal-C38fXH4l.woff2')).toBe(true);
-    expect(isPrecached('assets/index-Bzm8OgW2.js.map')).toBe(false);
-    expect(isPrecached('assets/inter-latin-400-normal-CyCys3Eg.woff')).toBe(false);
-    expect(isPrecached('index.html')).toBe(false);
-    expect(isPrecached('sw.js')).toBe(false);
-    expect(isPrecached('manifest.webmanifest')).toBe(false);
-    expect(isPrecached('icons/icon-192.png')).toBe(false);
+describe('kept files', () => {
+  it('keeps fingerprinted scripts, styles and fonts only', () => {
+    expect(isKept('assets/index-Bzm8OgW2.js')).toBe(true);
+    expect(isKept('assets/BoardPage-MVUSs2IG.css')).toBe(true);
+    expect(isKept('assets/inter-latin-400-normal-C38fXH4l.woff2')).toBe(true);
+    expect(isKept('assets/pdf.worker.min-MVUSs2IG.mjs')).toBe(true);
+    expect(isKept('assets/Inter_400Regular-C38fXH4l.ttf')).toBe(true);
+    expect(isKept('assets/index-Bzm8OgW2.js.map')).toBe(false);
+    expect(isKept('assets/inter-latin-400-normal-CyCys3Eg.woff')).toBe(false);
+    expect(isKept('index.html')).toBe(false);
+    expect(isKept('sw.js')).toBe(false);
+    expect(isKept('manifest.webmanifest')).toBe(false);
+    expect(isKept('icons/icon-192.png')).toBe(false);
   });
 });

@@ -4,7 +4,77 @@ import en from '../src/i18n/en.json';
 import itMessages from '../src/i18n/it.json';
 import { drawIcon, iconPng } from './icons.ts';
 import { offlinePage, webManifest } from './pages.ts';
-import { pwa } from './plugin.ts';
+import { pwa, splitFiles } from './plugin.ts';
+
+describe('files the worker keeps', () => {
+  const chunk = (name: string, module: string, more: object = {}) => ({
+    type: 'chunk',
+    fileName: `assets/${name}-aaaaaaaa.js`,
+    moduleIds: [`/repo/apps/web/${module}`],
+    imports: [],
+    dynamicImports: [],
+    ...more,
+  });
+  const js = (...names: string[]) => names.map((name) => `assets/${name}-aaaaaaaa.js`);
+  const bundle = (board: object = {}, assets: string[] = []) => {
+    const files = [
+      chunk('index', 'src/main.tsx', { isEntry: true, dynamicImports: js('BoardPage', 'it') }),
+      chunk('BoardPage', 'src/board/BoardPage.tsx', {
+        dynamicImports: js('engine', 'originals', 'pdf', 'hls', 'leaflet'),
+        viteMetadata: { importedCss: new Set(['assets/board-aaaaaaaa.css']) },
+        ...board,
+      }),
+      chunk('it', 'src/i18n/it.json'),
+      chunk('engine', 'src/board/export/engine.ts', { imports: js('pdf-lib') }),
+      chunk('originals', 'src/board/export/originals.ts', { imports: js('engine') }),
+      chunk('pdf-lib', 'node_modules/pdf-lib/es/index.js'),
+      chunk('pdf', 'node_modules/pdfjs-dist/build/pdf.mjs'),
+      chunk('hls', 'node_modules/hls.js/dist/hls.light.mjs'),
+      chunk('leaflet', 'node_modules/leaflet/dist/leaflet-src.js'),
+      ...[
+        'offline.js',
+        'assets/board-aaaaaaaa.css',
+        'assets/leaflet-aaaaaaaa.css',
+        'assets/inter-latin-400-normal-aaaaaaaa.woff2',
+        'assets/inter-greek-400-normal-aaaaaaaa.woff2',
+        'assets/pdf.worker.min-aaaaaaaa.mjs',
+        'assets/Inter_400Regular-aaaaaaaa.ttf',
+        'assets/index-aaaaaaaa.js.map',
+        ...assets,
+      ].map((fileName) => ({ type: 'asset', fileName })),
+    ];
+    return Object.fromEntries(files.map((f) => [f.fileName, f])) as never;
+  };
+
+  it('installs with the pages and the board, and leaves the optional parts to their first use', () => {
+    const { precache, onDemand } = splitFiles(bundle());
+    expect(precache).toEqual([
+      ...js('BoardPage'),
+      'assets/board-aaaaaaaa.css',
+      ...js('index'),
+      'assets/inter-latin-400-normal-aaaaaaaa.woff2',
+      'offline.js',
+    ]);
+    expect(onDemand).toEqual(
+      [
+        ...js('engine', 'hls', 'it', 'leaflet', 'originals', 'pdf', 'pdf-lib'),
+        'assets/inter-greek-400-normal-aaaaaaaa.woff2',
+        'assets/leaflet-aaaaaaaa.css',
+        'assets/pdf.worker.min-aaaaaaaa.mjs',
+        'assets/Inter_400Regular-aaaaaaaa.ttf',
+      ].sort(),
+    );
+  });
+
+  it('fails the build when an optional part becomes part of a page', () => {
+    expect(() => splitFiles(bundle({ imports: js('engine') }))).toThrow('engine');
+  });
+
+  it('fails the build when two optional parts share a name, which an update goes by', () => {
+    expect(() => splitFiles(bundle({}, ['assets/pdf-bbbbbbbb.js']))).toThrow('pdf-bbbbbbbb.js');
+    expect(() => splitFiles(bundle({}, ['assets/worker-pdf-bbbbbbbb.js']))).not.toThrow();
+  });
+});
 
 describe('web app manifest', () => {
   it('describes an installable app at the site root', () => {

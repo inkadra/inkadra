@@ -15,11 +15,15 @@ import {
   SidebarSection,
 } from '@inkadra/ui';
 import {
+  type ComponentProps,
+  type ComponentType,
   createContext,
   type FocusEvent,
+  lazy,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -68,10 +72,11 @@ import {
 } from '../board/views.ts';
 import { appActions } from '../commands/app-actions.ts';
 import { DemoBar } from '../demo/DemoPill.tsx';
-import { FeedbackLauncher } from '../feedback/Feedback.tsx';
 import { FeedbackEntry } from '../feedback/FeedbackEntry.tsx';
+import { FeedbackLauncher } from '../feedback/LazyFeedback.tsx';
 import { canCreateProjects } from '../lib/access.ts';
 import { HeaderContext, type HeaderParts } from '../lib/header.tsx';
+import { Loading, PartBoundary, PartError } from '../lib/Part.tsx';
 import { useIsPhone } from '../lib/phone.ts';
 import { usePreferences } from '../lib/preferences.ts';
 import { useSignOut } from '../lib/SignOut.tsx';
@@ -84,13 +89,14 @@ import {
   useNotificationFeed,
   useUnreadCount,
 } from '../notifications/Notifications.tsx';
-import { TutorialHost } from '../tutorial/TutorialHost.tsx';
+import type { TutorialHost as Host } from '../tutorial/TutorialHost.tsx';
 import { addBoardItems } from './add-storyboard.ts';
 import { editableProjects } from './home-data.ts';
 import { useInstanceSetup } from './InstanceSetup.tsx';
 import { MobileNavigation } from './MobileNavigation.tsx';
 import { NewBoardDialog } from './NewBoardDialog.tsx';
 import { NewProjectDialog } from './NewProjectDialog.tsx';
+import { usePendingPage } from './PendingPage.tsx';
 import { ProjectNavItem, useMenu } from './ProjectAppearance.tsx';
 import { GroupSaveError, SidebarGroup, useDropTarget } from './ProjectGroups.tsx';
 import { ImportProjectDialog } from './ProjectTransfer.tsx';
@@ -103,7 +109,6 @@ import {
 import { getCachedProjects, refreshProjects, subscribeProjects } from './projects.ts';
 import { ProjectsContext } from './projects-context.ts';
 import { SearchDialog } from './SearchDialog.tsx';
-import { SettingsWindow } from './SettingsWindow.tsx';
 import { SeedQueue } from './seed-queue.tsx';
 import { isSettingsPath } from './settings-sections.ts';
 import { UpdatePopup } from './UpdatePopup.tsx';
@@ -112,6 +117,17 @@ import './mobile-shell.css';
 // The shell's state lives in its own module, so a list rendered by the shell (the Inbox) does
 // not import the shell.
 export { useProjects } from './projects-context.ts';
+
+const SettingsWindow = lazy(async () => ({
+  default: (await import('./SettingsWindow.tsx')).SettingsWindow,
+}));
+// Like the feedback launcher: without its file there are no tours, and the app stays.
+const TutorialHost = lazy<ComponentType<ComponentProps<typeof Host>>>(() =>
+  import('../tutorial/TutorialHost.tsx').then(
+    (m) => ({ default: m.TutorialHost }),
+    () => ({ default: () => null }),
+  ),
+);
 
 const InstanceSetupContext = createContext<ReturnType<typeof useInstanceSetup>>({
   checks: null,
@@ -271,6 +287,7 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   const [headerContent, setHeaderContent] = useState<HeaderParts | null>(null);
   const [searching, setSearching] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const pendingPage = usePendingPage();
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
   // On a desktop the Inbox is a page of the shell; a phone keeps its own layout.
   const phone = useIsPhone();
@@ -872,11 +889,16 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
               inert={inboxOpen}
               aria-hidden={inboxOpen || undefined}
               style={{
-                visibility: inboxOpen ? 'hidden' : 'visible',
+                visibility: inboxOpen || pendingPage ? 'hidden' : 'visible',
                 position: 'relative',
                 height: '100%',
               }}
             >
+              {pendingPage && !inboxOpen && (
+                <div style={{ visibility: 'visible', position: 'absolute', inset: 0 }}>
+                  <Loading late />
+                </div>
+              )}
               <UnderlayNavigation open={overlay.open}>
                 <LocationContext.Provider value={underlayLocation}>
                   {overlay.content}
@@ -933,15 +955,25 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
           }}
         />
         {overlay.settings && (
-          <SettingsWindow
-            setup={setup}
-            onClose={closeSettings}
-            onBack={() =>
-              overlay.depth > 1 ? navigate(-1) : navigate('/settings', { replace: true })
+          <PartBoundary
+            fallback={
+              <Dialog open title={t('nav.settings')} onClose={closeSettings}>
+                <PartError />
+              </Dialog>
             }
           >
-            {overlay.settings}
-          </SettingsWindow>
+            <Suspense fallback={<Loading />}>
+              <SettingsWindow
+                setup={setup}
+                onClose={closeSettings}
+                onBack={() =>
+                  overlay.depth > 1 ? navigate(-1) : navigate('/settings', { replace: true })
+                }
+              >
+                {overlay.settings}
+              </SettingsWindow>
+            </Suspense>
+          </PartBoundary>
         )}
         {drawerOpen && (
           <div className="mobile-drawer">
@@ -1048,19 +1080,21 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
         />
         {canCreate && importing && <ImportProjectDialog onClose={() => setImporting(false)} />}
         <SeedQueue />
-        <TutorialHost
-          admin={user.role === 'admin'}
-          ready={
-            user.role !== 'admin' ||
-            (!setup.error && !!setup.checks && setup.checks.every((c) => c.ok))
-          }
-          pathname={pathname}
-          search={search}
-          firstProject={projects?.[0]?.id}
-          settingsOpen={overlay.open}
-          closeSettings={closeSettings}
-          closeInbox={closeInbox}
-        />
+        <Suspense fallback={null}>
+          <TutorialHost
+            admin={user.role === 'admin'}
+            ready={
+              user.role !== 'admin' ||
+              (!setup.error && !!setup.checks && setup.checks.every((c) => c.ok))
+            }
+            pathname={pathname}
+            search={search}
+            firstProject={projects?.[0]?.id}
+            settingsOpen={overlay.open}
+            closeSettings={closeSettings}
+            closeInbox={closeInbox}
+          />
+        </Suspense>
       </ProjectsContext.Provider>
     </InstanceSetupContext.Provider>
   );

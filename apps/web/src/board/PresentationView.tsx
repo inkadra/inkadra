@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import { type FrameElement, linkedPlan, type SceneGroup, variantView } from '@inkadra/canvas-core';
 import type { ExportSettings } from '@inkadra/shared';
 import { Button, Icon, IconButton, KeyCap } from '@inkadra/ui';
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePresetText } from '../lib/classifications.ts';
 import { fetchExportSettings, logoUrl } from './export/settings.ts';
 import { useBoardAspect } from './film/aspect.ts';
 import { FramePicture } from './film/FramePicture.tsx';
-import { usePresetText } from './film/fields.tsx';
 import { CHARACTER_COLOURS, PlanDrawing, type PlanLike } from './plan/PlanDrawing.tsx';
 import { plansOfScene } from './plan/scenes.tsx';
 import './presentation.css';

@@ -7,13 +7,39 @@
 export const OFFLINE_PAGE = '/offline.html';
 
 /** Build files worth keeping: scripts, styles and fonts, all fingerprinted by Vite. */
-export function isPrecached(fileName: string): boolean {
-  return fileName === 'offline.js' || /^assets\/[^/]+\.(js|css|woff2)$/.test(fileName);
+export function isKept(fileName: string): boolean {
+  return fileName === 'offline.js' || /^assets\/[^/]+\.(m?js|css|woff2|ttf)$/.test(fileName);
 }
 
+const TYPES: Record<string, RegExp> = {
+  js: /javascript/,
+  mjs: /javascript/,
+  css: /^text\/css/,
+  html: /^text\/html/,
+  woff2: /font|octet-stream/,
+  ttf: /font|octet-stream/,
+};
+
+/**
+ * Whether `response` really is the build file `path`: a proxy or a sign-in portal can answer 200
+ * with a page of its own, which must never be kept under a fingerprinted name.
+ */
+export function isFile(path: string, response: Response): boolean {
+  const type = TYPES[path.split('.').at(-1) ?? ''];
+  return (
+    response.status === 200 &&
+    response.type === 'basic' &&
+    !response.redirected &&
+    !!type?.test(response.headers.get('content-type') ?? '')
+  );
+}
+
+/** `/assets/it-B4r-3RCk.js` → `/assets/it.js`: the same part of the app in another build. */
+export const part = (path: string) => path.replace(/-[\w-]{8}(?=\.\w+$)/, '');
+
 export type Route =
-  /** Answer from the precache; it holds exactly this build's files. */
-  | 'precache'
+  /** One of this build's files: from the caches, or the network if it is not there yet. */
+  | 'build'
   /** Network first; the offline page if the network fails. Never cached. */
   | 'navigate'
   /** Not handled: the browser fetches it as usual. */
@@ -43,7 +69,7 @@ export const SERVER_ROUTES = SERVER_PATHS.flatMap((p) => [p, `${p}/*`]).map((url
   source: 'network' as const,
 }));
 
-export function route(request: RequestLike, origin: string, precached: ReadonlySet<string>): Route {
+export function route(request: RequestLike, origin: string, build: ReadonlySet<string>): Route {
   if (request.method !== 'GET') return 'network';
   const url = new URL(request.url);
   if (url.origin !== origin || isServerPath(url.pathname)) return 'network';
@@ -52,6 +78,6 @@ export function route(request: RequestLike, origin: string, precached: ReadonlyS
   if (request.headers.has('range') || request.headers.has('authorization')) return 'network';
   if (request.mode === 'navigate')
     return url.pathname.startsWith('/assets/') ? 'network' : 'navigate';
-  if (url.search === '' && precached.has(url.pathname)) return 'precache';
+  if (url.search === '' && build.has(url.pathname)) return 'build';
   return 'network';
 }

@@ -3,11 +3,11 @@ import { Button, Icon } from '@inkadra/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isRouteErrorResponse, useRouteError } from 'react-router';
-import { FeedbackLauncher } from '../feedback/Feedback.tsx';
+import { FeedbackLauncher } from '../feedback/LazyFeedback.tsx';
 import { openFeedback, useFeedbackStatus } from '../feedback/state.ts';
 import { isChunkError } from '../lib/chunks.ts';
 import { NoSessionProvider } from '../lib/session.tsx';
-import './error.css';
+import '../lib/part.css';
 
 /** Short reference for support: random per crash, not a hash of anything sensitive. */
 function newErrorId(): string {
@@ -85,7 +85,7 @@ export function ErrorPage() {
         <p className="app-error__hint">{t('appError.hint')}</p>
         <div className="ink-empty__actions">
           <Button variant="primary" onClick={() => window.location.reload()}>
-            {t('appError.retry')}
+            {t(update ? 'catalogs.reload' : 'appError.retry')}
           </Button>
           <Button variant="secondary" onClick={() => void copy()}>
             {copied ? t('appError.copied') : t('appError.copy')}
@@ -113,6 +113,16 @@ export function ErrorPage() {
       </NoSessionProvider>
     </div>
   );
+}
+
+/**
+ * A page loaded when it is first opened whose file is missing: said in its place, so what is around
+ * it stays (a board under Settings, with a comment being written). Other errors are the app's.
+ */
+export function PageError() {
+  const error = useRouteError();
+  if (!isChunkError(error)) throw error;
+  return <ErrorPage />;
 }
 
 /**

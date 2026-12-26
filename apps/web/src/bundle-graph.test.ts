@@ -13,6 +13,37 @@ const EXTENSIONS = ['', '.ts', '.tsx', '/index.ts', '/index.tsx'];
 // `import type` and `export type` vanish at build time; dynamic `import()` starts a new chunk.
 const STATIC_IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s+)?['"]([^'"]+)['"]/gm;
 
+// Of these packages the bundler follows only the files an import names (`moduleSideEffects` in
+// vite.config.ts), not all the index exports.
+const BY_NAME = ['canvas-core', 'doc-schema'];
+/** Each name such a package exports, with the file that declares it. */
+const exported = new Map(
+  BY_NAME.map((pkg) => {
+    const dir = join(packages, pkg, 'src');
+    const names = new Map<string, string>();
+    for (const [, file = ''] of readFileSync(join(dir, 'index.ts'), 'utf8').matchAll(
+      /from '\.\/([^']+)'/g,
+    ))
+      for (const [, name = ''] of readFileSync(join(dir, file), 'utf8').matchAll(
+        /^export (?:async )?(?:function|const|let|class) (\w+)/gm,
+      ))
+        names.set(name, join(dir, file));
+    return [`@inkadra/${pkg}`, names];
+  }),
+);
+/** The files a named import of such a package reaches; undefined for any other import. */
+function namedFiles(statement: string, spec: string): string[] | undefined {
+  const names = exported.get(spec);
+  const braces = /\{([^}]*)\}/.exec(statement)?.[1];
+  if (!names || braces === undefined) return undefined;
+  const files = braces
+    .split(',')
+    .map((part) => part.trim().split(/\s+as\s+/)[0] ?? '')
+    .filter((name) => name && !name.startsWith('type '))
+    .map((name) => names.get(name));
+  return files.every((file) => file !== undefined) ? files : undefined;
+}
+
 function resolveImport(from: string, spec: string): string | undefined {
   let base: string;
   if (spec.startsWith('.')) base = resolve(dirname(from), spec);
@@ -36,7 +67,12 @@ function staticGraph(entry: string) {
   for (let file = todo.pop(); file; file = todo.pop()) {
     if (files.has(file)) continue;
     files.add(file);
-    for (const [, spec = ''] of readFileSync(file, 'utf8').matchAll(STATIC_IMPORT)) {
+    for (const [statement, spec = ''] of readFileSync(file, 'utf8').matchAll(STATIC_IMPORT)) {
+      const named = namedFiles(statement, spec);
+      if (named) {
+        todo.push(...named);
+        continue;
+      }
       const target = resolveImport(file, spec);
       if (target) todo.push(target);
       else if (!spec.startsWith('.') && !spec.startsWith('@inkadra/'))
@@ -51,8 +87,23 @@ const EDITOR_PACKAGES = ['@tiptap/core', '@tiptap/react', '@hocuspocus/provider'
 describe('code split', () => {
   it('keeps the board editor out of Login, Home and Settings', () => {
     const { files, npm } = staticGraph('main.tsx');
-    for (const name of [...EDITOR_PACKAGES, 'pdf-lib']) expect(npm).not.toContain(name);
-    for (const file of ['board/cards.tsx', 'board/chrome.tsx', 'board/note.tsx', 'board/store.ts'])
+    for (const name of [...EDITOR_PACKAGES, 'pdf-lib', 'yjs', 'y-indexeddb', 'uqr'])
+      expect(npm).not.toContain(name);
+    for (const file of [
+      'board/cards.tsx',
+      'board/chrome.tsx',
+      'board/note.tsx',
+      'board/store.ts',
+      'board/local-boards.ts',
+      'board/ShareDialog.tsx',
+      'routes/Settings.tsx',
+      'routes/server/ServerSettings.tsx',
+      'routes/Projects.tsx',
+      'routes/Team.tsx',
+      'feedback/Feedback.tsx',
+      'tutorial/TutorialHost.tsx',
+      '../../../packages/canvas-core/src/plan.ts',
+    ])
       expect(files).not.toContain(file);
   });
 
@@ -76,6 +127,7 @@ describe('code split', () => {
     // A guard that finds nothing proves nothing: the board page does reach the editor.
     const { files, npm } = staticGraph('board/BoardPage.tsx');
     expect(npm).toContain('react');
+    expect(npm).toContain('yjs');
     expect(files).toContain('board/BoardPage.tsx');
     expect(staticGraph('board/note.tsx').npm).toContain('@tiptap/react');
   });

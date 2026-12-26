@@ -99,7 +99,7 @@ import {
   SyncStatus,
   sameBoardPeople,
 } from './header-status.tsx';
-import { useLiveBoardCounts } from './live-counts.ts';
+import { useLiveBoardCounts } from './live-board-counts.ts';
 import {
   keptFileMaxSize,
   keptFileUpdate,

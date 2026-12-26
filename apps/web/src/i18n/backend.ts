@@ -1,4 +1,4 @@
-import type { BackendModule, ReadCallback } from 'i18next';
+import type { BackendModule, i18n as I18n, ReadCallback } from 'i18next';
 
 type Messages = { [key: string]: string | Messages };
 
@@ -28,9 +28,8 @@ export function withPluralForms(messages: Messages): Messages {
 
 /**
  * Loads a language's catalogue when it is needed. A failure or a stalled download is reported as a
- * failed load: i18next then answers from the fallback language instead of waiting.
- * shortcut: i18next does not retry a failed language until the next page load, which is enough for
- * a catalogue that is also in the service worker's precache.
+ * failed load: i18next then answers from the fallback language instead of waiting, and
+ * `retryOnline` asks again when the network is back.
  */
 export function localeBackend(
   loaders: Record<string, () => Promise<{ default: object }>>,
@@ -57,4 +56,22 @@ export function localeBackend(
         .finally(() => clearTimeout(timer));
     },
   };
+}
+
+/** i18next does not ask twice for a language that failed: this does, once the network is back. */
+export function retryOnline(i18n: I18n) {
+  i18n.on('failedLoading', (language) => {
+    window.addEventListener(
+      'online',
+      () =>
+        void i18n
+          .reloadResources(language)
+          // Shown only by a language change, even to the one already chosen.
+          .then(async () => {
+            if (i18n.language === language) await i18n.changeLanguage(language);
+          })
+          .catch(() => {}),
+      { once: true },
+    );
+  });
 }

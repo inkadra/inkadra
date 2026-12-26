@@ -11,7 +11,6 @@ export function FeedbackEntry() {
   const keys = isMac() ? '⌘⇧B' : 'Ctrl+Shift+B';
   return (
     <IconButton
-      className="feedback-entry"
       icon="report"
       label={t('feedback.title')}
       data-ink-tooltip={`${t('feedback.title')} · ${keys}`}

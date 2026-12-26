@@ -143,9 +143,12 @@
 }
 .feedback-content .ink-btn[aria-pressed="true"],
 .feedback-editor .ink-btn[aria-pressed="true"] {
-  background: var(--ink-accent-soft-bg);
   color: var(--ink-accent-soft-fg);
   border-color: transparent;
+}
+.feedback-content .ink-btn[aria-pressed="true"]:not(:hover),
+.feedback-editor .ink-btn[aria-pressed="true"]:not(:hover) {
+  background: var(--ink-accent-soft-bg);
 }
 
 /* Files */
@@ -761,12 +764,6 @@
   }
   .feedback-part > summary > .ink-icon {
     transition: none;
-  }
-}
-/* The phone reaches the form from the board menu and from Profile: no sixth place in the bar. */
-@media (width < 768px) {
-  .feedback-entry {
-    display: none;
   }
 }
 .feedback-guest-entry {

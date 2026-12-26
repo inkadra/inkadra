@@ -29,7 +29,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useClassifications } from '../../lib/classifications.ts';
+import { useClassifications, usePresetText } from '../../lib/classifications.ts';
 import {
   FilterButton,
   FilterChips,
@@ -52,7 +52,7 @@ import { DrawingEditor } from './DrawingEditor.tsx';
 import { FramePanel } from './FramePanel.tsx';
 import { FramePicture } from './FramePicture.tsx';
 import { FrameVisibilityButton } from './FrameVisibilityButton.tsx';
-import { blurOnEnter, ShotField, StatusChip, StatusSelect, usePresetText } from './fields.tsx';
+import { blurOnEnter, ShotField, StatusChip, StatusSelect } from './fields.tsx';
 import {
   countStatuses,
   getFrameKanbanColumn,

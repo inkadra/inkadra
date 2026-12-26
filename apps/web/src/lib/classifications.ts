@@ -6,6 +6,7 @@ import {
   DEFAULT_CLASSIFICATIONS,
   type ShotCatalogKey,
   type ShotCatalogs,
+  shotText,
   todoListLabel,
   todoListOrder,
 } from '@inkadra/shared';
@@ -151,4 +152,12 @@ export function useTodoLists() {
     }),
     [catalogs, t],
   );
+}
+
+/** Text of a preset field: the name of a catalog value, or the text as typed. */
+export function usePresetText() {
+  const { t } = useTranslation();
+  const catalogs = useShotCatalogs();
+  return (catalog: ShotCatalogKey, value: string | undefined) =>
+    shotText(catalogs, catalog, value, t);
 }

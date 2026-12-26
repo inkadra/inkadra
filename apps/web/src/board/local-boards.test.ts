@@ -30,7 +30,7 @@ import {
 
 installWebLocks();
 // The browser never says whether a download was saved: this one is always cancelled.
-vi.mock('./export/engine.ts', () => ({ downloadBlob: () => {} }));
+vi.mock('./export/download.ts', () => ({ downloadBlob: () => {} }));
 
 /** The copies on the device of one board (#791), as two tabs or two views have them open. */
 const turn = () => new Promise((resolve) => setTimeout(resolve, 30));

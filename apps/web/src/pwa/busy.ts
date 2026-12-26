@@ -56,3 +56,29 @@ export function setUnsaved(reason: unknown, held: boolean) {
 export function hasUnsaved(): boolean {
   return unsaved.size > 0;
 }
+
+/** Fields someone typed in; most forms hold their text only on screen, and do not say so here. */
+const typed = new Set<Element>();
+const text = (el: Element) => ('value' in el ? String(el.value) : (el.textContent ?? ''));
+
+/** Follows what is typed anywhere in the page, for `hasTyped`. */
+export function followTyping() {
+  document.addEventListener(
+    'input',
+    ({ target }) => {
+      for (const el of typed) if (!el.isConnected) typed.delete(el);
+      if (
+        target instanceof HTMLElement &&
+        (target.matches('textarea, input:not([type=checkbox], [type=radio], [type=range])') ||
+          target.isContentEditable)
+      )
+        typed.add(target);
+    },
+    true,
+  );
+}
+
+/** Whether a field on screen holds text typed there. One already sent counts too: no harm. */
+export function hasTyped(): boolean {
+  return [...typed].some((el) => el.isConnected && text(el).trim() !== '');
+}
