@@ -31,6 +31,7 @@ import {
   boardReadable,
   effectiveRoles,
   live,
+  textArr,
 } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import { readClassifications } from '../classifications.ts';
@@ -451,15 +452,16 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
     const listing =
       (!q && !tag && !!query.type) || query.type === 'character' || query.type === 'location';
     const hits: SearchHit[] = [];
+    const remaining = () => query.limit - hits.length;
 
     if (q && !tag && !query.type) {
       const projects =
-        readable.projectIds.length > 0
+        readable.projectIds.length > 0 && remaining() > 0
           ? await db.execute<Row>(sql`
         select p.id, p.name from project p
         where p.id = any(${uuids(readable.projectIds)}) and p.name ilike ${like}
         order by word_similarity(${q}, p.name) desc, p.name
-        limit ${query.limit}`)
+        limit ${remaining()}`)
           : [];
       for (const r of projects) {
         hits.push({
@@ -478,13 +480,16 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
           myRole: readable.roles.get(r.id as string),
         });
       }
-      const boards = await db.execute<Row>(sql`
+      const boards =
+        remaining() > 0
+          ? await db.execute<Row>(sql`
         select b.id, b.title, b.kind, b.cover_asset_id, p.id as project_id, p.name
         from board b join project p on p.id = b.project_id
         where b.id = any(${boardIn}) and b.parent_board_id is not null
           and b.title ilike ${like}
         order by word_similarity(${q}, b.title) desc, b.title
-        limit ${query.limit}`);
+        limit ${remaining()}`)
+          : [];
       for (const r of boards) {
         hits.push({
           kind: 'board',
@@ -505,7 +510,9 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
       // People of the crew by name, role or department. The roster is the project members'
       // (decision 0091): a grant on one board never finds it. They open the Troupe view of the
       // Production board, so only while the project has a live one (decision 0123).
-      const crew = await db.execute<Row>(sql`
+      const crew =
+        remaining() > 0
+          ? await db.execute<Row>(sql`
         select c.id, c.name, c.role, c.department, p.id as project_id, p.name as project_name,
                pb.id as root_id, pb.title as root_title, pb.kind as root_kind
         from crew_member c
@@ -517,7 +524,8 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
         where pb.id = any(${boardIn})
           and (c.name ilike ${like} or c.role ilike ${like} or c.department ilike ${like})
         order by word_similarity(${q}, c.name) desc, c.name
-        limit ${query.limit}`);
+        limit ${remaining()}`)
+          : [];
       for (const r of crew) {
         hits.push({
           kind: 'element',
@@ -537,7 +545,9 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
       }
       // The location of a shooting day, on the Production boards whose schedule the person can
       // open: only they show a schedule (decision 0123).
-      const days = await db.execute<Row>(sql`
+      const days =
+        remaining() > 0
+          ? await db.execute<Row>(sql`
         select d.id, d.date, d.location, b.id as board_id, b.title as board_title,
                b.kind as board_kind, p.id as project_id, p.name
         from shooting_day d
@@ -545,7 +555,8 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
         join project p on p.id = d.project_id
         where d.board_id = any(${boardIn}) and d.location ilike ${like}
         order by d.date, d.id
-        limit ${query.limit}`);
+        limit ${remaining()}`)
+          : [];
       for (const r of days) {
         const location = r.location as string;
         hits.push({
@@ -572,85 +583,87 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
       }
     }
 
-    const tagMatch =
-      q && !tag
-        ? (() => {
-            const { words, prefixes } = searchTagPatterns(q);
-            for (const option of catalogs.tags) {
-              if (option.label.toLowerCase().includes(q.toLowerCase().replace(/^#/, ''))) {
-                words.push(option.id);
-                if (option.legacy) words.push(option.legacy);
+    if (remaining() > 0) {
+      const tagMatch =
+        q && !tag
+          ? (() => {
+              const { words, prefixes } = searchTagPatterns(q);
+              for (const option of catalogs.tags) {
+                if (option.label.toLowerCase().includes(q.toLowerCase().replace(/^#/, ''))) {
+                  words.push(option.id);
+                  if (option.legacy) words.push(option.legacy);
+                }
               }
-            }
-            if (words.length === 0) return null;
-            const wordsArr = sql`array[${sql.join(
-              words.map((w) => sql`${w}`),
-              sql`, `,
-            )}]::text[]`;
-            const prefArr = sql`array[${sql.join(
-              prefixes.map((p) => sql`${p}`),
-              sql`, `,
-            )}]::text[]`;
-            return sql`or i.tags && ${wordsArr} or exists (select 1 from unnest(i.tags) as t where t like any(${prefArr}))`;
-          })()
-        : null;
+              if (words.length === 0) return null;
+              const wordsArr = textArr(words);
+              // Avoid a correlated unnest() subplan per row so PostgreSQL can evaluate tag prefix
+              // matches in a single scalar expression and parallelize when scanning.
+              const useScalarPrefix = !prefixes.some((p) => p.includes('\x01'));
+              if (useScalarPrefix) {
+                const linePrefArr = textArr(prefixes.map((p) => `%\x01${p}`));
+                return sql`or i.tags && ${wordsArr} or (cardinality(i.tags) > 0 and (chr(1) || array_to_string(i.tags, chr(1))) like any(${linePrefArr}))`;
+              }
+              const prefArr = textArr(prefixes);
+              return sql`or i.tags && ${wordsArr} or exists (select 1 from unnest(i.tags) as t where t like any(${prefArr}))`;
+            })()
+          : null;
 
-    const elements = await db.execute<Row>(sql`
-      select i.board_id, i.element_id, i.type, i.title, i.text, i.tags, i.asset_id,
-             b.title as board_title, b.kind as board_kind, p.id as project_id, p.name
-      from board_element_index i
-      join board b on b.id = i.board_id
-      join project p on p.id = i.project_id
-      where i.board_id = any(${boardIn})
-        ${
-          like
-            ? tagMatch
-              ? sql`and (i.text ilike ${like} ${tagMatch})`
-              : sql`and i.text ilike ${like}`
-            : sql``
-        }
-        ${
-          tag
-            ? sql`and i.tags && array[${sql.join(
-                tagBindings.map((v) => sql`${v}`),
-                sql`, `,
-              )}]::text[]`
-            : sql``
-        }
-        ${query.type ? sql`and i.type = ${query.type}` : sql``}
-        ${
-          // A set plan is named by its place and scenes when it has no title of its own (as the
-          // web and the app make one): a listing of plans keeps those too, and lists the bases
-          // only, a setup being part of its base's plan (decision 0117).
-          !listing
-            ? sql``
-            : query.type === 'plan'
-              ? sql`and i.data->>'variantOf' is null`
-              : sql`and i.title <> ''`
-        }
-      order by ${
-        q
-          ? sql`greatest(word_similarity(${q}, i.text), word_similarity(${q}, array_to_string(i.tags, ' '))) desc,`
-          : sql``
-      } i.updated_at desc, i.board_id, i.element_id
-      limit ${query.limit}`);
-    for (const r of elements) {
-      const text = r.text as string;
-      hits.push({
-        kind: 'element',
-        projectId: r.project_id as string,
-        projectName: r.name as string,
-        boardId: r.board_id as string,
-        boardTitle: r.board_title as string,
-        boardKind: r.board_kind as BoardKind,
-        elementId: r.element_id as string,
-        elementType: r.type as string,
-        title: (r.title as string) || (r.board_title as string),
-        snippet: snippet(text, q),
-        assetId: (r.asset_id as string | null) ?? null,
-        tags: r.tags as string[],
-        myRole: readable.roles.get(r.board_id as string),
-      });
+      // For a single alphanumeric word, an exact tag match always has word_similarity = 1.0,
+      // the upper bound of greatest(word_similarity(q, text), word_similarity(q, tags)).
+      const exactTag =
+        q && /^#?[\p{L}\p{N}]+$/u.test(q.trim()) ? q.trim().toLowerCase().replace(/^#/, '') : null;
+      const rankExpr = q
+        ? exactTag
+          ? sql`case when i.tags && array[${exactTag}]::text[] then 1.0::real else greatest(word_similarity(${q}, i.text), case when cardinality(i.tags) = 0 then 0::real else word_similarity(${q}, array_to_string(i.tags, ' ')) end) end desc,`
+          : sql`greatest(word_similarity(${q}, i.text), case when cardinality(i.tags) = 0 then 0::real else word_similarity(${q}, array_to_string(i.tags, ' ')) end) desc,`
+        : sql``;
+
+      const elements = await db.execute<Row>(sql`
+        select i.board_id, i.element_id, i.type, i.title, i.text, i.tags, i.asset_id,
+               b.title as board_title, b.kind as board_kind, p.id as project_id, p.name
+        from board_element_index i
+        join board b on b.id = i.board_id
+        join project p on p.id = i.project_id
+        where i.board_id = any(${boardIn})
+          ${
+            like
+              ? tagMatch
+                ? sql`and (i.text ilike ${like} ${tagMatch})`
+                : sql`and i.text ilike ${like}`
+              : sql``
+          }
+          ${tag ? sql`and i.tags && ${textArr(tagBindings)}` : sql``}
+          ${query.type ? sql`and i.type = ${query.type}` : sql``}
+          ${
+            // A set plan is named by its place and scenes when it has no title of its own (as the
+            // web and the app make one): a listing of plans keeps those too, and lists the bases
+            // only, a setup being part of its base's plan (decision 0117).
+            !listing
+              ? sql``
+              : query.type === 'plan'
+                ? sql`and i.data->>'variantOf' is null`
+                : sql`and i.title <> ''`
+          }
+        order by ${rankExpr} i.updated_at desc, i.board_id, i.element_id
+        limit ${remaining()}`);
+      for (const r of elements) {
+        const text = r.text as string;
+        hits.push({
+          kind: 'element',
+          projectId: r.project_id as string,
+          projectName: r.name as string,
+          boardId: r.board_id as string,
+          boardTitle: r.board_title as string,
+          boardKind: r.board_kind as BoardKind,
+          elementId: r.element_id as string,
+          elementType: r.type as string,
+          title: (r.title as string) || (r.board_title as string),
+          snippet: snippet(text, q),
+          assetId: (r.asset_id as string | null) ?? null,
+          tags: r.tags as string[],
+          myRole: readable.roles.get(r.board_id as string),
+        });
+      }
     }
     return { items: hits.slice(0, query.limit) };
   });

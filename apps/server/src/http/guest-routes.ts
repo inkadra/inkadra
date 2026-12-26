@@ -23,9 +23,9 @@ import {
   z,
 } from '@inkadra/shared';
 import { verifyPassword } from 'better-auth/crypto';
-import { and, asc, count, eq, getTableColumns, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, getTableColumns, gt, isNull, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { boardRoles, guestCan } from '../access.ts';
+import { anyUuid, boardRoles, guestCan } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import { storedElement } from '../board-content.ts';
 import { type BoardNotifier, noNotices } from '../board-notices.ts';
@@ -36,7 +36,6 @@ import type { Database } from '../db/client.ts';
 import {
   asset,
   assetVariant,
-  boardDoc,
   comment,
   elementReview,
   elementReviewEvent,
@@ -72,8 +71,7 @@ import { toHeaders } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
 import {
   type GuestCommentEvent,
-  guestCommentCounts,
-  guestCommentVersion,
+  guestCommentSnapshot,
   registerGuestCommentRoutes,
 } from './guest-comments.ts';
 import {
@@ -224,7 +222,7 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
       .from(asset)
       .where(
         and(
-          inArray(asset.id, ids),
+          anyUuid(asset.id, ids),
           eq(asset.projectId, ctx.link.projectId),
           eq(asset.status, 'ready'),
         ),
@@ -232,8 +230,8 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
     return new Set(rows.map((r) => r.id));
   }
 
-  async function guestBoards(ctx: GuestContext): Promise<GuestBoard[]> {
-    const ready = await covers(ctx);
+  async function guestBoards(ctx: GuestContext, readyCovers?: Set<string>): Promise<GuestBoard[]> {
+    const ready = readyCovers ?? (await covers(ctx));
     return [...ctx.boards.values()].map(({ row, parentBoardId }) => ({
       id: row.id,
       parentBoardId,
@@ -283,16 +281,20 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
     return reachable && row.kind === 'audio' && row.status === 'ready';
   }
 
-  async function guestAssets(ctx: GuestContext, ids: string[]): Promise<GuestAsset[]> {
-    if (ids.length === 0) return [];
+  async function loadGuestAssets(
+    ctx: GuestContext,
+    ids: string[],
+  ): Promise<{ items: GuestAsset[]; readyIds: Set<string> }> {
+    if (ids.length === 0) return { items: [], readyIds: new Set() };
     const [rows, variants, renditions] = await Promise.all([
       db
         .select()
         .from(asset)
-        .where(and(inArray(asset.id, ids), eq(asset.projectId, ctx.link.projectId))),
-      db.select().from(assetVariant).where(inArray(assetVariant.assetId, ids)),
+        .where(and(anyUuid(asset.id, ids), eq(asset.projectId, ctx.link.projectId))),
+      db.select().from(assetVariant).where(anyUuid(assetVariant.assetId, ids)),
       renditionsOf(db, ids),
     ]);
+    const readyIds = new Set(rows.filter((r) => r.status === 'ready').map((r) => r.id));
     // A sound track is only streamed, without its name (decision 0046).
     const downloads = (id: string) => ctx.link.allowDownload && ctx.assets.shown.has(id);
     // Rungs offered live, by video (decision 0128).
@@ -308,7 +310,7 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
               renditions.filter((r) => r.assetId === row.id),
             ),
           );
-    return rows
+    const items = rows
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((row) => ({
         id: row.id,
@@ -356,7 +358,11 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
             }
           : {}),
       }));
+    return { items, readyIds };
   }
+
+  const guestAssets = async (ctx: GuestContext, ids: string[]): Promise<GuestAsset[]> =>
+    (await loadGuestAssets(ctx, ids)).items;
 
   // Reviews as a guest sees them ---------------------------------------------------
 
@@ -428,17 +434,28 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
     const audio = top.row.kind === 'storyboard' ? view.audio : null;
     const track = audio && ctx.assets.audio.has(audio.assetId) ? audio : null;
     const assetIds = [...new Set([...shownAssets, ...(track ? [track.assetId] : [])])];
-    const [boards, listed, reviews, commentCounts, picks, commentsVersion] = await Promise.all([
-      guestBoards(ctx),
-      guestAssets(ctx, assetIds),
+    const assetIdSet = new Set(assetIds);
+    const coverIds = [
+      ...new Set(
+        [...ctx.boards.values()].flatMap(({ row }) => (row.coverAssetId ? [row.coverAssetId] : [])),
+      ),
+    ];
+    const coverIdSet = new Set(coverIds);
+    const allAssetIds = [...new Set([...assetIds, ...coverIds])];
+    const [loadedAssets, reviews, comments, picks] = await Promise.all([
+      loadGuestAssets(ctx, allAssetIds),
       reviewRows(ctx, boardId),
-      guestCan(ctx.link, 'read_comments') ? guestCommentCounts(db, ctx, boardId, ids) : [],
+      guestCan(ctx.link, 'read_comments')
+        ? guestCommentSnapshot(db, ctx, boardId, ids)
+        : { counts: [], version: null },
       db
         .select()
         .from(sharePick)
         .where(and(eq(sharePick.guestId, ctx.guest.id), eq(sharePick.boardId, boardId))),
-      guestCan(ctx.link, 'read_comments') ? guestCommentVersion(db, ctx, boardId, ids) : null,
     ]);
+    const boards = await guestBoards(ctx, loadedAssets.readyIds);
+    const listed = loadedAssets.items.filter((a) => assetIdSet.has(a.id));
+    const coverAssets = loadedAssets.items.filter((a) => coverIdSet.has(a.id));
     const breadcrumb: Array<{ id: string; title: string }> = [];
     for (let at = top.parentBoardId; at; at = ctx.boards.get(at)?.parentBoardId ?? null) {
       const b = ctx.boards.get(at);
@@ -464,7 +481,7 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
         .filter(({ review }) => visible.has(review.elementId) && review.status !== 'none')
         .map(({ review }) => review)
         .sort((a, b) => a.elementId.localeCompare(b.elementId)),
-      commentCounts,
+      commentCounts: comments.counts,
       picks: picks
         .filter((p) => visible.has(p.elementId))
         .sort((a, b) => a.elementId.localeCompare(b.elementId))
@@ -476,29 +493,21 @@ export async function registerGuestRoutes(app: FastifyInstance, deps: Deps) {
           updatedAt: iso(p.updatedAt),
         })),
     };
-    // Guests poll this to learn when to refetch comments too. Count-only changes miss edits
-    // and replies; withdrawn reviews and changes to the link must also move the version.
+    // Guests poll this to learn when to refetch comments too. Hashing the full body guarantees
+    // every change to the response moves the ETag; metadata covers edits/replies, covers and
+    // withdrawn reviews that do not alter the body directly.
     const version = createHash('sha256')
       .update(JSON.stringify(body))
       .update(
         JSON.stringify({
-          document: await db
-            .select({ updatedAt: boardDoc.updatedAt })
-            .from(boardDoc)
-            .where(eq(boardDoc.boardId, boardId)),
+          document: ctx.docUpdatedAt.get(boardId)?.toISOString() ?? null,
           link: ctx.link.updatedAt,
           boards: [...ctx.boards.values()].map(({ row }) => ({
             id: row.id,
             updatedAt: row.updatedAt,
           })),
-          covers: await guestAssets(ctx, [
-            ...new Set(
-              [...ctx.boards.values()].flatMap(({ row }) =>
-                row.coverAssetId ? [row.coverAssetId] : [],
-              ),
-            ),
-          ]),
-          commentsVersion,
+          covers: coverAssets,
+          commentsVersion: comments.version,
           reviews: reviews
             .filter(({ r }) => visible.has(r.elementId))
             .sort((a, b) => a.r.id.localeCompare(b.r.id)),
