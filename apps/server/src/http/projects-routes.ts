@@ -36,7 +36,15 @@ import {
 } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { generateKeyBetween } from 'fractional-indexing';
-import { type Actor, activeMember, atLeast, higher, live, requireProjectRole } from '../access.ts';
+import {
+  type Actor,
+  activeMember,
+  atLeast,
+  higher,
+  live,
+  liveGrant,
+  requireProjectRole,
+} from '../access.ts';
 import { readExpiry, requireProjectCreation } from '../access-expiry.ts';
 import { recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
@@ -306,7 +314,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
         where m.user_id = ${actor.id} and ${live('m')}
         union
         select b.project_id from board_grant g join board b on b.id = g.board_id
-        where b.deleted_at is null and g.user_id = ${actor.id} and ${live('g')}`),
+        where b.deleted_at is null and g.user_id = ${actor.id} and ${liveGrant('g')}`),
       db
         .select({ id: user.id, name: user.name, image: user.image })
         .from(user)

@@ -3,7 +3,13 @@ import { and, eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { boardAccess, boardRole } from './access.ts';
-import { mergeInvitedRole, readExpiry, sweepAccessExpiry, widensEnd } from './access-expiry.ts';
+import {
+  mergeInvitedRole,
+  readExpiry,
+  startInlineExpirySweep,
+  sweepAccessExpiry,
+  widensEnd,
+} from './access-expiry.ts';
 import { createAuth } from './auth.ts';
 import { loadConfig } from './config.ts';
 import { createDatabase, runMigrations } from './db/client.ts';
@@ -11,10 +17,12 @@ import {
   boardGrant,
   invitation as invitationTable,
   notification,
+  project,
   projectMember,
   user,
 } from './db/schema.ts';
 import { createApp } from './http/app.ts';
+import { lockAccount } from './locks.ts';
 import { testDeps } from './test-deps.ts';
 
 const url = process.env.DATABASE_URL;
@@ -535,5 +543,556 @@ describe.skipIf(!url)('expiring access and project creation (needs DATABASE_URL)
         and(eq(notification.type, 'invitation_accepted'), eq(notification.actorId, id('fabio'))),
       );
     expect(told).toHaveLength(0);
+  });
+
+  it('ends all project access on membership expiry: undated, dated, trashed grants, pending invitations, leaving other projects untouched and notifying once each', async () => {
+    await sweepAccessExpiry(db);
+    await db.delete(notification);
+    await signUp('owner2');
+    await signUp('giulia');
+    await db
+      .update(user)
+      .set({ emailVerified: true })
+      .where(sql`${user.id} in (${id('owner2')}, ${id('giulia')})`);
+
+    const projA = (await call('owner', 'POST', '/projects', { name: 'Expiry A' })).json() as {
+      id: string;
+      rootBoardId: string;
+    };
+    const projB = (await call('owner', 'POST', '/projects', { name: 'Expiry B' })).json() as {
+      id: string;
+      rootBoardId: string;
+    };
+    // Second owner on projA so we verify every owner gets exactly one notification.
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${projA.id}/members/${id('owner2')}`, {
+          role: 'owner',
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const makeBoard = async (pId: string, parentBoardId: string, title: string) =>
+      (
+        await call('owner', 'POST', `/projects/${pId}/boards`, {
+          title,
+          parentBoardId,
+        })
+      ).json() as { id: string };
+
+    const boardUndated = await makeBoard(projA.id, projA.rootBoardId, 'Undated');
+    const boardDatedLater = await makeBoard(projA.id, projA.rootBoardId, 'Dated Later');
+    const boardDatedSame = await makeBoard(projA.id, projA.rootBoardId, 'Dated Same');
+    const boardTrashed = await makeBoard(projA.id, projA.rootBoardId, 'Trashed');
+    const boardOtherProj = await makeBoard(projB.id, projB.rootBoardId, 'Other Project Board');
+
+    // Membership on projA (expiring) and projB (permanent).
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${projA.id}/members/${id('giulia')}`, {
+          role: 'viewer',
+          expiresAt: inDays(5),
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${projB.id}/members/${id('giulia')}`, {
+          role: 'editor',
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // Grants on projA: undated, dated later, dated at same time, and on a board that will be trashed.
+    for (const [bId, expiresAt] of [
+      [boardUndated.id, undefined],
+      [boardDatedLater.id, inDays(20)],
+      [boardDatedSame.id, inDays(5)],
+      [boardTrashed.id, undefined],
+      [boardOtherProj.id, undefined],
+    ] as const) {
+      expect(
+        (
+          await call('owner', 'PUT', `/boards/${bId}/grants/${id('giulia')}`, {
+            role: 'editor',
+            ...(expiresAt ? { expiresAt } : {}),
+          })
+        ).statusCode,
+      ).toBe(200);
+    }
+
+    // Move one granted board to the trash.
+    expect((await call('owner', 'DELETE', `/boards/${boardTrashed.id}`)).statusCode).toBe(204);
+
+    // Pending email invitations addressed to giulia (mixed case) on projA and projB.
+    const future = new Date(Date.now() + 7 * DAY);
+    const [invProjA, invBoardA, invProjB] = await db
+      .insert(invitationTable)
+      .values([
+        {
+          kind: 'email',
+          tokenHash: 'expiry-test-inv-proj-a',
+          email: 'Giulia@Example.com',
+          projectId: projA.id,
+          role: 'editor',
+          invitedBy: id('owner'),
+          maxUses: 1,
+          expiresAt: future,
+        },
+        {
+          kind: 'email',
+          tokenHash: 'expiry-test-inv-board-a',
+          email: 'giulia@example.com',
+          projectId: projA.id,
+          boardId: boardUndated.id,
+          role: 'editor',
+          invitedBy: id('owner'),
+          maxUses: 1,
+          expiresAt: future,
+        },
+        {
+          kind: 'email',
+          tokenHash: 'expiry-test-inv-proj-b',
+          email: 'giulia@example.com',
+          projectId: projB.id,
+          role: 'editor',
+          invitedBy: id('owner'),
+          maxUses: 1,
+          expiresAt: future,
+        },
+      ])
+      .returning();
+
+    // End projA membership and boardDatedSame grant in the past.
+    const past = new Date(Date.now() - 2000);
+    await db
+      .update(projectMember)
+      .set({ expiresAt: past })
+      .where(and(eq(projectMember.projectId, projA.id), eq(projectMember.userId, id('giulia'))));
+    await db
+      .update(boardGrant)
+      .set({ expiresAt: past })
+      .where(and(eq(boardGrant.boardId, boardDatedSame.id), eq(boardGrant.userId, id('giulia'))));
+
+    // Even BEFORE the sweep runs, the access gap is closed: grants on projA no longer work.
+    expect((await boardRole(db, { id: id('giulia') }, boardUndated.id))?.role).toBeNull();
+    expect((await boardRole(db, { id: id('giulia') }, boardDatedLater.id))?.role).toBeNull();
+    const sharedBefore = (await call('giulia', 'GET', '/shared-boards')).json().items as Array<{
+      id: string;
+    }>;
+    expect(sharedBefore.map((b) => b.id)).not.toContain(boardUndated.id);
+    // projB is unaffected.
+    expect((await boardRole(db, { id: id('giulia') }, boardOtherProj.id))?.role).toBe('editor');
+
+    // Run two sweeps at once: idempotent, total expired = 1, one notification per recipient.
+    const [r1, r2] = await Promise.all([sweepAccessExpiry(db), sweepAccessExpiry(db)]);
+    expect(r1.expired + r2.expired).toBe(1);
+
+    // All projA grants (undated, dated, trashed) are gone; projB grant and membership stay.
+    const remainingGrants = await db
+      .select()
+      .from(boardGrant)
+      .where(eq(boardGrant.userId, id('giulia')));
+    expect(remainingGrants.map((g) => g.boardId)).toEqual([boardOtherProj.id]);
+    const remainingMembers = await db
+      .select()
+      .from(projectMember)
+      .where(eq(projectMember.userId, id('giulia')));
+    expect(remainingMembers.map((m) => m.projectId)).toEqual([projB.id]);
+
+    // Pending email invitations on projA are revoked; projB invitation stays unrevoked.
+    const invs = await db
+      .select()
+      .from(invitationTable)
+      .where(sql`${invitationTable.id} in (${invProjA?.id}, ${invBoardA?.id}, ${invProjB?.id})`);
+    const byId = new Map(invs.map((i) => [i.id, i]));
+    expect(byId.get(invProjA!.id)?.revokedAt).not.toBeNull();
+    expect(byId.get(invBoardA!.id)?.revokedAt).not.toBeNull();
+    expect(byId.get(invProjB!.id)?.revokedAt).toBeNull();
+
+    // Exactly one access_expired notification each for giulia, owner, owner2 — none for boards.
+    const notifs = await db
+      .select()
+      .from(notification)
+      .where(
+        and(eq(notification.type, 'access_expired'), eq(notification.subjectUserId, id('giulia'))),
+      );
+    expect(notifs).toHaveLength(3);
+    expect(notifs.every((n) => n.projectId === projA.id && n.boardId === null)).toBe(true);
+    expect(notifs.map((n) => n.userId).sort()).toEqual(
+      [id('giulia'), id('owner'), id('owner2')].sort(),
+    );
+
+    // Restoring the trashed board does not give giulia access back.
+    expect((await call('owner', 'POST', `/boards/${boardTrashed.id}/restore`)).statusCode).toBe(
+      200,
+    );
+    expect((await boardRole(db, { id: id('giulia') }, boardTrashed.id))?.role).toBeNull();
+
+    // Re-inviting giulia to one board after the end gives and keeps the new access across sweeps.
+    expect(
+      (
+        await call('owner', 'PUT', `/boards/${boardUndated.id}/grants/${id('giulia')}`, {
+          role: 'viewer',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(await sweepAccessExpiry(db)).toMatchObject({ expired: 0 });
+    expect((await boardRole(db, { id: id('giulia') }, boardUndated.id))?.role).toBe('viewer');
+  });
+
+  it('removes nothing when the end date is extended or removed while the sweep runs', async () => {
+    await sweepAccessExpiry(db);
+    await db.delete(notification);
+    await signUp('hugo');
+    await db
+      .update(user)
+      .set({ emailVerified: true })
+      .where(eq(user.id, id('hugo')));
+
+    const proj = (await call('owner', 'POST', '/projects', { name: 'Extend Race' })).json() as {
+      id: string;
+      rootBoardId: string;
+    };
+    const sub = (
+      await call('owner', 'POST', `/projects/${proj.id}/boards`, {
+        title: 'Keep Me',
+        parentBoardId: proj.rootBoardId,
+      })
+    ).json() as { id: string };
+
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('hugo')}`, {
+          role: 'viewer',
+          expiresAt: inDays(2),
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call('owner', 'PUT', `/boards/${sub.id}/grants/${id('hugo')}`, {
+          role: 'editor',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const [inv] = await db
+      .insert(invitationTable)
+      .values({
+        kind: 'email',
+        tokenHash: 'expiry-race-inv-hugo',
+        email: 'hugo@example.com',
+        projectId: proj.id,
+        role: 'editor',
+        invitedBy: id('owner'),
+        maxUses: 1,
+        expiresAt: new Date(Date.now() + 7 * DAY),
+      })
+      .returning();
+
+    // Membership crosses its end date.
+    await endMembership(proj.id, id('hugo'));
+
+    // Hold hugo's account lock (simulating an in-flight PUT /members extending the date).
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => {
+      locked = r;
+    });
+    let release!: () => void;
+    const holdDone = new Promise<void>((r) => {
+      release = r;
+    });
+    const extender = db.transaction(async (tx) => {
+      await lockAccount(tx, id('hugo'));
+      locked();
+      await holdDone;
+      // Extend the end date into the future before committing.
+      await tx
+        .update(projectMember)
+        .set({ expiresAt: new Date(Date.now() + 10 * DAY), expiryWarnedAt: null })
+        .where(and(eq(projectMember.projectId, proj.id), eq(projectMember.userId, id('hugo'))));
+    });
+    await isLocked;
+
+    // Sweep while the extender holds the lock: must skip hugo, remove nothing, and not block.
+    try {
+      const during = await sweepAccessExpiry(db);
+      expect(during.expired).toBe(0);
+    } finally {
+      release();
+      await extender;
+    }
+
+    // Sweep again right after the extension committed: still removes nothing.
+    const after = await sweepAccessExpiry(db);
+    expect(after.expired).toBe(0);
+
+    // Same when the project row itself is locked while the end date is removed (null).
+    await endMembership(proj.id, id('hugo'));
+    let projLocked!: () => void;
+    const isProjLocked = new Promise<void>((r) => {
+      projLocked = r;
+    });
+    let releaseProj!: () => void;
+    const holdProj = new Promise<void>((r) => {
+      releaseProj = r;
+    });
+    const remover = db.transaction(async (tx) => {
+      await tx
+        .select({ id: project.id })
+        .from(project)
+        .where(eq(project.id, proj.id))
+        .for('update');
+      projLocked();
+      await holdProj;
+      await tx
+        .update(projectMember)
+        .set({ expiresAt: null, expiryWarnedAt: null })
+        .where(and(eq(projectMember.projectId, proj.id), eq(projectMember.userId, id('hugo'))));
+    });
+    await isProjLocked;
+    try {
+      expect((await sweepAccessExpiry(db)).expired).toBe(0);
+    } finally {
+      releaseProj();
+      await remover;
+    }
+    expect((await sweepAccessExpiry(db)).expired).toBe(0);
+
+    const [m] = await db
+      .select()
+      .from(projectMember)
+      .where(and(eq(projectMember.projectId, proj.id), eq(projectMember.userId, id('hugo'))));
+    expect(m).toBeDefined();
+    const [g] = await db
+      .select()
+      .from(boardGrant)
+      .where(and(eq(boardGrant.boardId, sub.id), eq(boardGrant.userId, id('hugo'))));
+    expect(g).toBeDefined();
+    const [invAfter] = await db
+      .select()
+      .from(invitationTable)
+      .where(eq(invitationTable.id, inv!.id));
+    expect(invAfter?.revokedAt).toBeNull();
+    const notifs = await db
+      .select()
+      .from(notification)
+      .where(
+        and(eq(notification.type, 'access_expired'), eq(notification.subjectUserId, id('hugo'))),
+      );
+    expect(notifs).toHaveLength(0);
+  });
+
+  it('does not let one locked member block sweeping another expired member', async () => {
+    await sweepAccessExpiry(db);
+    await db.delete(notification);
+    await signUp('irene');
+    await signUp('luca');
+    await db
+      .update(user)
+      .set({ emailVerified: true })
+      .where(sql`${user.id} in (${id('irene')}, ${id('luca')})`);
+
+    const proj = (await call('owner', 'POST', '/projects', { name: 'Skip Locked' })).json() as {
+      id: string;
+    };
+    const proj2 = (await call('owner', 'POST', '/projects', { name: 'Skip Locked 2' })).json() as {
+      id: string;
+    };
+    for (const [pId, who] of [
+      [proj.id, 'irene'],
+      [proj2.id, 'luca'],
+    ] as const) {
+      expect(
+        (
+          await call('owner', 'PUT', `/projects/${pId}/members/${id(who)}`, {
+            role: 'viewer',
+            expiresAt: inDays(1),
+          })
+        ).statusCode,
+      ).toBe(200);
+      await endMembership(pId, id(who));
+    }
+
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => {
+      locked = r;
+    });
+    let release!: () => void;
+    const holdDone = new Promise<void>((r) => {
+      release = r;
+    });
+    const blocker = db.transaction(async (tx) => {
+      await lockAccount(tx, id('irene'));
+      locked();
+      await holdDone;
+    });
+    await isLocked;
+
+    try {
+      const res = await sweepAccessExpiry(db);
+      expect(res.expired).toBe(1);
+      // luca was swept even though irene's account was locked.
+      const lucaRows = await db
+        .select()
+        .from(projectMember)
+        .where(and(eq(projectMember.projectId, proj2.id), eq(projectMember.userId, id('luca'))));
+      expect(lucaRows).toHaveLength(0);
+      const ireneRows = await db
+        .select()
+        .from(projectMember)
+        .where(and(eq(projectMember.projectId, proj.id), eq(projectMember.userId, id('irene'))));
+      expect(ireneRows).toHaveLength(1);
+    } finally {
+      release();
+      await blocker;
+    }
+    // Once released, irene is swept on the next run.
+    expect((await sweepAccessExpiry(db)).expired).toBe(1);
+  });
+
+  it('keeps standalone board grants and member-retained board grant expiries unchanged', async () => {
+    await sweepAccessExpiry(db);
+    await db.delete(notification);
+    await signUp('marta');
+    await db
+      .update(user)
+      .set({ emailVerified: true })
+      .where(eq(user.id, id('marta')));
+
+    const proj = (await call('owner', 'POST', '/projects', { name: 'Grant Only' })).json() as {
+      id: string;
+      rootBoardId: string;
+    };
+    const sub1 = (
+      await call('owner', 'POST', `/projects/${proj.id}/boards`, {
+        title: 'Guest Board 1',
+        parentBoardId: proj.rootBoardId,
+      })
+    ).json() as { id: string };
+    const sub2 = (
+      await call('owner', 'POST', `/projects/${proj.id}/boards`, {
+        title: 'Guest Board 2',
+        parentBoardId: proj.rootBoardId,
+      })
+    ).json() as { id: string };
+
+    // marta is never a project member: one dated grant, one undated grant.
+    expect(
+      (
+        await call('owner', 'PUT', `/boards/${sub1.id}/grants/${id('marta')}`, {
+          role: 'editor',
+          expiresAt: inDays(2),
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call('owner', 'PUT', `/boards/${sub2.id}/grants/${id('marta')}`, {
+          role: 'viewer',
+        })
+      ).statusCode,
+    ).toBe(200);
+    await db
+      .update(boardGrant)
+      .set({ expiresAt: new Date(Date.now() - 2000) })
+      .where(and(eq(boardGrant.boardId, sub1.id), eq(boardGrant.userId, id('marta'))));
+
+    expect((await sweepAccessExpiry(db)).expired).toBe(1);
+    expect((await boardRole(db, { id: id('marta') }, sub1.id))?.role).toBeNull();
+    expect((await boardRole(db, { id: id('marta') }, sub2.id))?.role).toBe('viewer');
+    const notifs = await db
+      .select()
+      .from(notification)
+      .where(
+        and(eq(notification.type, 'access_expired'), eq(notification.subjectUserId, id('marta'))),
+      );
+    expect(notifs).toHaveLength(2);
+    expect(notifs.every((n) => n.boardId === sub1.id)).toBe(true);
+  });
+
+  it('re-granting one board during the gap before the sweep keeps the new grant', async () => {
+    await sweepAccessExpiry(db);
+    await db.delete(notification);
+    await signUp('nico');
+    await db
+      .update(user)
+      .set({ emailVerified: true })
+      .where(eq(user.id, id('nico')));
+
+    const proj = (await call('owner', 'POST', '/projects', { name: 'Re-grant Gap' })).json() as {
+      id: string;
+      rootBoardId: string;
+    };
+    const keepBoard = (
+      await call('owner', 'POST', `/projects/${proj.id}/boards`, {
+        title: 'Keep Board',
+        parentBoardId: proj.rootBoardId,
+      })
+    ).json() as { id: string };
+    const dropBoard = (
+      await call('owner', 'POST', `/projects/${proj.id}/boards`, {
+        title: 'Drop Board',
+        parentBoardId: proj.rootBoardId,
+      })
+    ).json() as { id: string };
+
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('nico')}`, {
+          role: 'editor',
+          expiresAt: inDays(1),
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call('owner', 'PUT', `/boards/${dropBoard.id}/grants/${id('nico')}`, {
+          role: 'viewer',
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // Membership expires; before the sweep runs, the owner explicitly grants nico one board.
+    await endMembership(proj.id, id('nico'));
+    const granted = await call('owner', 'PUT', `/boards/${keepBoard.id}/grants/${id('nico')}`, {
+      role: 'viewer',
+    });
+    expect(granted.statusCode).toBe(200);
+
+    // Subsequent sweep keeps the newly granted board, while old grants are gone.
+    expect(await sweepAccessExpiry(db)).toMatchObject({ expired: 0 });
+    expect((await boardRole(db, { id: id('nico') }, keepBoard.id))?.role).toBe('viewer');
+    expect((await boardRole(db, { id: id('nico') }, dropBoard.id))?.role).toBeNull();
+  });
+
+  it('triggers recheckAccess from the inline sweep when an expired membership is removed', async () => {
+    await sweepAccessExpiry(db);
+    await signUp('olga');
+    const proj = (await call('owner', 'POST', '/projects', { name: 'Inline Recheck' })).json() as {
+      id: string;
+    };
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('olga')}`, {
+          role: 'viewer',
+          expiresAt: inDays(1),
+        })
+      ).statusCode,
+    ).toBe(200);
+    await endMembership(proj.id, id('olga'));
+
+    let rechecked!: () => void;
+    const sawRecheck = new Promise<void>((r) => {
+      rechecked = r;
+    });
+    const recheckAccess = vi.fn(() => rechecked());
+    const stop = startInlineExpirySweep(db, log, 60_000, { recheckAccess });
+    try {
+      await sawRecheck;
+      expect(recheckAccess).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
   });
 });

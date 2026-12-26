@@ -664,7 +664,11 @@ export async function startWorkers(
           storageTotals,
         };
       }
-      if (job.name === 'access-expiry') return sweepAccessExpiry(deps.db);
+      if (job.name === 'access-expiry') {
+        const result = await sweepAccessExpiry(deps.db, undefined, log);
+        if (result.expired > 0) deps.notices?.recheckAccess();
+        return result;
+      }
       // Asks GitHub only when the stored answer is 6 hours old, or 15 minutes after a failure.
       if (job.name === 'update-check') return checkForUpdates(deps.db);
       if (job.name === 'anonymise-guests') return clearExpiredGuestNames(deps.db);

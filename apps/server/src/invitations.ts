@@ -1,7 +1,7 @@
 import type { AcceptedInvitation, InvitationPreview, ProjectRole } from '@inkadra/shared';
 import { and, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { activeGrant, activeMember, atLeast, boardAccess, projectRole } from './access.ts';
-import { mergeInvitedRole } from './access-expiry.ts';
+import { hasExpiredMember, mergeInvitedRole, sweepEndedMembership } from './access-expiry.ts';
 import type { Database } from './db/client.ts';
 import {
   board,
@@ -96,6 +96,7 @@ export async function revokeOutgrownInvitations(
   tx: Pick<Database, 'select' | 'execute' | 'update'>,
   invitedBy: string,
   projectId: string,
+  now = new Date(),
 ) {
   const pending = await tx
     .select()
@@ -109,13 +110,10 @@ export async function revokeOutgrownInvitations(
     );
   const outgrown: string[] = [];
   for (const row of pending)
-    if (invitationStatus(row) === 'valid' && !(await inviterHoldsRole(tx, row)))
+    if (invitationStatus(row, now) === 'valid' && !(await inviterHoldsRole(tx, row)))
       outgrown.push(row.id);
   if (outgrown.length > 0)
-    await tx
-      .update(invitation)
-      .set({ revokedAt: new Date() })
-      .where(inArray(invitation.id, outgrown));
+    await tx.update(invitation).set({ revokedAt: now }).where(inArray(invitation.id, outgrown));
 }
 
 /**
@@ -128,6 +126,7 @@ export async function removeBoardGrants(
   userId: string,
   projectId: string,
   boardId?: string,
+  now = new Date(),
 ) {
   const removed = await tx
     .delete(boardGrant)
@@ -143,7 +142,7 @@ export async function removeBoardGrants(
       ),
     )
     .returning({ boardId: boardGrant.boardId, role: boardGrant.role });
-  if (!boardId || removed.length > 0) await revokeOutgrownInvitations(tx, userId, projectId);
+  if (!boardId || removed.length > 0) await revokeOutgrownInvitations(tx, userId, projectId, now);
   return removed;
 }
 
@@ -156,10 +155,10 @@ export async function revokeAddressedInvitations(
   tx: Pick<Database, 'select' | 'update'>,
   userId: string,
   projectId: string,
+  now = new Date(),
 ) {
   const [target] = await tx.select({ email: user.email }).from(user).where(eq(user.id, userId));
   if (!target?.email) return;
-  const now = new Date();
   await tx
     .update(invitation)
     .set({ revokedAt: now })
@@ -284,17 +283,25 @@ export async function acceptInvitation(
     // invitation, which its deletion reaches through the cascade. The inviter can only become
     // nobody meanwhile (their deletion came first): then nothing below refers to them.
     const [about] = await tx
-      .select({ projectId: invitation.projectId, invitedBy: invitation.invitedBy })
+      .select({
+        projectId: invitation.projectId,
+        boardId: invitation.boardId,
+        invitedBy: invitation.invitedBy,
+      })
       .from(invitation)
       .where(eq(invitation.id, invitationId));
     if (!about) throw new HttpError('not_found', 'This invitation can no longer be used.');
     await lockActiveAccount(tx, userId, ...(about.invitedBy ? [about.invitedBy] : []));
-    if (about.projectId)
+    if (about.projectId) {
+      const expired =
+        Boolean(about.boardId) && (await hasExpiredMember(tx, userId, about.projectId));
       await tx
         .select({ id: project.id })
         .from(project)
         .where(eq(project.id, about.projectId))
-        .for('share');
+        .for(expired ? 'update' : 'share');
+      if (expired) await sweepEndedMembership(tx, userId, about.projectId);
+    }
     const [row] = await tx
       .select()
       .from(invitation)
