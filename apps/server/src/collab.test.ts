@@ -574,6 +574,34 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
     }
   });
 
+  it('keeps the board as it was in a version before a board kept on disk replaces it', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/projects',
+      headers: as('owner'),
+      payload: { name: 'Replayed' },
+    });
+    const id: string = created.json().rootBoardId;
+    const before = new Y.Doc();
+    addElement(before, column('Before'));
+    const state = Y.encodeStateAsUpdate(before);
+    const values = { state: Buffer.from(state), schemaVersion: 1, size: state.byteLength };
+    await db
+      .insert(boardDoc)
+      .values({ boardId: id, ...values })
+      .onConflictDoUpdate({ target: boardDoc.boardId, set: values });
+    await db.delete(boardVersion).where(eq(boardVersion.boardId, id));
+    // What was kept deletes everything.
+    before.getMap('elements').clear();
+    const dir = tempDir('inkadra-unsaved-');
+    writeFileSync(join(dir, `${id}.yupdate`), Y.encodeStateAsUpdate(before));
+    await replayUnsavedBoards(db, dir, log);
+    expect(readdirSync(dir)).toEqual([]);
+    const versions = await db.select().from(boardVersion).where(eq(boardVersion.boardId, id));
+    expect(versions).toMatchObject([{ kind: 'auto', elementCount: 1 }]);
+    expect(Buffer.from(versions[0]!.state).equals(values.state)).toBe(true);
+  });
+
   it('retries a failed board store, keeps the board until it is stored, and keeps it on disk at shutdown', async () => {
     const created = await app.inject({
       method: 'POST',

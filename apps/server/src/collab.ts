@@ -17,6 +17,7 @@ import {
   parseBoardDocName,
   prepareFrameMarks,
   preparePlanLists,
+  roots,
   validateBoardDoc,
 } from '@inkadra/doc-schema';
 import { COLLAB_PATH } from '@inkadra/shared';
@@ -566,8 +567,12 @@ export async function replayUnsavedBoards(
           .for('update');
         const document = new Y.Doc();
         if (row) Y.applyUpdate(document, row.state);
+        const storedCards = roots(document).elements.size;
         Y.applyUpdate(document, kept);
         if (overDemoCaps(limits, document)) return 'capped';
+        await takeAutoVersion(tx, boardId, new Date(), storedCards).catch((err) =>
+          log.error({ err, boardId }, 'automatic board version not saved'),
+        );
         const state = Y.encodeStateAsUpdate(document);
         return storeIfBoardExists(tx, boardId, state, getSchemaVersion(document));
       });
@@ -714,6 +719,8 @@ export function createCollabServer(deps: {
   const claims = new WeakMap<Connection<Context>, Set<number>>();
   // Seed lazily from the authoritative transaction, including after a process restart.
   const lastAutoAt = new Map<string, number>();
+  /** The cards of each open board as it is stored, for the version a store leaves behind. */
+  const storedCards = new WeakMap<Y.Doc, number>();
   const ownerKey = (documentName: string, clientId: number) => `${documentName}#${clientId}`;
   /** When each board was opened, for the people on it in the Server page (#514). */
   const openedAt = new WeakMap<object, number>();
@@ -1397,6 +1404,7 @@ export function createCollabServer(deps: {
       try {
         const [row] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
         if (row) Y.applyUpdate(document, row.state);
+        storedCards.set(document, roots(document).elements.size);
         // Elsewhere the first addition measures it, after the migrations below.
         if (limits?.freeze) {
           grown.set(document, { bytes: row?.state.byteLength ?? 0, exact: false });
@@ -1652,29 +1660,48 @@ export function createCollabServer(deps: {
           const pending = new Map(pendingAssignments.get(document));
           const hiding = hidingCount.get(document);
           const state = Y.encodeStateAsUpdate(document);
+          const cards = roots(document).elements.size;
           sizes.measured(document, state.byteLength);
           if (limits?.freeze && state.byteLength > limits.stateBytes) {
             freeze(document, boardId);
             return stored(document);
           }
           const schemaVersion = document.getMap('meta').get('schemaVersion') as number;
-          const elementCount = document.getMap('elements').size;
           try {
             const asked = performance.now();
             let began = 0;
+            let versionAt: Date | null = null;
             const write = db.transaction(async (tx) => {
               began = performance.now();
               // A database that stopped answering fails the store (retried) instead of holding it.
               await tx.execute(sql.raw(`set local statement_timeout = ${STORE_TIMEOUT_MS}`));
               await fenceCollabWrite(tx, deps.fence?.epoch);
+              // Decision 0013: when the last automatic version is more than an hour old, the
+              // board as it was until now becomes one, together with the write that replaces it.
+              const now = deps.now?.() ?? new Date();
+              const last = lastAutoAt.get(boardId);
+              const elapsed = last === undefined ? Infinity : now.getTime() - last;
+              // Recheck the database if the clock moves backwards.
+              if (elapsed < 0 || elapsed >= AUTO_VERSION_EVERY_MS)
+                versionAt = await takeAutoVersion(
+                  tx,
+                  boardId,
+                  now,
+                  storedCards.get(document) ?? 0,
+                ).catch((err) => {
+                  log.error({ err, boardId }, 'automatic board version not saved');
+                  return null;
+                });
               return storeIfBoardExists(tx, boardId, state, schemaVersion);
             });
             const written = await (closing ? within(write, SHUTDOWN_STORE_MS) : write);
             storeTimes.record(began - asked, performance.now() - asked);
+            if (written && versionAt) lastAutoAt.set(boardId, (versionAt as Date).getTime());
             if (!written) {
               log.info({ boardId }, 'board deleted while open: document not stored');
               return stored(document);
             }
+            storedCards.set(document, cards);
           } catch (err) {
             if (err instanceof StaleCollabEpochError) {
               supersede(err);
@@ -1742,20 +1769,6 @@ export function createCollabServer(deps: {
             }
             // Search and file access (decision 0148) keep what was indexed before.
             reportBoard('board_index_failed', boardId, err);
-          }
-          // Decision 0013: an automatic version when the last one is more than an hour old.
-          try {
-            const now = deps.now?.() ?? new Date();
-            const last = lastAutoAt.get(boardId);
-            const elapsed = last === undefined ? Infinity : now.getTime() - last;
-            // Recheck the database if the clock moves backwards.
-            if (elapsed < 0 || elapsed >= AUTO_VERSION_EVERY_MS) {
-              const snap = { state, schemaVersion, elementCount };
-              const takenAt = await takeAutoVersion(db, boardId, snap, now);
-              lastAutoAt.set(boardId, takenAt.getTime());
-            }
-          } catch (err) {
-            log.error({ err, boardId }, 'automatic board version not saved');
           }
         })();
       } finally {
