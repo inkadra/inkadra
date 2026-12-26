@@ -46,6 +46,7 @@ import { clockLabel, clockMinutes, scheduleTimes } from './schedule.ts';
 import type { BlockLook } from './schedule-sources.tsx';
 import { useSlugline } from './storyboard-data.ts';
 import './call-sheet.css';
+import { useTodoLists } from '../../lib/classifications.ts';
 import { useIsPhone } from '../../lib/phone.ts';
 import type { BoardStore, Snapshot } from '../store.ts';
 import {
@@ -175,6 +176,7 @@ export function CallSheetModal({
   onClose,
 }: CallSheetModalProps) {
   const { t } = useTranslation();
+  const todoLists = useTodoLists();
   const snapshot = useSyncExternalStore(
     store?.subscribe ?? noSubscribe,
     store?.getSnapshot ?? emptySnapshot,
@@ -790,7 +792,7 @@ export function CallSheetModal({
                               {row.text}
                               {row.count > 1 && ` ×${row.count}`}
                             </td>
-                            <td>{t(`board.todo.lists.${row.list}`)}</td>
+                            <td>{todoLists.label(row.list)}</td>
                             <td data-label={t('callSheet.scenes')}>
                               {/* An unnumbered scene reads "—" in the schedule; here it is left out. */}
                               {row.scenes.filter((scene) => scene !== '—').join(', ')}

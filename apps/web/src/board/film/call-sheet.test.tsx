@@ -2,10 +2,11 @@
 import { createElement } from '@inkadra/canvas-core';
 import type { Element } from '@inkadra/doc-schema';
 import type { CrewMember, ShootingDay } from '@inkadra/shared';
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { getClassifications, setClassifications } from '../../lib/classifications.ts';
 import { chooseSelect } from '../../test/select.ts';
 import { BoardStore } from '../store.ts';
 import { CallSheetModal } from './CallSheetModal.tsx';
@@ -87,6 +88,7 @@ async function mount(
     canLinkCast?: boolean;
     store?: BoardStore;
     crew?: CrewMember[];
+    needed?: ComponentProps<typeof CallSheetModal>['needed'];
   } = {},
 ) {
   vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (
@@ -115,7 +117,6 @@ async function mount(
           ])
         }
         projectName="Film"
-        {...props}
         needed={(d) =>
           d.blocks.length
             ? [
@@ -134,6 +135,7 @@ async function mount(
         }
         people={[{ id: 'u1', name: 'Giulia Rossi', image: null, email: null }]}
         onClose={() => {}}
+        {...props}
       />,
     ),
   );
@@ -194,6 +196,33 @@ it('renders saved data and linked or removed shots, toggles sections and prints 
   expect(host.querySelectorAll('input[role=switch]')).toHaveLength(8);
   expect(host.textContent).toContain('callSheet.emptyHelp');
   expect(paper()?.textContent).not.toContain('bring lights');
+});
+it('names the to-do lists as the classifications do: custom kinds and renamed ones', async () => {
+  const before = getClassifications();
+  const custom = '7b0c4d5e-1f2a-4b3c-8d4e-5f6a7b8c9d0e';
+  setClassifications({
+    ...before,
+    todoLists: [
+      ...before.todoLists.map((o) => (o.id === 'props' ? { ...o, label: 'Art dept' } : o)),
+      { id: custom, label: 'Camera truck', archived: false },
+    ],
+  });
+  cleanups.push(() => setClassifications(before));
+  const host = await mount([day], {
+    needed: () =>
+      [custom, 'props'].map((list) => ({
+        key: list,
+        list,
+        text: 'Item',
+        count: 1,
+        scenes: [],
+        done: false,
+        assigneeId: undefined,
+        items: [],
+      })),
+  });
+  const kinds = [...host.querySelectorAll('.sheet__table--needed tbody td:nth-child(3)')];
+  expect(kinds.map((cell) => cell.textContent)).toEqual(['Camera truck', 'Art dept']);
 });
 it('prints the saved wrap, or the end of the last block when none is saved', () => {
   expect(plannedWrap(day)).toBe(1740);
