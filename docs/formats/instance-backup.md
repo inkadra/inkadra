@@ -25,8 +25,9 @@ Playable video copies are omitted too: no `asset_rendition` rows or `proxy` vari
 queued, processing or ready proxy states become `skipped`. Regenerate copies from
 Settings → Video after restoring; they are not automatically rebuilt.
 
-`files.jsonl` lists non-pending assets, non-proxy variants and unexpired feedback attachments
-from the same snapshot. Size and checksum can be null; variant sizes are not recorded. Files are
+`files.jsonl` lists non-pending assets, non-proxy variants, the moving thumbnails of animated
+assets (`variants/<asset id>/<size>-animated.webp`, up to 1024, which have no rows; servers up to
+0.15 leave them out) and unexpired feedback attachments from the same snapshot. Size and checksum can be null; variant sizes are not recorded. Files are
 not inside the backup unless **Include files** is on (#899): back up the data volume or the
 bucket as it is (files never change once written). Restore into an empty database with
 `docker compose run --rm inkadra backup restore <file>`, using a version whose migration history contains the backup's history as a prefix. Restore checks file
@@ -44,7 +45,8 @@ files storage no longer had (`missing`) and the SHA-256 of `media.jsonl`. The ve
 every file back against it, and a restore writes the files storage lacks (or has with another
 size) back into storage, the local disk or the bucket, before checking the list. Playable copies
 of videos and ladder rungs are never inside: they are made again. Office page previews are not
-listed, so they are not inside either: regenerate them after a restore. Servers before #899
+listed, so they are not inside either, and nothing makes them again after a restore: the document
+keeps its first-page thumbnail and its original, and uploading it again converts it. Servers before #899
 restore only the database of such an archive. Keep `.env` too: encrypted secrets require the
 original `AUTH_SECRET`. See [Restoring](../self-hosting/README.md#restoring).
 

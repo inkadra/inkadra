@@ -128,7 +128,9 @@ export class NoMetrics extends Error {}
  * mode) the load clients share the event loop of the live server.
  */
 export async function separateWorker(store: MonitorStore, now = Date.now()) {
-  return (await store.beats()).some((b) => now - b.at < ALIVE_MS && b.role === 'worker');
+  return (await store.beats()).some(
+    (b) => now - b.at < ALIVE_MS && b.role === 'worker' && !b.officeOnly,
+  );
 }
 
 /**

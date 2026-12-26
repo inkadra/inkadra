@@ -78,6 +78,8 @@ export interface Beat {
   boardBytes?: number;
   /** Collaboration roles only, when they stored boards since the previous beat. */
   stores?: BeatStores;
+  /** A worker of Office documents alone (WORKER_QUEUES=office): not the one the instance needs. */
+  officeOnly?: boolean;
   /** The external programs it runs now (ffmpeg, LibreOffice…); older beats lack it. */
   children?: BeatChild[];
 }

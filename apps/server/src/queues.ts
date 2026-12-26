@@ -460,6 +460,8 @@ export async function startWorkers(
     instanceName?: string;
     /** Where failures go for the Server page (#514), as `role`. */
     monitor?: { store: MonitorStore; role: 'worker' | 'all' };
+    /** WORKER_QUEUES=office: reads the office queue and nothing else, no recurring jobs. */
+    officeOnly?: boolean;
     /** Open boards told when a regeneration remakes the copies of their files (#787). */
     notices?: BoardNotifier;
     /** Where load tests reach the instance (#908); off without it or without `monitor`. */
@@ -470,6 +472,63 @@ export async function startWorkers(
   const connection = createRedis(url);
   const queues = createQueues(url, { ...opts, log });
   const onError = queueErrors(log);
+  const monitor = deps.monitor;
+  const watch = (w: Worker) => {
+    w.on('error', onError(w.name));
+    w.on('failed', (job, err) => {
+      const requestId = (job?.data as { requestId?: string } | undefined)?.requestId;
+      log.error({ queue: w.name, job: job?.id, requestId, err }, 'job failed');
+      // Only once it gave up: a retry that works is not a problem.
+      if (monitor && gaveUp(job, err))
+        recordProblem(monitor.store, jobProblem(monitor.role, w.name, job, err), log);
+    });
+  };
+
+  // Office documents (decision 0065): with OFFICE_PREVIEWS=true they go to the `office` queue,
+  // which only a worker with LibreOffice reads; without it they are read here, grids only.
+  const officePreviews = process.env.OFFICE_PREVIEWS === 'true';
+  const converter = officePreviews && (await officeConverterInstalled());
+  if (deps.officeOnly && !converter)
+    log.error('WORKER_QUEUES=office needs OFFICE_PREVIEWS=true and the -office image: idle');
+  else if (officePreviews && !converter)
+    log.info('OFFICE_PREVIEWS is on without LibreOffice here: an -office worker converts them');
+  const enqueueProxy = (id: string) => queues.jobs.makeProxy?.(id) ?? Promise.resolve();
+  const enqueueOffice = officePreviews
+    ? (id: string) => queues.jobs.convertOffice?.(id) ?? Promise.resolve()
+    : undefined;
+  // Else the asset stays "processing" and the hourly sweep queues a file that crashes the
+  // worker again and again.
+  const markAssetFailed = (job: Job | undefined, err: Error) => {
+    if (gaveUp(job, err))
+      void markFailed(deps.db, (job.data as JobPayloads['media:process']).assetId).catch((e) =>
+        log.error({ err: e }, 'could not mark asset failed'),
+      );
+  };
+
+  // A conversion holds up to 4 GiB: one at a time.
+  const office = converter
+    ? new Worker(
+        QUEUES.office,
+        async (job) => {
+          if (job.name !== 'convert') throw new Error(`Unknown job ${job.name}`);
+          const { assetId } = job.data as JobPayloads['office:convert'];
+          return processAsset({ ...deps, log, enqueueProxy }, assetId, undefined, retried(job));
+        },
+        { connection, concurrency: 1, prefix: opts.prefix, lockDuration: 5 * 60 * 1000 },
+      )
+    : undefined;
+  office?.on('failed', markAssetFailed);
+
+  if (deps.officeOnly) {
+    if (office) watch(office);
+    return {
+      async close() {
+        await Promise.all([office?.close(), queues.close()]);
+        connection.disconnect();
+      },
+    };
+  }
+
   const backupDeps: BackupDeps | undefined = deps.transfers && {
     db: deps.db,
     storage: deps.storage,
@@ -575,25 +634,6 @@ export async function startWorkers(
     { connection, concurrency: 2, prefix: opts.prefix, lockDuration: 5 * 60 * 1000 },
   );
 
-  // Office documents (decision 0065): with OFFICE_PREVIEWS=true they go to the `office` queue,
-  // which only a worker with LibreOffice reads; without it they are read here, grids only.
-  const officePreviews = process.env.OFFICE_PREVIEWS === 'true';
-  const converter = officePreviews && (await officeConverterInstalled());
-  if (officePreviews && !converter)
-    log.info('OFFICE_PREVIEWS is on without LibreOffice here: an -office worker converts them');
-  const enqueueProxy = (id: string) => queues.jobs.makeProxy?.(id) ?? Promise.resolve();
-  const enqueueOffice = officePreviews
-    ? (id: string) => queues.jobs.convertOffice?.(id) ?? Promise.resolve()
-    : undefined;
-  // Else the asset stays "processing" and the hourly sweep queues a file that crashes the
-  // worker again and again.
-  const markAssetFailed = (job: Job | undefined, err: Error) => {
-    if (gaveUp(job, err))
-      void markFailed(deps.db, (job.data as JobPayloads['media:process']).assetId).catch((e) =>
-        log.error({ err: e }, 'could not mark asset failed'),
-      );
-  };
-
   // Image work is CPU and memory heavy: two at a time keeps a small server responsive.
   const media = new Worker(
     QUEUES.media,
@@ -610,20 +650,6 @@ export async function startWorkers(
     { connection, concurrency: 2, prefix: opts.prefix },
   );
   media.on('failed', markAssetFailed);
-
-  // A conversion holds up to 4 GiB: one at a time.
-  const office = converter
-    ? new Worker(
-        QUEUES.office,
-        async (job) => {
-          if (job.name !== 'convert') throw new Error(`Unknown job ${job.name}`);
-          const { assetId } = job.data as JobPayloads['office:convert'];
-          return processAsset({ ...deps, log, enqueueProxy }, assetId, undefined, retried(job));
-        },
-        { connection, concurrency: 1, prefix: opts.prefix, lockDuration: 5 * 60 * 1000 },
-      )
-    : undefined;
-  office?.on('failed', markAssetFailed);
 
   // Playable copies of videos: a transcode can take as long as the video, so the lock is long
   // and progress goes to the job as well as to the asset row.
@@ -812,7 +838,6 @@ export async function startWorkers(
     if (reaped) log.warn({ reaped }, 'backups left running by a stopped worker marked interrupted');
   }
 
-  const monitor = deps.monitor;
   for (const w of [
     maintenance,
     media,
@@ -821,16 +846,8 @@ export async function startWorkers(
     transfers,
     ...(office ? [office] : []),
     ...(loadtest ? [loadtest] : []),
-  ]) {
-    w.on('error', onError(w.name));
-    w.on('failed', (job, err) => {
-      const requestId = (job?.data as { requestId?: string } | undefined)?.requestId;
-      log.error({ queue: w.name, job: job?.id, requestId, err }, 'job failed');
-      // Only once it gave up: a retry that works is not a problem.
-      if (monitor && gaveUp(job, err))
-        recordProblem(monitor.store, jobProblem(monitor.role, w.name, job, err), log);
-    });
-  }
+  ])
+    watch(w);
   if (monitor) {
     const event = (kind: 'video_ready' | 'video_failed', job: Job) => {
       const ms = (job.finishedOn ?? Date.now()) - (job.processedOn ?? Date.now());
