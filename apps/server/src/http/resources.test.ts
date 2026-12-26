@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { readdirSync } from 'node:fs';
 import {
   createServer,
@@ -10,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clientAssetUploadId } from '@inkadra/shared';
+import { Worker } from 'bullmq';
 import { eq, inArray, sql } from 'drizzle-orm';
 import pino from 'pino';
 import sharp from 'sharp';
@@ -24,7 +26,7 @@ import {
   creationRequest,
   pendingFileDeletion,
 } from '../db/schema.ts';
-import { purgeUploads } from '../queues.ts';
+import { createQueues, createRedis, purgeUploads, QUEUES } from '../queues.ts';
 import { originalKey, proxyKey } from '../storage.ts';
 import { testDeps } from '../test-deps.ts';
 import { contractMismatch } from '../test-response-contract.ts';
@@ -751,6 +753,97 @@ describe.skipIf(!url)('projects, boards, uploads and assets (needs DATABASE_URL)
       expect(queued).toContain(id);
     } finally {
       deps.jobs.processAsset = processAsset;
+    }
+  });
+
+  /** Files old enough for the hourly sweep, shown as `processing`. */
+  const processingFiles = async (count: number) => {
+    const ids = Array.from({ length: count }, (): string => crypto.randomUUID());
+    await db.insert(asset).values(
+      ids.map((id) => ({
+        id,
+        projectId,
+        kind: 'file' as const,
+        mime: 'application/msword',
+        filename: 'script.docx',
+        size: 1,
+        storageKey: originalKey(id),
+        status: 'processing' as const,
+        createdAt: new Date(Date.now() - 2 * STALLED_MS),
+      })),
+    );
+    return ids;
+  };
+
+  it.skipIf(!process.env.REDIS_URL)(
+    'leaves a file with a job waiting or running to it, Office conversions included',
+    async () => {
+      const [converting = '', stuck = '', waiting = ''] = await processingFiles(3);
+      const redis = process.env.REDIS_URL ?? '';
+      const prefix = `inkadra-sweep-${crypto.randomUUID()}`;
+      const { jobs, queues, close } = createQueues(redis, { prefix });
+      const connection = createRedis(redis);
+      let finish = () => {};
+      const finished = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      // The first job of the document ends as soon as it has queued the conversion.
+      const media = new Worker(
+        QUEUES.media,
+        async (job) => jobs.convertOffice?.(job.data.assetId),
+        { connection, prefix, autorun: false },
+      );
+      const office = new Worker(QUEUES.office, () => finished, {
+        connection,
+        prefix,
+        autorun: false,
+      });
+      try {
+        const handedOver = once(media, 'completed');
+        const active = once(office, 'active');
+        await jobs.processAsset(converting);
+        void media.run();
+        void office.run();
+        await Promise.all([handedOver, active]);
+        await media.close();
+        await jobs.processAsset(waiting);
+        const before = await queues.media.getJob(`process-${waiting}`);
+
+        await sweepTransfers({ db, dataDir: config.DATA_DIR, jobs });
+
+        const state = async (id: string) =>
+          (await queues.media.getJob(`process-${id}`))?.getState();
+        expect(await state(converting)).toBe('completed');
+        expect(await state(stuck)).toBe('waiting');
+        const after = await queues.media.getJob(`process-${waiting}`);
+        expect(after?.timestamp).toBe(before?.timestamp);
+      } finally {
+        finish();
+        await Promise.all([media.close(), office.close()]);
+        await queues.media.obliterate({ force: true });
+        await queues.office.obliterate({ force: true });
+        connection.disconnect();
+        await close();
+        await db.delete(asset).where(inArray(asset.id, [converting, stuck, waiting]));
+      }
+    },
+  );
+
+  it('never queues again a file that ended while the sweep went through its list', async () => {
+    const ids = await processingFiles(3);
+    const queued: string[] = [];
+    try {
+      const processAsset = async (id: string) => {
+        if (!ids.includes(id)) return;
+        queued.push(id);
+        const [ready = '', failed = ''] = ids.filter((other) => other !== id);
+        await db.update(asset).set({ status: 'ready' }).where(eq(asset.id, ready));
+        await db.update(asset).set({ status: 'failed' }).where(eq(asset.id, failed));
+      };
+      await sweepTransfers({ db, dataDir: config.DATA_DIR, jobs: { processAsset } });
+      expect(queued).toHaveLength(1);
+    } finally {
+      await db.delete(asset).where(inArray(asset.id, ids));
     }
   });
 

@@ -826,6 +826,21 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
       expect(await load(id)).toMatchObject({ row: { status: 'ready' }, variants: [] });
     });
 
+    it.skipIf(!poppler)('leaves no Office thumbnail when one cannot be stored', async () => {
+      const id = await upload(Buffer.from('docx'), 'application/msword', 'treatment.docx');
+      vi.mocked(convertOffice).mockResolvedValueOnce(
+        fileURLToPath(new URL('./fixtures/two-pages.pdf', import.meta.url)),
+      );
+      const write: typeof storage.write = async (key, ...rest) => {
+        if (key === variantKey(id, '512')) throw new Error('storage does not answer');
+        return storage.write(key, ...rest);
+      };
+      await processAsset({ ...deps, storage: { ...storage, write } }, id);
+      expect(await storage.size(variantKey(id, '256'))).toBeNull();
+      expect(await storage.size(officeKey(id, 'page-1.webp'))).toBeNull();
+      expect(await load(id)).toMatchObject({ row: { status: 'ready' }, variants: [] });
+    });
+
     it('keeps encrypted and broken PDFs ready, without thumbnails', async () => {
       const locked = await upload(fixture('encrypted.pdf'), 'application/pdf', 'locked.pdf');
       await processAsset(deps, locked);

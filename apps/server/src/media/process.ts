@@ -986,6 +986,9 @@ async function processOffice(
         }
       } catch (err) {
         first = null;
+        // Some thumbnails may be in already; without an earlier conversion no row points at them.
+        if (written && !row.pageCount)
+          await deps.storage.remove(ThumbnailSize.options.map((size) => variantKey(row.id, size)));
         deps.log?.warn({ err, assetId: row.id }, 'Office conversion unavailable');
       }
       await deps.storage.write(
