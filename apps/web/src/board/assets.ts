@@ -9,10 +9,21 @@ import { api, RequestError } from '../lib/api.ts';
  * by the worker are polled until they are ready or failed.
  */
 const cache = new Map<string, Asset | 'missing'>();
+const ASSET_CACHE_MAX = 2000;
 const listeners = new Map<string, Set<() => void>>();
 const inflight = new Map<string, Promise<PollOutcome>>();
 const pollers = new Map<string, Poller>();
 const POLL_MS = 2000;
+
+function putCached(id: string, value: Asset | 'missing') {
+  cache.delete(id);
+  cache.set(id, value);
+  if (cache.size <= ASSET_CACHE_MAX) return;
+  for (const key of cache.keys()) {
+    if (cache.size <= ASSET_CACHE_MAX) break;
+    if (key !== id && !listeners.has(key) && !pollers.has(key)) cache.delete(key);
+  }
+}
 
 function notify(id: string) {
   for (const l of listeners.get(id) ?? []) l();
@@ -154,7 +165,7 @@ async function load(id: string): Promise<PollOutcome> {
   }
   if (at !== generation) return { kind: 'done' };
   const value = result ?? 'missing';
-  cache.set(id, value);
+  putCached(id, value);
   notify(id);
   return { kind: needsPolling(id) ? 'ok' : 'done' };
 }
@@ -285,7 +296,7 @@ function subscribe(id: string, listener: () => void) {
 }
 
 export function primeAsset(asset: Asset) {
-  cache.set(asset.id, asset);
+  putCached(asset.id, asset);
   notify(asset.id);
   pollers.get(asset.id)?.stop();
   pollers.delete(asset.id);

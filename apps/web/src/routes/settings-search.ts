@@ -6,6 +6,7 @@ import type {
   StorageUsage,
 } from '@inkadra/shared';
 import {
+  formatBytes,
   shotOptionLabel,
   TRANSLATED_CATALOG_KEYS,
   type TranslatedCatalogKey,
@@ -13,7 +14,6 @@ import {
 import type { IconName } from '@inkadra/ui';
 import { formatDateTime } from '../lib/datetime.ts';
 import type { Tour } from '../tutorial/tours.ts';
-import { formatStorage } from './StorageCharts.tsx';
 import {
   anchorHref,
   GROUP_TITLES,
@@ -308,7 +308,7 @@ export function searchData(
                 key: `usage:${row.userId}`,
                 group: 'settings',
                 label: t('settingsUi.find.usage', { name: row.name }),
-                sub: `${t(storage.title)} · ${formatStorage(row.bytes + (row.derivedBytes ?? 0), language())}`,
+                sub: `${t(storage.title)} · ${formatBytes(row.bytes + (row.derivedBytes ?? 0), language())}`,
                 href: anchorHref(storage, `workspace.byUser:${row.userId}`),
                 icon: storage.icon,
                 rank,

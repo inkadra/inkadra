@@ -390,7 +390,3 @@
   align-items: center;
   gap: 8px;
 }
-.space-link {
-  color: var(--ink-accent-soft-fg);
-  font-size: 12px;
-}

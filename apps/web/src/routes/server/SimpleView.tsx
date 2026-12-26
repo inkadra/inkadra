@@ -1,11 +1,15 @@
-import type { DiagnosticCheck, ServerProblem, ServerStatus } from '@inkadra/shared';
+import {
+  type DiagnosticCheck,
+  formatBytes,
+  type ServerProblem,
+  type ServerStatus,
+} from '@inkadra/shared';
 import { Avatar, Button, Icon, Select, Switch } from '@inkadra/ui';
 import { Fragment, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { updatePreferences } from '../../lib/preferences.ts';
 import { useSession } from '../../lib/session.tsx';
-import { formatStorage } from '../StorageCharts.tsx';
 import { Card, Row, Summary } from '../settings-ui.tsx';
 import { peekProblem, type ServerActions, technicalSummary, useWhen } from './common.ts';
 import {
@@ -84,7 +88,7 @@ function verdict(
       text:
         health.reason === 'space'
           ? t('server.health.reasons.space', {
-              free: formatStorage(status.storage.free ?? 0, lang),
+              free: formatBytes(status.storage.free ?? 0, lang),
             })
           : health.reason === 'backup'
             ? t('server.health.reasons.backup', {
@@ -284,7 +288,7 @@ function HowItIs({ status }: { status: ServerStatus }) {
     spaceHint = [
       t('server.meters.storage.s3Hint'),
       store.growthPerMonth
-        ? t('server.meters.storage.growth', { size: formatStorage(store.growthPerMonth, lang) })
+        ? t('server.meters.storage.growth', { size: formatBytes(store.growthPerMonth, lang) })
         : null,
     ]
       .filter(Boolean)
@@ -292,7 +296,7 @@ function HowItIs({ status }: { status: ServerStatus }) {
   } else if (full) {
     spaceHint = (
       <>
-        {t('server.how.space.left', { free: formatStorage(store.free ?? 0, lang) })} ·{' '}
+        {t('server.how.space.left', { free: formatBytes(store.free ?? 0, lang) })} ·{' '}
         <Link to="/settings?section=workspace" replace>
           {t('storageLimits.title')}
         </Link>
@@ -300,13 +304,13 @@ function HowItIs({ status }: { status: ServerStatus }) {
     );
   } else if (mostlyOriginals) {
     spaceHint = diskCompresses(store)
-      ? t('server.how.space.beforeCompression', { size: formatStorage(store.originals, lang) })
+      ? t('server.how.space.beforeCompression', { size: formatBytes(store.originals, lang) })
       : t('server.how.space.mostlyOriginals');
   } else {
     spaceHint = [
       t('server.meters.storage.split', {
-        originals: formatStorage(store.originals, lang),
-        derived: formatStorage(store.copies + store.previews, lang),
+        originals: formatBytes(store.originals, lang),
+        derived: formatBytes(store.copies + store.previews, lang),
       }),
       diskCompresses(store) ? t('server.meters.storage.compressed') : null,
     ]
@@ -315,7 +319,7 @@ function HowItIs({ status }: { status: ServerStatus }) {
   }
   const of =
     store.total !== null
-      ? t('server.meters.of', { total: formatStorage(store.total, lang) })
+      ? t('server.meters.of', { total: formatBytes(store.total, lang) })
       : t('server.meters.storage.used');
   return (
     <Card anchor="server.health" title={t('server.how.title')} tour="server-health">
@@ -332,7 +336,7 @@ function HowItIs({ status }: { status: ServerStatus }) {
           warn={full}
           value={
             <>
-              {formatStorage(store.used, lang)} <small>{of}</small>
+              {formatBytes(store.used, lang)} <small>{of}</small>
             </>
           }
         >
@@ -340,7 +344,7 @@ function HowItIs({ status }: { status: ServerStatus }) {
             <ShareBar
               share={store.used / store.total}
               label={t('server.how.space.bar')}
-              text={`${formatStorage(store.used, lang)} ${of}`}
+              text={`${formatBytes(store.used, lang)} ${of}`}
               warn={full}
             />
           )}
@@ -357,7 +361,7 @@ function HowItIs({ status }: { status: ServerStatus }) {
               b.lastStatus === 'failed' && b.lastSuccessAt
                 ? t('server.how.backup.lastSuccess', { when: when(b.lastSuccessAt, now) })
                 : b.size !== null
-                  ? formatStorage(b.size, lang)
+                  ? formatBytes(b.size, lang)
                   : null,
               b.nextAt ? t('server.meters.backup.next', { when: when(b.nextAt, now) }) : null,
             ]
@@ -747,7 +751,7 @@ export function ProcessTable({ status }: { status: ServerStatus }) {
                     p.memory === null ? 'server-table__n server-table__zero' : 'server-table__n'
                   }
                 >
-                  {p.memory === null ? '—' : formatStorage(p.memory, lang)}
+                  {p.memory === null ? '—' : formatBytes(p.memory, lang)}
                 </td>
                 <td className="server-table__n">
                   {new Intl.RelativeTimeFormat(lang, { numeric: 'auto', style: 'short' }).format(
@@ -785,7 +789,7 @@ export function ProcessTable({ status }: { status: ServerStatus }) {
                       c.memory === null ? 'server-table__n server-table__zero' : 'server-table__n'
                     }
                   >
-                    {c.memory === null ? '—' : formatStorage(c.memory, lang)}
+                    {c.memory === null ? '—' : formatBytes(c.memory, lang)}
                   </td>
                   <td className="server-table__n">
                     {t('server.details.runningFor', {
@@ -804,7 +808,7 @@ export function ProcessTable({ status }: { status: ServerStatus }) {
               </th>
               <td className="server-table__n server-table__zero">—</td>
               <td className="server-table__n">
-                {status.database.size !== null ? formatStorage(status.database.size, lang) : '—'}
+                {status.database.size !== null ? formatBytes(status.database.size, lang) : '—'}
               </td>
               <td className="server-table__n">{t('server.services.status.ok')}</td>
             </tr>

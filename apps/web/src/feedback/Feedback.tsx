@@ -8,6 +8,7 @@ import {
   type FeedbackAttachment,
   type FeedbackReceipt,
   type FeedbackStatus,
+  formatBytes,
 } from '@inkadra/shared';
 import { API_PREFIX } from '@inkadra/shared/constants';
 import {
@@ -30,7 +31,6 @@ import { isMac } from '../board/shortcuts.ts';
 import { api, RequestError } from '../lib/api.ts';
 import { useIsPhone } from '../lib/phone.ts';
 import { useSession } from '../lib/session.tsx';
-import { formatStorage } from '../routes/StorageCharts.tsx';
 import { diagnostics } from './diagnostics.ts';
 import { ScreenshotEditor } from './ScreenshotEditor.tsx';
 import {
@@ -548,11 +548,11 @@ export function FeedbackLauncher({ linkId }: { linkId?: string }) {
         item.error = t('feedback.relayNoDeviceVideo');
       else if (isVideo && file.size > videoLimit)
         item.error = t(relay ? 'feedback.relayVideoTooBig' : 'feedback.videoTooBig', {
-          size: formatStorage(file.size, i18n.language),
+          size: formatBytes(file.size, i18n.language),
         });
       else if (!isVideo && file.size > fileLimit)
         item.error = t(relay ? 'feedback.relayFileTooBig' : 'feedback.fileTooBig', {
-          size: formatStorage(file.size, i18n.language),
+          size: formatBytes(file.size, i18n.language),
         });
       else if (isVideo && (video || reviewed)) item.error = t('feedback.oneVideo');
       else if (!isVideo && count >= 5) item.error = t('feedback.tooMany');
@@ -737,7 +737,7 @@ export function FeedbackLauncher({ linkId }: { linkId?: string }) {
     phase !== 'done' &&
     phase !== 'off' &&
     (!!title || !!description || !!video || files.length > 0 || redactedAreas > 0);
-  const size = (bytes: number) => formatStorage(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language);
   const typeTag = (
     <div className="feedback-head">
       <span className={`feedback-tag feedback-tag--${type}`}>{t(`feedback.types.${type}`)}</span>

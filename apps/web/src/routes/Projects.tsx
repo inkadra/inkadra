@@ -1,4 +1,4 @@
-import type { Project, ProjectGroup } from '@inkadra/shared';
+import { formatBytes, type Project, type ProjectGroup } from '@inkadra/shared';
 import {
   Avatar,
   Button,
@@ -63,7 +63,6 @@ import {
   type ProjectOverview,
   projectOverviews,
 } from './projects-overview.ts';
-import { formatStorage } from './StorageCharts.tsx';
 import './home.css';
 import './projects.css';
 import { formatDateTime } from '../lib/datetime.ts';
@@ -354,7 +353,7 @@ export function Projects() {
     />
   );
   const storageNote =
-    usage !== null ? t('projectsPage.storage', { bytes: formatStorage(usage, i18n.language) }) : '';
+    usage !== null ? t('projectsPage.storage', { bytes: formatBytes(usage, i18n.language) }) : '';
   const change = (key: keyof typeof query, value: string) =>
     setQuery((q) => ({ ...q, [key]: value }));
   const filterCount = [query.status, query.type, query.person].filter((v) => v !== 'all').length;
@@ -400,7 +399,7 @@ export function Projects() {
                   >
                     {usage !== null
                       ? t('projectsPage.storageShort', {
-                          bytes: formatStorage(usage, i18n.language),
+                          bytes: formatBytes(usage, i18n.language),
                         })
                       : t('projectsPage.storageError')}
                   </span>

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { updateElement } from '@inkadra/canvas-core';
+import { Button } from '@inkadra/ui';
 import { useTranslation } from 'react-i18next';
 import { type BoardStore, LOCAL } from '../store.ts';
 import { retryUpload, startUpload, useUploads } from '../uploads.ts';
@@ -50,9 +51,9 @@ export function FrameUploadState({ frameId }: { frameId: string }) {
     return (
       <div className="frame-upload" role="alert">
         <span className="frame-upload__label">{t('film.frame.uploadFailed')}</span>
-        <button
-          type="button"
-          className="ink-btn ink-btn--secondary frame-upload__retry"
+        <Button
+          variant="secondary"
+          className="frame-upload__retry"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
@@ -60,7 +61,7 @@ export function FrameUploadState({ frameId }: { frameId: string }) {
           }}
         >
           {t('film.frame.retry')}
-        </button>
+        </Button>
       </div>
     );
   const percent = item.size ? (item.sent / item.size) * 100 : 0;

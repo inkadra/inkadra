@@ -19,10 +19,16 @@ import { listStart, plainText, useFragment } from './note-text.ts';
  * straight from the fragment, which keeps a board with hundreds of notes light.
  */
 
-export function NoteBody({ fragment }: { fragment: Y.XmlFragment }) {
+export function NoteBody({
+  fragment,
+  empty = null,
+}: {
+  fragment: Y.XmlFragment;
+  empty?: ReactNode;
+}) {
   useFragment(fragment);
   const nodes = fragment.toArray();
-  if (nodes.length === 0 || isEmpty(fragment)) return null;
+  if (nodes.length === 0 || isEmpty(fragment)) return empty;
   return <div className="note-text">{nodes.map((n, i) => renderNode(n, i))}</div>;
 }
 

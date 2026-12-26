@@ -180,6 +180,7 @@ export class BoardStore {
     this.doc.off('beforeTransaction', this.begin);
     this.doc.off('afterTransaction', this.end);
     this.removeView();
+    this.heights.clear();
     this.undo.destroy();
   }
 
@@ -244,6 +245,7 @@ export class BoardStore {
       }
     }
     if (!changed) return;
+    for (const id of touched) if (!byId.has(id)) this.heights.delete(id);
     // Not the first load of a board, nor a large sync after being offline: those just appear.
     const local = events[0]?.transaction.local ?? false;
     if (added.length > 0 && added.length <= 50 && (local || this.snapshot.byId.size > 0)) {

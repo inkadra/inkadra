@@ -275,7 +275,7 @@ describe('file card family', () => {
   it('keeps the extension visible and shows a PDF with its first page and page count', () => {
     const html = ready({
       filename: 'athlete-guide-2026.pdf',
-      size: 9 * 1024 * 1024,
+      size: 9_000_000,
       pageCount: 24,
       width: 1448,
       height: 2048,
@@ -336,7 +336,7 @@ describe('file card family', () => {
         kind: 'video',
         mime: 'video/quicktime',
         filename: 'intervista-A001.mov',
-        size: 3.8 * 1024 ** 3,
+        size: 3_800_000_000,
         width: 3840,
         height: 2160,
         durationMs: 134_000,
@@ -505,7 +505,7 @@ describe('file card family', () => {
       kind: 'image',
       mime: 'image/x-fuji-raf',
       filename: 'DSCF4417.RAF',
-      size: 33 * 1024 * 1024,
+      size: 33_000_000,
       width: 6240,
       height: 4160,
       exif,

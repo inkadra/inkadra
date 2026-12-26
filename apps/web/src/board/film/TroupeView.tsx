@@ -637,10 +637,9 @@ function CrewPanel({
                 {t('troupe.unlinkShort')}
               </Button>
             ) : (
-              <button
+              <Button
                 ref={characterButton}
-                type="button"
-                className="ink-btn ink-btn--secondary"
+                variant="secondary"
                 aria-haspopup="menu"
                 aria-expanded={!!pickCharacter}
                 aria-describedby={`${id}-character ${id}-character-hint`}
@@ -658,7 +657,7 @@ function CrewPanel({
                 }}
               >
                 {t('troupe.link')}
-              </button>
+              </Button>
             )}
             {pickCharacter && (
               <ContextMenu

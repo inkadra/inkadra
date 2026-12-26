@@ -11,8 +11,7 @@
   "app": {
     "publicFooter": "Inkadra · AGPL-3.0",
     "name": "Inkadra",
-    "tagline": "De la idea al encuadre.",
-    "footer": "Código abierto · AGPL-3.0 · v{{version}}"
+    "tagline": "De la idea al encuadre."
   },
   "auth": {
     "subtitle": "Accede al espacio de tu estudio",
@@ -106,7 +105,6 @@
     "closeSheet": "Cerrar"
   },
   "nav": {
-    "modules": "Módulos",
     "navigation": "Navegación",
     "home": "Inicio",
     "board": "Tableros",
@@ -115,14 +113,10 @@
     "inbox": "Bandeja",
     "search": "Buscar",
     "settings": "Ajustes",
-    "assigned": "Asignados a mí",
     "unsorted": "Sin ordenar",
     "projects": "Proyectos",
-    "pinned": "Fijados",
-    "archive": "Archivo",
     "newProject": "Nuevo proyecto",
     "breadcrumb": "Ruta de navegación",
-    "synced": "Sincronizado",
     "theme": {
       "toDark": "Cambiar al tema oscuro",
       "toLight": "Cambiar al tema claro"
@@ -150,8 +144,6 @@
     },
     "recent": "Proyectos recientes",
     "noProjects": "Sin proyectos",
-    "noProjectsBody": "Crea tu primer proyecto: una película, una sesión, un cliente.",
-    "noPinned": "Nada fijado",
     "shared": "Compartidos contigo",
     "summary": {
       "shootingAt": "hoy se rueda en {{location}}, citación a las {{time}}",
@@ -175,9 +167,6 @@
     "continue": "Continuar",
     "recentBoardsHint": "por última edición",
     "noRecentBoards": "Aún no hay tableros. Crea uno.",
-    "kind": {
-      "project": "Tablero del proyecto"
-    },
     "activity": {
       "title": "Actividad",
       "hint": "últimas 24 horas",
@@ -214,7 +203,6 @@
   "project": {
     "dialogTitle": "Nuevo proyecto",
     "name": "Nombre del proyecto",
-    "namePlaceholder": "Última carrera",
     "create": "Crear proyecto",
     "cancel": "Cancelar"
   },
@@ -3279,31 +3267,11 @@
     "noteWords_one": "{{count}} palabra",
     "noteWords_other": "{{count}} palabras",
     "editOnCanvas": "Editar en el tablero",
-    "demo": "Demo · sin guardar",
     "callSheet": "Orden de rodaje",
-    "scheduleUnavailable": "La planificación aún no está conectada a un servicio de guardado. Las pruebas de arrastre son locales y se pierden al cerrar esta vista. No se ha planificado ninguna fecha.",
     "noShots": "No hay planos en este tablero.",
-    "draftSlot": "Prueba de planificación local",
-    "reviewUnavailable": "Demo: el envío, las decisiones y los comentarios aún no están disponibles. No se guarda ninguna revisión.",
     "approve": "Aprobar",
     "requestChanges": "Pedir cambios",
-    "comments": "Comentarios",
-    "noComments": "No hay comentarios disponibles.",
-    "noReferences": "No hay referencias disponibles.",
-    "referencesUnavailable": "La vista de referencias está en preparación. Las imágenes del tablero siguen disponibles en el lienzo.",
-    "print": "Imprimir / exportar",
-    "matrix": "Matriz de permisos de los roles",
-    "role": "Rol",
-    "view": "Ver",
-    "comment": "Comentar",
-    "edit": "Editar",
-    "share": "Compartir",
-    "download": "Descargar",
-    "owner": "Propietario",
-    "editor": "Editor",
-    "commenter": "Comentarista",
-    "viewer": "Lector",
-    "guest": "Invitado"
+    "print": "Imprimir / exportar"
   },
   "schedule": {
     "addDay": "Añadir jornada de rodaje",
@@ -3523,7 +3491,6 @@
     "open": "Abrir {{name}}",
     "unavailable": "Vista previa no disponible",
     "loading": "Cargando vista previa…",
-    "navigation": "Navegación de la galería",
     "previous": "Anterior",
     "next": "Siguiente",
     "usedIn": "Usada en · este tablero",
@@ -4956,9 +4923,7 @@
     "off": "En esta instancia, solo crean proyectos las personas autorizadas por un administrador. Trabajas en los proyectos a los que te invitan.",
     "emptyBody": "Cuando alguien te invite a un proyecto, lo encontrarás aquí.",
     "settings": {
-      "title": "Proyectos",
-      "label": "Los miembros pueden crear proyectos",
-      "help": "Si está desactivado, solo los administradores crean e importan proyectos; los demás trabajan en los proyectos a los que los invitan. Puedes hacer excepciones para personas concretas abajo."
+      "label": "Los miembros pueden crear proyectos"
     },
     "column": "Crea proyectos",
     "always": "Siempre",
@@ -6738,8 +6703,6 @@
   },
   "updates": {
     "loadError": "No se pudieron cargar las actualizaciones. Inténtalo más tarde.",
-    "newTitle": "Nueva versión",
-    "versionTitle": "Tu versión",
     "checking": "Comprobando…",
     "checkNow": "Comprobar ahora",
     "offTitle": "La comprobación de actualizaciones está desactivada",

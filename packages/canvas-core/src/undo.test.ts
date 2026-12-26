@@ -373,3 +373,64 @@ it('never throws nor leaves a card without its fields, whatever three people und
     }
   }
 }, 20_000);
+
+describe('undo history cap', () => {
+  it('keeps at most 500 steps by default without altering the document or newer steps', () => {
+    const doc = new Y.Doc();
+    initBoardDoc(doc, 'b');
+    const id = createElement(doc, 'note', { x: 0, y: 0 }, {}, by).id;
+    const undo = new BoardUndo(roots(doc).elements, {
+      trackedOrigins: new Set([ME]),
+      captureTimeout: 0,
+    });
+    const updates: Uint8Array[] = [];
+    doc.on('update', (u: Uint8Array) => updates.push(u));
+    for (let i = 1; i <= 510; i++) {
+      updateElements(doc, [{ id, patch: { x: i } }], ME);
+    }
+    expect(undo.undoStack).toHaveLength(500);
+    // Dropping old steps emitted no extra document updates.
+    expect(updates).toHaveLength(510);
+    expect(card(doc, id)).toMatchObject({ x: 510 });
+
+    let undone = 0;
+    while (undo.canUndo()) {
+      undo.undo();
+      undone += 1;
+    }
+    expect(undone).toBe(500);
+    expect(card(doc, id)).toMatchObject({ x: 10 });
+
+    let redone = 0;
+    while (undo.canRedo()) {
+      undo.redo();
+      redone += 1;
+    }
+    expect(redone).toBe(500);
+    expect(card(doc, id)).toMatchObject({ x: 510 });
+  });
+
+  it('keeps newer steps intact after dropping an older step on the same card', () => {
+    const doc = new Y.Doc({ gc: true });
+    initBoardDoc(doc, 'b');
+    const id = createElement(doc, 'note', { x: 1, y: 2 }, {}, by).id;
+    const other = createElement(doc, 'note', { x: 0, y: 0 }, {}, by).id;
+    const undo = new BoardUndo(roots(doc).elements, {
+      trackedOrigins: new Set([ME]),
+      captureTimeout: 0,
+      maxSteps: 3,
+    });
+    // Step 1 edits the card, then step 2 deletes it, then steps 3..4 drop step 1 from the stack.
+    updateElements(doc, [{ id, patch: { x: 42 } }], ME);
+    deleteElements(doc, [id], ME);
+    updateElements(doc, [{ id: other, patch: { x: 1 } }], ME);
+    updateElements(doc, [{ id: other, patch: { x: 2 } }], ME);
+    expect(undo.undoStack).toHaveLength(3);
+    // Undo the two edits to `other`, then undo deleting `id`.
+    undo.undo();
+    undo.undo();
+    undo.undo();
+    expect(card(doc, id)).toMatchObject({ x: 42, y: 2 });
+    expect(undo.canUndo()).toBe(false);
+  });
+});

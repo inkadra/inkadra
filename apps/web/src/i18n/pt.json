@@ -11,8 +11,7 @@
   "app": {
     "publicFooter": "Inkadra · AGPL-3.0",
     "name": "Inkadra",
-    "tagline": "Da ideia ao frame.",
-    "footer": "Código aberto · AGPL-3.0 · v{{version}}"
+    "tagline": "Da ideia ao frame."
   },
   "auth": {
     "subtitle": "Entre no espaço do seu estúdio",
@@ -106,7 +105,6 @@
     "closeSheet": "Fechar"
   },
   "nav": {
-    "modules": "Módulos",
     "navigation": "Navegação",
     "home": "Início",
     "board": "Quadros",
@@ -115,14 +113,10 @@
     "inbox": "Caixa de entrada",
     "search": "Buscar",
     "settings": "Configurações",
-    "assigned": "Atribuídos a mim",
     "unsorted": "Não organizados",
     "projects": "Projetos",
-    "pinned": "Fixados",
-    "archive": "Arquivo",
     "newProject": "Novo projeto",
     "breadcrumb": "Caminho",
-    "synced": "Sincronizado",
     "theme": {
       "toDark": "Mudar para o tema escuro",
       "toLight": "Mudar para o tema claro"
@@ -150,8 +144,6 @@
     },
     "recent": "Projetos recentes",
     "noProjects": "Nenhum projeto ainda",
-    "noProjectsBody": "Crie seu primeiro projeto: um filme, uma filmagem, um cliente.",
-    "noPinned": "Nada fixado",
     "shared": "Compartilhados com você",
     "summary": {
       "shootingAt": "filmagem hoje em {{location}}, chamada às {{time}}",
@@ -175,9 +167,6 @@
     "continue": "Continuar",
     "recentBoardsHint": "pela última edição",
     "noRecentBoards": "Nenhum quadro ainda. Crie um.",
-    "kind": {
-      "project": "Quadro do projeto"
-    },
     "activity": {
       "title": "Atividade",
       "hint": "últimas 24 horas",
@@ -214,7 +203,6 @@
   "project": {
     "dialogTitle": "Novo projeto",
     "name": "Nome do projeto",
-    "namePlaceholder": "Última corrida",
     "create": "Criar projeto",
     "cancel": "Cancelar"
   },
@@ -3279,31 +3267,11 @@
     "noteWords_one": "{{count}} palavra",
     "noteWords_other": "{{count}} palavras",
     "editOnCanvas": "Editar no quadro",
-    "demo": "Demo · não salvo",
     "callSheet": "Ordem do dia",
-    "scheduleUnavailable": "O cronograma ainda não está conectado a um serviço de salvamento. As prévias de arrastar são locais e se perdem ao fechar esta visualização. Nenhuma data foi agendada.",
     "noShots": "Nenhum plano neste quadro.",
-    "draftSlot": "Prévia local do cronograma",
-    "reviewUnavailable": "Demo: envio, decisões e comentários ainda não estão disponíveis. Nenhuma revisão é salva.",
     "approve": "Aprovar",
     "requestChanges": "Solicitar alterações",
-    "comments": "Comentários",
-    "noComments": "Nenhum comentário disponível.",
-    "noReferences": "Nenhuma referência disponível.",
-    "referencesUnavailable": "A visualização de referências está em preparação. As imagens do quadro continuam disponíveis no canvas.",
-    "print": "Imprimir / exportar",
-    "matrix": "Matriz de permissões das funções",
-    "role": "Função",
-    "view": "Visualizar",
-    "comment": "Comentar",
-    "edit": "Editar",
-    "share": "Compartilhar",
-    "download": "Baixar",
-    "owner": "Proprietário",
-    "editor": "Editor",
-    "commenter": "Comentarista",
-    "viewer": "Visualizador",
-    "guest": "Convidado"
+    "print": "Imprimir / exportar"
   },
   "schedule": {
     "addDay": "Adicionar diária",
@@ -3523,7 +3491,6 @@
     "open": "Abrir {{name}}",
     "unavailable": "Prévia indisponível",
     "loading": "Carregando prévia…",
-    "navigation": "Navegação da galeria",
     "previous": "Anterior",
     "next": "Próxima",
     "usedIn": "Usada em · este quadro",
@@ -4956,9 +4923,7 @@
     "off": "Nesta instância, só quem um administrador autoriza cria projetos. Você trabalha nos projetos para os quais foi convidado.",
     "emptyBody": "Quando alguém convidar você para um projeto, ele aparecerá aqui.",
     "settings": {
-      "title": "Projetos",
-      "label": "Membros podem criar projetos",
-      "help": "Quando desativado, só os administradores criam e importam projetos; os demais trabalham nos projetos para os quais foram convidados. Você pode abrir exceções para pessoas específicas abaixo."
+      "label": "Membros podem criar projetos"
     },
     "column": "Cria projetos",
     "always": "Sempre",
@@ -6738,8 +6703,6 @@
   },
   "updates": {
     "loadError": "Não foi possível carregar as atualizações. Tente mais tarde.",
-    "newTitle": "Nova versão",
-    "versionTitle": "Sua versão",
     "checking": "Verificando…",
     "checkNow": "Verificar agora",
     "offTitle": "A verificação de atualizações está desativada",

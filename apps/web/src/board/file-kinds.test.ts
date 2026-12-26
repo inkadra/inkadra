@@ -47,8 +47,8 @@ describe('file kinds', () => {
 
   it('formats sizes, resolutions, frame rates and codecs', () => {
     expect(formatBytes(512)).toBe('512 B');
-    expect(formatBytes(4.2 * 1024 * 1024, 'it')).toBe('4,2 MB');
-    expect(formatBytes(148 * 1024 * 1024, 'en')).toBe('148 MB');
+    expect(formatBytes(4_200_000, 'it')).toBe('4,2 MB');
+    expect(formatBytes(148_000_000, 'en')).toBe('148 MB');
     expect(resolutionLabel(3840, 2160)).toBe('4K');
     expect(resolutionLabel(6144, 3456)).toBe('6K');
     expect(resolutionLabel(1920, 1080)).toBe('1080p');

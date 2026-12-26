@@ -1840,34 +1840,6 @@ fieldset.schedule__field > legend {
   transform: rotate(180deg);
 }
 
-.schedule__edge-notices {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 12px;
-  border-top: 1px solid var(--ink-border-subtle);
-  background: var(--ink-bg-panel);
-}
-.schedule__edge-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border: 1px solid var(--ink-accent-primary);
-  border-radius: var(--ink-radius-full);
-  background: var(--ink-surface-float);
-  color: var(--ink-accent-soft-fg);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.schedule__edge-button:focus-visible {
-  outline: 2px solid var(--ink-accent-primary);
-  outline-offset: 2px;
-  box-shadow: none;
-}
-
 @media (768px <= width < 1400px) {
   .schedule__queue {
     width: 220px;

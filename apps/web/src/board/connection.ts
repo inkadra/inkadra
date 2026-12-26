@@ -240,17 +240,25 @@ export async function refusalStatus(): Promise<ConnectionStatus> {
 // #777: only the last few boards are kept, so a long session does not hold every board it opened.
 // A board with edits the server has not confirmed is never dropped.
 // Signing out reloads the page (#831), which empties it.
-// shortcut: counted in boards, not bytes; add a byte budget if boards grow to tens of MB.
 export const CACHED_BOARDS = 8;
+export const CACHED_BOARD_BYTES = 32 * 1000 * 1000;
 type CachedBoard = { update: Uint8Array; readOnly: boolean; unsaved: boolean };
 export const cachedBoards = new Map<string, CachedBoard>();
 /** Keeps a closed board as the most recent one, then drops the oldest saved ones past the cap. */
 export function cacheBoard(key: string, entry: CachedBoard) {
   cachedBoards.delete(key);
   cachedBoards.set(key, entry);
+  let savedBytes = 0;
+  for (const item of cachedBoards.values()) {
+    if (!item.unsaved) savedBytes += item.update.byteLength;
+  }
   for (const [oldKey, old] of cachedBoards) {
-    if (cachedBoards.size <= CACHED_BOARDS) break;
-    if (!old.unsaved) cachedBoards.delete(oldKey);
+    if (oldKey === key) continue;
+    if (cachedBoards.size <= CACHED_BOARDS && savedBytes <= CACHED_BOARD_BYTES) break;
+    if (!old.unsaved) {
+      cachedBoards.delete(oldKey);
+      savedBytes -= old.update.byteLength;
+    }
   }
 }
 /**

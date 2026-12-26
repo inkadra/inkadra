@@ -1,15 +1,19 @@
-import type { StorageLimits, StorageUsage, UpdateStorageLimits } from '@inkadra/shared';
+import {
+  formatBytes,
+  type StorageLimits,
+  type StorageUsage,
+  type UpdateStorageLimits,
+} from '@inkadra/shared';
 import { Icon, Input, Segmented, Select } from '@inkadra/ui';
 import type { TFunction } from 'i18next';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api.ts';
-import { formatStorage } from './StorageCharts.tsx';
 import { SpaceMeter, spaceTone } from './StorageSpace.tsx';
 import { trackSave } from './settings-save.ts';
 import { Badge, Card, Row, Summary, useDraft } from './settings-ui.tsx';
 
-/** Sizes are powers of 1000, as formatStorage shows them. */
+/** Sizes are powers of 1000, as formatBytes shows them. */
 const UNITS = [
   ['MB', 1e6],
   ['GB', 1e9],
@@ -23,14 +27,6 @@ export function splitSize(bytes: number, locale = 'en'): { amount: string; unit:
   const [unit, size] = [...UNITS].reverse().find(([, s]) => bytes >= s) ?? UNITS[0];
   const amount = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, useGrouping: false });
   return { amount: amount.format(bytes / size), unit };
-}
-
-/** UPLOAD_MAX_SIZE counts in powers of 1024 (`20GB`): shown as the operator wrote it. */
-export function formatBinarySize(bytes: number, locale: string): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const index = bytes > 0 ? Math.min(units.length - 1, Math.floor(Math.log2(bytes) / 10)) : 0;
-  const amount = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-  return `${amount.format(bytes / 1024 ** index)} ${units[index]}`;
 }
 
 export function joinSize(amount: string, unit: Unit): number | null {
@@ -141,7 +137,7 @@ export function StorageLimitsCards({ usage }: { usage: StorageUsage | null }) {
   const warnId = useId();
   if (error) return <p role="alert">{t('auth.errors.generic')}</p>;
   if (!limits) return null;
-  const size = (bytes: number) => formatStorage(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language);
   const originals = usage?.originalBytes ?? limits.usedBytes;
   const derived = usage?.derivedBytes ?? 0;
   const used = usage ? originals + derived : limits.usedBytes;
@@ -278,7 +274,7 @@ export function StorageLimitsCards({ usage }: { usage: StorageUsage | null }) {
           >
             <span className="settings-value">
               {limits.uploadMaxSize > 0
-                ? formatBinarySize(limits.uploadMaxSize, i18n.language)
+                ? formatBytes(limits.uploadMaxSize, i18n.language)
                 : t('storageLimits.none')}
             </span>
           </Row>

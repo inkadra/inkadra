@@ -68,39 +68,6 @@
   /* Over the floating shell, its brand, and the phone's navigation bar (110). */
   z-index: 300;
 }
-.plan-editor__backdrop {
-  position: absolute;
-  inset: 0;
-  background: color-mix(in srgb, var(--ink-bg-app) 70%, transparent);
-}
-.plan-editor__window {
-  position: absolute;
-  inset: 16px 24px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--ink-surface-1);
-  border: 1px solid var(--ink-border-default);
-  border-radius: var(--ink-radius-lg);
-  box-shadow: var(--ink-shadow-menu);
-}
-.plan-editor__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 0 12px 0 16px;
-  border-bottom: 1px solid var(--ink-border-muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-.plan-editor__head > .ink-icon {
-  flex: none;
-  color: var(--ink-text-icon);
-}
-.plan-editor__name {
-  white-space: nowrap;
-}
 .plan-lib__tile:focus-visible,
 .plan-lib__star:focus-visible {
   outline: 2px solid var(--ink-accent-soft-fg);
@@ -170,21 +137,6 @@
   font-size: 2.4cqw;
   font-weight: 500;
   line-height: 1.2;
-}
-.plan-editor__done {
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--ink-radius-sm);
-  background: transparent;
-  color: var(--ink-accent-soft-fg);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.plan-editor__done:hover {
-  background: var(--ink-surface-3);
 }
 .plan-editor__empty {
   position: absolute;
@@ -294,14 +246,6 @@
 .plan-editor__reach:focus-visible {
   stroke: var(--ink-text-primary);
   stroke-width: 3;
-}
-.plan-editor__vr {
-  flex-shrink: 0;
-  pointer-events: none;
-  width: 1px;
-  height: 18px;
-  margin: 0 3px;
-  background: var(--ink-border-strong);
 }
 
 /* The icons float over the right of the plan, opened only when asked. */
@@ -446,11 +390,6 @@
   flex-direction: column;
   background: var(--ink-surface-1);
 }
-.plan-editor--phone .plan-editor__head {
-  justify-content: space-between;
-  padding: max(8px, env(safe-area-inset-top)) 12px 8px;
-  font-size: 14px;
-}
 .plan-editor--phone .plan-num input {
   font-size: 16px;
 }
@@ -531,9 +470,6 @@ button.plan__badge {
 }
 button.plan__badge:hover {
   box-shadow: inset 0 0 0 1px currentColor;
-}
-.plan-editor__head .plan__badges {
-  margin-left: 4px;
 }
 .plan-scenes {
   z-index: 310;
@@ -841,40 +777,8 @@ button.plan__badge:hover {
   justify-content: flex-end;
   gap: 8px;
 }
-.plan-editor__window:focus,
 .plan-editor--phone:focus {
   outline: none;
-}
-/* A guest looks: no tools, no selection, only the zoom. */
-.plan-viewer__scroll {
-  flex: 1;
-  min-height: 0;
-  container-type: size;
-  overflow: auto;
-  padding: 24px 24px 72px;
-  background: var(--ink-bg-canvas);
-}
-.plan-viewer__sheet {
-  margin: 0 auto;
-  background: var(--ink-surface-1);
-  border: 1px solid var(--ink-border-muted);
-  border-radius: var(--ink-radius-sm);
-}
-.plan-viewer__bar {
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
-  translate: -50% 0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px 4px;
-  background: var(--ink-surface-2);
-  border: 1px solid var(--ink-border-strong);
-  border-radius: var(--ink-radius-md);
-  box-shadow: var(--ink-shadow-menu);
-  font-size: 12.5px;
-  white-space: nowrap;
 }
 .plan-viewer__zoom {
   min-width: 44px;

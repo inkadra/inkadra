@@ -647,8 +647,11 @@ test('distinguishes pre-write failures from ambiguous GitHub writes', async () =
 });
 
 test('sizes read in the same decimal MB as the app', () => {
-  assert.equal(formatSize(20_300_000), '20.3 MB');
-  assert.equal(formatSize(1500), '2 KB');
+  assert.equal(formatSize(0), '0 B');
+  assert.equal(formatSize(512), '512 B');
+  assert.equal(formatSize(1500), '1.5 KB');
+  assert.equal(formatSize(4_200_000), '4.2 MB');
+  assert.equal(formatSize(20_300_000), '20 MB');
 });
 
 test('an empty repository is named in the logs and still answers as any GitHub refusal', async () => {

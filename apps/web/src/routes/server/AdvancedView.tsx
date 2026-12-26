@@ -1,8 +1,12 @@
-import type { DiagnosticCheck, ServerRange, ServerStatus } from '@inkadra/shared';
+import {
+  type DiagnosticCheck,
+  formatBytes,
+  type ServerRange,
+  type ServerStatus,
+} from '@inkadra/shared';
 import { Button, Icon, Segmented } from '@inkadra/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatStorage } from '../StorageCharts.tsx';
 import { Card } from '../settings-ui.tsx';
 import { chartSpan, markers, mbit, xLabels } from './charts.ts';
 import { type ServerActions, usePeek, useWhen } from './common.ts';
@@ -199,13 +203,13 @@ function Trend({ status, actions }: { status: ServerStatus; actions: ServerActio
           name={t('server.advanced.memory')}
           meta={
             memory.limit
-              ? t('server.advanced.limit', { size: formatStorage(memory.limit, lang) })
+              ? t('server.advanced.limit', { size: formatBytes(memory.limit, lang) })
               : ''
           }
-          value={formatStorage(memory.used, lang)}
+          value={formatBytes(memory.used, lang)}
           hint={
             <>
-              {t('server.advanced.memoryMeta', { peak: formatStorage(memPeak, lang) })}
+              {t('server.advanced.memoryMeta', { peak: formatBytes(memPeak, lang) })}
               {memShare !== null && (
                 <>
                   {' · '}
@@ -224,7 +228,7 @@ function Trend({ status, actions }: { status: ServerStatus; actions: ServerActio
             series={[{ label: t('server.advanced.memory'), tone: 'memory', values: memValues }]}
             max={mem.max}
             ticks={axis(mem.max)}
-            format={(v) => (v === 0 ? '0' : formatStorage(v, lang))}
+            format={(v) => (v === 0 ? '0' : formatBytes(v, lang))}
             xLabels={labels}
             {...(mem.limit ? { limit: t('server.advanced.limitLine') } : {})}
           />
@@ -280,8 +284,8 @@ function Trend({ status, actions }: { status: ServerStatus; actions: ServerActio
           hint={
             network
               ? t('server.advanced.today', {
-                  in: formatStorage(network.todayIn, lang),
-                  out: formatStorage(network.todayOut, lang),
+                  in: formatBytes(network.todayIn, lang),
+                  out: formatBytes(network.todayOut, lang),
                 })
               : t('server.meters.network.unknown')
           }
@@ -321,7 +325,7 @@ function Space({ status }: { status: ServerStatus }) {
   const store = status.storage;
   const share = store.total ? store.used / store.total : null;
   const cell = (label: string, value: number, hint: ReactNode, extra?: ReactNode) => {
-    const [n, unit] = formatStorage(value, lang).split(/\s(?=\S+$)/);
+    const [n, unit] = formatBytes(value, lang).split(/\s(?=\S+$)/);
     return (
       <div className="server-cell">
         <span className="server-cell__label">{label}</span>
@@ -348,7 +352,7 @@ function Space({ status }: { status: ServerStatus }) {
           store.used,
           store.total !== null && share !== null
             ? t('server.advanced.space.of', {
-                total: formatStorage(store.total, lang),
+                total: formatBytes(store.total, lang),
                 share: percent(share, lang, 1),
               })
             : t('server.meters.storage.bucket'),

@@ -1,4 +1,4 @@
-import type { DemoInfo, MyStorage } from '@inkadra/shared';
+import { type DemoInfo, formatBytes, type MyStorage } from '@inkadra/shared';
 import { Button, Dialog, DialogActions, Icon, IconButton } from '@inkadra/ui';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -10,7 +10,6 @@ import { useSession } from '../lib/session.tsx';
 import { useProjects } from '../routes/AppLayout.tsx';
 import { useMenu } from '../routes/ProjectAppearance.tsx';
 import { ExportProjectDialog } from '../routes/ProjectTransfer.tsx';
-import { formatStorage } from '../routes/StorageCharts.tsx';
 import { SpaceMeter, spaceTone } from '../routes/StorageSpace.tsx';
 import {
   forgetSandbox,
@@ -97,7 +96,7 @@ export function DemoBar({ demo }: { demo: DemoInfo }) {
     null;
   const used = space ? space.originalBytes + space.derivedBytes : 0;
   const limit = space?.limit ?? demo.storageBytes;
-  const size = (bytes: number) => formatStorage(bytes, i18n.language);
+  const size = (bytes: number) => formatBytes(bytes, i18n.language);
   const remaining = timeLeft(left);
   const time = t(`demo.left.${remaining.unit}`, { count: remaining.value });
   const spaceText = t('demo.space', { used: size(used), limit: size(limit) });

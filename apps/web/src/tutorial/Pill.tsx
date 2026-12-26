@@ -1,4 +1,4 @@
-import { Icon } from '@inkadra/ui';
+import { Button, Icon } from '@inkadra/ui';
 import {
   type ReactNode,
   type RefObject,
@@ -117,9 +117,9 @@ export function TourPill({
           <Icon name="star" size={14} />
         </span>
         <span className="tour-pill__text">{text}</span>
-        <button type="button" className="ink-btn ink-btn--primary tour-pill__go" onClick={onGo}>
+        <Button variant="primary" className="tour-pill__go" onClick={onGo}>
           {action}
-        </button>
+        </Button>
         <button
           type="button"
           className="ink-iconbtn tour-pill__close"
@@ -175,16 +175,16 @@ export function TourToast({ toast, onClose }: { toast: ToastMessage; onClose: ()
         )}
         <span>{toast.text}</span>
         {toast.onOpen && (
-          <button
-            type="button"
-            className="ink-btn ink-btn--secondary tour-toast__open"
+          <Button
+            variant="secondary"
+            className="tour-toast__open"
             onClick={() => {
               toast.onOpen?.();
               onClose();
             }}
           >
             {toast.action ?? t('tutorial.toast.open')}
-          </button>
+          </Button>
         )}
       </div>
     </InTopLayer>

@@ -1,5 +1,6 @@
 import {
   BACKUP_RETENTION_MAX,
+  formatBytes,
   type InstanceBackup,
   type InstanceBackups,
   type BackupSettings as Settings,
@@ -9,7 +10,6 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, RequestError } from '../lib/api.ts';
 import { createOptimisticObject } from '../lib/optimistic.ts';
-import { formatStorage } from './StorageCharts.tsx';
 import { trackSave } from './settings-save.ts';
 import { Badge, Card, Row, Summary } from './settings-ui.tsx';
 import './backup-settings.css';
@@ -93,7 +93,7 @@ export function BackupSettings() {
   const time = (value: string) =>
     formatDateTime(value, { dateStyle: 'medium', timeStyle: 'short' });
   const size = (bytes: number | null) =>
-    bytes === null ? null : formatStorage(bytes, i18n.language);
+    bytes === null ? null : formatBytes(bytes, i18n.language);
   const last = data.items.find((b) => b.status !== 'running') ?? null;
   // Retention multiplies the space (#899): each kept backup holds its own copy of the files.
   const kept = data.items.filter((b) => b.status === 'ready' && b.fileName);

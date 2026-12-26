@@ -1,4 +1,4 @@
-import { type ContentKind, Icon, type IconName, kindStyle, toolStyle } from '@inkadra/ui';
+import { Button, type ContentKind, Icon, type IconName, kindStyle, toolStyle } from '@inkadra/ui';
 import { type CSSProperties, type ReactNode, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsPhone } from '../lib/phone.ts';
@@ -102,19 +102,19 @@ export function Welcome({ onTour, onSkip }: { onTour: () => void; onSkip: () => 
           ))}
         </ul>
         <div className="tour-welcome__actions">
-          <button
-            type="button"
-            className="ink-btn ink-btn--primary ink-btn--lg"
+          <Button
+            variant="primary"
+            size="lg"
             // biome-ignore lint/a11y/noAutofocus: the dialog's first choice, as in the mockup
             autoFocus
             onClick={onTour}
           >
             <Icon name="play" size={13} />
             {t('tutorial.welcome.go')}
-          </button>
-          <button type="button" className="ink-btn ink-btn--secondary ink-btn--lg" onClick={onSkip}>
+          </Button>
+          <Button variant="secondary" size="lg" onClick={onSkip}>
             {t('tutorial.welcome.skip')}
-          </button>
+          </Button>
         </div>
         <p className="tour-welcome__foot">{t('tutorial.welcome.foot')}</p>
       </div>
@@ -175,15 +175,15 @@ export function Finale({ more, onClose }: { more: number; onClose: () => void })
           <em>{t('tutorial.finale.more', { count: more })}</em>
         </li>
       </ul>
-      <button
-        type="button"
-        className="ink-btn ink-btn--primary ink-btn--lg"
+      <Button
+        variant="primary"
+        size="lg"
         // biome-ignore lint/a11y/noAutofocus: the only action
         autoFocus
         onClick={onClose}
       >
         {t('tutorial.finale.go')}
-      </button>
+      </Button>
     </Modal>
   );
 }

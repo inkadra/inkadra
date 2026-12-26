@@ -11,8 +11,7 @@
   "app": {
     "publicFooter": "Inkadra · AGPL-3.0",
     "name": "Inkadra",
-    "tagline": "From idea to frame.",
-    "footer": "Open source · AGPL-3.0 · v{{version}}"
+    "tagline": "From idea to frame."
   },
   "auth": {
     "subtitle": "Sign in to your studio’s space",
@@ -106,7 +105,6 @@
     "closeSheet": "Close"
   },
   "nav": {
-    "modules": "Modules",
     "navigation": "Navigation",
     "home": "Home",
     "board": "Boards",
@@ -115,14 +113,10 @@
     "inbox": "Inbox",
     "search": "Search",
     "settings": "Settings",
-    "assigned": "Assigned to me",
     "unsorted": "Unsorted",
     "projects": "Projects",
-    "pinned": "Pinned",
-    "archive": "Archive",
     "newProject": "New project",
     "breadcrumb": "Breadcrumb",
-    "synced": "Synced",
     "theme": {
       "toDark": "Switch to dark theme",
       "toLight": "Switch to light theme"
@@ -150,8 +144,6 @@
     },
     "recent": "Recent projects",
     "noProjects": "No projects yet",
-    "noProjectsBody": "Create your first project: a film, a shoot, a client.",
-    "noPinned": "Nothing pinned",
     "shared": "Shared with you",
     "summary": {
       "shootingAt": "shooting today at {{location}}, call at {{time}}",
@@ -175,9 +167,6 @@
     "continue": "Continue",
     "recentBoardsHint": "by last edit",
     "noRecentBoards": "No boards yet. Create one.",
-    "kind": {
-      "project": "Project board"
-    },
     "activity": {
       "title": "Activity",
       "hint": "last 24 hours",
@@ -214,7 +203,6 @@
   "project": {
     "dialogTitle": "New project",
     "name": "Project name",
-    "namePlaceholder": "Last run",
     "create": "Create project",
     "cancel": "Cancel"
   },
@@ -3279,31 +3267,11 @@
     "noteWords_one": "{{count}} word",
     "noteWords_other": "{{count}} words",
     "editOnCanvas": "Edit on board",
-    "demo": "Demo · not saved",
     "callSheet": "Call sheet",
-    "scheduleUnavailable": "Scheduling is not connected to a save service yet. Drag previews are local and lost when this view closes. No dates have been scheduled.",
     "noShots": "No shots on this board.",
-    "draftSlot": "Local scheduling preview",
-    "reviewUnavailable": "Demo: submission, decisions and comments are not available yet. No review is saved.",
     "approve": "Approve",
     "requestChanges": "Request changes",
-    "comments": "Comments",
-    "noComments": "No comments available.",
-    "noReferences": "No references available.",
-    "referencesUnavailable": "The reference view is coming soon. Board images remain available on the canvas.",
-    "print": "Print / export",
-    "matrix": "Role permissions matrix",
-    "role": "Role",
-    "view": "View",
-    "comment": "Comment",
-    "edit": "Edit",
-    "share": "Share",
-    "download": "Download",
-    "owner": "Owner",
-    "editor": "Editor",
-    "commenter": "Commenter",
-    "viewer": "Viewer",
-    "guest": "Guest"
+    "print": "Print / export"
   },
   "schedule": {
     "addDay": "Add shooting day",
@@ -3523,7 +3491,6 @@
     "open": "Open {{name}}",
     "unavailable": "Preview unavailable",
     "loading": "Loading preview…",
-    "navigation": "Gallery navigation",
     "previous": "Previous",
     "next": "Next",
     "usedIn": "Used in · this board",
@@ -4956,9 +4923,7 @@
     "off": "On this instance, only people an administrator allows create projects. You work in the projects you are invited to.",
     "emptyBody": "When someone invites you to a project, you find it here.",
     "settings": {
-      "title": "Projects",
-      "label": "Members can create projects",
-      "help": "When off, only administrators create and import projects; everyone else works in the projects they are invited to. You can make exceptions for single people below."
+      "label": "Members can create projects"
     },
     "column": "Creates projects",
     "always": "Always",
@@ -6738,8 +6703,6 @@
   },
   "updates": {
     "loadError": "Couldn’t load the updates. Try again later.",
-    "newTitle": "New version",
-    "versionTitle": "Your version",
     "checking": "Checking…",
     "checkNow": "Check now",
     "offTitle": "The update check is off",

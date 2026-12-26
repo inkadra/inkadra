@@ -62,7 +62,6 @@ import { movingVariantUrl } from './moving.tsx';
 import { NoteMentionPicker } from './NotePhoneTools.tsx';
 import { NoteBody, NoteEditor } from './note.tsx';
 import { noteColor, SECTION_SURFACES } from './note-format.ts';
-import { useFragment } from './note-text.ts';
 import { PlanCard } from './plan/PlanCard.tsx';
 import { loadProjectMembers } from './project-members.ts';
 import { LOCAL } from './store.ts';
@@ -498,17 +497,14 @@ function NoteCard({ element, editing }: { element: Of<'note'>; editing: boolean 
   const { store } = useBoard();
   const { t } = useTranslation();
   const body = store.map(element.id)?.get('body');
-  // Follows the text here too: a note someone else just created is empty until they type.
-  useFragment(body instanceof Y.XmlFragment ? body : null);
   if (!(body instanceof Y.XmlFragment)) return null;
   if (editing) return <NoteCardEditor body={body} />;
   return (
     <div className="card__pad">
-      {body.length === 0 ? (
-        <span className="ink-muted">{t('board.note.empty')}</span>
-      ) : (
-        <NoteBody fragment={body} />
-      )}
+      <NoteBody
+        fragment={body}
+        empty={<span className="ink-muted">{t('board.note.empty')}</span>}
+      />
     </div>
   );
 }
@@ -560,15 +556,16 @@ function ImageCard({
   const board = useBoard();
   const [drawing, setDrawing] = useState(false);
   useEffect(() => {
+    if (!editing) {
+      setDrawing(false);
+      return;
+    }
     const toggle = (event: Event) => {
       if ((event as CustomEvent).detail === element.id) setDrawing((value) => !value);
     };
     window.addEventListener('inkadra:image-draw', toggle);
     return () => window.removeEventListener('inkadra:image-draw', toggle);
-  }, [element.id]);
-  useEffect(() => {
-    if (!editing) setDrawing(false);
-  }, [editing]);
+  }, [editing, element.id]);
   const ready = asset && asset !== 'missing' ? asset : null;
   const [hover, setHover] = useState(false);
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;

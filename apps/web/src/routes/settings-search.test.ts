@@ -236,7 +236,7 @@ describe('searching the data', () => {
     // Usage per person (#708): the space with its previews, on Storage.
     expect(found.find((r) => r.key === 'usage:u1')).toMatchObject({
       label: 'Utilizzo per persona: Antonino Russo',
-      sub: 'Archiviazione · 13.65 MB',
+      sub: 'Archiviazione · 14 MB',
     });
     // «Santo» is a word of its own; «Carla Santo» does not start with «anto».
     expect(searchData(DATA, TOURS, SETTINGS_PAGES, 'santo', t).results.map((r) => r.key)).toEqual([
