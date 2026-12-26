@@ -40,6 +40,8 @@ wherever the number alone is ambiguous. A new decision takes the next free numbe
 | [0028](0028-authentication-hardening.md)             | Authentication hardening: limits in Valkey, second factor everywhere, browser policies |
 | [0029](0029-settings-window.md)                      | Settings open as a window over the current page                                        |
 | [0030](0030-authentication-follow-ups.md)            | Authentication follow-ups without contract changes                                     |
+| [0031](0031-host-cookies-and-admin-enrollment.md)    | Host cookies and administrator enrollment                                              |
+| [0032](0032-public-instance-metadata.md)             | Public instance metadata and administrator policy storage                              |
 | [0033](0033-canvas-and-tool-colours.md)              | Canvas types keep the content colours, tools get their own, one Canvas menu            |
 | [0034](0034-share-link-password-contract.md)         | Align share-link password contracts with the ten-character server minimum              |
 | [0035](0035-request-origins-and-canonical-links.md)  | Request origins for browser traffic, canonical URLs for external links                 |
@@ -62,6 +64,7 @@ wherever the number alone is ambiguous. A new decision takes the next free numbe
 | [0052](0052-table-cards.md)                          | Table cards: plain-text cells in Yjs, pasted from spreadsheets                         |
 | [0053](0053-maps.md)                                 | Map cards and GPX routes: static pictures made once by the server, explored on request |
 | [0054](0054-design-previews.md)                      | Design source files: bounded embedded previews and shared cards                        |
+| [0054](0054-todo-assignments.md)                     | To-do assignments and due dates                                                        |
 | [0055](0055-personal-preferences.md)                 | Personal preferences that follow the person: one JSON record per account               |
 | [0056](0056-personal-project-groups.md)              | Personal project groups: organisation only, per person, never access                   |
 | [0057](0057-project-theme.md)                        | Project theme: accent, bundled heading fonts and logo (partly superseded by 0088)      |
@@ -82,7 +85,10 @@ wherever the number alone is ambiguous. A new decision takes the next free numbe
 | [0071](0071-storyboard-catalogs.md)                  | Shot size, angle and movement as instance catalogs                                     |
 | [0072](0072-social-image-formats.md)                 | Pictures in social formats, with bars in the board background colour                   |
 | [0073](0073-more-languages-english-fallback.md)      | Four more languages, English as the fallback, catalogues loaded on demand              |
+| [0074](0074-phone-notes-and-guest-review.md)         | Phone notes and the guest review                                                       |
 | [0075](0075-cast-links-and-presence.md)              | Optional cast links and presence per day, answered only for oneself                    |
+| [0076](0076-section-background.md)                   | A background on section headings                                                       |
+| [0077](0077-moodboard-groups.md)                     | Named groups on the moodboard                                                          |
 | [0077](0077-removed-assignees-are-corrected.md)      | A stale assignee is corrected, not refused                                             |
 | [0078](0078-tutorials.md)                            | Animated tutorials, offered once and kept in step with the interface                   |
 | [0079](0079-server-page.md)                          | A Server page for administrators, without a monitoring stack                           |
@@ -133,6 +139,7 @@ wherever the number alone is ambiguous. A new decision takes the next free numbe
 | [0122](0122-set-plan-sheet-from-the-server.md) | The server renders the set plan sheet as a PDF with the same MPL packages as the web: one route for members (team or client copy, "Day N" only for the team) and one for guests; ETag, 2 renders at once, 10 a minute (`plan-sheet-pdf`) |
 | [0123](0123-production-board.md) | One Production board per project holds the schedule and the Troupe; days move to it and point at frames of any storyboard by board and frame id, with a label for when it cannot be read; archives format 2; six pull requests |
 | [0124](0124-home-inbox-projects.md) | Home, Inbox and Projects share one top bar (New project, feedback, bell), one row for tasks and notifications and one card for boards and projects; New board leaves the Home |
+| [0124](0124-settings-redesign.md) | Settings redesign: three groups, sixteen pages, one visual grammar |
 | [0125](0125-cancel-a-transfer.md) | `POST /transfers/{id}/cancel` cancels a queued or running export or import and never removes a finished one: 409 `conflict` with the transfer as it is; the web keeps `DELETE` (`transfer-cancel`) |
 | [0126](0126-delete-unused-classification-values.md) | A classification value added on the instance and used nowhere can be deleted (`classification-delete`); uses come from the project table and the search index, a removal locks out new uses, and a late use brings the value back archived |
 | [0127](0127-idempotent-import.md) | `Idempotency-Key` on `POST /projects/import`: a retry answers 202 with the first import's transfer as it is now (404 once removed, 409 on another Content-Length), `GET /transfers/import-requests/{key}` finds it without resending the archive; seven days (`idempotent-import`) |
