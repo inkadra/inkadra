@@ -160,6 +160,8 @@ jobs:
           jq -e '.services["office-worker"].image == "ghcr.io/inkadra/inkadra:0.9.0-office"
             and .services["office-worker"].command == ["worker"]
             and .services["office-worker"].environment.OFFICE_PREVIEWS == "true"
+            and .services["office-worker"].environment.WORKER_QUEUES == "office"
+            and .services.inkadra.environment.WORKER_QUEUES == null
             and .services["office-worker"].user == "1000:1000"
             and .services["office-worker"].cap_drop == ["ALL"]
             and (.services["office-worker"].cap_add // []) == []

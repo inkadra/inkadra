@@ -161,6 +161,9 @@ async function main() {
     return;
   }
 
+  /** The worker of deploy/compose.office.yaml: no backups, video copies or recurring jobs. */
+  const officeOnly = command === 'worker' && config.WORKER_QUEUES === 'office';
+
   // Filled in once everything to close is known; a lost lease before then waits for it.
   const closers: Array<() => Promise<unknown>> = [];
   const stop = shutdownOnce(async (signal) => {
@@ -211,7 +214,7 @@ async function main() {
 
   // The roles that write backups (the one before an upgrade, nightly, manual) refuse to start
   // without a folder they can write to (#899).
-  if (['migrate', 'web', 'all', 'worker'].includes(command)) {
+  if (['migrate', 'web', 'all', 'worker'].includes(command) && !officeOnly) {
     await checkBackupDir(backupDirOf(config));
     const remote = backupRemoteLabel(config);
     if (remote && !config.BACKUP_AGE_RECIPIENT)
@@ -306,7 +309,11 @@ async function main() {
   if (sweptJobs > 0) log.info({ swept: sweptJobs }, 'removed stale media job folders');
   // The encoder of playable copies, where they are made: tried once, at start (#358).
   let encoder: VideoEncoder | undefined;
-  if (command === 'worker' || command === 'all' || (command === 'web' && !config.REDIS_URL)) {
+  if (
+    (command === 'worker' && !officeOnly) ||
+    command === 'all' ||
+    (command === 'web' && !config.REDIS_URL)
+  ) {
     if (config.VIDEO_PROXIES)
       encoder = await chooseVideoEncoder(
         db,
@@ -371,6 +378,7 @@ async function main() {
         recheckAccess: () => workerNotices?.recheckAccess(),
       },
       ...media,
+      officeOnly,
       proxyConcurrency:
         config.VIDEO_PROXY_CONCURRENCY ?? (encoder && encoder.backend !== 'software' ? 2 : 1),
       mailer,
@@ -607,6 +615,7 @@ async function main() {
     store: monitor,
     log,
     latency,
+    officeOnly,
     ...(collab
       ? { presence: collab.presence, stores: collab.stores, boardBytes: collab.boardBytes }
       : {}),

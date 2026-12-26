@@ -226,6 +226,7 @@ export function startSampler(opts: {
   stores?: StoreRecorder;
   /** Encoded bytes of the boards in `presence` (#911). */
   boardBytes?: () => number;
+  officeOnly?: boolean;
   intervalMs?: number;
 }) {
   const host = hostname();
@@ -237,6 +238,12 @@ export function startSampler(opts: {
   const gpuWindow = new GpuWindow(GPU_WINDOW_MS);
   const tools = new ChildSampler();
   let failing = false;
+  const who = {
+    role: opts.role,
+    host,
+    startedAt,
+    ...(opts.officeOnly ? { officeOnly: true } : {}),
+  };
 
   async function sample() {
     const at = Date.now();
@@ -260,9 +267,7 @@ export function startSampler(opts: {
         if (done) await opts.store.push(bucket.tier, key, done);
       }
       await opts.store.beat({
-        role: opts.role,
-        host,
-        startedAt,
+        ...who,
         at,
         cpu: point.pc,
         memory: rss,
@@ -272,7 +277,7 @@ export function startSampler(opts: {
         ...(children.length ? { children } : {}),
       });
     } else {
-      await opts.store.beat({ role: opts.role, host, startedAt, at, cpu: 0, memory: rss });
+      await opts.store.beat({ ...who, at, cpu: 0, memory: rss });
     }
     previous = { container, cpu, at };
   }

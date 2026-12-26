@@ -27,7 +27,9 @@ import {
   type BackupSettings,
   DEFAULT_BACKUP_SETTINGS,
   type InstanceBackup,
+  MOVING_THUMBNAIL_MAX_WIDTH,
   BackupSettings as Settings,
+  ThumbnailSize,
   z,
 } from '@inkadra/shared';
 import { Decrypter, Encrypter } from 'age-encryption';
@@ -177,6 +179,9 @@ const SKIPPED_TABLES = new Set<string>([
   'collab_epoch',
   ...BACKUP_REBUILT_TABLES,
 ]);
+/** The posters that have a moving copy beside them, in an animated asset. */
+const MOVING_SIZES = ThumbnailSize.options.filter((s) => Number(s) <= MOVING_THUMBNAIL_MAX_WIDTH);
+
 const NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
 /** A dump with no data moving for this long has stalled and fails (`stalled`). */
@@ -1290,15 +1295,34 @@ export function copyWritable(
 }
 
 /**
- * Bytes of the files a backup with media copies (#899): originals, thumbnails and the other
- * listed copies, feedback attachments; never the playable copies of videos nor ladder rungs.
- * Copies whose size was never recorded (older rows) count as 512 KiB each, a generous thumbnail.
+ * Every stored file a backup lists, one row each: originals with their checksum, thumbnails by
+ * key, the moving ones too, which have no rows of their own (`animatedThumbnails`), feedback
+ * attachments; never the playable copies of videos nor ladder rungs. `size` goes in the list,
+ * `bytes` only in the estimate. The one source of the list, of its limit and of the estimate.
+ * The list asks for no `variantBytes`: databases of older releases lack the column.
  */
-export const MEDIA_BYTES = `select (
-  (select coalesce(sum(size), 0) from asset where status <> 'pending')
-  + (select coalesce(sum(coalesce(bytes, ${512 * 1024})), 0) from asset_variant where size <> 'proxy')
-  + (select coalesce(sum(bytes), 0) from feedback_attachment where expires_at > now())
-)::bigint::text as n`;
+const storedFiles = (feedback: boolean, variantBytes: 'bytes' | 'null') => `
+  select storage_key as key, size, sha256, size as bytes from asset where status <> 'pending'
+  union all
+  select storage_key, null, null, ${variantBytes}::bigint from asset_variant where size <> 'proxy'
+  union all
+  select 'variants/' || a.id || '/' || v.size || '-animated.webp', null, null, null
+  from asset_variant v join asset a on a.id = v.asset_id
+  where a.animated and v.size in (${MOVING_SIZES.map((s) => `'${s}'`).join(', ')})
+  ${
+    feedback
+      ? `union all
+  select 'feedback/' || id, bytes, null, bytes from feedback_attachment where expires_at > now()`
+      : ''
+  }`;
+
+/**
+ * Files and bytes a backup with media copies (#899). Copies whose size was never recorded (older
+ * rows, moving thumbnails) count as 512 KiB each, a generous thumbnail.
+ */
+export const MEDIA_BYTES = `select count(*)::int as files,
+  coalesce(sum(coalesce(bytes, ${512 * 1024})), 0)::bigint::text as n
+  from (${storedFiles(true, 'bytes')}) f`;
 
 /** Free bytes of the disk of `dir`. */
 async function freeBytes(dir: string) {
@@ -1337,17 +1361,12 @@ async function dumpDatabase(
   try {
     let needed = preUpgradeSpaceNeeded(await liveTableBytes(sql));
     if (hooks.media) {
-      const [row] = await sql.unsafe<{ n: string }[]>(MEDIA_BYTES);
+      const [row] = await sql.unsafe<{ files: number; n: string }[]>(MEDIA_BYTES);
       needed += Number(row?.n ?? 0);
-      const [files] = await sql<{ n: number }[]>`select (
-        (select count(*) from asset where status <> 'pending')
-        + (select count(*) from asset_variant where size <> 'proxy')
-        + (select count(*) from feedback_attachment where expires_at > now())
-      )::int as n`;
       const max = deps.mediaFilesMax ?? MEDIA_FILES_MAX;
-      if ((files?.n ?? 0) > max)
+      if ((row?.files ?? 0) > max)
         throw new Error(
-          `${files?.n} files are more than a backup with files holds (${max}): turn "Include files" off and back up the data volume or the bucket instead.`,
+          `${row?.files} files are more than a backup with files holds (${max}): turn "Include files" off and back up the data volume or the bucket instead.`,
         );
     }
     const free = await freeBytes(dirname(path));
@@ -1423,9 +1442,8 @@ async function dumpDatabase(
           }
           listed.push({ name, columns, rows: counter.lines(), entry, sha256: counter.sha256() });
         }
-        // Every stored file: originals with their checksum, thumbnails by key. Playable
-        // copies of videos are left out with their rows (WITHOUT_DERIVED). Streamed a page at a
-        // time (#794): an instance with millions of files never holds the list in memory.
+        // Streamed a page at a time (#794): an instance with millions of files never holds the
+        // list in memory.
         let count = 0;
         let bytes = 0;
         const filesHash = createHash('sha256');
@@ -1434,15 +1452,9 @@ async function dumpDatabase(
         const [feedback] = await tx<{ ok: boolean }[]>`
         select to_regclass('public.feedback_attachment') is not null as ok`;
         const pages = tx<{ key: string; size: string | null; sha256: string | null }[]>`
-        select storage_key as key, size::text, sha256 from asset where status <> 'pending'
-        union all
-        select storage_key, null, null from asset_variant where size <> 'proxy'
-        ${
-          feedback?.ok
-            ? tx`union all
-        select 'feedback/' || id, bytes::text, null from feedback_attachment where expires_at > now()`
-            : tx``
-        }`.cursor(1000);
+        select key, size::text, sha256 from (${tx.unsafe(storedFiles(feedback?.ok ?? false, 'null'))}) f`.cursor(
+          1000,
+        );
         async function* fileLines() {
           for await (const rows of pages) {
             let out = '';
