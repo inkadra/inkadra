@@ -68,9 +68,11 @@ export function useMyTasks(): TaskList {
         });
     void load();
     window.addEventListener('focus', load);
+    window.addEventListener('online', load);
     return () => {
       alive = false;
       window.removeEventListener('focus', load);
+      window.removeEventListener('online', load);
     };
   }, []);
   return { items, error };
