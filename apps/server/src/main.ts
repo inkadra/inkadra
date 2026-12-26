@@ -484,6 +484,9 @@ async function main() {
     } else {
       log.warn('REDIS_URL is not set: processing uploads inside the web process');
       jobs = inlineJobs(media, log, transfers, monitor);
+      // Without a worker, ended access is swept here (decision 0041).
+      const stopSweep = startInlineExpirySweep(db, log);
+      closers.unshift(async () => stopSweep());
     }
     // Left behind by a clip that was being received when the server stopped.
     const swept = await sweepClipTemp(tmpDir);
@@ -506,11 +509,6 @@ async function main() {
       const queuedNotices = queuedBoardNotifier(config.REDIS_URL, log);
       notices = queuedNotices.notifier;
       closers.unshift(() => queuedNotices.close());
-    }
-    if (!config.REDIS_URL) {
-      // Without a worker, ended access is swept here (decisions 0041, 0156).
-      const stopSweep = startInlineExpirySweep(db, log, undefined, notices);
-      closers.unshift(async () => stopSweep());
     }
     // Live playback of video rungs runs where requests arrive (decision 0128).
     let live: LiveContext | undefined;

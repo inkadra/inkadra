@@ -523,7 +523,8 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
    * both project deletion/member changes (`FOR UPDATE`) and board restores (`FOR NO KEY UPDATE`)
    * without blocking concurrent grant/invitation writes or FK checks (decision 0134). When
    * `sweepExpired` is set and the target still has an expired, unswept project membership, takes
-   * `FOR UPDATE` instead and sweeps that membership first so the new grant is kept (decision 0156).
+   * `FOR NO KEY UPDATE` instead and sweeps that membership first so the new grant is kept
+   * (decision 0156).
    */
   async function lockGrant(
     tx: Tx,
@@ -538,7 +539,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       .select({ id: project.id })
       .from(project)
       .where(eq(project.id, projectId))
-      .for(expired ? 'update' : 'share');
+      .for(expired ? 'no key update' : 'share');
     if (!live) throw new HttpError('not_found', 'Project not found.');
     if (expired) await sweepEndedMembership(tx, userId, projectId);
   }
@@ -847,12 +848,12 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
             .from(user)
             .where(eq(user.id, existing.id));
           if (!still) throw new HttpError('not_found', 'User not found.');
-          const expired = Boolean(boardId) && (await hasExpiredMember(tx, existing.id, projectId));
+          const expired = await hasExpiredMember(tx, existing.id, projectId);
           const [live] = await tx
             .select({ id: project.id })
             .from(project)
             .where(eq(project.id, projectId))
-            .for(expired ? 'update' : 'share');
+            .for(expired ? 'no key update' : 'share');
           if (!live) throw new HttpError('not_found', 'Project not found.');
           if (expired) await sweepEndedMembership(tx, existing.id, projectId);
           const mine = await checkManager(tx, { ...actor, role: self.role });

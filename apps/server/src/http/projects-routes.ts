@@ -45,7 +45,7 @@ import {
   liveGrant,
   requireProjectRole,
 } from '../access.ts';
-import { readExpiry, requireProjectCreation } from '../access-expiry.ts';
+import { readExpiry, requireProjectCreation, sweepEndedMembership } from '../access-expiry.ts';
 import { recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
 import { type BoardNotifier, noNotices } from '../board-notices.ts';
@@ -742,7 +742,9 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
             : expiresAt;
       const changed = end?.getTime() !== current?.expiresAt?.getTime();
       // A new member, or one whose access had ended, goes last in their list; a change keeps
-      // the place (decision 0134).
+      // the place (decision 0134). Once the end date has passed, sweep the ended membership first
+      // so old hidden board grants and pre-end email invitations do not return (decision 0156).
+      if (!current) await sweepEndedMembership(tx, userId, projectId);
       const position = current ? undefined : await nextOwnPosition(tx, userId);
       await tx
         .insert(projectMember)
