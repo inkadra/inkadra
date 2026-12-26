@@ -194,26 +194,85 @@ describe('board update admission', () => {
     client.destroy();
   });
 
-  it('tells an update that follows one the board never got', () => {
-    const live = new Y.Doc();
-    const client = new Y.Doc();
-    const cards = client.getMap('elements');
-    Y.applyUpdate(
-      live,
-      update(client, () => cards.set('a', 1)),
-    );
-    const missing = update(client, () => cards.set('b', 1));
-    const next = update(client, () => cards.set('a', 2));
-    expect(followsGap(live, missing)).toBe(false);
-    expect(followsGap(live, next)).toBe(true);
-    // Deletions alone follow nothing, and a whole sync brings what was missing.
-    expect(
-      followsGap(
+  describe('an update that follows items the board never got', () => {
+    /** A board with a card, open in a tab, and what the tab sends for one change. */
+    function board() {
+      const live = new Y.Doc();
+      const cards = live.getMap<Y.Map<unknown>>('elements');
+      cards.set('card', new Y.Map(Object.entries({ x: 0 })));
+      const tab = new Y.Doc();
+      Y.applyUpdate(tab, Y.encodeStateAsUpdate(live));
+      const mine = tab.getMap<Y.Map<unknown>>('elements');
+      const set = (id: string, key: string, value: unknown) => mine.get(id)?.set(key, value);
+      return { live, tab, set };
+    }
+    /** Another client adds a card in the tab (edits set aside, a closed tab's): refused. */
+    function refusedCard({ live, tab }: ReturnType<typeof board>) {
+      const other = new Y.Doc();
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(live));
+      const add = () =>
+        other.getMap('elements').set('refused', new Y.Map(Object.entries({ x: 1 })));
+      Y.applyUpdate(tab, update(other, add));
+    }
+
+    it('tells one of the same client, not deletions alone nor a full sync', () => {
+      const { live, tab, set } = board();
+      const missing = update(tab, () => set('card', 'y', 1));
+      expect(followsGap(live, missing)).toBe(false);
+      expect(
+        followsGap(
+          live,
+          update(tab, () => set('card', 'x', 2)),
+        ),
+      ).toBe(true);
+      const deletion = update(tab, () => tab.getMap('elements').delete('card'));
+      expect(followsGap(live, deletion)).toBe(false);
+      expect(followsGap(live, Y.encodeStateAsUpdate(tab, Y.encodeStateVector(live)))).toBe(false);
+    });
+
+    it('tells a new field of a card another client added', () => {
+      const all = board();
+      refusedCard(all);
+      const sent = update(all.tab, () => {
+        all.set('refused', 'color', 'blue');
+        all.set('card', 'x', 5);
+      });
+      expect(followsGap(all.live, sent)).toBe(true);
+    });
+
+    it('tells a field set again of a card another client added', () => {
+      const all = board();
+      refusedCard(all);
+      const sent = update(all.tab, () => {
+        all.set('refused', 'x', 5);
+        all.set('card', 'x', 5);
+      });
+      expect(followsGap(all.live, sent)).toBe(true);
+    });
+
+    it('tells a gap inside an update whose first part the board has', () => {
+      const { live, tab, set } = board();
+      const had = update(tab, () => set('card', 'y', 1));
+      Y.applyUpdate(live, had);
+      update(tab, () => set('card', 'color', 'blue'));
+      const next = update(tab, () => set('card', 'x', 5));
+      expect(followsGap(live, Y.mergeUpdates([had, next]))).toBe(true);
+    });
+
+    it('lets a full sync bring again what the board already holds back', () => {
+      const { live, tab, set } = board();
+      const lost = new Y.Doc();
+      update(lost, () => lost.getMap('meta').set('a', 1));
+      Y.applyUpdate(
         live,
-        update(client, () => cards.delete('a')),
-      ),
-    ).toBe(false);
-    expect(followsGap(live, Y.encodeStateAsUpdate(client, Y.encodeStateVector(live)))).toBe(false);
-    for (const doc of [live, client]) doc.destroy();
+        update(lost, () => lost.getMap('meta').set('b', 1)),
+      );
+      expect(live.store.pendingStructs).not.toBeNull();
+      Y.applyUpdate(tab, Y.encodeStateAsUpdate(live));
+      const sync = () => Y.encodeStateAsUpdate(tab, Y.encodeStateVector(live));
+      expect(followsGap(live, sync())).toBe(false);
+      set('card', 'x', 5);
+      expect(followsGap(live, sync())).toBe(false);
+    });
   });
 });

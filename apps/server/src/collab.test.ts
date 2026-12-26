@@ -298,6 +298,8 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
       expect(new Set(notices)).toEqual(
         new Set([JSON.stringify({ type: 'writeRefused', reason: 'frozen' })]),
       );
+      // Its role did not change: the periodic check says nothing about it.
+      await collab.recheck();
       const live = roots(collab.hocuspocus.documents.get(boardDocName(id))!).elements;
       for (const elements of [live, cards])
         expect(readElement(elements.get(moved.id)!)).toMatchObject({ x: moved.x });

@@ -129,14 +129,47 @@ function newItems(document: Y.Doc, update: Uint8Array): Array<[client: number, c
 }
 const addsItems = (document: Y.Doc, update: Uint8Array) => newItems(document, update).length > 0;
 
+/** The clocks Yjs holds back, as ranges per client. */
+function waitingRanges(document: Y.Doc) {
+  const ranges = Y.createDeleteSet();
+  const pending = document.store.pendingStructs;
+  for (const struct of pending ? Y.decodeUpdateV2(pending.update).structs : []) {
+    if (struct instanceof Y.Skip) continue;
+    const { client, clock } = struct.id;
+    const list = ranges.clients.get(client) ?? [];
+    list.push({ clock, len: struct.length });
+    ranges.clients.set(client, list);
+  }
+  return ranges;
+}
+
 /**
- * Whether an update follows items of its client the document does not have. Yjs holds its additions
- * back until those arrive, but applies its deletions at once: of a card moved, only the removal of
- * its old position.
+ * Whether an update adds items that follow, or are placed by, some the document does not have, of
+ * any client. Yjs holds those back until the missing ones arrive, but applies the deletions sent
+ * with them at once: of a card moved, only the removal of its old position. Items the document
+ * already holds back, which every full sync brings again, do not count.
+ *
+ * Yjs itself tells, on an empty document with the same clocks: the cost follows the update and the
+ * number of clients, not the board.
  */
 export function followsGap(document: Y.Doc, update: Uint8Array): boolean {
-  const { from } = Y.parseUpdateMeta(update);
-  return [...from].some(([client, clock]) => clock > Y.getState(document.store, client));
+  const { pendingStructs } = document.store;
+  const clocks = new Y.Doc();
+  for (const [client, clock] of Y.decodeStateVector(Y.encodeStateVector(document)))
+    clocks.store.clients.set(client, [new Y.GC(Y.createID(client, 0), clock)]);
+  if (pendingStructs)
+    clocks.store.pendingStructs = { ...pendingStructs, missing: new Map(pendingStructs.missing) };
+  Y.applyUpdate(clocks, update);
+  const before = waitingRanges(document);
+  const after = waitingRanges(clocks);
+  clocks.destroy();
+  return [...after.clients].some(([client, ranges]) =>
+    ranges.some(
+      ({ clock, len }) =>
+        !Y.isDeleted(before, Y.createID(client, clock)) ||
+        !Y.isDeleted(before, Y.createID(client, clock + len - 1)),
+    ),
+  );
 }
 
 /**
@@ -622,6 +655,8 @@ export function createCollabServer(deps: {
   const refusalsSent = new WeakMap<object, string>();
   /** Connections a board at a cap refused an addition of: their client's next ones follow a gap. */
   const refusedAdditions = new WeakSet<object>();
+  /** Connections read-only for their last message alone, refused at a cap: their role is the same. */
+  const refusedMessage = new WeakSet<object>();
   /** Boards past a cap: nobody writes to them and they are not saved (decision 0084). */
   const frozen = new WeakSet<Y.Doc>();
   /**
@@ -793,8 +828,9 @@ export function createCollabServer(deps: {
               frozen.has(document) ||
               !ctx.canEdit ||
               ctx.supportedSchemaVersion < requiredSchema(ctx, document);
-            if (readOnly !== connection.readOnly) {
-              connection.readOnly = readOnly;
+            const wasReadOnly = connection.readOnly && !refusedMessage.delete(connection);
+            connection.readOnly = readOnly;
+            if (readOnly !== wasReadOnly) {
               // Tell the client, so the editor follows instead of dropping what someone types.
               if (ctx.supportedSchemaVersion >= requiredSchema(ctx, document))
                 connection.sendStateless(
@@ -1433,6 +1469,7 @@ export function createCollabServer(deps: {
       }
       // A refused update only makes this message read-only. Re-evaluate on the next one,
       // so deletions can still be applied without changing the person's editing role.
+      refusedMessage.delete(connection);
       if (!limits?.freeze)
         connection.readOnly =
           !context.canEdit || context.supportedSchemaVersion < requiredSchema(context, document);
@@ -1455,6 +1492,7 @@ export function createCollabServer(deps: {
       ) {
         connection.readOnly = true;
         refusedAdditions.add(connection);
+        refusedMessage.add(connection);
         connection.sendStateless(
           JSON.stringify({ type: 'writeRefused', reason: 'frozen' } satisfies WriteRefusedMessage),
         );
