@@ -141,3 +141,130 @@ it('stops waiting for the network when the person goes elsewhere', async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(load).toHaveBeenCalledOnce();
 });
+
+it('retries a route once when its file is still on the server, without looping', async () => {
+  const err = new TypeError(
+    `Failed to fetch dynamically imported module: ${window.location.origin}/assets/BoardPage.js`,
+  );
+  health.mockImplementation(async (input: string) =>
+    input.startsWith('/assets/')
+      ? new Response('', { status: 200, headers: { 'content-type': 'text/javascript' } })
+      : new Response('ok'),
+  );
+  const transient = vi.fn().mockRejectedValueOnce(err).mockResolvedValueOnce('board');
+  expect(await chunks.lazyRoute(transient, staying)).toBe('board');
+  expect(transient).toHaveBeenCalledTimes(2);
+  expect(reload).not.toHaveBeenCalled();
+
+  const stuck = vi.fn().mockRejectedValue(err);
+  await expect(chunks.lazyRoute(stuck, staying)).rejects.toThrow('dynamically imported');
+  expect(stuck).toHaveBeenCalledTimes(2);
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it('still reloads when HEAD answers 405 or 503 and the health check succeeds', async () => {
+  for (const status of [405, 503]) {
+    sessionStorage.clear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    health.mockImplementation(async (input: string) =>
+      input.startsWith('/assets/') ? new Response('', { status }) : new Response('ok'),
+    );
+    expect(
+      await chunks.reloadForUpdate(
+        new Error(`Unable to preload CSS for ${window.location.origin}/assets/app-${status}.css`),
+      ),
+    ).toBe(true);
+  }
+  expect(reload).toHaveBeenCalledTimes(2);
+});
+
+it('does not let a present file hide a concurrent missing one', async () => {
+  let finishPresent!: (res: Response) => void;
+  health.mockImplementation((input: string) => {
+    if (input === '/assets/present.js')
+      return new Promise<Response>((resolve) => {
+        finishPresent = resolve;
+      });
+    if (input === '/assets/gone.js') return Promise.resolve(new Response('', { status: 404 }));
+    return Promise.resolve(new Response('ok'));
+  });
+  const present = chunks.reloadForUpdate(
+    new TypeError(
+      `Failed to fetch dynamically imported module: ${window.location.origin}/assets/present.js`,
+    ),
+  );
+  const gone = chunks.reloadForUpdate(
+    new TypeError(
+      `Failed to fetch dynamically imported module: ${window.location.origin}/assets/gone.js`,
+    ),
+  );
+  finishPresent(new Response('', { status: 200, headers: { 'content-type': 'text/javascript' } }));
+  expect(await present).toBe(false);
+  expect(await gone).toBe(true);
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('ignores aborted preloads of existing assets and reloads for missing ones', async () => {
+  const add = vi.spyOn(window, 'addEventListener');
+  chunks.reloadOnPreloadError();
+  const listener = add.mock.calls.find(([type]) => type === 'vite:preloadError')?.[1];
+  try {
+    health.mockImplementation(async (input: string) =>
+      input.startsWith('/assets/')
+        ? new Response('', { status: 200, headers: { 'content-type': 'text/css' } })
+        : new Response('ok'),
+    );
+    window.dispatchEvent(
+      Object.assign(new Event('vite:preloadError'), {
+        payload: new Error(`Unable to preload CSS for ${window.location.origin}/assets/tour.css`),
+      }),
+    );
+    window.dispatchEvent(
+      Object.assign(new Event('vite:preloadError'), {
+        payload: new TypeError('NetworkError when attempting to fetch resource.'),
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).not.toHaveBeenCalled();
+
+    // A rejected HEAD probe (page navigating away) skips the reload too.
+    health.mockRejectedValueOnce(new TypeError('NetworkError when attempting to fetch resource.'));
+    window.dispatchEvent(
+      Object.assign(new Event('vite:preloadError'), {
+        payload: new TypeError(
+          `error loading dynamically imported module: ${window.location.origin}/assets/TutorialHost.js`,
+        ),
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).not.toHaveBeenCalled();
+
+    // Missing asset (404) or HTML fallback reloads once.
+    health.mockImplementation(async (input: string) =>
+      input === '/assets/engine-old.js' ? new Response('', { status: 404 }) : new Response('ok'),
+    );
+    window.dispatchEvent(
+      Object.assign(new Event('vite:preloadError'), {
+        payload: new TypeError(
+          `Failed to fetch dynamically imported module: ${window.location.origin}/assets/engine-old.js`,
+        ),
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).toHaveBeenCalledOnce();
+
+    sessionStorage.clear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    health.mockImplementation(async (input: string) =>
+      input === '/assets/other-old.js'
+        ? new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })
+        : new Response('ok'),
+    );
+    expect(
+      await chunks.reloadForUpdate(new Error('Unable to preload CSS for /assets/other-old.js')),
+    ).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(2);
+  } finally {
+    if (listener) window.removeEventListener('vite:preloadError', listener);
+  }
+});

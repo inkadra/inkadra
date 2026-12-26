@@ -12,19 +12,57 @@ const RELOAD_MS = 10_000;
 
 let attempt: Promise<boolean> | null = null;
 
+/** The same-origin build file named in a chunk error, if the browser gave one. */
+function failedAssetPath(error: unknown): string | null {
+  if (!(error instanceof Error)) return null;
+  const match = error.message.match(/(?:https?:\/\/[^\s'"]+|)\/assets\/[^\s'"]+/);
+  if (!match) return null;
+  try {
+    const url = new URL(match[0].replace(/[).,;:]+$/, ''), window.location.origin);
+    return url.origin === window.location.origin && url.pathname.startsWith('/assets/')
+      ? url.pathname
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Reloads the page to pick up the new build, at most once a minute: if the reload does not
- * help, the error page says what happened instead of reloading in a loop. Answers whether the
- * page is going away. Never when a reload would lose something: without a server to answer it,
- * or with work or text that exists only on this page. Then the "new version" prompt offers it.
+ * Checks whether the failed build file is still served. Only a positive answer (2xx and not an
+ * HTML fallback) means the file is there; a rejected fetch means the page is leaving or the
+ * network failed; any other status (404, 405, 503, HTML) falls through to the health check.
  */
-export function reloadForUpdate(): Promise<boolean> {
+async function probeAsset(error: unknown): Promise<'present' | 'aborted' | 'reload'> {
+  const path = failedAssetPath(error);
+  if (!path) return 'reload';
+  if (!navigator.onLine) return 'aborted';
+  return fetch(path, { method: 'HEAD', cache: 'no-store' }).then(
+    (response) =>
+      response.ok && !(response.headers.get('content-type') ?? '').includes('text/html')
+        ? 'present'
+        : 'reload',
+    () => 'aborted',
+  );
+}
+
+function startReload(): Promise<boolean> {
   attempt ??= tryReload().then((going) => {
     if (going) setTimeout(() => (attempt = null), RELOAD_MS);
     else attempt = null;
     return going;
   });
   return attempt;
+}
+
+/**
+ * Reloads the page to pick up the new build, at most once a minute: if the reload does not
+ * help, the error page says what happened instead of reloading in a loop. Answers whether the
+ * page is going away. Never when a reload would lose something: without a server to answer it,
+ * or with work or text that exists only on this page. Then the "new version" prompt offers it.
+ */
+export async function reloadForUpdate(error?: unknown): Promise<boolean> {
+  if ((await probeAsset(error)) !== 'reload') return false;
+  return startReload();
 }
 
 /** Whether the server can be reached now. */
@@ -71,13 +109,22 @@ function backOnline(left: AbortSignal): Promise<boolean> {
  * reached without a network opens when it is back, unless the person went elsewhere (`left`).
  */
 export async function lazyRoute<T>(load: () => Promise<T>, left: AbortSignal): Promise<T> {
-  try {
-    return await load();
-  } catch (error) {
-    if (!isChunkError(error)) throw error;
-    if (await reloadForUpdate()) await new Promise((resolve) => setTimeout(resolve, RELOAD_MS));
-    else if (!navigator.onLine && (await backOnline(left))) return lazyRoute(load, left);
-    throw error;
+  let retried = false;
+  for (;;) {
+    try {
+      return await load();
+    } catch (error) {
+      if (!isChunkError(error)) throw error;
+      const state = await probeAsset(error);
+      if (state === 'present' && !retried && !left.aborted) {
+        retried = true;
+        continue;
+      }
+      if (state === 'reload' && (await startReload()))
+        await new Promise((resolve) => setTimeout(resolve, RELOAD_MS));
+      else if (!navigator.onLine && (await backOnline(left))) continue;
+      throw error;
+    }
   }
 }
 
@@ -108,5 +155,8 @@ export const partErrorKey = () =>
  * asked for the part, which shows it if the page stays.
  */
 export function reloadOnPreloadError() {
-  window.addEventListener('vite:preloadError', () => void reloadForUpdate());
+  window.addEventListener('vite:preloadError', (event) => {
+    const payload = (event as Event & { payload?: unknown }).payload;
+    if (isChunkError(payload)) void reloadForUpdate(payload);
+  });
 }
