@@ -564,7 +564,10 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
         doc,
         read.map((r) => r.el),
       ),
-      unsorted: unsortedInDoc(doc),
+      unsorted: unsortedInDoc(
+        doc,
+        read.map((r) => r.el),
+      ),
       filesIndexed: true,
       updatedAt: sql`${boardDoc.updatedAt}`,
     })

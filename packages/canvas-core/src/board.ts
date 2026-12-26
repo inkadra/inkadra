@@ -6,6 +6,7 @@ import {
   checkCard,
   checkElement,
   compareZ,
+  ELEMENT_TYPES,
   Element,
   ElementId,
   type ElementType,
@@ -113,11 +114,42 @@ export type NewElement<T extends ElementType = ElementType> = Omit<
 > &
   Partial<Pick<Element, 'w' | 'parent'>>;
 
+/** Whether a stored card may hold others: a container, readable or not, or a type unknown here. */
+export function mayHoldCards(map: Y.Map<unknown>): boolean {
+  const type = map.get('type') as ElementType;
+  return isContainer({ type }) || !ELEMENT_TYPES.includes(type);
+}
+
+/**
+ * Where a card shows: the container it is stored in or, once that is gone from the document (its
+ * creation undone, or deleted while a colleague put the card in it), Unsorted; there too when it
+ * is stored in itself or in a card that holds none. Derived, never written: the card is back in
+ * its container if that comes back. A frame stays as stored: the storyboard shows it as a loose one.
+ * shortcut: containers stored in each other in a longer circle still show nowhere, until someone
+ * meets one.
+ */
+function shownParent(
+  elements: Y.Map<Y.Map<unknown>>,
+  card: { id: string; type: unknown; parent: string | null },
+): string | null {
+  const { parent } = card;
+  if (parent === null || parent === UNSORTED || card.type === 'frame') return parent;
+  const container = parent === card.id ? undefined : elements.get(parent);
+  return container && mayHoldCards(container) ? parent : UNSORTED;
+}
+
+/** An element as read from the document (`readElement`), in the container it shows in. */
+export function inShownParent(elements: Y.Map<Y.Map<unknown>>, element: Element): Element {
+  const parent = shownParent(elements, element);
+  return parent === element.parent ? element : { ...element, parent };
+}
+
 export function listElements(doc: Y.Doc): Element[] {
+  const { elements } = roots(doc);
   const out: Element[] = [];
-  for (const map of roots(doc).elements.values()) {
+  for (const map of elements.values()) {
     const el = readElement(map);
-    if (el) out.push(el);
+    if (el) out.push(inShownParent(elements, el));
   }
   return out;
 }
@@ -518,15 +550,16 @@ interface Stored {
   y: number;
 }
 
-function stored(id: string, map: Y.Map<unknown>): Stored {
+function stored(elements: Y.Map<Y.Map<unknown>>, [id, map]: [string, Y.Map<unknown>]): Stored {
   const parent = map.get('parent');
+  const type = map.get('type');
   const x = map.get('x');
   const y = map.get('y');
   return {
     id,
     map,
-    type: map.get('type'),
-    parent: typeof parent === 'string' ? parent : null,
+    type,
+    parent: typeof parent === 'string' ? shownParent(elements, { id, type, parent }) : null,
     x: typeof x === 'number' ? x : 0,
     y: typeof y === 'number' ? y : 0,
   };
@@ -542,7 +575,8 @@ const isStoredContainer = (card: Stored) =>
  */
 function storedSelection(doc: Y.Doc, ids: string[]): Stored[] {
   const wanted = new Set(ids);
-  const all = [...roots(doc).elements.entries()].map(([id, map]) => stored(id, map));
+  const { elements } = roots(doc);
+  const all = [...elements.entries()].map((entry) => stored(elements, entry));
   const picked = all.filter((card) => wanted.has(card.id));
   const containers = new Set(picked.filter(isStoredContainer).map((card) => card.id));
   const children = all.filter(

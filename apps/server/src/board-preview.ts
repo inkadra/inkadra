@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { frameLabels, listElements, storyboardOf, withoutOmitted } from '@inkadra/canvas-core';
+import {
+  frameLabels,
+  inShownParent,
+  listElements,
+  storyboardOf,
+  withoutOmitted,
+} from '@inkadra/canvas-core';
 import {
   aspectValue,
   contentCounts,
@@ -233,20 +239,25 @@ export function openTasks(doc: Y.Doc, elements?: readonly Element[]): OpenTask[]
   return result;
 }
 
-/** Cards directly in the unsorted tray of a loaded document; stored with it (#803). */
-export function unsortedInDoc(doc: Y.Doc): { count: number; assetIds: string[] } {
+/**
+ * Cards directly in the unsorted tray of a loaded document, as the board shows them; stored with
+ * it (#803). `valid`: its valid elements, when the caller has already read them.
+ */
+export function unsortedInDoc(
+  doc: Y.Doc,
+  valid?: readonly Element[],
+): { count: number; assetIds: string[] } {
   const result = { count: 0, assetIds: [] as string[] };
-  const cards = [...roots(doc).elements.entries()]
-    .filter(
-      (entry): entry is [string, Y.Map<unknown>] =>
-        entry[1] instanceof Y.Map && entry[1].get('parent') === UNSORTED,
-    )
-    .sort(([a], [b]) => a.localeCompare(b));
+  const { elements } = roots(doc);
+  const shown = valid ? valid.map((el) => inShownParent(elements, el)) : listElements(doc);
+  const cards = shown
+    .filter((el) => el.parent === UNSORTED)
+    .sort((a, b) => a.id.localeCompare(b.id));
   result.count = cards.length;
-  for (const [, el] of cards) {
-    const id = el.get('assetId') ?? el.get('imageAssetId');
-    if (typeof id === 'string' && !result.assetIds.includes(id) && result.assetIds.length < 4)
-      result.assetIds.push(id);
+  for (const el of cards) {
+    const { assetId, imageAssetId } = el as { assetId?: string; imageAssetId?: string };
+    const id = assetId ?? imageAssetId;
+    if (id && !result.assetIds.includes(id) && result.assetIds.length < 4) result.assetIds.push(id);
   }
   return result;
 }

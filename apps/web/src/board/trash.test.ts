@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { addScenes, createElement } from '@inkadra/canvas-core';
-import { createBoardDoc, roots } from '@inkadra/doc-schema';
+import { addElement, createBoardDoc, roots, UNSORTED } from '@inkadra/doc-schema';
 import type { BoardVersion } from '@inkadra/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -92,22 +92,58 @@ describe('snapshot trash', () => {
     doc.destroy();
   });
 
-  it('places a child on the canvas when its original container is missing or no longer a container', () => {
+  it('places a child on the canvas when its container is gone since, and in Unsorted when it was there', () => {
     const doc = createBoardDoc(boardId);
     const store = new BoardStore(doc);
-    const note = createElement(
-      doc,
-      'note',
-      { x: 10, y: 20 },
-      { parent: 'missing-parent' },
-      { userId: null },
-    );
+    const opts = { userId: null };
+    const column = createElement(doc, 'column', { x: 0, y: 0 }, { title: '' }, opts);
+    const child = createElement(doc, 'note', { x: 10, y: 20 }, { parent: column.id }, opts);
+    // Its container was gone already: it showed in Unsorted when it was saved.
+    const waiting = createElement(doc, 'note', { x: 10, y: 20 }, { parent: 'missing' }, opts);
     const found = new Map<string, TrashItem>();
     const saved = Y.encodeStateAsUpdate(doc);
     collectTrash(found, version, saved, boardId);
-    roots(doc).elements.delete(note.id);
-    restoreTrashItem(store, found.get(note.id)!, saved, boardId);
-    expect(store.getSnapshot().byId.get(note.id)?.parent).toBeNull();
+    for (const id of [column.id, child.id, waiting.id]) roots(doc).elements.delete(id);
+    for (const id of [child.id, waiting.id])
+      restoreTrashItem(store, found.get(id)!, saved, boardId);
+    const { byId, unsorted } = store.getSnapshot();
+    expect(byId.get(child.id)?.parent).toBeNull();
+    expect(unsorted.map((el) => el.id)).toEqual([waiting.id]);
+    store.destroy();
+    doc.destroy();
+  });
+
+  it('keeps out of a column that came back what waited in Unsorted, hidden or not', () => {
+    const doc = createBoardDoc(boardId);
+    const { elements } = roots(doc);
+    const by = { userId: null };
+    const card = createElement(doc, 'note', { x: 1, y: 2 }, { parent: 'column-back' }, by);
+    const hidden = createElement(doc, 'note', { x: 1, y: 2 }, { parent: 'column-back' }, by);
+    elements.get(hidden.id)!.set('guestHidden', true);
+    const frame = createElement(
+      doc,
+      'frame',
+      { x: 1, y: 2 },
+      { parent: 'column-back' } as never,
+      by,
+    );
+    const saved = Y.encodeStateAsUpdate(doc);
+    const found = new Map<string, TrashItem>();
+    collectTrash(found, version, saved, boardId);
+    for (const id of [card.id, hidden.id, frame.id]) elements.delete(id);
+    const column = createElement(doc, 'column', { x: 0, y: 0 }, { title: '' }, by);
+    addElement(doc, { ...column, id: 'column-back' });
+    const store = new BoardStore(doc);
+    for (const id of [card.id, hidden.id, frame.id])
+      restoreTrashItem(store, found.get(id)!, saved, boardId);
+    expect(elements.get(card.id)?.get('parent')).toBe(UNSORTED);
+    expect(elements.get(hidden.id)?.toJSON()).toMatchObject({
+      parent: UNSORTED,
+      guestHidden: true,
+    });
+    // A loose frame of the storyboard, which guests did not see, stays one they do not see.
+    expect(elements.get(frame.id)?.toJSON()).toMatchObject({ parent: null, guestHidden: true });
+    expect(store.getSnapshot().columns.get('column-back')).toEqual([]);
     store.destroy();
     doc.destroy();
   });

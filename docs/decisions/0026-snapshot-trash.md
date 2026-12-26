@@ -18,6 +18,7 @@ Restore clones only the selected element's Y.Map (including nested rich text, to
 and frame strokes) into the live document. It preserves the id, coordinates, ordering and
 privacy fields, never overwrites an existing id, and preserves the parent when that parent
 is a live container or the Unsorted column. Otherwise it places the element on the canvas.
+A card that showed in Unsorted because its container was gone (decision 0004) is written there.
 Containers and children restore individually; restore the container first to preserve
 child placement. Stop UndoManager capture before and after the LOCAL transaction so each
 restore is one independent undo step, synchronized through the existing collaboration path.

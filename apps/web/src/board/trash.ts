@@ -55,8 +55,12 @@ export function restoreTrashItem(
     const copy = original.clone();
     const parent = item.element.parent;
     const liveParent = parent ? store.getSnapshot().byId.get(parent) : undefined;
-    if (parent !== null && parent !== UNSORTED && (!liveParent || !isContainer(liveParent))) {
+    // It showed in Unsorted, maybe for a container that was gone and may be back since.
+    if (parent === UNSORTED) copy.set('parent', UNSORTED);
+    else if (parent !== null && (!source.map(parent) || !liveParent || !isContainer(liveParent))) {
       copy.set('parent', null);
+      // Guests did not see what was in a container already gone, as a loose frame is, or damaged.
+      if (!source.getSnapshot().byId.has(parent)) copy.set('guestHidden', true);
     }
     store.undo.stopCapturing();
     store.doc.transact(() => elements.set(item.element.id, copy), LOCAL);
