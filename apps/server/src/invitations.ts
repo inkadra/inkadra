@@ -294,7 +294,7 @@ export async function acceptInvitation(
         .select({ id: project.id })
         .from(project)
         .where(eq(project.id, about.projectId))
-        .for('key share');
+        .for('share');
     const [row] = await tx
       .select()
       .from(invitation)
