@@ -243,6 +243,53 @@ describe('applyRevision', () => {
     expect(scenes().map((s) => s.number)).toEqual(['1', '11', '12', '14', '15', '18', '20']);
   });
 
+  it('gives new scenes without a number one of their own, wherever they go', () => {
+    const { doc, scenes } = board();
+    const added = (location: string, number?: string): NewScene => ({
+      ...(number ? { number } : {}),
+      location,
+      synopsis: `Only ${location} happens here.`,
+      frames: [],
+    });
+    const draft = [
+      added('HARBOUR'),
+      ...DRAFT_2.slice(0, 2),
+      added('ATTIC', '13'),
+      added('CELLAR'),
+      ...DRAFT_2.slice(2),
+      added('TUNNEL'),
+    ];
+    const rows = matchRevision(draft, scenes());
+    applyRevision(doc, rows, draft, scenes(), { details: true, omit: true }, opts);
+    expect(scenes().map((s) => s.number)).toEqual([
+      '21',
+      '11',
+      '12',
+      '13',
+      '22',
+      '14',
+      '15',
+      '18',
+      '20',
+      '23',
+    ]);
+  });
+
+  it('numbers a new scene next to one whose number fills the field', () => {
+    const { doc, scenes } = board();
+    const draft: NewScene[] = [
+      ...DRAFT_2,
+      { number: '999999999999', location: 'ATTIC', synopsis: 'Dust.', frames: [] },
+      { number: ' ', location: 'CELLAR', synopsis: 'Water rises.', frames: [] },
+    ];
+    const rows = matchRevision(draft, scenes());
+    applyRevision(doc, rows, draft, scenes(), { details: true, omit: true }, opts);
+    expect(scenes().map((s) => s.number)).toEqual([
+      ...['11', '12', '14', '15', '18', '20'],
+      ...['999999999999', '21'],
+    ]);
+  });
+
   it('keeps matched scenes and their numbers and titles when a draft omits them', () => {
     const { doc, scenes } = board();
     const before = scenes();
