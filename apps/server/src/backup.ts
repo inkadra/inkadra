@@ -27,7 +27,9 @@ import {
   type BackupSettings,
   DEFAULT_BACKUP_SETTINGS,
   type InstanceBackup,
+  MOVING_THUMBNAIL_MAX_WIDTH,
   BackupSettings as Settings,
+  ThumbnailSize,
   z,
 } from '@inkadra/shared';
 import { Decrypter, Encrypter } from 'age-encryption';
@@ -177,6 +179,9 @@ const SKIPPED_TABLES = new Set<string>([
   'collab_epoch',
   ...BACKUP_REBUILT_TABLES,
 ]);
+/** The posters that have a moving copy beside them, in an animated asset. */
+const MOVING_SIZES = ThumbnailSize.options.filter((s) => Number(s) <= MOVING_THUMBNAIL_MAX_WIDTH);
+
 const NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
 /** A dump with no data moving for this long has stalled and fails (`stalled`). */
@@ -1423,7 +1428,8 @@ async function dumpDatabase(
           }
           listed.push({ name, columns, rows: counter.lines(), entry, sha256: counter.sha256() });
         }
-        // Every stored file: originals with their checksum, thumbnails by key. Playable
+        // Every stored file: originals with their checksum, thumbnails by key, the moving ones
+        // too, which have no rows of their own (`animatedThumbnails`). Playable
         // copies of videos are left out with their rows (WITHOUT_DERIVED). Streamed a page at a
         // time (#794): an instance with millions of files never holds the list in memory.
         let count = 0;
@@ -1437,6 +1443,10 @@ async function dumpDatabase(
         select storage_key as key, size::text, sha256 from asset where status <> 'pending'
         union all
         select storage_key, null, null from asset_variant where size <> 'proxy'
+        union all
+        select 'variants/' || a.id || '/' || v.size || '-animated.webp', null, null
+        from asset_variant v join asset a on a.id = v.asset_id
+        where a.animated and v.size in ${tx(MOVING_SIZES)}
         ${
           feedback?.ok
             ? tx`union all
