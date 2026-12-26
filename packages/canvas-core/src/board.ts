@@ -113,11 +113,28 @@ export type NewElement<T extends ElementType = ElementType> = Omit<
 > &
   Partial<Pick<Element, 'w' | 'parent'>>;
 
+/**
+ * Where a card shows: the container it is stored in or, once that is gone from the document (its
+ * creation undone, or deleted while a colleague put the card in it), Unsorted. Derived, never
+ * written: the card is back in its container if that comes back. A container that is there but
+ * cannot be read counts as there.
+ */
+function shownParent(elements: Y.Map<Y.Map<unknown>>, parent: string | null): string | null {
+  return parent === null || parent === UNSORTED || elements.has(parent) ? parent : UNSORTED;
+}
+
+/** An element as read from the document (`readElement`), in the container it shows in. */
+export function inShownParent(elements: Y.Map<Y.Map<unknown>>, element: Element): Element {
+  const parent = shownParent(elements, element.parent);
+  return parent === element.parent ? element : { ...element, parent };
+}
+
 export function listElements(doc: Y.Doc): Element[] {
+  const { elements } = roots(doc);
   const out: Element[] = [];
-  for (const map of roots(doc).elements.values()) {
+  for (const map of elements.values()) {
     const el = readElement(map);
-    if (el) out.push(el);
+    if (el) out.push(inShownParent(elements, el));
   }
   return out;
 }
@@ -518,7 +535,7 @@ interface Stored {
   y: number;
 }
 
-function stored(id: string, map: Y.Map<unknown>): Stored {
+function stored(elements: Y.Map<Y.Map<unknown>>, [id, map]: [string, Y.Map<unknown>]): Stored {
   const parent = map.get('parent');
   const x = map.get('x');
   const y = map.get('y');
@@ -526,7 +543,7 @@ function stored(id: string, map: Y.Map<unknown>): Stored {
     id,
     map,
     type: map.get('type'),
-    parent: typeof parent === 'string' ? parent : null,
+    parent: typeof parent === 'string' ? shownParent(elements, parent) : null,
     x: typeof x === 'number' ? x : 0,
     y: typeof y === 'number' ? y : 0,
   };
@@ -542,7 +559,8 @@ const isStoredContainer = (card: Stored) =>
  */
 function storedSelection(doc: Y.Doc, ids: string[]): Stored[] {
   const wanted = new Set(ids);
-  const all = [...roots(doc).elements.entries()].map(([id, map]) => stored(id, map));
+  const { elements } = roots(doc);
+  const all = [...elements.entries()].map((entry) => stored(elements, entry));
   const picked = all.filter((card) => wanted.has(card.id));
   const containers = new Set(picked.filter(isStoredContainer).map((card) => card.id));
   const children = all.filter(

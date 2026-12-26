@@ -208,8 +208,14 @@ describe('board counts for the navigation', () => {
     add('a', 'unsorted', 'asset-a');
     add('b', 'unsorted');
     add('c', null, 'asset-c');
+    add('column-1', null);
     add('d', 'column-1');
     expect(unsortedOf(Y.encodeStateAsUpdate(doc))).toEqual({ count: 2, assetIds: ['asset-a'] });
+    // A card whose column is gone waits there too; a frame shows as loose in the storyboard.
+    elements.delete('column-1');
+    add('e', 'scene-1');
+    elements.get('e')!.set('type', 'frame');
+    expect(unsortedOf(Y.encodeStateAsUpdate(doc))).toEqual({ count: 3, assetIds: ['asset-a'] });
     doc.destroy();
   });
 });

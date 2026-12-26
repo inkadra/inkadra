@@ -62,22 +62,23 @@ describe('snapshot trash', () => {
     doc.destroy();
   });
 
-  it('places a child on the canvas when its original container is missing or no longer a container', () => {
+  it('places a child on the canvas when its container is gone since, and in Unsorted when it was there', () => {
     const doc = createBoardDoc(boardId);
     const store = new BoardStore(doc);
-    const note = createElement(
-      doc,
-      'note',
-      { x: 10, y: 20 },
-      { parent: 'missing-parent' },
-      { userId: null },
-    );
+    const opts = { userId: null };
+    const column = createElement(doc, 'column', { x: 0, y: 0 }, { title: '' }, opts);
+    const child = createElement(doc, 'note', { x: 10, y: 20 }, { parent: column.id }, opts);
+    // Its container was gone already: it showed in Unsorted when it was saved.
+    const waiting = createElement(doc, 'note', { x: 10, y: 20 }, { parent: 'missing' }, opts);
     const found = new Map<string, TrashItem>();
     const saved = Y.encodeStateAsUpdate(doc);
     collectTrash(found, version, saved, boardId);
-    roots(doc).elements.delete(note.id);
-    restoreTrashItem(store, found.get(note.id)!, saved, boardId);
-    expect(store.getSnapshot().byId.get(note.id)?.parent).toBeNull();
+    for (const id of [column.id, child.id, waiting.id]) roots(doc).elements.delete(id);
+    for (const id of [child.id, waiting.id])
+      restoreTrashItem(store, found.get(id)!, saved, boardId);
+    const { byId, unsorted } = store.getSnapshot();
+    expect(byId.get(child.id)?.parent).toBeNull();
+    expect(unsorted.map((el) => el.id)).toEqual([waiting.id]);
     store.destroy();
     doc.destroy();
   });

@@ -472,12 +472,13 @@ function countCardReads() {
   return counter;
 }
 
-/** Everything the store shows is the current, validated read of its card. */
+/** Everything the store shows is the current, validated read of its card, where it shows. */
 function expectValidatedView(store: BoardStore, doc: Y.Doc) {
+  const { elements } = roots(doc);
   for (const [id, el] of store.getSnapshot().byId) {
-    const map = roots(doc).elements.get(id);
+    const map = elements.get(id);
     expect(map).toBeDefined();
-    expect(el).toEqual(schema.readElement(map!));
+    expect(el).toEqual(core.inShownParent(elements, schema.readElement(map!)!));
   }
 }
 
@@ -1131,4 +1132,102 @@ it('keeps the automatic Production card out of undo, and lets the explicit one b
   expect(cards()).toHaveLength(0);
   core.placeProductionCard(doc, PRODUCTION, size, { userId: null, origin: LOCAL }, { x: 0, y: 0 });
   expect(cards()).toHaveLength(1);
+});
+
+/** Two people on one board, always in sync. */
+function pair() {
+  const da = new Y.Doc();
+  const db = new Y.Doc();
+  da.on('update', (u: Uint8Array, from) => from !== 'net' && Y.applyUpdate(db, u, 'net'));
+  db.on('update', (u: Uint8Array, from) => from !== 'net' && Y.applyUpdate(da, u, 'net'));
+  const a = new BoardStore(da);
+  const b = new BoardStore(db);
+  onTestFinished(() => {
+    a.destroy();
+    b.destroy();
+  });
+  return { da, db, a, b };
+}
+const tray = (store: BoardStore) => store.getSnapshot().unsorted.map((el) => el.id);
+
+it('shows in Unsorted the card a colleague put in a column whose creation is undone', () => {
+  const { da, db, a, b } = pair();
+  const column = createElement(da, 'column', { x: 0, y: 0 }, { title: 'New' }, opts);
+  const card = createElement(db, 'note', { x: 900, y: 0 }, {}, opts);
+  core.moveIntoParent(db, [card.id], column.id, 0, LOCAL);
+  expect(tray(a)).toEqual([]);
+  a.undo.undo();
+  expect([tray(a), tray(b)]).toEqual([[card.id], [card.id]]);
+  // Nothing was written: the column comes back with the card in it.
+  expect(roots(db).elements.get(card.id)?.get('parent')).toBe(column.id);
+  a.undo.redo();
+  for (const store of [a, b]) {
+    expect(tray(store)).toEqual([]);
+    expect(store.getSnapshot().columns.get(column.id)).toEqual([
+      expect.objectContaining({ id: card.id, parent: column.id }),
+    ]);
+  }
+});
+
+it('shows in Unsorted the cards already stored in a column that is gone, however it opens', async () => {
+  const doc = new Y.Doc();
+  const gone = 'column00000000000000';
+  const card = createElement(doc, 'note', { x: 0, y: 0 }, { parent: gone }, opts);
+  const store = new BoardStore(doc);
+  expect(tray(store)).toEqual([card.id]);
+  expect(sorted(doc)).toEqual(fromDoc(doc));
+  // The saved view keeps the stored container: it may be back when the board opens again.
+  const text = store.exportValidatedSnapshot('test')!;
+  addElement(doc, {
+    ...createElement(doc, 'column', { x: 0, y: 0 }, { title: '' }, opts),
+    id: gone,
+  });
+  store.destroy();
+  const again = new BoardStore(doc, { snapshot: { text, build: 'test' } });
+  expect(
+    again
+      .getSnapshot()
+      .columns.get(gone)
+      ?.map((el) => el.id),
+  ).toEqual([card.id]);
+  again.destroy();
+  roots(doc).elements.delete(gone);
+  const later = BoardStore.hydrate(doc, { priority: [card.id], progressive: true });
+  await later.whenHydrated;
+  expect(tray(later)).toEqual([card.id]);
+  later.destroy();
+});
+
+it('moves a card out of Unsorted for good once someone places it', () => {
+  const { da, db, a, b } = pair();
+  const card = createElement(da, 'note', { x: 0, y: 0 }, { parent: 'column00000000000000' }, opts);
+  core.moveToCanvas(db, [{ id: card.id, x: 40, y: 50 }], LOCAL);
+  for (const store of [a, b]) {
+    expect(tray(store)).toEqual([]);
+    expect(store.getSnapshot().canvas.map((el) => el.id)).toEqual([card.id]);
+  }
+});
+
+it('leaves the cards of a container this build cannot read where they are', () => {
+  const doc = new Y.Doc();
+  const scene = createElement(
+    doc,
+    'scene',
+    { x: 0, y: 0 },
+    { number: '1', title: '' } as never,
+    opts,
+  );
+  const frame = createElement(doc, 'frame', { x: 0, y: 0 }, { parent: scene.id } as never, opts);
+  const store = new BoardStore(doc);
+  roots(doc).elements.get(scene.id)!.delete('number');
+  expect(store.getSnapshot().byId.has(scene.id)).toBe(false);
+  expect(store.getSnapshot().byId.get(frame.id)?.parent).toBe(scene.id);
+  expect(tray(store)).toEqual([]);
+  // Removed for good: a loose frame of the storyboard, as before, and in Unsorted on the canvas.
+  roots(doc).elements.delete(scene.id);
+  expect(core.storyboardOf([...store.getSnapshot().byId.values()])).toEqual([
+    { scene: null, frames: [expect.objectContaining({ id: frame.id })] },
+  ]);
+  expect(tray(store)).toEqual([frame.id]);
+  store.destroy();
 });

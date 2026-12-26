@@ -232,13 +232,21 @@ export function openTasks(doc: Y.Doc, elements?: readonly Element[]): OpenTask[]
   return result;
 }
 
-/** Cards directly in the unsorted tray of a loaded document; stored with it (#803). */
+/**
+ * Cards directly in the unsorted tray of a loaded document; stored with it (#803). Those of a
+ * container that is gone show there too, but its frames are loose in the storyboard already.
+ */
 export function unsortedInDoc(doc: Y.Doc): { count: number; assetIds: string[] } {
   const result = { count: 0, assetIds: [] as string[] };
-  const cards = [...roots(doc).elements.entries()]
+  const { elements } = roots(doc);
+  const waits = (el: Y.Map<unknown>) => {
+    const parent = el.get('parent');
+    if (parent === UNSORTED) return true;
+    return typeof parent === 'string' && !elements.has(parent) && el.get('type') !== 'frame';
+  };
+  const cards = [...elements.entries()]
     .filter(
-      (entry): entry is [string, Y.Map<unknown>] =>
-        entry[1] instanceof Y.Map && entry[1].get('parent') === UNSORTED,
+      (entry): entry is [string, Y.Map<unknown>] => entry[1] instanceof Y.Map && waits(entry[1]),
     )
     .sort(([a], [b]) => a.localeCompare(b));
   result.count = cards.length;

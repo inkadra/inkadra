@@ -3,6 +3,7 @@ import {
   childrenOf,
   estimateHeight,
   growsWithText,
+  inShownParent,
   isContainer,
   setElementView,
 } from '@inkadra/canvas-core';
@@ -193,6 +194,8 @@ export class BoardStore {
   private onChange = (events: Array<Y.YEvent<Y.AbstractType<unknown>>>) => {
     const { elements } = roots(this.doc);
     const touched = new Set<string>();
+    // Elements that came or went: the cards stored in them show in them, or in Unsorted.
+    const moved = new Set<string>();
     // Deleted and brought back in one update, as after a reload that gets a delete and its undo
     // at once: maybe equal, but a new map, whose text the card must read instead of the old one.
     const replaced = new Set<string>();
@@ -201,6 +204,7 @@ export class BoardStore {
         for (const [key, { action }] of event.changes.keys) {
           touched.add(key);
           if (action === 'update') replaced.add(key);
+          else moved.add(key);
         }
         continue;
       }
@@ -227,11 +231,14 @@ export class BoardStore {
       return;
     }
     const byId = new Map(this.snapshot.byId);
+    if (moved.size > 0)
+      for (const [id, el] of byId) if (moved.has(this.stored(el).parent ?? '')) touched.add(id);
     let changed = false;
     const added: string[] = [];
     for (const id of touched) {
       const map = elements.get(id);
-      const next = map ? readElement(map) : null;
+      const read = map ? readElement(map) : null;
+      const next = read && inShownParent(elements, read);
       const old = byId.get(id);
       if (next && next.id !== id) this.exact = false;
       if (!next) {
@@ -257,12 +264,13 @@ export class BoardStore {
   private rebuild(saved?: OpenOptions['snapshot']) {
     const snapshot = saved ? openValidatedSnapshot(this.doc, saved.text, saved) : null;
     const byId = new Map<string, Element>();
-    for (const [key, map] of roots(this.doc).elements.entries()) {
+    const { elements } = roots(this.doc);
+    for (const [key, map] of elements.entries()) {
       const hit = snapshot?.take(key, map);
       const el = hit !== undefined ? hit : readElement(map);
       if (!el) continue;
       if (el.id !== key) this.exact = false;
-      byId.set(el.id, el);
+      byId.set(el.id, inShownParent(elements, el));
     }
     this.index(byId);
   }
@@ -392,7 +400,7 @@ export class BoardStore {
     for (const key of elements.keys()) {
       const el = done.get(key);
       if (!el) continue;
-      byId.set(el.id, el);
+      byId.set(el.id, inShownParent(elements, el));
       if (el.id !== key) exact = false;
     }
     this.exact = exact;
@@ -408,11 +416,12 @@ export class BoardStore {
     if (!hydration?.shown) return;
     const byId = new Map<string, Element>();
     let exact = true;
-    for (const key of roots(this.doc).elements.keys()) {
+    const { elements } = roots(this.doc);
+    for (const key of elements.keys()) {
       if (!hydration.first.has(key)) continue;
       const el = hydration.done.get(key);
       if (!el) continue;
-      byId.set(el.id, el);
+      byId.set(el.id, inShownParent(elements, el));
       if (el.id !== key) exact = false;
     }
     this.exact = exact;
@@ -433,9 +442,19 @@ export class BoardStore {
     const keys = [...roots(this.doc).elements.keys()];
     return encodeValidatedSnapshot(
       this.doc,
-      keys.map((key) => [key, byId.get(key) ?? null]),
+      keys.map((key) => {
+        const el = byId.get(key);
+        return [key, el ? this.stored(el) : null];
+      }),
       { build },
     );
+  }
+
+  /** An element of the snapshot as the document has it: in a container that may be gone. */
+  private stored(el: Element): Element {
+    if (el.parent !== UNSORTED) return el;
+    const parent = roots(this.doc).elements.get(el.id)?.get('parent');
+    return typeof parent === 'string' && parent !== UNSORTED ? { ...el, parent } : el;
   }
 
   private index(byId: Map<string, Element>, touched?: ReadonlySet<string>) {
@@ -487,7 +506,7 @@ export class BoardStore {
     for (const parent of dirty) {
       const before =
         parent === null ? canvas : parent === UNSORTED ? unsorted : columns.get(parent);
-      if (!before) continue; // Children of a missing container are not in the public index.
+      if (!before) continue; // A container that cannot be read, or that just went.
       const next = reordered.has(parent)
         ? parent === null
           ? canvasElements(groups.get(parent) ?? [])

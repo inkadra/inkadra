@@ -35,6 +35,26 @@ const setup = () => createBoardDoc(boardId);
 const ids = (els: { id: string }[]) => els.map((e) => e.id);
 
 describe('board operations', () => {
+  it('lists a card in Unsorted when its column is deleted while it moves in', () => {
+    const a = setup();
+    const column = createElement(a, 'column', { x: 0, y: 0 }, { title: '' }, opts);
+    const card = createElement(a, 'note', { x: 900, y: 0 }, {}, opts);
+    const first = createElement(a, 'note', { x: 900, y: 0 }, { parent: UNSORTED }, opts);
+    const other = createElement(a, 'note', { x: 900, y: 0 }, { parent: UNSORTED }, opts);
+    deleteElements(a, [first.id]);
+    const b = new Y.Doc();
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    deleteElements(a, [column.id]);
+    moveIntoParent(b, [card.id], column.id, 0);
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+    expect(roots(a).elements.get(card.id)?.get('parent')).toBe(column.id);
+    expect(ids(childrenOf(listElements(a), UNSORTED))).toEqual([card.id, other.id]);
+    // A copy lands right below it, in Unsorted too.
+    const [copy] = duplicateElements(a, [card.id], { x: 0, y: 0 }, opts);
+    expect(ids(childrenOf(listElements(a), UNSORTED))).toEqual([card.id, copy, other.id]);
+    expect(roots(a).elements.get(copy!)?.get('parent')).toBe(UNSORTED);
+  });
+
   it('creates elements on top, with defaults', () => {
     const doc = setup();
     const a = createElement(doc, 'note', { x: 10.4, y: 20 }, {}, opts);
