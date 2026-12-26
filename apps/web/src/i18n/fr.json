@@ -4291,7 +4291,7 @@
     "error": "Impossible de terminer la récupération. La liste est peut-être partielle : réessayez.",
     "restored": "Élément restauré. Vous pouvez annuler cette opération.",
     "boardLinkOnly": "Restaurer une carte de tableau ne récupère que le lien, pas un sous-tableau supprimé.",
-    "restoreElement": "Restaurer {{type}} {{id}}"
+    "restoreElement": "Restaurer {{name}}"
   },
   "present": {
     "title": "Présenter",
