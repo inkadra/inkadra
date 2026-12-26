@@ -775,7 +775,7 @@
       "deletedTitle": "Questa board è stata eliminata",
       "deletedBody": "La board o il suo progetto è stato eliminato mentre era aperta.",
       "trashTitle": "Questa board è nel cestino",
-      "trashBody": "È stata spostata nel cestino mentre era aperta. Chi gestisce il progetto può ripristinarla.",
+      "trashBody": "È stata spostata nel cestino mentre era aperta. Chi può modificare il progetto può ripristinarla dal menu ⋯ del progetto, «Board nel cestino».",
       "kept": "Le modifiche fatte qui e non ancora salvate restano su questo dispositivo.",
       "back": "Torna ai progetti"
     },
@@ -3844,15 +3844,29 @@
     "action": "Elimina board…",
     "options": "Opzioni board: {{name}}",
     "title": "Eliminare «{{name}}»?",
-    "body": "Questa board verrà rimossa dal progetto.",
-    "bodyWithChildren_one": "Questa board e la sua sotto-board verranno rimosse dal progetto.",
-    "bodyWithChildren_other": "Questa board e le sue {{count}} sotto-board verranno rimosse dal progetto.",
+    "body": "Questa board va nel cestino del progetto. Chi può modificare il progetto può ripristinarla dal menu ⋯ del progetto, «Board nel cestino».",
+    "bodyWithChildren_one": "Questa board e la sua sotto-board vanno nel cestino del progetto. Chi può modificare il progetto può ripristinarle insieme dal menu ⋯ del progetto, «Board nel cestino».",
+    "bodyWithChildren_other": "Questa board e le sue {{count}} sotto-board vanno nel cestino del progetto. Chi può modificare il progetto può ripristinarle insieme dal menu ⋯ del progetto, «Board nel cestino».",
     "productionNote": "Le giornate di ripresa e la troupe restano nel cestino; riaggiungendo Produzione tornano.",
     "cardHint": "Oppure rimuovi solo la card da questo canvas per tenere la board nella barra laterale.",
     "cardOnly": "Rimuovi solo la card",
     "confirm": "Elimina board",
     "deleted": "Board «{{name}}» eliminata",
     "error": "Non è stato possibile eliminare la board. Riprova."
+  },
+  "boardTrash": {
+    "menu": "Board nel cestino…",
+    "title": "Board nel cestino",
+    "lead": "Una board torna dov’era, con le sotto-board eliminate insieme a lei. Se la board che la conteneva non c’è più, torna nella board principale del progetto.",
+    "subBoards_one": "con {{count}} sotto-board",
+    "subBoards_other": "con {{count}} sotto-board",
+    "since": "Nel cestino dal {{date}}",
+    "restore": "Ripristina",
+    "restoreNamed": "Ripristina «{{name}}»",
+    "restored": "«{{name}}» ripristinata.",
+    "restoreError": "Non è stato possibile ripristinare «{{name}}». Riprova.",
+    "loadError": "Non è stato possibile caricare le board nel cestino.",
+    "empty": "Nessuna board nel cestino"
   },
   "groups": {
     "new": "Nuovo gruppo",
@@ -5900,6 +5914,10 @@
           "5": {
             "title": "Scene sparite",
             "text": "Se un aggiornamento da una sceneggiatura senza numeri ha tolto delle scene, qui le vedi e le recuperi."
+          },
+          "6": {
+            "title": "Riporta una board",
+            "text": "Una board eliminata torna dal menu ⋯ del progetto, «Board nel cestino», con le sue sotto-board."
           }
         },
         "where": "Apri le versioni (l’orologio in alto a destra della board) e riprova il giro da lì."

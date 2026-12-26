@@ -37,7 +37,10 @@ export async function liveProductionBoard(db: Source, projectId: string) {
   return row && row.deletedAt === null ? row : null;
 }
 
-/** Serializes the moves and creations of one project's Production board. */
+/**
+ * Serializes the moves and creations of one project's Production board, and its deletes and
+ * restores of boards (decision 0154), which move days too.
+ */
 export const lockProduction = (tx: Pick<Database, 'execute'>, projectId: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`production:${projectId}`}))`);
 

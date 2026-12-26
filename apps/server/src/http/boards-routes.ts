@@ -19,10 +19,24 @@ import {
   type RecentBoard,
   RecentBoardQuery,
   ScheduleSourcesQuery,
+  type TrashedBoard,
   UpdateBoard,
   z,
 } from '@inkadra/shared';
-import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { generateKeyBetween } from 'fractional-indexing';
 import {
@@ -37,6 +51,7 @@ import {
   projectRole,
   requireBoardRole,
   requireFileToShow,
+  rolesOnProjectBoards,
 } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import {
@@ -230,6 +245,98 @@ async function createProduction(
         .returning();
   if (!row) throw new Error('Production board write returned nothing');
   await adoptDays(tx, projectId, row.id);
+  return row;
+}
+
+/**
+ * Brings a board back from the trash with the boards below it that were deleted with it: one
+ * delete writes one `deletedAt` on every board it takes (decision 0154). One deleted earlier on its
+ * own stays in the trash. Answers a board that is already back as it is: someone else was first.
+ */
+async function restoreBoard(
+  tx: Parameters<Parameters<Database['transaction']>[0]>[0],
+  { id: boardId, projectId }: { id: string; projectId: string },
+) {
+  // The lock deletes take too, so the board cannot come back under one that is going away.
+  await lockProduction(tx, projectId);
+  const [current] = await tx.select().from(board).where(eq(board.id, boardId));
+  // A trashed board has a parent: the root is never deleted.
+  if (!current?.parentBoardId) throw new HttpError('not_found', 'Board not found.');
+  if (current.deletedAt === null) return current;
+  const { parentBoardId } = current;
+  const [container] = await tx
+    .select({ id: board.id })
+    .from(board)
+    .where(and(eq(board.id, parentBoardId), isNull(board.deletedAt)));
+  let place: { parentBoardId: string; position: string };
+  if (container) {
+    // Where it was. A board added meanwhile can have taken its key: then right after that one.
+    const { position } = current;
+    const from = await tx
+      .select({ position: board.position })
+      .from(board)
+      .where(
+        and(
+          eq(board.parentBoardId, parentBoardId),
+          isNull(board.deletedAt),
+          gte(board.position, position),
+        ),
+      )
+      .orderBy(asc(board.position));
+    const next = from.find((b) => b.position !== position)?.position ?? null;
+    place = {
+      parentBoardId,
+      position: from[0]?.position === position ? generateKeyBetween(position, next) : position,
+    };
+  } else {
+    const [root] = await tx
+      .select({ id: board.id })
+      .from(board)
+      .where(and(eq(board.projectId, projectId), isNull(board.parentBoardId)));
+    if (!root) throw new Error('The project has no root board');
+    // Out of the boards that held it, it keeps the grants it inherited from them, the nearest
+    // first: nobody gets more or less on it than before, the creators of its share links included.
+    await tx.execute(sql`
+      with recursive up as (
+        select id, parent_board_id, 0 as depth from board where id = ${parentBoardId}
+        union all
+        select b.id, b.parent_board_id, up.depth + 1
+        from board b join up on b.id = up.parent_board_id
+      )
+      insert into board_grant (board_id, user_id, role, granted_by, expires_at, expiry_warned_at)
+      select distinct on (g.user_id)
+        ${boardId}::uuid, g.user_id, g.role, g.granted_by, g.expires_at, g.expiry_warned_at
+      from board_grant g join up on up.id = g.board_id
+      where up.parent_board_id is not null and ${live('g')}
+      order by g.user_id, up.depth
+      on conflict (board_id, user_id) do nothing`);
+    place = {
+      parentBoardId: root.id,
+      position: generateKeyBetween(await lastChildPosition(tx, root.id), null),
+    };
+  }
+  const together = await tx.execute<{ id: string }>(sql`
+    with recursive tree as (
+      select id, deleted_at from board where id = ${boardId}
+      union all
+      select b.id, b.deleted_at
+      from board b join tree t on b.parent_board_id = t.id and b.deleted_at = t.deleted_at
+    )
+    select id from tree`);
+  await tx
+    .update(board)
+    .set({ deletedAt: null })
+    .where(
+      inArray(
+        board.id,
+        together.map((b) => b.id),
+      ),
+    );
+  const [row] = await tx.update(board).set(place).where(eq(board.id, boardId)).returning();
+  if (!row) throw new Error('Board restore returned nothing');
+  // As when the Production board is added again: days that waited on a trashed board join it.
+  const production = await liveProductionBoard(tx, projectId);
+  if (production) await adoptDays(tx, projectId, production.id);
   return row;
 }
 
@@ -821,8 +928,11 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
     if (current.parentBoardId === null)
       throw new HttpError('bad_request', 'The root board cannot be deleted.');
     await db.transaction(async (tx) => {
+      // One at a time with a restore, which must not put a board under one that is going away.
+      await lockProduction(tx, current.projectId);
       const ids = await subtreeIds(tx, boardId);
-      // Boards already in the trash keep their own deletion time.
+      // Boards already in the trash keep their own deletion time: one time is one delete, which
+      // a restore brings back together (decision 0154).
       await tx
         .update(board)
         .set({ deletedAt: new Date() })
@@ -831,5 +941,60 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
     // Its open boards, and those below it, are told and closed now (#951).
     (deps.notices ?? noNotices).recheckAccess();
     return reply.status(204).send();
+  });
+
+  /** The caller's roles on the project's boards, trashed ones included; project editors only. */
+  const trashRoles = async (actor: { id: string }, projectId: string, missing: string) => {
+    const { roles, projectRole } = await rolesOnProjectBoards(db, actor.id, projectId);
+    if (!projectRole) throw new HttpError('not_found', missing);
+    if (!atLeast(projectRole, 'editor')) throw new HttpError('forbidden', 'Needs the editor role.');
+    return roles;
+  };
+
+  app.get(v1('/projects/:projectId/trashed-boards'), async (req) => {
+    const actor = await requireActor(auth, req, db);
+    const { projectId } = ProjectParams.parse(req.params);
+    const roles = await trashRoles(actor, projectId, 'Project not found.');
+    const rows = await db
+      .select()
+      .from(board)
+      .where(and(eq(board.projectId, projectId), isNotNull(board.deletedAt)))
+      .orderBy(desc(board.deletedAt), asc(board.id));
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    /** The topmost board of the delete that took this one. */
+    const topOf = (row: (typeof rows)[number]): string => {
+      const parent = byId.get(row.parentBoardId ?? '');
+      return parent && parent.deletedAt?.getTime() === row.deletedAt?.getTime()
+        ? topOf(parent)
+        : row.id;
+    };
+    const subBoards = new Map<string, number>();
+    for (const row of rows) {
+      const top = topOf(row);
+      subBoards.set(top, (subBoards.get(top) ?? -1) + 1);
+    }
+    const items: TrashedBoard[] = rows.flatMap((r) => {
+      const count = subBoards.get(r.id);
+      // Only what the caller can bring back.
+      if (count === undefined || !r.deletedAt || !atLeast(roles.get(r.id)?.role ?? null, 'editor'))
+        return [];
+      const { id, kind, title } = r;
+      return [{ id, kind, title, subBoards: count, deletedAt: iso(r.deletedAt) }];
+    });
+    return { items, nextCursor: null };
+  });
+
+  app.post(v1('/boards/:boardId/restore'), async (req) => {
+    const actor = await requireActor(auth, req, db);
+    const { boardId } = BoardParams.parse(req.params);
+    const [found] = await db
+      .select({ id: board.id, projectId: board.projectId })
+      .from(board)
+      .where(eq(board.id, boardId));
+    if (!found) throw new HttpError('not_found', 'Board not found.');
+    const role = (await trashRoles(actor, found.projectId, 'Board not found.')).get(boardId)?.role;
+    if (!role || !atLeast(role, 'editor'))
+      throw new HttpError('forbidden', 'Needs the editor role.');
+    return toBoard(await db.transaction((tx) => restoreBoard(tx, found)), role);
   });
 }

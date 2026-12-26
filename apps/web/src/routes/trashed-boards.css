@@ -1,0 +1,107 @@
+/* Boards in the trash (decision 0154): the title, the lead and Close stay, the list scrolls. */
+.ink-dialog:has(> .trashed-boards) {
+  width: min(720px, calc(100vw - 32px));
+}
+.ink-dialog[open]:has(> .trashed-boards) {
+  display: flex;
+  flex-direction: column;
+  max-height: min(720px, calc(100dvh - 48px));
+  overflow: hidden;
+}
+.trashed-boards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.trashed-boards p {
+  margin: 0;
+}
+.trashed-boards p:empty {
+  display: none;
+}
+.trashed-boards__failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.trashed-boards__list {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.trashed-boards__list > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* The buttons' focus ring stays inside the scrolling list. */
+  padding: 14px 2px 14px 0;
+}
+.trashed-boards__list > li + li {
+  border-top: 1px solid var(--ink-border-default);
+}
+.trashed-boards__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--ink-radius-sm);
+  background: var(--ink-surface-2);
+}
+.trashed-boards__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.trashed-boards__text strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.trashed-boards__text span {
+  color: var(--ink-text-secondary);
+  font-size: 12px;
+}
+.trashed-boards .ink-btn {
+  flex: none;
+}
+@media (width >= 768px) {
+  .trashed-boards .ink-dialog__actions {
+    margin-top: 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--ink-border-default);
+  }
+}
+/* On a phone Restore goes under the text, and Close takes the whole width. */
+@media (width < 768px) {
+  .ink-dialog[open]:has(> .trashed-boards) {
+    width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  .trashed-boards__list > li {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: start;
+  }
+  .trashed-boards__list .ink-btn {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .trashed-boards .ink-dialog__actions .ink-btn {
+    flex: 1;
+  }
+}

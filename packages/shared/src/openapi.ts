@@ -36,6 +36,7 @@ import {
   RecentBoardQuery,
   ScheduleSources,
   ScheduleSourcesQuery,
+  TrashedBoard,
   UnsortedSummary,
   UpdateBoard,
 } from './boards.ts';
@@ -1984,6 +1985,37 @@ registry.registerPath({
   summary: 'Move a board and its sub-boards to the trash. The root board cannot be deleted.',
   request: { params: idParam('boardId') },
   responses: { 204: { description: 'Deleted' }, ...errors },
+});
+registry.registerPath({
+  method: 'get',
+  path: v1('/projects/{projectId}/trashed-boards'),
+  tags: ['Boards'],
+  security: secured,
+  summary: 'Boards in the trash of a project, last deleted first.',
+  description:
+    'Project editors, without the boards where a grant gives them less. Boards deleted together ' +
+    'are one item, the topmost; one deleted earlier on its own has its own. Always the whole ' +
+    'list today: follow a `nextCursor` that is not null. Servers with the capability ' +
+    '`trashed-boards` (decision 0154).',
+  request: { params: idParam('projectId') },
+  responses: {
+    200: { description: 'Boards in the trash', ...json(page(TrashedBoard)) },
+    ...errors,
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: v1('/boards/{boardId}/restore'),
+  tags: ['Boards'],
+  security: secured,
+  summary: 'Bring a board back from the trash with the sub-boards deleted together with it.',
+  description:
+    'Project editors who are editors of the board. It goes back where it was, or under the root ' +
+    'board when the board that held it is in the trash. A board that is not in the trash is ' +
+    'answered as it is. Its card on a canvas is not put back. Servers with the capability ' +
+    '`trashed-boards` (decision 0154).',
+  request: { params: idParam('boardId') },
+  responses: { 200: { description: 'Restored', ...json(Board) }, ...errors },
 });
 
 registry.registerPath({
