@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  fetchTile,
   MAP_HEIGHT,
   MAP_WIDTH,
   project,
@@ -11,6 +12,29 @@ import {
 } from './maps.ts';
 
 describe('static maps', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('counts a tile asked for many times at once a single time in the cache', async () => {
+    vi.useFakeTimers();
+    const fetched = vi.fn(
+      async () =>
+        new Response(new Uint8Array(1024 * 1024), { headers: { 'content-type': 'image/png' } }),
+    );
+    vi.stubGlobal('fetch', fetched);
+    const tile = () =>
+      fetchTile({ tileUrl: 'https://tiles.example/{z}/{x}/{y}.png', userAgent: 'test' }, 1, 0, 0);
+    // As many as fill the cache if each one counted.
+    const all = Promise.all(Array.from({ length: 33 }, tile));
+    await vi.runAllTimersAsync();
+    await all;
+    expect(fetched).toHaveBeenCalledTimes(33);
+    await tile();
+    expect(fetched).toHaveBeenCalledTimes(33);
+  });
+
   it('types a tile by its bytes, and refuses what is not a PNG, JPEG or WebP', () => {
     expect(tileType(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]))).toBe('image/png');
     expect(tileType(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
