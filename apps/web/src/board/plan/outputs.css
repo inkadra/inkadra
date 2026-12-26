@@ -210,6 +210,12 @@
 .plan-view__row.is-over .plan-view__n {
   color: var(--ink-tag-red);
 }
+/* Long words wrap rather than leave a phone. */
+.plan-view .plan-canvas__toast {
+  width: max-content;
+  max-width: calc(100% - 32px);
+  white-space: normal;
+}
 .plan-view--phone {
   grid-template-rows: auto minmax(0, 1fr);
 }
