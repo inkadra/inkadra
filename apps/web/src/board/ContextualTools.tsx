@@ -170,6 +170,17 @@ export function ContextualTools({
   const [drawing, setDrawing] = useState(false);
   const [activeCell, setActiveCell] = useState<{ row: string; column: string } | null>(null);
 
+  // The buttons show the marks at the caret: only they are drawn again as it moves or types.
+  const [, setEditorVersion] = useState(0);
+  useEffect(() => {
+    if (!editor) return;
+    const update = () => setEditorVersion((n) => n + 1);
+    editor.on('transaction', update);
+    return () => {
+      editor.off('transaction', update);
+    };
+  }, [editor]);
+
   useEffect(() => {
     if (!editor) return;
     const update = () => {

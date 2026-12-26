@@ -12,7 +12,7 @@ import { NO_PEERS } from './presence.ts';
 import { BoardStore } from './store.ts';
 
 /** What was drawn again, because its props, its state or a context changed. */
-const renders = vi.hoisted(() => ({ cards: [] as string[], arrows: 0 }));
+const renders = vi.hoisted(() => ({ cards: [] as string[], arrows: 0, bars: 0 }));
 
 vi.mock('./cards.tsx', async (original) => {
   const mod = await original<typeof import('./cards.tsx')>();
@@ -36,9 +36,21 @@ vi.mock('./arrows.tsx', async (original) => {
   );
   return { ...mod, ArrowLayer };
 });
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
-}));
+vi.mock('./chrome.tsx', async (original) => {
+  const mod = await original<typeof import('./chrome.tsx')>();
+  const Toolbar = memo((props: ComponentProps<typeof mod.Toolbar>) =>
+    createElement(
+      Profiler,
+      { id: 'bar', onRender: () => renders.bars++ },
+      createElement(mod.Toolbar, props),
+    ),
+  );
+  return { ...mod, Toolbar };
+});
+vi.mock('react-i18next', () => {
+  const translation = { t: (key: string) => key, i18n: { language: 'en' } };
+  return { useTranslation: () => translation };
+});
 vi.mock('../lib/session.tsx', () => ({ useSession: () => ({ user: null, instance: null }) }));
 vi.mock('../lib/classifications.ts', () => ({
   useTodoLists: () => ({ active: [], label: (key: string) => key }),
@@ -126,6 +138,7 @@ const arrow = (id: string) => host.querySelector(`g[data-el="${id}"]`);
 const forget = () => {
   renders.cards = [];
   renders.arrows = 0;
+  renders.bars = 0;
 };
 const pointer = (type: string, x: number, y: number, target: Element = canvas()) =>
   act(async () => {
@@ -183,4 +196,19 @@ it('starts editing by drawing that card alone, and draws none for a card added o
     addElement(doc, { ...at, id: 'note_far_0003', type: 'note', x: 5800, y: 5000, z: `${k6}V` });
   });
   expect(renders.cards).toEqual([]);
+});
+
+it('leaves the bar and the cards alone while the view moves or a marquee crosses no card', async () => {
+  await pan(20, 10);
+  expect(renders.bars).toBe(0);
+  await pointer('pointerdown', 700, 600);
+  await pointer('pointermove', 690, 590);
+  forget();
+  await pointer('pointermove', 680, 580);
+  expect(host.querySelector('.canvas__marquee')).not.toBeNull();
+  expect(renders).toEqual({ cards: [], arrows: 0, bars: 0 });
+  await pointer('pointermove', 60, 60);
+  expect(card(NEAR).className).toContain('is-selected');
+  expect(new Set(renders.cards)).toEqual(new Set([NEAR, NEXT]));
+  await pointer('pointerup', 60, 60);
 });

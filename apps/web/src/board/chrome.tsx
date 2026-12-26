@@ -16,6 +16,7 @@ import {
 import type { Editor } from '@tiptap/react';
 import {
   type CSSProperties,
+  memo,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type Ref,
@@ -168,7 +169,7 @@ function useOutsidePress(
  * person put in the bar; More; Canvas. Click adds in the middle of the view, drag drops where
  * you let go. The tools of a module that is off are not offered.
  */
-export function Toolbar({
+export const Toolbar = memo(function Toolbar({
   tool,
   onTool,
   onAdd,
@@ -312,7 +313,7 @@ export function Toolbar({
       </fieldset>
     </div>
   );
-}
+});
 
 /** More (⋯): the other tools, each one added with a click or put in the bar (decision 0121). */
 function MoreButton({
@@ -1237,7 +1238,7 @@ export function ContextMenu({
   );
 }
 
-export function Minimap({
+export const Minimap = memo(function Minimap({
   elements,
   rectOf,
   viewport,
@@ -1323,7 +1324,7 @@ export function Minimap({
       />
     </button>
   );
-}
+});
 
 /** Undo and redo, for people who turned the buttons on (#302): a small pill of their own. */
 /**
@@ -1365,7 +1366,7 @@ export function HistoryControls({ onUndo, onRedo }: { onUndo: () => void; onRedo
   );
 }
 
-export function ZoomControls({
+export const ZoomControls = memo(function ZoomControls({
   zoom,
   onZoom,
   snap,
@@ -1429,7 +1430,7 @@ export function ZoomControls({
       )}
     </fieldset>
   );
-}
+});
 
 /** The open tray: rises in, and fades out as it closes. */
 function UnsortedPanel({ children }: { children: ReactNode }) {

@@ -896,7 +896,6 @@ export function Canvas({
     noteEditor.current = editor;
     setEditorVersion((n) => n + 1);
     if (!editor) return;
-    editor.on('transaction', () => setEditorVersion((n) => n + 1));
     // Focus now rather than on the editor's own deferred autofocus, so no key falls in between.
     editor.commands.focus('end');
     if (pendingText.current) editor.commands.insertContent(pendingText.current);
@@ -2578,7 +2577,10 @@ export function Canvas({
       const rect = rectFromPoints(g.start, screenToWorld(v, p));
       const hit = new Set(g.base);
       for (const el of snap.canvas) if (intersects(rect, liveRect(el))) hit.add(el.id);
-      setSelection(hit);
+      // Unchanged while the rectangle crosses no card: nothing that shows the selection redraws.
+      setSelection((prev) =>
+        prev.size === hit.size && [...hit].every((id) => prev.has(id)) ? prev : hit,
+      );
       const a = worldToScreen(v, { x: rect.x, y: rect.y });
       setOverlay({ marquee: { x: a.x, y: a.y, w: rect.w * v.zoom, h: rect.h * v.zoom } });
       return;
@@ -4414,6 +4416,27 @@ export function Canvas({
     return el ? store.rectOf(el) : null;
   };
 
+  // Kept the same while the view moves, so the bars around the board are not drawn again.
+  const jumpTo = useCallback(
+    (p: Point) => setViewport(centerOn(vp.current, p, size.w, size.h)),
+    [setViewport, size],
+  );
+  const snapControl = useMemo(
+    () => (readOnly ? undefined : { on: magnet, onToggle: toggleMagnet }),
+    [readOnly, magnet, toggleMagnet],
+  );
+  const productionId = production?.id;
+  const dockActions = useMemo(
+    () => ({
+      onAdd: (type: ToolType) => void add(type),
+      onCanvas: (kind?: BoardKind) => void insertCanvas(kind),
+      onProduction: productionId ? () => onOpenBoard(productionId) : undefined,
+      onScreenplay: () => setImportingScript(true),
+      onVoiceNote: canRecord() ? () => setRecording(center()) : undefined,
+    }),
+    [add, insertCanvas, productionId, onOpenBoard, center],
+  );
+
   // Roving focus (#825): Tab reaches one card, the focused, the selected or the first one.
   const focusBoxes = () =>
     visible.filter((el) => el.parent === null).map((el) => ({ id: el.id, ...store.rectOf(el) }));
@@ -5161,7 +5184,7 @@ export function Canvas({
             rectOf={rectOf}
             viewport={viewport}
             size={size}
-            onJump={(p) => setViewport(centerOn(vp.current, p, size.w, size.h))}
+            onJump={jumpTo}
           />
           <ZoomControls
             zoom={viewport.zoom}
@@ -5172,7 +5195,7 @@ export function Canvas({
               viewport.zoom <=
                 minZoomFor(panArea(content, freeArea.w, freeArea.h), freeArea.w, freeArea.h) + 1e-3
             }
-            snap={readOnly ? undefined : { on: magnet, onToggle: toggleMagnet }}
+            snap={snapControl}
           />
         </div>
         {!readOnly && (
@@ -5181,12 +5204,8 @@ export function Canvas({
             <Toolbar
               tool={tool}
               onTool={setTool}
-              onAdd={(type) => void add(type)}
-              onCanvas={(kind) => void insertCanvas(kind)}
-              onProduction={production ? () => onOpenBoard(production.id) : undefined}
-              onScreenplay={() => setImportingScript(true)}
+              {...dockActions}
               onModuleOn={turnOnModule}
-              onVoiceNote={canRecord() ? () => setRecording(center()) : undefined}
               phone={isPhone}
             />
           </div>
