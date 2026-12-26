@@ -5,6 +5,23 @@ import { trackSave } from './settings-save.ts';
 export { useIsPhone } from '../lib/phone.ts';
 
 /**
+ * What a field shows while it is edited: the saved value again when it changes (`key` tells one
+ * value from another) or when `settle` hears that the server refused what was sent, unless
+ * something else was typed meanwhile.
+ */
+export function useDraft<T>(value: T, key: unknown) {
+  const [draft, setDraft] = useState(value);
+  const saved = useRef(value);
+  saved.current = value;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new saved value resets the field
+  useEffect(() => setDraft(saved.current), [key]);
+  const settle = async (sent: T, saving: unknown) => {
+    if ((await saving) === false) setDraft((now) => (now === sent ? saved.current : now));
+  };
+  return { draft, setDraft, settle };
+}
+
+/**
  * One block of a settings page (decision 0124): an optional uppercase label with an action on
  * its right, an optional line under it, then one bordered card of rows split by hairlines.
  */

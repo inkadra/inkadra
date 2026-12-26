@@ -47,6 +47,7 @@ import { api, RequestError } from '../lib/api.ts';
 import { useHeaderContent } from '../lib/header.tsx';
 import { MODULE_GLYPHS, setModule, useModules } from '../lib/modules.ts';
 import { useIsPhone } from '../lib/phone.ts';
+import { useRetryOnline } from '../lib/retry-online.ts';
 import { useSession } from '../lib/session.tsx';
 import { useProjects } from '../routes/AppLayout.tsx';
 import { addBoard } from '../routes/add-storyboard.ts';
@@ -79,6 +80,7 @@ import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { DeniedState, GoneState } from './DeniedState.tsx';
 import type { ExportWhat } from './export/engine.ts';
 import type { ExportSource } from './export/settings.ts';
+import { LostScenes } from './film/LostScenes.tsx';
 import { useDaysPointingAt } from './film/production-days.ts';
 import { dayElements, type ScheduleSources } from './film/schedule-sources.tsx';
 import { createScreenplayStoryboard } from './film/screenplay/new-storyboard.ts';
@@ -685,6 +687,10 @@ function BoardScreen({
   }, [kind, user, projectId, boardId]);
   /** Scenes of this board that could move to a storyboard, as the canvas counts them. */
   const [looseScenes, setLooseScenes] = useState(0);
+  /** Scenes an update from an unnumbered script took off this board (decision 0153). */
+  const [lostCount, setLostCount] = useState(0);
+  const [recovering, setRecovering] = useState(false);
+  const closeRecovering = useCallback(() => setRecovering(false), []);
   // One scene move at a time on the board, also while the canvas is not shown (0141).
   const sceneMoveBusy = useSceneMoveBusy(boardId);
   const moveScenesItem = useCallback(() => {
@@ -775,11 +781,20 @@ function BoardScreen({
     conn,
     detail ? canEdit(detail.myRole) : null,
   );
+  // Opened without a network: Share and the role come back with it. The browser can say online
+  // before the server answers, so a failed read (not a refusal) is tried again once synced.
+  const [unread, setUnread] = useState(false);
+  const online = useRetryOnline(!detail, !detail && unread && conn?.status === 'synced');
   useEffect(() => {
     let alive = true;
     void roleCheck;
+    void online;
     fetchBoard(boardId)
-      .then((d) => alive && setDetail(d))
+      .then((d) => {
+        if (!alive) return;
+        setDetail(d);
+        setUnread(false);
+      })
       .catch((err) => {
         if (!alive) return;
         // A refusal means the board is no longer ours to read; anything else (offline, a 503)
@@ -787,12 +802,13 @@ function BoardScreen({
         // again.
         const refused = err instanceof RequestError && err.status >= 400 && err.status < 500;
         setDetail((prev) => (!refused && prev?.id === boardId ? prev : null));
+        setUnread(!refused);
         if (!refused) roleCheckFailed();
       });
     return () => {
       alive = false;
     };
-  }, [boardId, roleCheck, roleCheckFailed]);
+  }, [boardId, roleCheck, roleCheckFailed, online]);
 
   // The card of a sub-board opens the view it shows (decision 0121); the board page falls back
   // to the board's first view when that one is off.
@@ -877,7 +893,6 @@ function BoardScreen({
         conn.store.undo.stopCapturing();
         applyImport(conn.store.doc, plan, { userId: user.id, origin: LOCAL });
         conn.store.undo.stopCapturing();
-        // The storyboard has no undo shortcut of its own: the toast takes the import back.
         setScriptToast(
           t('screenplay.imported', {
             scenes: t('screenplay.scenes', { count: plan.scenes.length }),
@@ -1029,6 +1044,17 @@ function BoardScreen({
                                 kind: 'production' as const,
                                 disabled: true,
                               },
+                          { divider: true as const },
+                        ]
+                      : []),
+                    // Scenes to bring back (decision 0153), after the notice.
+                    ...(editable && lostCount > 0
+                      ? [
+                          {
+                            label: t('lostScenes.menu', { count: lostCount }),
+                            icon: 'undo' as const,
+                            action: () => setRecovering(true),
+                          },
                           { divider: true as const },
                         ]
                       : []),
@@ -1248,6 +1274,7 @@ function BoardScreen({
       outside,
       openOutside,
       looseScenes,
+      lostCount,
       sceneMoveBusy,
       moveScenesItem,
       versionable,
@@ -1493,6 +1520,19 @@ function BoardScreen({
         <div role="alert" className="board-update-notice">
           {t('board.contextual.updateApp')}
         </div>
+      )}
+      {versionable && !preview && conn.status === 'synced' && (
+        <LostScenes
+          store={conn.store}
+          boardId={boardId}
+          userId={user.id}
+          quiet={!!(conn.sizeLimited || conn.kept || conn.schemaTooNew || conflict)}
+          open={recovering}
+          onOpen={() => setRecovering(true)}
+          onClose={closeRecovering}
+          onCount={setLostCount}
+          onRecovered={(count) => setScriptToast(t('lostScenes.done', { count }))}
+        />
       )}
       {moduleOff && !preview && (
         <p className="board-module-off" role="note">

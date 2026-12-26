@@ -1,9 +1,15 @@
-import { type CastLink, type CrewCharacter, castNameKey } from '@inkadra/shared';
+import {
+  type CallSheetCard,
+  type CastLink,
+  type CrewCharacter,
+  castNameKey,
+  type ScheduleBlock,
+} from '@inkadra/shared';
 import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { type Actor, boardRoles, projectRole } from './access.ts';
-import { type BoardReader, storedCharacters } from './board-content.ts';
+import { type BoardReader, scheduleSource, storedCharacters } from './board-content.ts';
 import type { Database } from './db/client.ts';
-import { board, castLink, crewMember, elementMove, shootingDay } from './db/schema.ts';
+import { board, boardDoc, castLink, crewMember, elementMove, shootingDay } from './db/schema.ts';
 
 /**
  * A crew row in department Cast is the one link from a person to an account (decisions 0091,
@@ -49,8 +55,12 @@ export async function cardBoards(
 }
 
 /** The character cards of each allowed board, read once per board and per request. */
-export function characterCards(db: Source, reader: CharacterReader, allowed: ReadonlySet<string>) {
-  const boards = new Map<string, Promise<CrewCharacter[]>>();
+export function characterCards(
+  db: Source,
+  reader: CharacterReader,
+  allowed: ReadonlySet<string>,
+  boards = new Map<string, Promise<CrewCharacter[]>>(),
+) {
   return (boardId: string) => {
     if (!allowed.has(boardId)) return Promise.resolve([] as CrewCharacter[]);
     let cards = boards.get(boardId);
@@ -62,6 +72,38 @@ export function characterCards(db: Source, reader: CharacterReader, allowed: Rea
     }
     return cards;
   };
+}
+
+/** The boards whose scenes these blocks plan as a whole. */
+export const sceneBoards = (day: { boardId: string; blocks: readonly ScheduleBlock[] }) =>
+  day.blocks.flatMap((block) =>
+    block.type === 'scene' && block.sceneId ? [block.sceneBoardId ?? day.boardId] : [],
+  );
+
+/**
+ * The cards of the boards whose scenes these blocks plan as a whole, for `withSceneCast`: the cast
+ * of a scene block is also that of its scene's frames (decision 0123). With a `viewer`, only of
+ * boards that person can open, as their own call sheet reads them.
+ */
+export async function sceneCards(
+  db: Source,
+  reader: Pick<BoardReader, 'scheduleSource'> | undefined,
+  day: { projectId: string; boardId: string; blocks: readonly ScheduleBlock[] },
+  viewer?: Pick<Actor, 'id'>,
+): Promise<Map<string, CallSheetCard>> {
+  const cards = new Map<string, CallSheetCard>();
+  for (const boardId of await cardBoards(db, day.projectId, sceneBoards(day), viewer)) {
+    let source = await reader?.scheduleSource?.(boardId);
+    if (!source) {
+      const [doc] = await db
+        .select({ state: boardDoc.state })
+        .from(boardDoc)
+        .where(eq(boardDoc.boardId, boardId));
+      source = scheduleSource(boardId, doc?.state);
+    }
+    for (const el of source.elements) cards.set(el.id, el);
+  }
+  return cards;
 }
 
 /**
@@ -97,8 +139,33 @@ export async function crewCastKeys(
 }
 
 /**
+ * The crew rows a person is called by and the cast names of each: the one rule for who may answer
+ * and for which answers a change makes stale. A role counts only when no other row holds that name
+ * (`crewCastKeys`), among the rows the person may know of (decision 0095): the whole roster for
+ * project members and the server (no `outsider`); for a grant on one board, their own rows only,
+ * so a hidden row never makes their role disappear and give the roster away, and cards only on
+ * boards they can open. `also` are other boards to check for them; `seen` tells which they can open.
+ */
+export async function castKeysFor<R extends CastRow & { userId: string | null }>(
+  db: Source,
+  reader: CharacterReader,
+  projectId: string,
+  all: readonly R[],
+  outsider?: Pick<Actor, 'id'>,
+  {
+    also = [],
+    boards,
+  }: { also?: readonly string[]; boards?: Parameters<typeof characterCards>[3] } = {},
+): Promise<{ rows: readonly R[]; keys: Set<string>[]; seen: Set<string> }> {
+  const rows = outsider ? all.filter((row) => row.userId === outsider.id) : all;
+  const linked = rows.flatMap((row) => (row.character ? [row.character.boardId] : []));
+  const seen = await cardBoards(db, projectId, [...linked, ...also], outsider);
+  return { rows, keys: await crewCastKeys(rows, characterCards(db, reader, seen, boards)), seen };
+}
+
+/**
  * Each account's cast names in a project, from its crew rows; one person's only when given.
- * With a `viewer`, cards are read only on boards that person can open.
+ * With a `viewer`, only what that person may know of (`castKeysFor`).
  */
 export async function castLinksOf(
   db: Source,
@@ -120,19 +187,15 @@ export async function castLinksOf(
     .from(crewMember)
     .where(eq(crewMember.projectId, projectId))
     .orderBy(asc(crewMember.position), asc(crewMember.id));
-  // A role counts only when no other row holds that name (crewCastKeys), among the rows the
-  // caller may know of (decision 0095): the whole roster for project members and the server;
-  // for a grant on one board, their own rows only, so a hidden row never makes their role
-  // disappear and give the roster away.
-  const roster = !viewer || (await projectRole(db, viewer, projectId)) !== null;
-  const rows = roster ? all : all.filter((row) => row.userId === viewer?.id);
-  const allowed = await cardBoards(
+  // A project member can open every board of the project (`effectiveRole`).
+  const outsider = viewer && (await projectRole(db, viewer, projectId)) === null;
+  const { rows, keys } = await castKeysFor(
     db,
+    reader,
     projectId,
-    rows.flatMap((row) => (row.character ? [row.character.boardId] : [])),
-    viewer,
+    all,
+    outsider ? viewer : undefined,
   );
-  const keys = await crewCastKeys(rows, characterCards(db, reader, allowed));
   const seen = new Set<string>();
   return rows.flatMap((row, i) =>
     [...(keys[i] ?? [])].flatMap((castKey) => {

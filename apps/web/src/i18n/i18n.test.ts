@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { BoardKind, type Words } from '@inkadra/shared';
 import i18next from 'i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { localeBackend, withManyForms } from './backend.ts';
+import { localeBackend, withPluralForms } from './backend.ts';
 import en from './en.json';
 import i18n, { detect, i18nReady, LOCALES } from './index.ts';
 import itMessages from './it.json';
@@ -31,7 +31,7 @@ const SAME_AS_ENGLISH = ['board.plan.synonyms.array', 'app.footer'];
 describe.each(LOCALES.filter((locale) => locale !== 'it'))('the %s catalogue', (locale) => {
   const reference = flat(itMessages);
   const messages = flat(catalogue(locale));
-  // `_many` is optional: withManyForms fills it from `_other`.
+  // `_many` is optional: withPluralForms fills it from `_other`.
   const own = Object.keys(messages).filter(
     (key) => !(key.endsWith('_many') && messages[key.replace(/_many$/, '_other')]),
   );
@@ -141,10 +141,10 @@ describe('loading a language on demand', () => {
   });
 
   it('reads a count of a million in the language, not in English', async () => {
-    expect(withManyForms({ a: { b_one: 'x', b_other: 'y' } })).toEqual({
-      a: { b_one: 'x', b_other: 'y', b_many: 'y' },
+    expect(withPluralForms({ a: { b_one: '{{count}} x', b_other: 'y' } })).toEqual({
+      a: { b_one: '{{count}} x', b_other: 'y', b_many: 'y' },
     });
-    expect(withManyForms({ b_other: 'y', b_many: 'de y' })).toEqual({
+    expect(withPluralForms({ b_other: 'y', b_many: 'de y' })).toEqual({
       b_other: 'y',
       b_many: 'de y',
     });
@@ -159,6 +159,18 @@ describe('loading a language on demand', () => {
     await i18n.loadLanguages('fr');
     const zero = i18n.getFixedT('fr')('backups.filesListed', { count: 0, size: '0 B' });
     expect(zero).toBe('répertorie 0 fichier (0 B)');
+    expect(i18n.getFixedT('fr')('server.people.people', { count: 0 })).toBe('0 personne');
+  });
+
+  it.each(LOCALES)('never reads 0 as one in %s', async (locale) => {
+    await i18n.loadLanguages(locale);
+    const t = i18n.getFixedT(locale);
+    const messages = flat(catalogue(locale));
+    const wrong = Object.keys(messages)
+      .filter((key) => key.endsWith('_other') && messages[key]?.includes('{{count}}'))
+      .map((key) => key.replace(/_other$/, ''))
+      .filter((key) => !/(?<!\d)0(?!\d)/.test(t(key, { count: 0 })));
+    expect(wrong).toEqual([]);
   });
 });
 

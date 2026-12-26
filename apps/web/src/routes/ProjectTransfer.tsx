@@ -32,10 +32,15 @@ export function useTransfer(initial: ProjectTransfer | null) {
     if (!id || !pending) return;
     let alive = true;
     const timer = setInterval(() => {
+      if (document.hidden) return;
       api
         .get<ProjectTransfer>(`/transfers/${id}`)
         .then((next) => alive && setTransfer(next))
-        .catch(() => {});
+        .catch((err) => {
+          // Signed out, no longer allowed or deleted: asking again cannot help.
+          if (alive && err instanceof RequestError && [401, 403, 404].includes(err.status))
+            setTransfer((last) => last && { ...last, status: 'failed', failure: null });
+        });
     }, POLL_MS);
     return () => {
       alive = false;
@@ -241,7 +246,7 @@ export function ImportProjectDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (transfer?.status === 'ready' && !refreshed.current) {
       refreshed.current = true;
-      void refreshProjects();
+      void refreshProjects().catch(() => {});
     }
   }, [transfer?.status]);
   const start = useCallback(async () => {

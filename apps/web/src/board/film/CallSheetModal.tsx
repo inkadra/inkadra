@@ -29,6 +29,7 @@ import {
   personalCall,
   serveLines,
   sheetShot,
+  withSceneCast,
 } from './call-sheet.ts';
 import {
   byDepartment,
@@ -46,6 +47,7 @@ import { clockLabel, clockMinutes, scheduleTimes } from './schedule.ts';
 import type { BlockLook } from './schedule-sources.tsx';
 import { useSlugline } from './storyboard-data.ts';
 import './call-sheet.css';
+import { useTodoLists } from '../../lib/classifications.ts';
 import { useIsPhone } from '../../lib/phone.ts';
 import type { BoardStore, Snapshot } from '../store.ts';
 import {
@@ -175,6 +177,7 @@ export function CallSheetModal({
   onClose,
 }: CallSheetModalProps) {
   const { t } = useTranslation();
+  const todoLists = useTodoLists();
   const snapshot = useSyncExternalStore(
     store?.subscribe ?? noSubscribe,
     store?.getSnapshot ?? emptySnapshot,
@@ -218,8 +221,10 @@ export function CallSheetModal({
     0,
     ordered.findIndex((item) => item.id === dayId),
   );
-  const day = ordered[index];
-  const elements = day && elementsOf ? elementsOf(day) : snapshot.byId;
+  const planned = ordered[index];
+  const elements = planned && elementsOf ? elementsOf(planned) : snapshot.byId;
+  // Every section reads the scene blocks with the cast of their scene (decision 0123).
+  const day = planned && withSceneCast(planned, elements);
   const slots = day ? scheduleTimes(day) : [];
   const entries = day ? dayCrew(day, crew, elements, characters) : [];
   const calls = day ? castRows(day, entries) : [];
@@ -790,7 +795,7 @@ export function CallSheetModal({
                               {row.text}
                               {row.count > 1 && ` ×${row.count}`}
                             </td>
-                            <td>{t(`board.todo.lists.${row.list}`)}</td>
+                            <td>{todoLists.label(row.list)}</td>
                             <td data-label={t('callSheet.scenes')}>
                               {/* An unnumbered scene reads "—" in the schedule; here it is left out. */}
                               {row.scenes.filter((scene) => scene !== '—').join(', ')}
