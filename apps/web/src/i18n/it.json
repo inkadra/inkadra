@@ -4291,7 +4291,7 @@
     "error": "Impossibile completare il recupero. L’elenco potrebbe essere parziale: riprova.",
     "restored": "Elemento ripristinato. Puoi annullare questa operazione.",
     "boardLinkOnly": "Il ripristino di una card board recupera solo il link, non una sotto-board eliminata.",
-    "restoreElement": "Ripristina {{type}} {{id}}"
+    "restoreElement": "Ripristina {{name}}"
   },
   "present": {
     "title": "Presenta",

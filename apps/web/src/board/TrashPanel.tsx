@@ -4,14 +4,14 @@ import { Button } from '@inkadra/ui';
 import { type MutableRefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api.ts';
-import { formatDateTime } from '../lib/datetime.ts';
 import type { BoardStore } from './store.ts';
+import { TrashList, trashWords } from './TrashList.tsx';
 import { collectTrash, restoreTrashItem, type TrashItem, type TrashOutcome } from './trash.ts';
 
 type Page = { items: BoardVersion[]; nextCursor: string | null };
 
 /** A completed scan, kept by the dialog until it closes so tab switches do not rescan. */
-export type TrashScan = { boardId: string; items: TrashItem[] };
+export type TrashScan = { boardId: string; items: TrashItem[]; words: Map<string, string> };
 
 /** Snapshots fetched again for restore; a few are kept for consecutive restores. */
 const RECENT = 3;
@@ -32,6 +32,7 @@ export function TrashPanel({
   const live = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const cached = cache?.current?.boardId === boardId ? cache.current : null;
   const [items, setItems] = useState<TrashItem[]>(cached?.items ?? []);
+  const [words, setWords] = useState(cached?.words ?? new Map<string, string>());
   const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -45,15 +46,18 @@ export function TrashPanel({
     setError(false);
     if (revision === 0 && cache?.current?.boardId === boardId) {
       setItems(cache.current.items);
+      setWords(cache.current.words);
       setLoading(false);
       return;
     }
     const abort = new AbortController();
     const { signal } = abort;
     setItems([]);
+    setWords(new Map());
     setLoading(true);
     const load = async () => {
       const found = new Map<string, TrashItem>();
+      let named = new Map<string, string>();
       const isLive = (id: string) => store.getSnapshot().byId.has(id);
       const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
       const base = `/boards/${boardId}/versions`;
@@ -69,11 +73,14 @@ export function TrashPanel({
           const update = await api.bytes(`${base}/${version.id}/state`, signal);
           if (signal.aborted) return;
           collectTrash(found, version, update, boardId, isLive);
+          const fresh = [...found.values()].filter((item) => item.versionId === version.id);
+          named = new Map([...named, ...trashWords(fresh, update, boardId)]);
           setItems([...found.values()]);
+          setWords(named);
         }
         cursor = page.nextCursor;
       } while (cursor);
-      if (cache) cache.current = { boardId, items: [...found.values()] };
+      if (cache) cache.current = { boardId, items: [...found.values()], words: named };
     };
     void load()
       .catch(() => {
@@ -108,50 +115,26 @@ export function TrashPanel({
       {outcome === 'tooNew' && <p role="alert">{t('board.contextual.keptRestoreTooNew')}</p>}
       {outcome === 'restored' && <p role="status">{t('trash.restored')}</p>}
       {!loading && !error && deleted.length === 0 && <p>{t('trash.empty')}</p>}
-      <ul className="versions__trash-list">
-        {deleted.map((item) => (
-          <li className="versions__item" key={item.element.id}>
-            <div className="versions__meta">
-              <strong>
-                {('title' in item.element && item.element.title) ||
-                  ('caption' in item.element && item.element.caption) ||
-                  t(`board.types.${item.element.type}`)}
-              </strong>
-              <span>
-                {t('trash.savedAt', {
-                  date: formatDateTime(item.savedAt, { dateStyle: 'short', timeStyle: 'short' }),
-                })}
-              </span>
-              <code>{item.element.id}</code>
-              {item.element.type === 'board' && <span>{t('trash.boardLinkOnly')}</span>}
-            </div>
-            <Button
-              disabled={!editable || restoring}
-              aria-label={t('trash.restoreElement', {
-                type: t(`board.types.${item.element.type}`),
-                id: item.element.id,
-              })}
-              onClick={async () => {
-                const abort = new AbortController();
-                restoreAbort.current = abort;
-                setRestoring(true);
-                try {
-                  const update = await snapshot(item.versionId, abort.signal);
-                  if (abort.signal.aborted) return;
-                  setOutcome(restoreTrashItem(store, item, update, boardId));
-                  reload.current?.querySelector<HTMLButtonElement>('button')?.focus();
-                } catch {
-                  if (!abort.signal.aborted) setError(true);
-                } finally {
-                  if (!abort.signal.aborted) setRestoring(false);
-                }
-              }}
-            >
-              {t('versions.restore')}
-            </Button>
-          </li>
-        ))}
-      </ul>
+      <TrashList
+        items={deleted}
+        words={words}
+        disabled={!editable || restoring}
+        onRestore={async (item) => {
+          const abort = new AbortController();
+          restoreAbort.current = abort;
+          setRestoring(true);
+          try {
+            const update = await snapshot(item.versionId, abort.signal);
+            if (abort.signal.aborted) return;
+            setOutcome(restoreTrashItem(store, item, update, boardId));
+            reload.current?.querySelector<HTMLButtonElement>('button')?.focus();
+          } catch {
+            if (!abort.signal.aborted) setError(true);
+          } finally {
+            if (!abort.signal.aborted) setRestoring(false);
+          }
+        }}
+      />
     </section>
   );
 }

@@ -348,6 +348,20 @@ export function useAnimatedAssets(ids: readonly string[]): ReadonlySet<string> {
   return useMemo(() => new Set(joined ? joined.split(' ') : []), [joined]);
 }
 
+/** The file name of each of these assets, once loaded. */
+export function useAssetNames(ids: readonly string[]): ReadonlyMap<string, string> {
+  const key = [...new Set(ids)].join(' ');
+  const joined = useSyncExternalStore(useSubscribeAll(key), () =>
+    JSON.stringify(
+      (key ? key.split(' ') : []).flatMap((id) => {
+        const asset = cache.get(id);
+        return asset && asset !== 'missing' ? [[id, asset.filename]] : [];
+      }),
+    ),
+  );
+  return useMemo(() => new Map(JSON.parse(joined) as Array<[string, string]>), [joined]);
+}
+
 /** The palette the media worker found in each of these pictures; empty until it has. */
 export function useAssetPalettes(ids: readonly string[]): string[][] {
   const key = ids.join(' ');

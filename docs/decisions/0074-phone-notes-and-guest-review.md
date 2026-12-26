@@ -28,6 +28,13 @@ which are written once and sent; a note is edited live, letter by letter, and ha
 it is "sent". Notifying from notes needs its own design (when, how often, what if the mention is
 removed again) and is left for later.
 
+## A new note while zoomed out (2026-12-26)
+
+On a phone, a new note opens full screen by itself when its text would be under 9 px on the
+screen. Note text is 13 px at 100%, so that is any zoom under 69%. At a closer zoom, and on wider
+screens, it is written in its card as before. Closing returns to the same view, and a new note
+closed while empty disappears, as one left empty in its card does.
+
 ## "Is typing"
 
 Presence (`PresenceState`, not stored) gets an optional `typing` boolean: keys pressed in the
