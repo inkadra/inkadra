@@ -295,6 +295,34 @@ export function storyboardOrder<T extends GuestElement>(
   return [...frames, ...cards.filter((c) => !position.has(c.id))];
 }
 
+/**
+ * What the guest page draws. On a storyboard, the client reviews the frames: a set plan attached
+ * to a scene stays with the team, as do its setups and the arrows that end on one of them. Plans
+ * on other boards, and plans of no scene, are drawn.
+ */
+export function drawnForGuests(
+  kind: GuestBoard['kind'],
+  elements: readonly GuestElement[],
+): readonly GuestElement[] {
+  if (kind !== 'storyboard') return elements;
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const ofScene = (e: GuestElement | undefined) =>
+    e?.type === 'plan' && Array.isArray(e.sceneIds) && e.sceneIds.length > 0;
+  const hidden = new Set(
+    elements
+      // A setup without scenes of its own serves those of its base plan (decision 0117).
+      .filter((e) => ofScene(e) || (e.type === 'plan' && ofScene(byId.get(String(e.variantOf)))))
+      .map((e) => e.id),
+  );
+  if (hidden.size === 0) return elements;
+  const endsOnHidden = (end: unknown) =>
+    hidden.has((end as { elementId?: string } | undefined)?.elementId ?? '');
+  return elements.filter(
+    (e) =>
+      !hidden.has(e.id) && !(e.type === 'arrow' && (endsOnHidden(e.from) || endsOnHidden(e.to))),
+  );
+}
+
 /** Decisions this link made on the given cards: what "Send review" sums up (decision 0074). */
 export function linkDecisions(
   reviews: ReadonlyMap<string, GuestElementReview>,

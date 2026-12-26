@@ -23,12 +23,15 @@ const LISTED = new Set(['note', 'image', 'link', 'file', 'todo', 'color', 'board
 export function GuestPanel({
   session,
   snapshot,
+  drawn,
   selected,
   onOpenBoard,
   onAskName,
 }: {
   session: GuestSession;
   snapshot: GuestBoardSnapshot | null;
+  /** The cards on the canvas: the snapshot's without those left out of a review. */
+  drawn: readonly GuestElement[];
   selected: GuestElement | null;
   onOpenBoard: (id: string) => void;
   onAskName: () => void;
@@ -41,13 +44,31 @@ export function GuestPanel({
   const tree = boardTree(session.boards, session.boardId);
   const cardsId = useId();
   const elements = snapshot?.elements ?? [];
+  // A set plan left out of the review keeps its place here while it has comments or a decision,
+  // so nothing already written disappears.
+  const discussed = useMemo(() => {
+    const shown = new Set(drawn.map((e) => e.id));
+    const said = (id: string) => {
+      const count = actions.counts.get(id);
+      return !!count && count.open + count.resolved > 0;
+    };
+    return new Set(
+      elements
+        .filter(
+          (e) => e.type === 'plan' && !shown.has(e.id) && (said(e.id) || actions.reviews.has(e.id)),
+        )
+        .map((e) => e.id),
+    );
+  }, [elements, drawn, actions.counts, actions.reviews]);
   const cards = useMemo(
     () =>
       storyboardOrder(
-        elements.filter((e) => LISTED.has(e.type) && e.parent !== UNSORTED),
+        elements.filter(
+          (e) => discussed.has(e.id) || (LISTED.has(e.type) && e.parent !== UNSORTED),
+        ),
         elements,
       ),
-    [elements],
+    [elements, discussed],
   );
   const shots = useMemo(() => shotLabels(elements), [elements]);
   // Frames take the shot label of the canvas; cards without text of their own are told apart
@@ -69,6 +90,12 @@ export function GuestPanel({
     }
   }
   const label = (el: GuestElement) => labels.get(el.id) ?? t(`board.types.${el.type}`);
+  /** How a card reads in the list: a plan that is not on the canvas says why it is here. */
+  const listed = (el: GuestElement) => {
+    const count = discussed.has(el.id) ? actions.counts.get(el.id) : undefined;
+    const said = count ? count.open + count.resolved : 0;
+    return said ? `${label(el)} · ${t('guest.comments.count', { count: said })}` : label(el);
+  };
   const picked = (snapshot?.picks ?? []).filter((p) => p.pick === 'picked').length;
   const rejected = (snapshot?.picks ?? []).filter((p) => p.pick === 'rejected').length;
 
@@ -132,7 +159,7 @@ export function GuestPanel({
             <option value="">{t('guest.card.none')}</option>
             {cards.map((el) => (
               <option key={el.id} value={el.id}>
-                {label(el)}
+                {listed(el)}
               </option>
             ))}
           </Select>

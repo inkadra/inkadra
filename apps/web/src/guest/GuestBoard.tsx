@@ -39,6 +39,7 @@ import { GuestViewer } from './GuestViewer.tsx';
 import { toAsset } from './guest-assets.ts';
 import { createGuestDoc, syncGuestDoc } from './guest-doc.ts';
 import {
+  drawnForGuests,
   failureOf,
   isPicture,
   needsSession,
@@ -230,13 +231,17 @@ export function GuestBoardScreen({
     };
   }, [load]);
 
+  const drawn = useMemo(
+    () => (snapshot ? drawnForGuests(snapshot.board.kind, snapshot.elements) : []),
+    [snapshot],
+  );
   // The snapshot drawn by the board's own canvas, through a doc that lives only here.
   useEffect(() => {
     if (!store || !snapshot || snapshot.board.id !== boardId) return;
     for (const a of snapshot.assets) primeAsset(toAsset(a));
-    syncGuestDoc(store.doc, snapshot.elements, snapshot.board.aspect);
+    syncGuestDoc(store.doc, drawn, snapshot.board.aspect);
     setLoaded(boardId);
-  }, [store, snapshot, boardId]);
+  }, [store, snapshot, drawn, boardId]);
 
   const assets = useMemo(() => new Map((snapshot?.assets ?? []).map((a) => [a.id, a])), [snapshot]);
   const picks = useMemo(
@@ -504,13 +509,14 @@ export function GuestBoardScreen({
                   {t('guest.loading')}
                 </p>
               )}
-              {loaded === boardId && snapshot && snapshot.elements.length === 0 && (
+              {loaded === boardId && snapshot && drawn.length === 0 && (
                 <p className="guest__empty ink-muted">{t('guest.emptyBoard')}</p>
               )}
             </div>
             <GuestPanel
               session={session}
               snapshot={snapshot}
+              drawn={drawn}
               selected={selected ? (elements.get(selected) ?? null) : null}
               onOpenBoard={openBoard}
               onAskName={() => setNaming({ next: () => {} })}
