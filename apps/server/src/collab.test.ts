@@ -45,6 +45,7 @@ import {
 } from './db/schema.ts';
 import { createApp } from './http/app.ts';
 import * as drawings from './image-drawing.ts';
+import { collabClients } from './loadtest/generator.ts';
 import {
   createRedis,
   QUEUES,
@@ -2208,6 +2209,53 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
     }
     socket.close();
     peer.close();
+  });
+
+  it('reopens the same board immediately on a shared socket without stalling or losing edits', async () => {
+    const errors: string[] = [];
+    const clients = collabClients(
+      {
+        baseUrl: `http://${base}`,
+        origin: config.PUBLIC_URL,
+        auth: { cookie: people.editor!.cookie },
+      },
+      (what) => errors.push(what),
+      (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    );
+    const socket = clients.connect();
+    let current = clients.open(socket, boardId, 3000);
+    try {
+      await current.synced;
+      for (let i = 0; i < 10; i++) {
+        current.provider.awareness?.setLocalState({
+          cursor: { x: i, y: i },
+          selection: [],
+          editing: null,
+        });
+        current.close();
+        current = clients.open(socket, boardId, 3000);
+        await current.synced;
+        expect(current.provider.isAuthenticated).toBe(true);
+        const card = column(`Reopen ${i}`, i * 10);
+        const acked = new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error(`edit ${i} was not acknowledged`)), 3000);
+          current.provider.on('unsyncedChanges', ({ number }: { number: number }) => {
+            if (number === 0) {
+              clearTimeout(timer);
+              resolve();
+            }
+          });
+        });
+        addElement(current.doc, card);
+        await acked;
+        const live = collab.hocuspocus.documents.get(boardDocName(boardId));
+        expect(live?.getMap('elements').has(card.id)).toBe(true);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      current.close();
+      socket.destroy();
+    }
   });
 
   it('keeps a lone client connected while nobody else writes', async () => {
