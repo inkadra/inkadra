@@ -1,7 +1,6 @@
 import {
   addFrame,
   addScene,
-  deleteElements,
   type FrameElement,
   isDrawn,
   moveFrames,
@@ -10,7 +9,7 @@ import {
   updateElement,
 } from '@inkadra/canvas-core';
 import { ASPECT_RATIOS, type AspectRatio, setBoardAspect } from '@inkadra/doc-schema';
-import { Button, EmptyState, Icon, IconButton, Segmented, Select, Toast } from '@inkadra/ui';
+import { Button, EmptyState, Icon, IconButton, Segmented, Select } from '@inkadra/ui';
 import { type DragEvent, memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -42,6 +41,7 @@ import {
   isFileDrag,
   splitDropped,
 } from './storyboard-drop.ts';
+import { useUndoableDelete } from './undoable-delete.tsx';
 import { ViewOptions } from './ViewOptions.tsx';
 
 const FRAME_MIME = 'application/x-inkadra-frame';
@@ -166,8 +166,7 @@ export function StoryboardView({
   const [drawing, setDrawing] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ scene: string; index: number } | null>(null);
   const [fileMark, setFileMark] = useState<FileMark | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const closeToast = useCallback(() => setToast(null), []);
+  const { remove, say, toast } = useUndoableDelete(store, readOnly);
   const { instance } = useSession();
   const opts = { userId, origin: LOCAL };
   // A scene deleted while it is the filter shows every scene again.
@@ -188,12 +187,10 @@ export function StoryboardView({
         name: t('film.scene.deleteVersion', { number: scene.number }).slice(0, 120),
       });
     } catch {
-      setToast(t('film.scene.deleteFailed'));
+      say(t('film.scene.deleteFailed'));
       return;
     }
-    store.undo.stopCapturing();
-    // A set plan in the scene whose setup keeps a list this client may not write: nothing goes.
-    if (deleteElements(store.doc, [scene.id], LOCAL).length) setToast(t('board.planBaseKept'));
+    remove([scene.id]);
   };
   const newFrame = (sceneId: string | null) => {
     store.undo.stopCapturing();
@@ -279,10 +276,10 @@ export function StoryboardView({
     const hit = readOnly ? null : resolveDrop(e);
     if (!hit) return;
     const { images, skipped } = splitDropped([...e.dataTransfer.files]);
-    if (skipped.length > 0) setToast(t('film.drop.notImage', { count: skipped.length }));
+    if (skipped.length > 0) say(t('film.drop.notImage', { count: skipped.length }));
     const max = instance?.limits.uploadMaxBytes ?? 0;
     const tooBig = max > 0 ? images.filter((f) => f.size > max) : [];
-    if (tooBig[0]) setToast(t('board.errors.tooBig', { name: tooBig[0].name }));
+    if (tooBig[0]) say(t('board.errors.tooBig', { name: tooBig[0].name }));
     applyDrop(
       store,
       hit.target,
@@ -290,7 +287,7 @@ export function StoryboardView({
       {
         userId,
         upload: (file, hooks) => startUpload({ file, projectId, boardId, ...hooks }),
-        onFailed: (file) => setToast(t('board.errors.upload', { name: file.name })),
+        onFailed: (file) => say(t('board.errors.upload', { name: file.name })),
       },
     );
   }
@@ -462,8 +459,8 @@ export function StoryboardView({
               readOnly={readOnly}
               userId={userId}
               onAddFrame={() => newFrame(g.scene?.id ?? null)}
-              onDelete={deleteScene}
-              onRefused={() => setToast(t('board.planBaseKept'))}
+              onDelete={() => remove([g.scene?.id ?? ''])}
+              onDeleteOmitted={deleteScene}
             >
               {g.frames.map((f, i) => (
                 <FrameTile
@@ -478,6 +475,7 @@ export function StoryboardView({
                   replacing={fileMark?.kind === 'replace' && fileMark.frameId === f.id}
                   onSelect={() => setSelected(f.id)}
                   onDraw={() => setDrawing(f.id)}
+                  onDelete={() => remove([f.id])}
                   onExport={onExportFrame ? () => onExportFrame(f.id) : undefined}
                   userId={userId}
                   onDragOver={(e, after) => {
@@ -525,12 +523,13 @@ export function StoryboardView({
             readOnly={readOnly}
             onClose={() => setSelected(null)}
             onDraw={() => setDrawing(current.id)}
+            onDelete={() => remove([current.id])}
             dropping={fileMark?.kind === 'replace' && fileMark.frameId === current.id}
           />
         )}
       </div>
       <UploadPanel />
-      {toast && <Toast text={toast} onClose={closeToast} />}
+      {toast}
       {present && (
         <PresentationView
           store={store}
@@ -665,7 +664,7 @@ function SceneSection({
   userId,
   onAddFrame,
   onDelete,
-  onRefused,
+  onDeleteOmitted,
   children,
 }: {
   group: SceneGroup;
@@ -675,10 +674,9 @@ function SceneSection({
   readOnly: boolean;
   userId: string;
   onAddFrame: () => void;
+  onDelete: () => void;
   /** Deletes an omitted scene and its frames, saving a version first. */
-  onDelete: (scene: SceneElement) => void;
-  /** A delete that kept a set plan (canvas-core deleteElements): the board says why. */
-  onRefused: () => void;
+  onDeleteOmitted: (scene: SceneElement) => void;
   children: React.ReactNode;
 }) {
   const { t } = useTranslation();
@@ -858,7 +856,7 @@ function SceneSection({
                         <small>{t('film.scene.deleteAllHint')}</small>
                       </span>
                     ),
-                    action: () => onDelete(scene),
+                    action: () => onDeleteOmitted(scene),
                   },
                 ]}
               />
@@ -878,16 +876,7 @@ function SceneSection({
               <GuestVisibilityIcon />
             </button>
             <IconButton icon="plus" label={t('film.frame.add')} onClick={onAddFrame} />
-            <IconButton
-              icon="trash"
-              label={t('film.scene.delete')}
-              onClick={() => {
-                store.undo.stopCapturing();
-                // A set plan in the scene whose setup keeps a list this client may not write:
-                // nothing goes, and the board says why.
-                if (deleteElements(store.doc, [scene.id], LOCAL).length) onRefused();
-              }}
-            />
+            <IconButton icon="trash" label={t('film.scene.delete')} onClick={onDelete} />
           </>
         )}
       </header>
@@ -926,6 +915,7 @@ const FrameTile = memo(function FrameTile({
   replacing,
   onSelect,
   onDraw,
+  onDelete,
   onExport,
   userId,
   onDragOver,
@@ -942,6 +932,7 @@ const FrameTile = memo(function FrameTile({
   replacing: boolean;
   onSelect: () => void;
   onDraw: () => void;
+  onDelete: () => void;
   onExport?: (() => void) | undefined;
   userId: string;
   onDragOver: (e: DragEvent, after: boolean) => void;
@@ -1037,7 +1028,7 @@ const FrameTile = memo(function FrameTile({
                     {
                       label: t('film.frame.delete'),
                       danger: true,
-                      action: () => deleteElements(store.doc, [frame.id], LOCAL),
+                      action: onDelete,
                     },
                   ]),
             ]}

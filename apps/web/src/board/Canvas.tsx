@@ -4971,6 +4971,7 @@ export function Canvas({
               readOnly={readOnly}
               onClose={() => setFramePanel(null)}
               onDraw={() => setDrawing(panelFrame.id)}
+              onDelete={() => deleteCards(new Set([panelFrame.id]))}
               onInserted={(result) => frameInserted(panelFrame.id, result)}
             />
           </div>
