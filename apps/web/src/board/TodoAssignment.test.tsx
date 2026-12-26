@@ -25,6 +25,7 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 afterEach(() => {
+  document.documentElement.lang = '';
   vi.useRealTimers();
   state.language = 'it';
 });
@@ -85,6 +86,7 @@ it('localises near dates and keeps older overdue dates short and dangerous', () 
     }
   }
   state.language = 'it';
+  document.documentElement.lang = 'it';
   const host = render('Giulia Bianchi', null, '2026-10-29');
   expect(host.querySelector('.todo-assignment__date')?.textContent).toBe('29 ott');
   expect(host.querySelector('.todo-assignment__date')?.className).toContain('danger');

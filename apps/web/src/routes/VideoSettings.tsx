@@ -27,6 +27,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { refetchVideosWithoutCopy } from '../board/assets.ts';
 import { api } from '../lib/api.ts';
+import { formatDateTime } from '../lib/datetime.ts';
 import { trackSave } from './settings-save.ts';
 import { Badge, Card, Row, Segmented, Summary, Tile } from './settings-ui.tsx';
 import './video-settings.css';
@@ -728,7 +729,7 @@ function AdvancedCard({
             speed: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(
               status.speed,
             ),
-            time: new Date(status.measuredAt).toLocaleString(i18n.language, {
+            time: formatDateTime(status.measuredAt, {
               dateStyle: 'short',
               timeStyle: 'short',
             }),
