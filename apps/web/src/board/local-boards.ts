@@ -14,6 +14,7 @@ import {
   deletions,
   hasKept,
   inCopy,
+  isSignedOut,
   keptName,
   lockManager,
   lockName,
@@ -40,6 +41,7 @@ export interface LocalBoard {
 
 /** Holds the shared lock on a copy until the returned function runs. */
 async function holdShared(name: string): Promise<() => void> {
+  deletions.set(name, deletions.get(name) ?? 0);
   const locks = lockManager();
   if (!locks) return () => {};
   let release = () => {};
@@ -73,7 +75,7 @@ const noEdits: Edits = { before: () => false, is: () => false };
  * `onLost`: the copy was deleted elsewhere while open; the board goes on in memory.
  * `edits`: the copy says it is unsaved no later than it stores an edit, so that a crash in
  * between never leaves an edit behind a copy that says it has none (which a sweep deletes).
- * Rejects when the copy is deleted or the board refused meanwhile, storing nothing.
+ * Rejects, storing nothing, when the copy is deleted, the board refused or the person signed out.
  */
 export async function openLocalBoard(
   name: string,
@@ -89,7 +91,7 @@ export async function openLocalBoard(
     if (withheld.has(name)) throw new Error('Its edits were refused; kept on the device.');
     const deleted = deletions.get(name);
     const goesOn = () => {
-      if (edits.refused?.() || deletions.get(name) !== deleted)
+      if (edits.refused?.() || isSignedOut(name) || deletions.get(name) !== deleted)
         throw new Error('Refused or deleted while it opened.');
     };
     goesOn();
@@ -212,7 +214,7 @@ export async function openLocalBoard(
           db.addEventListener('versionchange', () => {
             // Deleted elsewhere: writing to the closed database would break the document's updates.
             lost = true;
-            void stop();
+            void stop().finally(release);
             onLost();
             resolve();
           });
@@ -220,13 +222,12 @@ export async function openLocalBoard(
     );
     // Closed before it has stored the board, it never says it has.
     await Promise.race([persistence.whenSynced, gone]);
-    if (lost) throw new Error('Deleted while it opened.');
     if (missed) await persistence.set('unsaved', 1).catch(() => {});
+    if (lost) throw new Error('Deleted while it opened.');
     // Every open adds the whole board, and an empty row: past those of a first open, one row again.
-    if (!lost)
-      persistence._storeTimeoutId ??= setTimeout(() => {
-        if (persistence._dbsize > 2) trim();
-      }, persistence._storeTimeout);
+    persistence._storeTimeoutId ??= setTimeout(() => {
+      if (persistence._dbsize > 2) trim();
+    }, persistence._storeTimeout);
     return {
       tooNew: false,
       // Also as flagged above: the board takes it back if the server confirmed the edits meanwhile.
@@ -298,11 +299,15 @@ export async function keepAside(
   const release = await holdShared(name);
   try {
     while (deleting.has(name)) await deleting.get(name);
+    if (isSignedOut(name)) throw new Error('Signed out.');
+    const deleted = deletions.get(name);
     const store = (custom: IDBObjectStore, updates: IDBObjectStore) => {
       updates.add(update);
       return custom.put(1, 'unsaved');
     };
     await inCopy(name, 'readwrite', store, true);
+    // Discarded meanwhile: that was about what was there before.
+    if (deletions.get(name) !== deleted) await keepAside(userId, boardId, update);
   } finally {
     release();
   }
@@ -318,12 +323,8 @@ const base64 = (bytes: Uint8Array) => {
 /** The edits set aside for a board, read into a document of their own. */
 async function readKept(userId: string, boardId: string): Promise<Y.Doc> {
   const doc = new Y.Doc();
-  const kept = new IndexeddbPersistence(keptName(userId, boardId), doc);
-  try {
-    await kept.whenSynced;
-  } finally {
-    await kept.destroy();
-  }
+  const rows = await inCopy(keptName(userId, boardId), 'readonly', (_, all) => all.getAll());
+  for (const row of rows ?? []) Y.applyUpdate(doc, row);
   return doc;
 }
 

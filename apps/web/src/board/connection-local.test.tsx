@@ -6,6 +6,7 @@ import { act } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
+import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { authApi, RequestError } from '../lib/api.ts';
 import { signOut } from '../lib/sign-out.ts';
@@ -31,6 +32,7 @@ import {
   localBoardName,
   openLocalBoard,
   RestoreError,
+  signedOut,
   sweepLocalBoards,
   unsavedLocalBoards,
 } from './local-boards.ts';
@@ -198,6 +200,7 @@ let root: ReturnType<typeof createRoot> | undefined;
 let connection: BoardConnection | null = null;
 afterEach(async () => {
   await close();
+  signedOut.clear();
   person.id = 'person-a';
   diskFull.on = false;
   vi.restoreAllMocks();
@@ -224,6 +227,7 @@ async function close() {
 /** A new page: what the tab kept in memory is gone. */
 async function reload() {
   await close();
+  signedOut.clear();
   cachedBoards.clear();
 }
 const title = () => connection?.store.doc.getMap('meta').get('title');
@@ -285,6 +289,7 @@ it("deletes the person's copies when they sign out", async () => {
   const reloadPage = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
   await signOut(person.id);
   expect(reloadPage).toHaveBeenCalledOnce();
+  await reload();
   await open('signed-out');
   expect(title()).toBeUndefined();
 });
@@ -1467,4 +1472,39 @@ it('leaves no copy unsaved when an edit typed as it stores the board is confirme
       unsaved: 0,
     }),
   );
+});
+
+it('lets the lock of a lost board go while its screen stays, its copy just open', async () => {
+  await editOffline('lost-stays', 'In the copy');
+  await reload();
+  const letGo = holdLock(copyOf('lost-stays'));
+  const provider = await open('lost-stays');
+  // The copy cannot be set aside, so nothing else closes it.
+  diskFull.on = true;
+  const { emit } = IndexeddbPersistence.prototype;
+  const synced = vi.spyOn(IndexeddbPersistence.prototype, 'emit').mockImplementation(function (
+    this: IndexeddbPersistence,
+    ...args
+  ) {
+    emit.apply(this, args);
+    if (this.doc === provider.document && args[0] === 'synced')
+      provider.onAuthenticationFailed({ reason: 'Forbidden' });
+  });
+  await act(async () => letGo());
+  await until(() => expect(connection?.status).toBe('denied'));
+  synced.mockRestore();
+  await until(async () => expect(await lockFree(copyOf('lost-stays'))).toBe(true));
+  expect(await onDevice(copyOf('lost-stays'))).toMatchObject({ unsaved: 1 });
+});
+
+it('ends the session quietly when the copies cannot be listed', async () => {
+  const provider = await open('unlisted');
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  vi.spyOn(indexedDB, 'databases').mockRejectedValue(new DOMException('List failed'));
+  await act(async () => provider.onClose({ event: { code: 1000, reason: 'Unauthorized' } }));
+  await settle();
+  process.off('unhandledRejection', unhandled);
+  expect(connection?.status).toBe('signedOut');
+  expect(unhandled).not.toHaveBeenCalled();
 });

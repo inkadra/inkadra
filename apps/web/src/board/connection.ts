@@ -471,8 +471,10 @@ export function useBoardConnection(
       : undefined;
     copy
       ?.then((opened) => {
-        // Closed as the board is left.
-        if (!alive || refused || dropped) return;
+        if (!alive || refused || dropped) {
+          void opened.close();
+          return;
+        }
         // Written by a newer build: kept for it, and this one only reads the board.
         if (opened.tooNew) {
           copyTooNew = true;
@@ -725,7 +727,8 @@ export function useBoardConnection(
       if (state.status === 'denied') settleMerge(new RestoreError('refused'));
       if (state.status === 'signedOut') settleMerge(new RestoreError('notWritable'));
       // The session ended: copies with nothing unsaved go, so none stays on a shared computer.
-      if (state.status === 'signedOut' && was !== 'signedOut') void sweepLocalBoards();
+      if (state.status === 'signedOut' && was !== 'signedOut')
+        void sweepLocalBoards().catch(() => {});
       hold();
       setConn({ store, provider, saves, merge, ...state });
     }

@@ -32,15 +32,21 @@ export const keptName = (userId: string, boardId: string) => `${KEPT_PREFIX}${us
 
 /** Deletions still running, which a reopen of the same copy waits for. */
 export const deleting = new Map<string, Promise<unknown>>();
-/** How often a copy was deleted here: one still opening since before must not store it again. */
+/**
+ * How often a copy used here was deleted here: what was opening or storing it since before must
+ * not store it again.
+ */
 export const deletions = new Map<string, number>();
 /**
- * Copies whose deletion was called off because setting their edits aside failed (a full disk):
+ * Copies whose deletion failed, or was called off as their edits were not set aside (a full disk):
  * they stay on the device, unsaved, and are not merged again in this tab, where the server
  * would refuse them again. shortcut: this tab then edits the board in memory only; the copy is
  * tried again when the app next starts.
  */
 export const withheld = new Set<string>();
+/** Who signed out here, until the page reloads: nothing of theirs is written any more. */
+export const signedOut = new Set<string>();
+export const isSignedOut = (name: string) => signedOut.has(name.split(':')[1] ?? '');
 
 export const lockName = (name: string) => `inkadra-copy:${name}`;
 export const lockManager = (): LockManager | undefined => globalThis.navigator?.locks;
@@ -92,12 +98,15 @@ export function inCopy<T>(
     open.onsuccess = () => {
       const db = open.result;
       // Left without its stores, it holds nothing.
-      if (db.objectStoreNames.length < 2 && !create) resolve(undefined);
+      if (!create && !['custom', 'updates'].every((s) => db.objectStoreNames.contains(s))) {
+        db.close();
+        return resolve(undefined);
+      }
       try {
         const tx = db.transaction(['custom', 'updates'], mode);
         const req = use(tx.objectStore('custom'), tx.objectStore('updates'));
         tx.oncomplete = () => resolve(req.result);
-        tx.onabort = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error ?? new Error('Not stored.'));
       } catch (err) {
         reject(err);
       }
@@ -110,9 +119,10 @@ export function inCopy<T>(
 const readUnsaved = (name: string): Promise<unknown> =>
   within(inCopy(name, 'readonly', (custom) => custom.get('unsaved')));
 
+/** Rejects when they cannot be listed: that is not having none. */
 async function storedNames(prefix: string): Promise<string[]> {
   if (typeof indexedDB === 'undefined') return [];
-  const stored = (await within(Promise.resolve(indexedDB.databases?.())).catch(() => [])) ?? [];
+  const stored = (await within(Promise.resolve(indexedDB.databases?.()))) ?? [];
   return stored.flatMap((db) => (db.name?.startsWith(prefix) ? [db.name] : []));
 }
 
@@ -126,16 +136,21 @@ const isKept = (flag: unknown) => flag === 1 || flag === 0;
 /**
  * Deletes a copy at once, once `after` is done (the copy closed here, its edits set aside): the
  * person lost access to the board, or the server refused its edits. If `after` fails, the copy
- * stays, with its flag. An opening of it under way ends, and a reopen waits for every deletion.
+ * stays, with its flag; if it only ends too late, the copy goes then. An opening of it under way
+ * ends, and a reopen waits for every deletion.
  */
 export function dropLocalBoard(name: string, after?: Promise<unknown>): Promise<void> {
-  deletions.set(name, (deletions.get(name) ?? 0) + 1);
-  const done = within(Promise.resolve(after), KEEP_MS)
-    .then(
-      () => deleteCopy(name).then(() => void withheld.delete(name)),
-      () => void withheld.add(name),
-    )
-    .catch(() => {});
+  const nth = (deletions.get(name) ?? 0) + 1;
+  deletions.set(name, nth);
+  // Ending after a later one, it leaves the copy to that one, or to who opened it since.
+  const last = () => deletions.get(name) === nth;
+  const work = Promise.resolve(after)
+    .then((): unknown => last() && deleteCopy(name))
+    .then(() => last() && withheld.delete(name));
+  const done = within(work, KEEP_MS).then(
+    () => {},
+    () => void (last() && withheld.add(name)),
+  );
   const all: Promise<unknown> = Promise.all([deleting.get(name), done]).finally(() => {
     if (deleting.get(name) === all) deleting.delete(name);
   });
@@ -200,9 +215,9 @@ export async function sweepLocalBoards(): Promise<void> {
 
 /** Deletes every copy of the person's boards on this device: they confirmed signing out. */
 export async function clearLocalBoards(userId: string): Promise<void> {
-  const names = [
-    ...(await storedNames(`${PREFIX}${userId}:`)),
-    ...(await storedNames(`${KEPT_PREFIX}${userId}:`)),
-  ];
-  await Promise.all(names.map((name) => dropLocalBoard(name)));
+  signedOut.add(userId);
+  // With what this page used, listed or not: it may just be being written.
+  const names = new Set(await storedNames('inkadra-').catch(() => []));
+  for (const name of deletions.keys()) names.add(name);
+  await Promise.all([...names].filter(isSignedOut).map((name) => dropLocalBoard(name)));
 }
