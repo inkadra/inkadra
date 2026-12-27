@@ -9,7 +9,16 @@ import {
 import { IndexeddbPersistence, PREFERRED_TRIM_SIZE } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { downloadBlob } from './export/download.ts';
-import { deleting, hasKept, keptName, lockManager, lockName, withheld } from './local-copies.ts';
+import {
+  deleting,
+  deletions,
+  hasKept,
+  inCopy,
+  keptName,
+  lockManager,
+  lockName,
+  withheld,
+} from './local-copies.ts';
 
 export * from './local-copies.ts';
 
@@ -46,30 +55,14 @@ async function holdShared(name: string): Promise<() => void> {
   return release;
 }
 
-/** Writes the `unsaved` flag of a stored copy, and waits until it is on disk. */
-function writeUnsaved(name: string, value: 0 | 1): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open(name);
-    // Gone meanwhile: never create it.
-    open.onupgradeneeded = () => open.transaction?.abort();
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const tx = db.transaction('custom', 'readwrite');
-      tx.objectStore('custom').put(value, 'unsaved');
-      tx.oncomplete = () => resolve();
-      tx.onerror = tx.onabort = () => reject(tx.error);
-      db.close();
-    };
-  });
-}
-
 /** Which updates of the board are edits made here, for the `unsaved` flag (#791). */
 export interface Edits {
   /** The board was edited before its copy opened. */
   before: () => boolean;
   /** An update of this origin is an edit made here. */
   is: (origin: unknown) => boolean;
+  /** The server refused the board: its copy, still opening, must not store it. */
+  refused?: () => boolean;
 }
 const noEdits: Edits = { before: () => false, is: () => false };
 
@@ -80,6 +73,7 @@ const noEdits: Edits = { before: () => false, is: () => false };
  * `onLost`: the copy was deleted elsewhere while open; the board goes on in memory.
  * `edits`: the copy says it is unsaved no later than it stores an edit, so that a crash in
  * between never leaves an edit behind a copy that says it has none (which a sweep deletes).
+ * Rejects when the copy is deleted or the board refused meanwhile, storing nothing.
  */
 export async function openLocalBoard(
   name: string,
@@ -89,15 +83,22 @@ export async function openLocalBoard(
   edits: Edits = noEdits,
 ): Promise<LocalBoard & { tooNew: boolean }> {
   if (typeof indexedDB === 'undefined') throw new Error('No IndexedDB here.');
-  await deleting.get(name);
-  if (withheld.has(name)) throw new Error('Its edits were refused; kept on the device.');
   const release = await holdShared(name);
   try {
+    while (deleting.has(name)) await deleting.get(name);
+    if (withheld.has(name)) throw new Error('Its edits were refused; kept on the device.');
+    const deleted = deletions.get(name);
+    const goesOn = () => {
+      if (edits.refused?.() || deletions.get(name) !== deleted)
+        throw new Error('Refused or deleted while it opened.');
+    };
+    goesOn();
     // Read apart first: what it holds is checked before it reaches the board.
     const scratch = new Y.Doc();
     const reader = new IndexeddbPersistence(name, scratch);
     const [, flag] = await Promise.all([reader.whenSynced, reader.get('unsaved')]);
     await reader.destroy();
+    goesOn();
     const version = getSchemaVersion(scratch);
     if (version > CURRENT_SCHEMA_VERSION) {
       scratch.destroy();
@@ -110,7 +111,10 @@ export async function openLocalBoard(
     // Edits made before it opened are in the state stored below: the flag goes first, also when it
     // was read as set: another tab may have cleared it since.
     const early = edits.before();
-    if (early) await writeUnsaved(name, 1);
+    // Nothing written: another tab deleted it.
+    if (early && !(await inCopy(name, 'readwrite', (custom) => custom.put(1, 'unsaved'))))
+      throw new Error('Deleted while it opened.');
+    goesOn();
     // Stores the board as it now is, the migrated copy included, then follows its edits.
     const persistence = new IndexeddbPersistence(name, doc);
     let lost = false;
@@ -202,16 +206,22 @@ export async function openLocalBoard(
       doc.off('update', store);
       return persistence.destroy();
     };
-    void persistence._db.then((db) =>
-      db.addEventListener('versionchange', () => {
-        // Deleted elsewhere: writing to the closed database would break the document's updates.
-        lost = true;
-        void stop();
-        onLost();
-      }),
+    const gone = persistence._db.then(
+      (db) =>
+        new Promise<void>((resolve) => {
+          db.addEventListener('versionchange', () => {
+            // Deleted elsewhere: writing to the closed database would break the document's updates.
+            lost = true;
+            void stop();
+            onLost();
+            resolve();
+          });
+        }),
     );
-    await persistence.whenSynced;
-    if (missed && !lost) void persistence.set('unsaved', 1).catch(() => {});
+    // Closed before it has stored the board, it never says it has.
+    await Promise.race([persistence.whenSynced, gone]);
+    if (lost) throw new Error('Deleted while it opened.');
+    if (missed) await persistence.set('unsaved', 1).catch(() => {});
     // Every open adds the whole board, and an empty row: past those of a first open, one row again.
     if (!lost)
       persistence._storeTimeoutId ??= setTimeout(() => {
@@ -220,7 +230,7 @@ export async function openLocalBoard(
     return {
       tooNew: false,
       // Also as flagged above: the board takes it back if the server confirmed the edits meanwhile.
-      unsaved: flag === 1 || early,
+      unsaved: flag === 1 || early || missed,
       mark: (unsaved) => {
         if (lost || closed) return;
         // Opened at once, both ways: the last call is the last written.
@@ -256,6 +266,19 @@ export async function openLocalBoard(
 }
 
 /**
+ * What the copy of a board holds as stored, when that has edits the server has not confirmed: also
+ * those the board never read (still opening, of a newer build, left there by another tab).
+ */
+export async function unsavedCopy(name: string): Promise<Uint8Array | null> {
+  let flag: IDBRequest<unknown> | undefined;
+  const rows = await inCopy<Uint8Array[]>(name, 'readonly', (custom, updates) => {
+    flag = custom.get('unsaved');
+    return updates.getAll();
+  });
+  return flag?.result === 1 && rows?.length ? Y.mergeUpdates(rows) : null;
+}
+
+/**
  * Sets aside edits the server will not take (#791): refused at the board's size limit, or the
  * board was lost (no access, in the trash). The board then reopens from what the server
  * confirmed, and they stay on the device to restore (`keptUpdate`, #898) or download
@@ -263,17 +286,25 @@ export async function openLocalBoard(
  * One copy per board: what is set aside later is merged into it, so nothing earlier is lost.
  * Rejects when it could not be stored (a full disk): the caller then keeps the board's copy.
  */
-export async function keepAside(userId: string, boardId: string, doc: Y.Doc): Promise<void> {
+export async function keepAside(
+  userId: string,
+  boardId: string,
+  edits: Y.Doc | Uint8Array,
+): Promise<void> {
   if (typeof indexedDB === 'undefined') throw new Error('No IndexedDB here.');
-  const copy = new Y.Doc();
-  Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc));
-  const kept = new IndexeddbPersistence(keptName(userId, boardId), copy);
+  const update = edits instanceof Y.Doc ? Y.encodeStateAsUpdate(edits) : edits;
+  const name = keptName(userId, boardId);
+  // Not deleted by a sweep before it is flagged, nor by an earlier discard.
+  const release = await holdShared(name);
   try {
-    await kept.whenSynced;
-    await kept.set('unsaved', 1);
+    while (deleting.has(name)) await deleting.get(name);
+    const store = (custom: IDBObjectStore, updates: IDBObjectStore) => {
+      updates.add(update);
+      return custom.put(1, 'unsaved');
+    };
+    await inCopy(name, 'readwrite', store, true);
   } finally {
-    await kept.destroy();
-    copy.destroy();
+    release();
   }
 }
 

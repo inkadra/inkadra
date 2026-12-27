@@ -21,6 +21,23 @@ it('reloads the page only once the server has signed the person out (#831)', asy
   expect(reload).toHaveBeenCalledOnce();
 });
 
+it('reloads the page even when the device never answers for a copy', async () => {
+  const copy = await openLocalBoard(localBoardName('u-stuck', 'b1'), 'b1', new Y.Doc(), () => {});
+  await copy.close();
+  const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+  vi.spyOn(indexedDB, 'deleteDatabase').mockReturnValue({} as IDBOpenDBRequest);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const leaving = clearDeviceAndReload('u-stuck');
+    await vi.waitFor(() => expect(indexedDB.deleteDatabase).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(60_000);
+    await leaving;
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(reload).toHaveBeenCalledOnce();
+});
+
 it('removes local boards, cached preferences and feedback drafts for the person and reloads', async () => {
   const doc = new Y.Doc();
   const copy = await openLocalBoard(localBoardName('u-del', 'b1'), 'b1', doc, () => {});

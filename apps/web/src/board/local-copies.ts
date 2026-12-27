@@ -31,7 +31,9 @@ export function localBoardName(userId: string, boardId: string): string {
 export const keptName = (userId: string, boardId: string) => `${KEPT_PREFIX}${userId}:${boardId}`;
 
 /** Deletions still running, which a reopen of the same copy waits for. */
-export const deleting = new Map<string, Promise<void>>();
+export const deleting = new Map<string, Promise<unknown>>();
+/** How often a copy was deleted here: one still opening since before must not store it again. */
+export const deletions = new Map<string, number>();
 /**
  * Copies whose deletion was called off because setting their edits aside failed (a full disk):
  * they stay on the device, unsaved, and are not merged again in this tab, where the server
@@ -43,42 +45,74 @@ export const withheld = new Set<string>();
 export const lockName = (name: string) => `inkadra-copy:${name}`;
 export const lockManager = (): LockManager | undefined => globalThis.navigator?.locks;
 
-function request<T>(req: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+/** How long the device storage may take to answer: another tab may never let a copy go. */
+const ANSWER_MS = 5_000;
+/** The same for setting edits aside: a whole board to read and write. */
+const KEEP_MS = 30_000;
+function within<T>(work: Promise<T>, ms = ANSWER_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The device storage does not answer.')), ms);
   });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 /** Deletes a copy; contexts that have it open close it first (lib0 closes on `versionchange`). */
 function deleteCopy(name: string): Promise<void> {
-  return request(indexedDB.deleteDatabase(name)).then(() => {});
+  return within(
+    new Promise((resolve, reject) => {
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    }),
+  );
 }
 
-/** The `unsaved` flag of a stored copy, read without loading its updates. */
-function readUnsaved(name: string): Promise<unknown> {
+/**
+ * Runs `use` in one transaction on a stored copy: resolves with the result of its request once all
+ * of it is on disk, or with undefined when there is no copy, which only `create` makes.
+ */
+export function inCopy<T>(
+  name: string,
+  mode: IDBTransactionMode,
+  use: (custom: IDBObjectStore, updates: IDBObjectStore) => IDBRequest<T>,
+  create = false,
+): Promise<T | undefined> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(name);
-    // Gone meanwhile: never create it.
-    open.onupgradeneeded = () => open.transaction?.abort();
-    open.onerror = () => reject(open.error);
+    let none = false;
+    open.onupgradeneeded = () => {
+      none = !create;
+      if (none) return open.transaction?.abort();
+      // As y-indexeddb makes them.
+      open.result.createObjectStore('updates', { autoIncrement: true });
+      open.result.createObjectStore('custom');
+    };
+    open.onerror = () => (none ? resolve(undefined) : reject(open.error));
     open.onsuccess = () => {
       const db = open.result;
-      if (!db.objectStoreNames.contains('custom')) {
-        db.close();
-        resolve(undefined);
-        return;
+      // Left without its stores, it holds nothing.
+      if (db.objectStoreNames.length < 2 && !create) resolve(undefined);
+      try {
+        const tx = db.transaction(['custom', 'updates'], mode);
+        const req = use(tx.objectStore('custom'), tx.objectStore('updates'));
+        tx.oncomplete = () => resolve(req.result);
+        tx.onabort = () => reject(tx.error);
+      } catch (err) {
+        reject(err);
       }
-      request(db.transaction('custom', 'readonly').objectStore('custom').get('unsaved'))
-        .then(resolve, reject)
-        .finally(() => db.close());
+      db.close();
     };
   });
 }
 
+/** The `unsaved` flag of a stored copy, read without loading its updates. */
+const readUnsaved = (name: string): Promise<unknown> =>
+  within(inCopy(name, 'readonly', (custom) => custom.get('unsaved')));
+
 async function storedNames(prefix: string): Promise<string[]> {
   if (typeof indexedDB === 'undefined') return [];
-  const stored = (await indexedDB.databases?.().catch(() => [])) ?? [];
+  const stored = (await within(Promise.resolve(indexedDB.databases?.())).catch(() => [])) ?? [];
   return stored.flatMap((db) => (db.name?.startsWith(prefix) ? [db.name] : []));
 }
 
@@ -92,21 +126,20 @@ const isKept = (flag: unknown) => flag === 1 || flag === 0;
 /**
  * Deletes a copy at once, once `after` is done (the copy closed here, its edits set aside): the
  * person lost access to the board, or the server refused its edits. If `after` fails, the copy
- * stays, with its flag. A reopen of it waits for the deletion.
+ * stays, with its flag. An opening of it under way ends, and a reopen waits for every deletion.
  */
 export function dropLocalBoard(name: string, after?: Promise<unknown>): Promise<void> {
-  const done: Promise<void> = Promise.resolve(after)
+  deletions.set(name, (deletions.get(name) ?? 0) + 1);
+  const done = within(Promise.resolve(after), KEEP_MS)
     .then(
-      () => deleteCopy(name),
-      () => {
-        withheld.add(name);
-      },
+      () => deleteCopy(name).then(() => void withheld.delete(name)),
+      () => void withheld.add(name),
     )
-    .catch(() => {})
-    .finally(() => {
-      if (deleting.get(name) === done) deleting.delete(name);
-    });
-  deleting.set(name, done);
+    .catch(() => {});
+  const all: Promise<unknown> = Promise.all([deleting.get(name), done]).finally(() => {
+    if (deleting.get(name) === all) deleting.delete(name);
+  });
+  deleting.set(name, all);
   return done;
 }
 
