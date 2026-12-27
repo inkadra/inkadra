@@ -9,6 +9,7 @@ import {
   keepAside,
   localBoardName,
   openLocalBoard,
+  signedOut,
   unsavedLocalBoards,
 } from '../board/local-boards.ts';
 import { authApi } from './api.ts';
@@ -24,7 +25,11 @@ vi.mock('../board/export/download.ts', () => ({
   downloadBlob: save,
 }));
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  // A new page.
+  signedOut.clear();
+});
 
 let start = () => {};
 function Probe() {
@@ -77,6 +82,7 @@ it('signs out at once when nothing is unsaved', async () => {
 
 it('keeps edits set aside after their download, until signing out is confirmed', async () => {
   await clearLocalBoards('leaver');
+  signedOut.clear();
   for (const board of ['first', 'second']) {
     const doc = new Y.Doc();
     doc.getMap('meta').set('title', 'Refused at the size limit');
@@ -147,26 +153,40 @@ it('asks when a copy cannot be read, instead of deleting it unasked', async () =
   await act(async () => root.unmount());
 });
 
-it('signs out keeping the copies when they cannot be listed', async () => {
-  await unsavedCopy('unlisted');
-  vi.spyOn(indexedDB, 'databases').mockImplementationOnce(() => {
-    throw new DOMException('List failed');
-  });
-  const signOut = vi.spyOn(authApi, 'signOut').mockResolvedValue(null);
-  const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
-  const root = createRoot(document.body.appendChild(document.createElement('div')));
-  await act(async () => root.render(<Probe />));
-  await act(async () => start());
-  await settle();
-  expect(signOut).toHaveBeenCalledOnce();
-  expect(reload).toHaveBeenCalledOnce();
-  // Named after the person: the next account on this browser does not open them.
-  expect(await unsavedLocalBoards('leaver')).toContain('unlisted');
-  await act(async () => root.unmount());
-});
+it.each(['fails', 'never answers'])(
+  'signs out keeping the copies when listing them %s',
+  async (how) => {
+    await unsavedCopy('unlisted');
+    if (how === 'fails')
+      vi.spyOn(indexedDB, 'databases').mockImplementationOnce(() => {
+        throw new DOMException('List failed');
+      });
+    else
+      vi.spyOn(indexedDB, 'databases')
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockReturnValueOnce(new Promise(() => {}));
+    const signOut = vi.spyOn(authApi, 'signOut').mockResolvedValue(null);
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    await act(async () => root.render(<Probe />));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => {
+      start();
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    vi.useRealTimers();
+    await settle();
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledOnce();
+    // Named after the person: the next account on this browser does not open them.
+    expect(await unsavedLocalBoards('leaver')).toContain('unlisted');
+    await act(async () => root.unmount());
+  },
+);
 
 it('names an unreadable copy set aside as set aside, with its download', async () => {
   await clearLocalBoards('leaver');
+  signedOut.clear();
   const doc = new Y.Doc();
   doc.getMap('meta').set('title', 'Refused, then unreadable');
   await keepAside('leaver', 'aside', doc);
