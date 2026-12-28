@@ -5,7 +5,7 @@ import { CURRENT_SCHEMA_VERSION, createBoardDoc } from '@inkadra/doc-schema';
 import { expect, it, vi } from 'vitest';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
-import { lockFree, onDevice } from '../test/local-copy.ts';
+import { holdLock, lockFree, onDevice } from '../test/local-copy.ts';
 import { installWebLocks } from '../test/web-locks.ts';
 import {
   clearLocalBoards,
@@ -854,6 +854,133 @@ it('deletes a copy whose edits were set aside only after the limit', async () =>
   await offlineCopy(name, 'Edited since');
 });
 
+it('uses a copy again once a deletion that outlasted its wait finishes, without old openings bringing it back', async () => {
+  const realDelete = indexedDB.deleteDatabase.bind(indexedDB);
+  const deferDelete = () => {
+    let finish = () => {};
+    const spy = vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce((dbName) => {
+      const req = {} as IDBOpenDBRequest;
+      finish = () => {
+        const real = realDelete(dbName);
+        real.onsuccess = (ev) => req.onsuccess?.(ev);
+        real.onerror = (ev) => {
+          Object.defineProperty(req, 'error', { value: real.error, configurable: true });
+          req.onerror?.(ev);
+        };
+      };
+      return req;
+    });
+    return { finish: () => finish(), restore: () => spy.mockRestore() };
+  };
+
+  // 1. Late deletion (> 5 s) withholds the copy until it finishes, then clears withheld.
+  const name = localBoardName('person', 'late-delete');
+  await offlineCopy(name, 'Refused');
+  const first = deferDelete();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const dropping = dropLocalBoard(name);
+    await vi.advanceTimersByTimeAsync(6_000);
+    await dropping;
+  } finally {
+    vi.useRealTimers();
+    first.restore();
+  }
+  // Still being deleted: must stay withheld and refuse new openings.
+  await expect(openLocalBoard(name, 'board', new Y.Doc(), () => {})).rejects.toThrow();
+  // Now the late deletion actually finishes.
+  first.finish();
+  await vi.waitFor(async () => expect(await onDevice(name)).toBeNull(), 10_000);
+  // A fresh opening can now keep offline edits again.
+  await offlineCopy(name, 'Edited after late delete');
+  expect((await onDevice(name))?.meta).toEqual({ title: 'Edited after late delete' });
+
+  // 2. An old opening waiting for the lock before the deletion must not resurrect it once
+  // the late deletion finishes and clears withheld.
+  const oldName = localBoardName('person', 'late-delete-old');
+  await offlineCopy(oldName, 'Refused');
+  const letGo = holdLock(oldName);
+  const old = openLocalBoard(oldName, 'board', withTitle('Old mount'), () => {}, typed);
+  const oldOutcome = old.then(
+    (copy) => copy.close().then(() => 'opened'),
+    () => 'rejected',
+  );
+  const second = deferDelete();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const dropping = dropLocalBoard(oldName);
+    await vi.advanceTimersByTimeAsync(6_000);
+    await dropping;
+  } finally {
+    vi.useRealTimers();
+    second.restore();
+  }
+  second.finish();
+  await vi.waitFor(async () => expect(await onDevice(oldName)).toBeNull(), 10_000);
+  letGo();
+  expect(await oldOutcome).toBe('rejected');
+  expect(await onDevice(oldName)).toBeNull();
+  expect(await lockFree(oldName)).toBe(true);
+});
+
+it('keeps a copy withheld when a late deletion fails or a newer drop superseded it', async () => {
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  try {
+    // Late failure (> 5 s): stays withheld and emits no unhandled rejection.
+    const failed = localBoardName('person', 'late-delete-error');
+    await offlineCopy(failed, 'Refused');
+    let failDelete = () => {};
+    const errSpy = vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce(() => {
+      const req = { error: new DOMException('Disk error') } as unknown as IDBOpenDBRequest;
+      failDelete = () => req.onerror?.(new Event('error'));
+      return req;
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const dropping = dropLocalBoard(failed);
+      await vi.advanceTimersByTimeAsync(6_000);
+      await dropping;
+    } finally {
+      vi.useRealTimers();
+      errSpy.mockRestore();
+    }
+    failDelete();
+    await turn();
+    await expect(openLocalBoard(failed, 'board', new Y.Doc(), () => {})).rejects.toThrow();
+    expect(unhandled).not.toHaveBeenCalled();
+
+    // Superseded by a failed drop (disk full) before the late deletion finishes: stays withheld.
+    const superseded = localBoardName('person', 'late-delete-superseded');
+    await offlineCopy(superseded, 'Refused');
+    const realDelete = indexedDB.deleteDatabase.bind(indexedDB);
+    let finishFirst = () => {};
+    const supSpy = vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce((dbName) => {
+      const req = {} as IDBOpenDBRequest;
+      finishFirst = () => {
+        const real = realDelete(dbName);
+        real.onsuccess = (ev) => req.onsuccess?.(ev);
+      };
+      return req;
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const first = dropLocalBoard(superseded);
+      await vi.advanceTimersByTimeAsync(6_000);
+      await first;
+    } finally {
+      vi.useRealTimers();
+      supSpy.mockRestore();
+    }
+    await dropLocalBoard(superseded, Promise.reject(new Error('Quota')));
+    finishFirst();
+    await turn();
+    await expect(openLocalBoard(superseded, 'board', new Y.Doc(), () => {})).rejects.toThrow();
+  } finally {
+    process.off('unhandledRejection', unhandled);
+  }
+});
+
 it('lets the lock of a copy go once it is deleted, open or as it opens', async () => {
   const name = localBoardName('person', 'lock-lost');
   const lost = vi.fn();
@@ -916,6 +1043,12 @@ it('reads a copy as stored only when it holds unsaved edits', async () => {
   empty.db!.transaction('updates', 'readwrite').objectStore('updates').clear();
   await empty.destroy();
   expect(await unsavedCopy(localBoardName('person', 'no-rows'))).toBeFalsy();
+  // Flagged, with only empty Yjs updates ([0, 0]): nothing to set aside either.
+  const blank = new IndexeddbPersistence(localBoardName('person', 'empty-update'), new Y.Doc());
+  await blank.whenSynced;
+  await blank.set('unsaved', 1);
+  await blank.destroy();
+  expect(await unsavedCopy(localBoardName('person', 'empty-update'))).toBeFalsy();
 });
 
 it('says a copy is unsaved no later than it stores the first edit (#791)', async () => {
