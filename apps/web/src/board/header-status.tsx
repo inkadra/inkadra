@@ -6,7 +6,16 @@ import { type Peer, sameList, uniquePeople } from './presence.ts';
 
 /** What the header says about the connection: saving, saved when, or why nothing is syncing. */
 export type SyncSummary =
-  | { kind: 'readOnly' | 'connecting' | 'offline' | 'denied' | 'signedOut' | 'saving' }
+  | {
+      kind:
+        | 'readOnly'
+        | 'connecting'
+        | 'offline'
+        | 'offlineUnstored'
+        | 'denied'
+        | 'signedOut'
+        | 'saving';
+    }
   | { kind: 'saved'; seconds: number | null };
 
 export interface SyncInputs {
@@ -16,13 +25,16 @@ export interface SyncInputs {
   pending: number;
   /** When the server last confirmed a change, or null while none was sent. */
   savedAt: number | null;
+  /** Edits made here are not on this device either. */
+  unstored?: boolean;
 }
 
 export function syncSummary(
-  { status, readOnly, pending, savedAt }: SyncInputs,
+  { status, readOnly, pending, savedAt, unstored }: SyncInputs,
   now: number,
 ): SyncSummary {
   if (readOnly) return { kind: 'readOnly' };
+  if (status === 'offline' && unstored) return { kind: 'offlineUnstored' };
   if (status !== 'synced') return { kind: status };
   if (pending > 0) return { kind: 'saving' };
   if (savedAt === null) return { kind: 'saved', seconds: null };
@@ -125,8 +137,8 @@ function useNow(active: boolean): number {
 
 /** What a screen reader hears when the connection changes; edits and the timer stay silent. */
 export function connectionAnnouncement(
-  from: ConnectionStatus,
-  to: ConnectionStatus,
+  from: ConnectionStatus | 'offlineUnstored',
+  to: ConnectionStatus | 'offlineUnstored',
   t: (key: string) => string,
 ): string {
   if (from === to) return '';
@@ -137,6 +149,7 @@ export function connectionAnnouncement(
 export function SyncStatus({
   status,
   readOnly,
+  unstored = false,
   saves,
   online,
   gone,
@@ -154,7 +167,7 @@ export function SyncStatus({
   const { pending, savedAt } = useSyncExternalStore(saves.subscribe, saves.get, saves.get);
   const ticking = status === 'synced' && !readOnly && pending === 0 && savedAt !== null;
   const now = useNow(ticking);
-  const summary = syncSummary({ status, readOnly, pending, savedAt }, now);
+  const summary = syncSummary({ status, readOnly, pending, savedAt, unstored }, now);
   const state = goneText
     ? goneText
     : summary.kind === 'saved'
@@ -165,13 +178,15 @@ export function SyncStatus({
         ? t('board.status.saving')
         : t(`board.status.${summary.kind}`);
   // Only a change of connection is announced, never an edit or the timer.
-  const last = useRef(status);
+  const connection: ConnectionStatus | 'offlineUnstored' =
+    status === 'offline' && unstored ? 'offlineUnstored' : status;
+  const last = useRef(connection);
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => {
-    if (last.current === status) return;
-    setAnnouncement(goneText || connectionAnnouncement(last.current, status, t));
-    last.current = status;
-  }, [status, t, goneText]);
+    if (last.current === connection) return;
+    setAnnouncement(goneText || connectionAnnouncement(last.current, connection, t));
+    last.current = connection;
+  }, [connection, t, goneText]);
   return (
     <>
       <span

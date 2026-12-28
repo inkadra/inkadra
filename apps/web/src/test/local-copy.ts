@@ -37,3 +37,26 @@ export function holdLock(name: string): () => void {
 /** Whether nobody holds the lock of a copy. */
 export const lockFree = (name: string): Promise<boolean> =>
   navigator.locks.request(`inkadra-copy:${name}`, { ifAvailable: true }, (lock) => !!lock);
+
+/**
+ * Fills the disk, until the returned function runs: a transaction that writes is undone once its
+ * requests are over, as Chromium does when it commits past the quota.
+ */
+export function fillDisk(error = 'QuotaExceededError'): () => void {
+  const store = IDBObjectStore.prototype;
+  const { add, put } = store;
+  const undone = (write: typeof add): typeof add =>
+    function (this: IDBObjectStore, ...args) {
+      const request = write.apply(this, args);
+      let left = 5;
+      const last = () => {
+        if (left-- > 0) this.count().onsuccess = last;
+        else (this.transaction as unknown as { _abort(name: string): void })._abort(error);
+      };
+      request.addEventListener('success', last);
+      return request;
+    };
+  store.add = undone(add);
+  store.put = undone(put);
+  return () => Object.assign(store, { add, put });
+}

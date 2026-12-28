@@ -23,15 +23,22 @@ function textColour(file: string, rule: string, theme: Record<ColorToken, string
 describe.each([
   ['light', light],
   ['dark', dark],
-] as const)('small text on the teal tag background, %s theme', (_, theme) => {
+] as const)('small text on the teal and yellow tag backgrounds, %s theme', (_, theme) => {
   it.each([
-    ['./film/schedule.css', '.schedule__block--scene .schedule__block-meta'],
-    ['./film/schedule.css', '.schedule__type--scene'],
-    ['./film/needed.css', '.needed-kind--equipment'],
-    ['./board.css', '.fbadge--image'],
-  ])('%s %s reads at 4.5:1', (file, rule) => {
-    expect(contrast(textColour(file, rule, theme), theme['tag-teal-bg'])).toBeGreaterThanOrEqual(
-      4.5,
-    );
+    [
+      './film/schedule.css',
+      ':is(.schedule__block--scene, .schedule__block--note) .schedule__block-meta',
+      'tag-yellow-bg',
+    ],
+    [
+      './film/schedule.css',
+      ':is(.schedule__block--scene, .schedule__block--note) .schedule__block-meta',
+      'tag-teal-bg',
+    ],
+    ['./film/schedule.css', '.schedule__type--scene', 'tag-teal-bg'],
+    ['./film/needed.css', '.needed-kind--equipment', 'tag-teal-bg'],
+    ['./board.css', '.fbadge--image', 'tag-teal-bg'],
+  ] as const)('%s %s reads at 4.5:1 on %s', (file, rule, background) => {
+    expect(contrast(textColour(file, rule, theme), theme[background])).toBeGreaterThanOrEqual(4.5);
   });
 });

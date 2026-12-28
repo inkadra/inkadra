@@ -69,32 +69,44 @@
     display: contents;
   }
   .ink-header__group
-    > :not(.ink-header__crumbs, .board-header-menu, .ink-btn, .sync--gone, .sync--retrying) {
+    > :not(
+      .ink-header__crumbs,
+      .board-header-menu,
+      .ink-btn,
+      .sync--gone,
+      .sync--retrying,
+      .sync--offlineUnstored
+    ) {
     display: none;
   }
-  /* Syncing again after the server reset the board: the dot goes before the actions. */
-  .ink-header:has(.sync--retrying) {
+  /* Syncing again after the server reset the board, or offline edits not on this device: the dot
+     goes before the actions. */
+  .ink-header:has(:is(.sync--retrying, .sync--offlineUnstored)) {
     grid-template-columns: auto minmax(0, 1fr) repeat(4, auto);
   }
-  .ink-header:has(.sync--retrying) .ink-header__crumbs {
+  .ink-header:has(:is(.sync--retrying, .sync--offlineUnstored)) .ink-header__crumbs {
     grid-column: 2 / 3;
   }
-  .ink-header__group > .sync--retrying {
+  .ink-header__group > :is(.sync--retrying, .sync--offlineUnstored) {
     grid-area: 1 / 3;
     justify-self: center;
     width: 44px;
     justify-content: center;
   }
-  .ink-header:has(.sync--retrying) .ink-header__group > .board-share {
+  .ink-header:has(:is(.sync--retrying, .sync--offlineUnstored)) .ink-header__group > .board-share {
     grid-column: 4;
   }
-  .ink-header:has(.sync--retrying) .ink-header__group > .comments-button {
+  .ink-header:has(:is(.sync--retrying, .sync--offlineUnstored))
+    .ink-header__group
+    > .comments-button {
     grid-column: 5;
   }
-  .ink-header:has(.sync--retrying) .ink-header__group > .board-header-menu {
+  .ink-header:has(:is(.sync--retrying, .sync--offlineUnstored))
+    .ink-header__group
+    > .board-header-menu {
     grid-column: 6;
   }
-  .ink-header__group > .sync--retrying .sync__text {
+  .ink-header__group > :is(.sync--retrying, .sync--offlineUnstored) .sync__text {
     position: absolute;
     width: 1px;
     height: 1px;

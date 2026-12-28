@@ -10,7 +10,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { authApi, RequestError } from '../lib/api.ts';
 import { signOut } from '../lib/sign-out.ts';
-import { holdLock, lockFree, onDevice } from '../test/local-copy.ts';
+import { fillDisk, holdLock, lockFree, onDevice } from '../test/local-copy.ts';
 import { installWebLocks } from '../test/web-locks.ts';
 import {
   type BoardConnection,
@@ -23,12 +23,15 @@ import {
   RESET_RESUME_MS,
   RESET_WINDOW_MS,
   refusalStatus,
+  STORE_RETRY_MS,
+  unkept,
   useBoardConnection,
 } from './connection.ts';
 import {
   clearLocalBoards,
   keepAside,
   keptBoards,
+  keptFileUpdate,
   localBoardName,
   openLocalBoard,
   RestoreError,
@@ -1507,4 +1510,158 @@ it('ends the session quietly when the copies cannot be listed', async () => {
   process.off('unhandledRejection', unhandled);
   expect(connection?.status).toBe('signedOut');
   expect(unhandled).not.toHaveBeenCalled();
+});
+
+/** The device has no room for the edits: its retries come soon. */
+function retries() {
+  const { setTimeout: wait, setInterval: every } = globalThis;
+  const soon = (ms?: number) => (ms === STORE_RETRY_MS ? 100 : ms);
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) =>
+    wait(run, soon(ms))) as typeof setTimeout);
+  vi.spyOn(globalThis, 'setInterval').mockImplementation(((run: () => void, ms?: number) =>
+    every(run, soon(ms))) as typeof setInterval);
+}
+/** A board the server and the device have, then offline. */
+async function openedOffline(id: string) {
+  const provider = await open(id);
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    provider.onSynced();
+    provider.confirm();
+    provider.onDisconnect();
+  });
+  return provider;
+}
+/** What the file handed to the browser brings back into the board. */
+async function downloaded(id: string) {
+  let blob: Blob | undefined;
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => {
+    blob = file as Blob;
+    return 'blob:edits';
+  });
+  expect(await connection?.unstored?.download()).toBe(true);
+  const board = new Y.Doc();
+  Y.applyUpdate(board, keptFileUpdate(await (blob as Blob).text(), id));
+  return board.getMap('meta').toJSON();
+}
+
+it('says offline edits do not fit on the device, until there is room again', async () => {
+  retries();
+  const provider = await openedOffline('full-later');
+  await act(async () => typeIn(provider, 'title', 'Fits'));
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  const free = fillDisk();
+  await act(async () => typeIn(provider, 'author', 'Does not fit'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  const said = connection?.unstored;
+  // Read from the board: nothing of it is on the device.
+  expect(await downloaded('full-later')).toEqual({ title: 'Fits', author: 'Does not fit' });
+  // Tried again in vain, it is still the same failure.
+  await settle();
+  await settle();
+  await settle();
+  expect(connection?.unstored).toBe(said);
+  free();
+  await until(() => expect(connection?.unstored).toBeNull());
+  expect(await onDevice(copyOf('full-later'))).toEqual({
+    meta: { title: 'Fits', author: 'Does not fit' },
+    unsaved: 1,
+  });
+  // A new failure is another one.
+  const freeAgain = fillDisk();
+  await act(async () => typeIn(provider, 'title', 'Does not fit either'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  expect(connection?.unstored).not.toBe(said);
+  freeAgain();
+});
+
+it('says edits typed before the copy opened do not fit, then stores them', async () => {
+  retries();
+  const { provider, letGo } = await openSlow('full-early');
+  const free = fillDisk();
+  await act(async () => provider.onDisconnect());
+  // Not stored yet, but nobody said the device is full.
+  expect(connection?.unstored?.full).toBe(false);
+  await act(async () => letGo());
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  expect((await onDevice(copyOf('full-early')))?.meta).toEqual({ title: 'In the copy' });
+  free();
+  await until(() => expect(connection?.unstored).toBeNull());
+  expect((await onDevice(copyOf('full-early')))?.meta).toEqual(everything);
+});
+
+it('says nothing of a full device once the server has the edits, or without any', async () => {
+  const free = fillDisk();
+  const provider = await openedOffline('full-online');
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  await act(async () => provider.onSynced());
+  // Online: the server is about to have it.
+  await act(async () => {
+    typeIn(provider, 'title', 'Confirmed');
+    provider.emit('unsyncedChanges', { number: 1 });
+  });
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  await act(async () => provider.confirm());
+  await act(async () => provider.onDisconnect());
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  await act(async () => typeIn(provider, 'title', 'Offline'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  // Back online, it goes with the confirmation, not before.
+  await act(async () => provider.onSynced());
+  expect(connection?.unstored?.full).toBe(true);
+  await act(async () => provider.confirm());
+  expect(connection?.unstored).toBeNull();
+  free();
+});
+
+it('says nothing when the device is full but its copy already has the edits', async () => {
+  await editOffline('full-held', 'Stored before');
+  await reload();
+  const free = fillDisk();
+  await openedOffline('full-held');
+  await settle();
+  expect(title()).toBe('Stored before');
+  expect(connection?.unstored).toBeNull();
+  free();
+});
+
+it.each(['UnknownError', 'no IndexedDB'])(
+  'does not say saved, nor full, when the device fails otherwise: %s',
+  async (failure) => {
+    if (failure === 'no IndexedDB') vi.stubGlobal('indexedDB', undefined);
+    const restore = failure === 'no IndexedDB' ? vi.unstubAllGlobals : fillDisk(failure);
+    const provider = await openedOffline('failing');
+    await act(async () => typeIn(provider, 'title', 'Only here'));
+    await settle();
+    expect(connection?.unstored?.full).toBe(false);
+    restore();
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  },
+);
+
+it('holds refused edits a full device cannot set aside, typed before the copy opened', async () => {
+  retries();
+  const { provider, letGo } = await openSlow('full-refused');
+  const free = fillDisk();
+  await act(async () => provider.onStateless(FROZEN));
+  await act(async () => letGo());
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  // The board was reopened without them.
+  expect(connection?.store.doc.getMap('meta').get('author')).toBeUndefined();
+  expect(await downloaded('full-refused')).toEqual({ author: 'Typed' });
+  // Still there after a visit elsewhere, and only on its board.
+  await act(async () => show('elsewhere'));
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  await act(async () => show('full-refused'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  free();
+  await until(() => expect(connection?.unstored).toBeNull());
+  expect(await asideOf('full-refused')).toMatchObject({ author: 'Typed' });
+  expect(connection?.kept).toBeTruthy();
+  expect(unkept.size).toBe(0);
 });

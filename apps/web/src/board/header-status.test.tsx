@@ -187,6 +187,15 @@ describe('header status', () => {
     expect(html).not.toContain('board.status.online');
   });
 
+  it('never says offline edits are saved when the device could not store them', () => {
+    const html = renderToStaticMarkup(
+      <SyncStatus status="offline" readOnly={false} saves={storeOf(1, null)} online={1} unstored />,
+    );
+    expect(html).toContain('sync--offlineUnstored');
+    expect(html).toContain('title="board.status.offlineUnstored"');
+    expect(html).not.toContain('board.status.offline<');
+  });
+
   it('says the board was deleted or trashed, in red, rather than access denied (#951)', () => {
     for (const [gone, key] of [
       ['deleted', 'board.status.gone'],
@@ -221,6 +230,9 @@ describe('sync announcements', () => {
 
   it('speaks only when the connection changes', () => {
     expect(connectionAnnouncement('synced', 'offline', t)).toBe('board.status.offline');
+    expect(connectionAnnouncement('offline', 'offlineUnstored', t)).toBe(
+      'board.status.offlineUnstored',
+    );
     expect(connectionAnnouncement('offline', 'synced', t)).toBe('board.status.backOnline');
     expect(connectionAnnouncement('synced', 'denied', t)).toBe('board.status.denied');
     expect(connectionAnnouncement('synced', 'synced', t)).toBe('');
