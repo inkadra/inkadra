@@ -64,14 +64,16 @@ function within<T>(work: Promise<T>, ms = ANSWER_MS): Promise<T> {
 }
 
 /** Deletes a copy; contexts that have it open close it first (lib0 closes on `versionchange`). */
+function deleteDatabase(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(name);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
 function deleteCopy(name: string): Promise<void> {
-  return within(
-    new Promise((resolve, reject) => {
-      const req = indexedDB.deleteDatabase(name);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-    }),
-  );
+  return within(deleteDatabase(name));
 }
 
 /**
@@ -136,20 +138,26 @@ const isKept = (flag: unknown) => flag === 1 || flag === 0;
 /**
  * Deletes a copy at once, once `after` is done (the copy closed here, its edits set aside): the
  * person lost access to the board, or the server refused its edits. If `after` fails, the copy
- * stays, with its flag; if it only ends too late, the copy goes then. An opening of it under way
- * ends, and a reopen waits for every deletion.
+ * stays, with its flag; if it or the deletion only ends too late, the copy stays withheld until
+ * the deletion finishes. An opening of it under way ends, and a reopen waits for every deletion.
  */
 export function dropLocalBoard(name: string, after?: Promise<unknown>): Promise<void> {
   const nth = (deletions.get(name) ?? 0) + 1;
   deletions.set(name, nth);
   // Ending after a later one, it leaves the copy to that one, or to who opened it since.
   const last = () => deletions.get(name) === nth;
-  const work = Promise.resolve(after)
-    .then((): unknown => last() && deleteCopy(name))
-    .then(() => last() && withheld.delete(name));
+  let deleted = false;
+  const remove = () => {
+    const removed = deleteDatabase(name).then(() => {
+      deleted = true;
+      if (last()) withheld.delete(name);
+    });
+    return within(removed);
+  };
+  const work = Promise.resolve(after).then((): unknown => last() && remove());
   const done = within(work, KEEP_MS).then(
     () => {},
-    () => void (last() && withheld.add(name)),
+    () => void (last() && !deleted && withheld.add(name)),
   );
   const all: Promise<unknown> = Promise.all([deleting.get(name), done]).finally(() => {
     if (deleting.get(name) === all) deleting.delete(name);
