@@ -5,7 +5,7 @@ import {
 } from '@inkadra/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api.ts';
-import { headingPdfUrl } from '../theme.ts';
+import { headingPdfUrl, headingScreenUrl } from '../theme.ts';
 import {
   fetchExportSettings,
   initialExportState,
@@ -175,10 +175,14 @@ it('keeps the theme for a PDF made offline, while its heading font is on the dev
   await fetchExportSettings('p1');
   expect(await keptTheme('p1')).toEqual({ color: 'teal', headingFont: 'fraunces' });
   expect(font).toHaveBeenLastCalledWith(headingPdfUrl('fraunces'));
+  expect(await keptTheme('p1', 'screen')).toEqual({ color: 'teal', headingFont: 'fraunces' });
+  expect(font).toHaveBeenLastCalledWith(headingScreenUrl('fraunces'));
   expect(await keptTheme('p2')).toBeUndefined();
-  // Its font never came to this device: a PDF in Inter, not one that cannot be drawn.
+  // Its font never came to this device: a PDF or presentation in Inter, not a broken font.
   font.mockRejectedValueOnce(new TypeError('Failed to fetch'));
   expect(await keptTheme('p1')).toBeUndefined();
+  font.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  expect(await keptTheme('p1', 'screen')).toBeUndefined();
   // A value this version does not know.
   stored.set('inkadra.export.theme:p1', '{"color":"mauve","headingFont":"inter"}');
   expect(await keptTheme('p1')).toBeUndefined();

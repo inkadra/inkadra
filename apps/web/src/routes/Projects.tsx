@@ -75,33 +75,69 @@ export function Projects() {
   // The sidebar says when a group change was not saved; on a phone it is out of sight.
   const phone = useIsPhone();
   const [items, setItems] = useState<ProjectOverview[] | null>(null);
-  const known = useRef<Set<string>>(new Set());
+  const rows = useRef<ProjectOverview[] | null>(null);
   const loading = useRef(false);
   useEffect(() => {
-    known.current = new Set(items?.map((row) => row.project.id));
+    rows.current = items;
   }, [items]);
-  useEffect(
-    () =>
-      subscribeProjects(() => {
-        const cached = getCachedProjects();
-        // The list the page itself is loading: `load` reads the cache again when it is done.
-        if (loading.current) return;
-        // A project created elsewhere (an import that just finished) needs its overview.
-        if (cached?.some((p) => !known.current.has(p.id))) void loadRef.current();
-        else if (cached)
-          setItems(
-            (current) =>
-              current?.flatMap((row) => {
-                const project = cached.find((p) => p.id === row.project.id);
-                if (project) return [{ ...row, project }];
-                // The cache holds the active projects only: an archived one keeps its card, any
-                // other that left it was deleted, from the sidebar for one.
-                return row.project.archivedAt ? [row] : [];
-              }) ?? null,
-          );
-      }),
-    [],
-  );
+  useEffect(() => {
+    let alive = true;
+    const unsubscribe = subscribeProjects(() => {
+      const cached = getCachedProjects();
+      // The list the page itself is loading: `load` reads the cache again when it is done.
+      if (loading.current) return;
+      const before = rows.current;
+      // A project created elsewhere (an import that just finished) needs its overview.
+      if (cached?.some((p) => !before?.some((row) => row.project.id === p.id))) {
+        void loadRef.current();
+        return;
+      }
+      if (!cached) return;
+      const left =
+        before?.filter(
+          (row) => !row.project.archivedAt && !cached.some((p) => p.id === row.project.id),
+        ) ?? [];
+      setItems(
+        (current) =>
+          current?.flatMap((row) => {
+            const project = cached.find((p) => p.id === row.project.id);
+            if (project) return [{ ...row, project }];
+            // The cache holds the active projects only: an archived one keeps its card, any
+            // other that left it was deleted or archived elsewhere.
+            return row.project.archivedAt ? [row] : [];
+          }) ?? null,
+      );
+      // An active project that left the cache may have been archived on another device: check the
+      // archived list so it moves to the Archived filter instead of disappearing.
+      if (left.length > 0) {
+        void archivedProjects().then(
+          (archived) => {
+            if (!alive) return;
+            const nowArchived = left.flatMap((row) => {
+              const project = archived.find((p) => p.id === row.project.id);
+              return project ? [{ ...row, project }] : [];
+            });
+            if (nowArchived.length === 0) return;
+            const active = getCachedProjects();
+            setItems((current) => {
+              if (!current) return current;
+              const add = nowArchived.filter(
+                (row) =>
+                  !current.some((c) => c.project.id === row.project.id) &&
+                  !active?.some((p) => p.id === row.project.id),
+              );
+              return add.length > 0 ? [...current, ...add] : current;
+            });
+          },
+          () => {},
+        );
+      }
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [usage, setUsage] = useState<number | null>(null);
