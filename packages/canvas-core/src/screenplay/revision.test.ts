@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 import { roots } from '@inkadra/doc-schema';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { listElements } from '../board.ts';
+import { listElements, setElementView } from '../board.ts';
 import { addScenes, type NewScene, type SceneElement, storyboardOf } from '../film.ts';
 import { applyRevision, matchRevision, revisionCounts, similarity } from './revision.ts';
 
@@ -319,5 +319,45 @@ describe('applyRevision', () => {
     expect(after).toHaveLength(before.length);
     expect(after.map((s) => [s.number, s.title])).toEqual(before.map((s) => [s.number, s.title]));
     expect(after[1]?.time).toBe('night');
+  });
+
+  it('reads the registered element view once outside the transaction across multiple gaps', () => {
+    const { doc, scenes } = board();
+    const draft: NewScene[] = [
+      { number: '1', title: 'Cold Open', frames: frames(1) },
+      ...DRAFT_2.slice(0, 2),
+      { number: '13', title: 'Hallway', frames: frames(1) },
+      ...DRAFT_2.slice(2, 4),
+      { number: '16', title: 'Alley', frames: frames(2) },
+      ...DRAFT_2.slice(4),
+      { number: '22', title: 'Epilogue', frames: frames(1) },
+    ];
+    const current = scenes();
+    const rows = matchRevision(draft, current);
+    const view = vi.fn(() => (doc._transaction ? null : listElements(doc)));
+    const unset = setElementView(doc, view);
+    try {
+      applyRevision(doc, rows, draft, current, { details: true, omit: true }, opts);
+      expect(view).toHaveBeenCalledTimes(1);
+    } finally {
+      unset();
+    }
+    const after = scenes();
+    expect(after.map((s) => s.number)).toEqual([
+      '1',
+      '11',
+      '12',
+      '13',
+      '14',
+      '15',
+      '16',
+      '18',
+      '20',
+      '22',
+    ]);
+    // Newly added scenes are placed strictly to the right without overlapping each other.
+    const added = after.filter((s) => ['1', '13', '16', '22'].includes(s.number));
+    const xs = added.map((s) => s.x).sort((a, b) => a - b);
+    for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeGreaterThanOrEqual(300);
   });
 });

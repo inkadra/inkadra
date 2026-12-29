@@ -327,7 +327,7 @@ function keptLinks(
     return type === 'character' || type === 'frame';
   });
   if (!linked) return [];
-  const byId = new Map(listElements(doc).map((e) => [e.id, e]));
+  const byId = new Map(currentElements(doc).map((e) => [e.id, e]));
   const out: Array<[Y.Array<unknown>, number, PlanIcon]> = [];
   for (const [id, map] of elements.entries()) {
     const plan = byId.get(id);
@@ -489,9 +489,10 @@ export function moveIntoParent(
   origin?: unknown,
 ): void {
   const all = currentElements(doc);
+  const byId = new Map(all.map((e) => [e.id, e]));
   const moving = new Set(
     ids.filter((id) => {
-      const el = all.find((e) => e.id === id);
+      const el = byId.get(id);
       return el && !isContainer(el) && el.id !== parent;
     }),
   );
@@ -501,7 +502,6 @@ export function moveIntoParent(
   const staying = siblings.filter((s) => !moving.has(s.id));
   const shift = siblings.slice(0, index).filter((s) => moving.has(s.id)).length;
   const at = Math.max(0, Math.min(staying.length, index - shift));
-  const byId = new Map(all.map((e) => [e.id, e]));
   const ordered = [...moving].sort((a, b) => {
     const ea = byId.get(a);
     const eb = byId.get(b);
@@ -535,9 +535,10 @@ export function sendToBack(doc: Y.Doc, ids: string[], origin?: unknown): void {
 function restack(doc: Y.Doc, ids: string[], where: 'front' | 'back', origin?: unknown) {
   const all = currentElements(doc);
   const onCanvas = canvasElements(all);
-  const moving = onCanvas.filter((e) => ids.includes(e.id));
+  const idSet = new Set(ids);
+  const moving = onCanvas.filter((e) => idSet.has(e.id));
   if (moving.length === 0) return;
-  const rest = onCanvas.filter((e) => !ids.includes(e.id));
+  const rest = onCanvas.filter((e) => !idSet.has(e.id));
   const keys = keysAt(rest, where === 'front' ? rest.length : 0, moving.length);
   doc.transact(() => {
     for (const [i, e] of moving.entries()) getMap(doc, e.id)?.set('z', keys[i]);
@@ -604,6 +605,7 @@ export function duplicateElements(
   for (const card of cards) fresh.set(card.id, newElementId());
 
   const onCanvas = cards.filter((card) => picked.has(card.id) && card.parent === null);
+  const canvasIndex = new Map(onCanvas.map((card, i) => [card.id, i]));
   const free = canvasElements(all);
   const canvasKeys = keysAt(free, free.length, onCanvas.length);
   /** The cards of each column copied from, with the copies made so far. */
@@ -639,7 +641,7 @@ export function duplicateElements(
       if (card.parent === null) {
         copy.set('x', Math.round(card.x + offset.x));
         copy.set('y', Math.round(card.y + offset.y));
-        copy.set('z', canvasKeys[onCanvas.indexOf(card)]);
+        copy.set('z', canvasKeys[canvasIndex.get(card.id) ?? -1]);
       } else if (!fresh.has(card.parent)) {
         // A card copied out of its column lands right below the original.
         siblings = siblingsOf.get(card.parent) ?? childrenOf(all, card.parent);
@@ -840,7 +842,7 @@ export function copyElements(
   ids: string[],
   opts: { instance?: string } = {},
 ): ClipboardData {
-  const byId = new Map(listElements(doc).map((e) => [e.id, e]));
+  const byId = new Map(currentElements(doc).map((e) => [e.id, e]));
   const copied = storedSelection(doc, ids);
   // An actor carries the name of the character it plays as its label, so it still reads the
   // same pasted where that character is not (decision 0104).
@@ -1056,7 +1058,7 @@ export function pasteElements(
   opts: { userId: string | null; origin?: unknown; instance?: string },
 ): PasteResult {
   const { clips, skipped } = readClipboard(doc, data, opts.instance);
-  const all = listElements(doc);
+  const all = currentElements(doc);
   const here = new Set(all.map((e) => e.id));
   // Links to what lives outside the document (a plan's shooting day) hold on its own board only.
   const sameBoard = data.source?.boardId === roots(doc).meta.get('boardId');
@@ -1065,10 +1067,12 @@ export function pasteElements(
   const pasted = new Set(fresh.values());
   // Everything that was not inside a copied column lands on the canvas.
   const placed = clips.filter((c) => !(c.parent && fresh.has(c.parent)));
+  const placedIndex = new Map(placed.map((c, i) => [c, i]));
   const free = placed.filter((c) => c.parent === null);
   const minX = free.length ? Math.min(...free.map((c) => c.x)) : 0;
   const minY = free.length ? Math.min(...free.map((c) => c.y)) : 0;
-  const keys = keysAt(canvasElements(all), canvasElements(all).length, placed.length);
+  const freeCanvas = canvasElements(all);
+  const keys = keysAt(freeCanvas, freeCanvas.length, placed.length);
   const out: string[] = [];
   /** The base a variant takes along to a board without its own; checked, or the paste fails. */
   const baseFor = (clipId: string): PlanBase | undefined => {
@@ -1084,7 +1088,7 @@ export function pasteElements(
     const onCanvas = copiedParent === undefined;
     const x = onCanvas ? Math.round(at.x + (clip.parent === null ? clip.x - minX : 0)) : clip.x;
     const y = onCanvas ? Math.round(at.y + (clip.parent === null ? clip.y - minY : 0)) : clip.y;
-    const z = onCanvas ? (keys[placed.indexOf(clip)] ?? keyAtEnd(all, null)) : undefined;
+    const z = onCanvas ? (keys[placedIndex.get(clip) ?? -1] ?? keyAtEnd(all, null)) : undefined;
     if (onCanvas) out.push(id);
     const fields = { id, x, y, z, parent: copiedParent ?? null };
     return 'stored' in clip
@@ -1182,7 +1186,7 @@ export function restoreElements(
   const present = clips.filter((c) => elements.has(c.id)).map((c) => c.id);
   if (present.length) throw new RestoreRefusedError('present', present);
   const copied = new Set(clips.map((c) => c.id));
-  const all = listElements(doc);
+  const all = currentElements(doc);
   const containers = new Set(all.filter(isContainer).map((e) => e.id));
   const stays = (parent: string | null) =>
     parent === null || parent === UNSORTED || copied.has(parent) || containers.has(parent);
