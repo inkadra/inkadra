@@ -2682,6 +2682,8 @@ select {
 /* line: sections of a dialog, panel or page; scrolls sideways, the cut edges fade. */
 .ink-tabs--line {
   gap: 2px;
+  min-height: 35px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--ink-border-muted);
   overflow-x: auto;
   scrollbar-width: none;
@@ -2743,6 +2745,9 @@ select {
     0 1px 2px rgb(0 0 0 / 0.2),
     inset 0 0 0 1px var(--ink-border-muted);
 }
+.ink-tabs--line.ink-tabs--sm {
+  min-height: 23px;
+}
 .ink-tabs--sm .ink-tabs__tab {
   height: 22px;
   padding: 0 8px;
@@ -2756,6 +2761,10 @@ select {
   min-width: 0;
 }
 @media (width < 768px) {
+  .ink-tabs--line,
+  .ink-tabs--line.ink-tabs--sm {
+    min-height: 45px;
+  }
   .ink-tabs--line .ink-tabs__tab {
     height: 44px;
     padding: 0 12px;

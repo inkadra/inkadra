@@ -55,8 +55,13 @@
 
 /* The tabs of a day in the schedule's side panel. */
 .schedule__tabs {
+  flex: none;
   margin: 0 -16px;
   padding: 0 12px;
+}
+.ink-dialog .schedule__tabs {
+  margin: 0;
+  padding: 0;
 }
 .schedule__panel {
   display: flex;
