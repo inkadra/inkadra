@@ -5100,7 +5100,15 @@ export function Canvas({
             live={
               guest || preview
                 ? undefined
-                : { peers, presence, saves: conn.saves, status: conn.status, projectId, boardId }
+                : {
+                    peers,
+                    presence,
+                    saves: conn.saves,
+                    status: conn.status,
+                    unstored: !!conn.unstored,
+                    projectId,
+                    boardId,
+                  }
             }
             onClose={() => {
               const body = store.map(noteSheet)?.get('body');

@@ -23,7 +23,9 @@ import {
   discardKept,
   downloadKept,
   dropLocalBoard,
+  hasAll,
   hasKept,
+  isFull,
   keepAside,
   keptUpdate,
   LOCAL_ORIGIN,
@@ -34,9 +36,13 @@ import {
   restoreAsNew,
   restoreConflict,
   sweepLocalBoards,
+  unkept,
   unsavedCopy,
+  unstoredHere,
+  within,
 } from './local-boards.ts';
 import { BoardStore } from './store.ts';
+import { flushCancels } from './uploads.ts';
 
 /**
  * `denied`: no access to this board (refused, or removed while open). `signedOut`: the
@@ -77,6 +83,34 @@ export const RESET_PAUSE_MS = 30_000;
 export const RESET_RESUME_MS = 5_000;
 /** A wait between `ms` and twice it: boards on a shared socket do not all try again at once. */
 const spread = (ms: number) => ms * (1 + Math.random());
+/** How long after the device had no room for the edits they are stored again: twice as long each time. */
+export const STORE_RETRY_MS = 15_000;
+export const STORE_RETRY_MAX_MS = 120_000;
+/** Runs `again` after a wait, once per `arm`; `reset` goes back to the shortest wait. */
+function backoff(again: () => void) {
+  let wait = STORE_RETRY_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const arm = () => {
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      if (document.visibilityState === 'hidden') return arm();
+      wait = Math.min(2 * wait, STORE_RETRY_MAX_MS);
+      again();
+    }, wait);
+  };
+  const reset = () => {
+    if (wait === STORE_RETRY_MS) return;
+    wait = STORE_RETRY_MS;
+    if (timer === undefined) return;
+    stop();
+    arm();
+  };
+  return { arm, stop, reset };
+}
 /** `messageYjsSyncStep2` of y-protocols: the server's answer to a sign-in's sync step 1. */
 const SYNC_STEP_2 = 1;
 
@@ -91,6 +125,11 @@ export interface BoardConnection {
   kept?: KeptChanges | null;
   /** The edits were set aside because the server refused them again and again. */
   updateRefused?: boolean;
+  /**
+   * Edits made here are neither on the server nor on this device: said from when the board is
+   * offline until one of them has them. The same object for as long as it lasts.
+   */
+  unstored?: UnstoredEdits | null;
   /** The board was deleted or moved to the trash while open (#951); `status` is `denied`. */
   gone?: 'deleted' | 'trash' | null;
   /** Signing in again after the server reset the document (`RESET_REASON`), until synced. */
@@ -121,6 +160,14 @@ export interface KeptChanges {
   /** They stay on the device. Resolves to whether the file can be restored from. */
   download(): Promise<boolean>;
   discard(): Promise<void>;
+}
+
+/** Edits only this tab has: the device could not store them. */
+export interface UnstoredEdits {
+  /** Because it has no room left, rather than an error or no storage at all. */
+  full: boolean;
+  /** Reads nothing from the device. Resolves to whether the file can be restored from. */
+  download(): Promise<boolean>;
 }
 
 export function collabUrl(): string {
@@ -307,6 +354,12 @@ export function releaseSharedSocket(socket: HocuspocusProviderWebsocket, name: s
  */
 type Deletions = { deleted: ReturnType<typeof Y.createDeleteSet>; cards: ReadonlySet<string> };
 const refusedDeletions = new Map<string, Deletions>();
+/** Holds refused edits here, tried again while the board is on screen, or lets them go. */
+const holdUnkept = (key: string, update: Uint8Array | null) => {
+  if (update) unkept.set(key, update);
+  else unkept.delete(key);
+  setUnsaved(`unkept:${key}`, !!update);
+};
 /** How long a merge of edits set aside (#898) waits for the server before it counts refused. */
 export const MERGE_TIMEOUT_MS = 60_000;
 
@@ -325,6 +378,8 @@ export function useBoardConnection(
   const [limitedBoard, setLimitedBoard] = useState<string | null>(null);
   const [keptBoard, setKeptBoard] = useState<string | null>(null);
   const [refusedBoard, setRefusedBoard] = useState<string | null>(null);
+  const [, setUnkeptChanges] = useState(0);
+  const retryUnkept = useRef<ReturnType<typeof backoff> | null>(null);
   const merger = useRef<BoardConnection['merge']>(undefined);
   /** The board on screen: what is set aside may be stored only after a switch to another one. */
   const shown = useRef(boardId);
@@ -365,6 +420,53 @@ export function useBoardConnection(
     let marked = false;
     // The person lost access: the copy is deleted.
     let dropped = false;
+    // Why the copy does not hold the edits made here; one still opening does not either.
+    let unstored: 'full' | 'other' | null = 'other';
+    const unstoredEdits = (): UnstoredEdits | null => {
+      if (!edited || !unstored || refused || dropped) return null;
+      // Online, the server is about to have them.
+      if (state.status !== 'offline' && !state.unstored) return null;
+      const full = unstored === 'full';
+      if (state.unstored?.full === full) return state.unstored;
+      const download = () => downloadKept(userId, boardId, onlyHere());
+      return { full, download };
+    };
+    const onlyHere = () => Y.encodeStateAsUpdate(doc);
+    // Edits a closed view of the board left in this tab are here now: to be counted until stored.
+    const left = unstoredHere.get(cacheKey);
+    if (left && Y.snapshotContainsUpdate(Y.snapshot(doc), left()))
+      unstoredHere.set(cacheKey, onlyHere);
+    const tellUnstored = () => {
+      if (edited && unstored && !refused && !dropped) unstoredHere.set(cacheKey, onlyHere);
+      // Not what another view of the board has.
+      else if (unstoredHere.get(cacheKey) === onlyHere) unstoredHere.delete(cacheKey);
+      if (alive && unstoredEdits() !== (state.unstored ?? null)) update({});
+    };
+    /** The copy holds the edits made here (null), or why it does not. */
+    const onStored = (err: unknown) => {
+      if (!alive || refused || dropped) return;
+      unstored = err === null ? null : unstored === 'full' || isFull(err) ? 'full' : 'other';
+      if (err === null) {
+        storing.stop();
+        storing.reset();
+      } else if (isFull(err) && edited) storing.arm();
+      tellUnstored();
+    };
+    /** Opens the copy again, which stores the whole board: later rows alone would have a gap. */
+    const storing = backoff(() => {
+      if (!edited || state.status === 'denied' || state.status === 'signedOut') return;
+      // One at a time: an opening still under way ends first, then lets the copy go.
+      const last = Promise.resolve(copy).then(
+        (opened) => {
+          local = null;
+          return opened?.close();
+        },
+        () => {},
+      );
+      copy = last.then(() => (alive && !refused && !dropped ? openCopy() : undefined));
+      // Why it failed is said by `onStored`.
+      copy.catch(() => {});
+    });
     /** Says on the device whether the copy holds edits the server has not confirmed. */
     const mark = () => {
       if (!local || marked === edited) return;
@@ -379,8 +481,19 @@ export function useBoardConnection(
     const setAside = (unsaved: boolean, why?: () => void) => {
       if (!localName) return;
       // Apart: reading the copy may have to wait for another tab.
-      const live = unsaved ? keepAside(userId, boardId, doc).then(() => true) : false;
-      const stored = unsavedCopy(localName).then(
+      const edits = unsaved ? Y.encodeStateAsUpdate(doc) : null;
+      const live = edits ? keepAside(userId, boardId, edits).then(() => true) : false;
+      const inStore = unsavedCopy(localName);
+      // Nor in the copy, once its writes under way are over: held here, as the board on screen
+      // reopens without them.
+      if (live && edits)
+        live.catch(async (err) => {
+          if (!isFull(err) || hasAll(await within(inStore).catch(() => null), edits)) return;
+          const before = unkept.get(cacheKey);
+          holdUnkept(cacheKey, before ? Y.mergeUpdates([before, edits]) : edits);
+          setUnkeptChanges((value) => value + 1);
+        });
+      const stored = inStore.then(
         (held) => !!held && keepAside(userId, boardId, held).then(() => true),
       );
       for (const kept of [live, stored])
@@ -394,6 +507,8 @@ export function useBoardConnection(
         );
       void dropLocalBoard(localName, Promise.all([local?.close(), live, stored]));
       local = null;
+      storing.stop();
+      tellUnstored();
     };
     /**
      * The server said the person can no longer open the board (removed, or the board is in the
@@ -453,45 +568,53 @@ export function useBoardConnection(
       setBusy(busy, unsynced > 0 || state.status === 'connecting' || state.status === 'offline');
       setUnsaved(cacheKey, edited && state.status !== 'denied');
     };
-    const copy = localName
-      ? openLocalBoard(
-          localName,
-          boardId,
-          doc,
-          () => {
-            local = null;
-          },
-          // The same updates `onEdit` counts as edits made here.
-          {
-            before: () => edited,
-            is: (origin) => origin !== provider && origin !== LOCAL_ORIGIN,
-            refused: () => refused || dropped,
-          },
-        )
+    const openCopy = () => {
+      const opening = openLocalBoard(
+        localName,
+        boardId,
+        doc,
+        () => {
+          local = null;
+          // Deleted elsewhere, not to be written again: from here on only this tab has the edits.
+          storing.stop();
+          unstored = 'other';
+          onStored(new Error('Deleted while open.'));
+        },
+        // The same updates `onEdit` counts as edits made here.
+        {
+          before: () => edited,
+          is: (origin) => origin !== provider && origin !== LOCAL_ORIGIN,
+          refused: () => refused || dropped,
+          stored: onStored,
+        },
+      );
+      opening.then(adopt).catch(onStored);
+      return opening;
+    };
+    const adopt = (opened: Awaited<ReturnType<typeof openLocalBoard>>) => {
+      if (!alive || refused || dropped) {
+        void opened.close();
+        return;
+      }
+      // Written by a newer build: kept for it, and this one only reads the board.
+      if (opened.tooNew) {
+        copyTooNew = true;
+        update({});
+        return;
+      }
+      local = opened;
+      marked = opened.unsaved;
+      // Edits a closed tab left on the device: the server confirms them once it has them.
+      if (marked && !edited && (state.status !== 'synced' || unsynced > 0)) {
+        edited = true;
+        hold();
+      }
+      mark();
+    };
+    // No IndexedDB (a private window may refuse it): the board works from memory, and says so.
+    let copy: Promise<Awaited<ReturnType<typeof openCopy>> | undefined> | undefined = localName
+      ? openCopy()
       : undefined;
-    copy
-      ?.then((opened) => {
-        if (!alive || refused || dropped) {
-          void opened.close();
-          return;
-        }
-        // Written by a newer build: kept for it, and this one only reads the board.
-        if (opened.tooNew) {
-          copyTooNew = true;
-          update({});
-          return;
-        }
-        local = opened;
-        marked = opened.unsaved;
-        // Edits a closed tab left on the device: the server confirms them once it has them.
-        if (marked && !edited && (state.status !== 'synced' || unsynced > 0)) {
-          edited = true;
-          hold();
-        }
-        mark();
-      })
-      // No IndexedDB (a private window may refuse it): the board works from memory, as before.
-      .catch(() => {});
     const socket = shareSocket ? acquireSharedSocket(boardDocName(boardId)) : undefined;
     // Shared-socket providers use sessionAwareness so reloading or remounting the same board on an
     // open socket gets a fresh routing key and never collides with the closing server connection.
@@ -700,10 +823,15 @@ export function useBoardConnection(
     };
     const onEdit = (_update: Uint8Array, origin: unknown) => {
       // The copy on the device loading is not an edit: its own flag says if it holds some.
-      if (origin === provider || origin === LOCAL_ORIGIN || edited) return;
+      if (origin === provider || origin === LOCAL_ORIGIN) return;
+      storing.reset();
+      retryUnkept.current?.reset();
+      if (edited) return;
       edited = true;
+      if (unstored === 'full') storing.arm();
       mark();
       hold();
+      tellUnstored();
     };
     doc.on('update', onEdit);
     // A provider on a shared socket is not attached by itself.
@@ -724,6 +852,7 @@ export function useBoardConnection(
       if (state.status === 'denied' || state.status === 'signedOut') stopRetry();
       state.schemaTooNew = docTooNew || copyTooNew;
       state.readOnly = roleReadOnly || state.schemaTooNew;
+      state.unstored = unstoredEdits();
       if (state.status === 'denied') settleMerge(new RestoreError('refused'));
       if (state.status === 'signedOut') settleMerge(new RestoreError('notWritable'));
       // The session ended: copies with nothing unsaved go, so none stays on a shared computer.
@@ -753,13 +882,16 @@ export function useBoardConnection(
       mark();
       saves.set(next);
       hold();
+      tellUnstored();
     });
     update({});
     return () => {
       alive = false;
       stopRetry();
+      storing.stop();
       window.removeEventListener('online', retryNow);
       document.removeEventListener('visibilitychange', retryNow);
+      flushCancels(boardId);
       settleMerge(new RestoreError('notWritable'));
       if (merger.current === merge) merger.current = undefined;
       // Kept: another view may have it open. Once all is confirmed, `sweepLocalBoards` deletes it.
@@ -805,6 +937,36 @@ export function useBoardConnection(
       alive = false;
     };
   }, [userId, boardId]);
+  // Refused edits the device had no room for: set aside once it has.
+  const unkeptKey = `${userId}:${boardId}`;
+  const held = unkept.get(unkeptKey);
+  useEffect(() => {
+    if (!held) return;
+    let current = true;
+    const retry = backoff(() => {
+      void keepAside(userId, boardId, held).then(
+        () => {
+          // Others may have joined them meanwhile.
+          if (unkept.get(unkeptKey) === held) holdUnkept(unkeptKey, null);
+          setUnkeptChanges((value) => value + 1);
+          // Not on another board, nor for another account.
+          if (current) setKeptBoard(boardId);
+        },
+        () => current && retry.arm(),
+      );
+    });
+    retry.arm();
+    retryUnkept.current = retry;
+    return () => {
+      current = false;
+      retry.stop();
+      retryUnkept.current = null;
+    };
+  }, [held, unkeptKey, userId, boardId]);
+  const refusedEdits = useMemo<UnstoredEdits | null>(
+    () => (held ? { full: true, download: () => downloadKept(userId, boardId, held) } : null),
+    [held, userId, boardId],
+  );
   const sizeLimited = limitedBoard === boardId;
   // Said with the edits it set aside; once they are dealt with, the next notice is the usual one.
   const updateRefused = refusedBoard === boardId && keptBoard === boardId;
@@ -829,7 +991,10 @@ export function useBoardConnection(
   }, [keptBoard, boardId, userId]);
   // The same object until something changes: the board page's effects depend on it.
   return useMemo(
-    () => (conn ? { ...conn, sizeLimited, kept, updateRefused } : null),
-    [conn, sizeLimited, kept, updateRefused],
+    () =>
+      conn
+        ? { ...conn, sizeLimited, kept, updateRefused, unstored: conn.unstored ?? refusedEdits }
+        : null,
+    [conn, sizeLimited, kept, updateRefused, refusedEdits],
   );
 }

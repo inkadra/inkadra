@@ -24,6 +24,7 @@ import { applyDemoCrew, readDemoCrew } from './demo-crew.ts';
 import { recordDeletions } from './file-deletions.ts';
 import { HttpError } from './http/errors.ts';
 import { projectFiles } from './http/projects-routes.ts';
+import { clearUserGrantReferences } from './invitations.ts';
 import type { Jobs } from './jobs.ts';
 import { removeFilesLater } from './queues.ts';
 import { safeFetch } from './safe-fetch.ts';
@@ -273,6 +274,7 @@ export async function endSandbox(
     const files = await projectFiles(tx, ids);
     if (ids.length > 0) await tx.delete(project).where(inArray(project.id, ids));
     await tx.delete(instanceSetting).where(eq(instanceSetting.key, `demo-export:${userId}`));
+    await clearUserGrantReferences(tx, userId);
     await tx.delete(user).where(eq(user.id, userId));
     await recordDeletions(tx, files);
     return files;

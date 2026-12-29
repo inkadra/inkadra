@@ -65,7 +65,15 @@ export interface Edits {
   is: (origin: unknown) => boolean;
   /** The server refused the board: its copy, still opening, must not store it. */
   refused?: () => boolean;
+  /**
+   * Whether the copy holds the edits made here: null once it does, or why one was not stored.
+   * An opening that rejects says it itself.
+   */
+  stored?: (err: unknown) => void;
 }
+/** The device has no room left. y-indexeddb wraps the error, keeping its name in the message. */
+export const isFull = (err: unknown): boolean =>
+  /QuotaExceededError/.test(err instanceof Error ? `${err.name} ${err.message}` : '');
 const noEdits: Edits = { before: () => false, is: () => false };
 
 /**
@@ -85,8 +93,12 @@ export async function openLocalBoard(
   edits: Edits = noEdits,
 ): Promise<LocalBoard & { tooNew: boolean }> {
   if (typeof indexedDB === 'undefined') throw new Error('No IndexedDB here.');
+  const started = deletions.get(name) ?? 0;
   const release = await holdShared(name);
+  let stop: (() => Promise<void>) | undefined;
   try {
+    if ((deletions.get(name) ?? 0) !== started)
+      throw new Error('Refused or deleted while it opened.');
     while (deleting.has(name)) await deleting.get(name);
     if (withheld.has(name)) throw new Error('Its edits were refused; kept on the device.');
     const deleted = deletions.get(name);
@@ -108,6 +120,7 @@ export async function openLocalBoard(
       return { tooNew: true, unsaved: flag === 1, mark: () => {}, close: async () => {} };
     }
     if (version > 0 && version < CURRENT_SCHEMA_VERSION) migrateBoardDoc(scratch, boardId);
+    const read = Y.snapshot(scratch);
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch), LOCAL_ORIGIN);
     scratch.destroy();
     // Edits made before it opened are in the state stored below: the flag goes first, also when it
@@ -126,6 +139,8 @@ export async function openLocalBoard(
     // `_storeTimeoutId`); check them when it is upgraded.
     doc.off('update', persistence._storeUpdate);
     let missed = false;
+    /** Why the copy lacks something of the board: what is stored after it may not be readable. */
+    let failure: unknown = null;
     /** The rows of `updates` written here since the copy was last read: the board has them. */
     const own = new Set<IDBValidKey>();
     /** Adds a row. Undone with its transaction (a full disk): another tab may get its key then. */
@@ -173,6 +188,8 @@ export async function openLocalBoard(
       persistence._storeTimeoutId = null;
       try {
         const tx = (persistence.db as IDBDatabase).transaction('updates', 'readwrite');
+        // Not a loss: the rows it would replace stay.
+        tx.addEventListener('abort', (event) => event.stopPropagation());
         catchUp(tx, () => {
           tx.objectStore('updates').delete(IDBKeyRange.upperBound(persistence._dbref, true));
           addRow(tx, Y.encodeStateAsUpdate(doc));
@@ -185,6 +202,7 @@ export async function openLocalBoard(
     const store = (update: Uint8Array, origin: unknown) => {
       if (lost || closed || origin === persistence) return;
       const edit = edits.is(origin);
+      if (edit) held = false;
       const db = persistence.db;
       // Before the database opens, the edit is stored with the board's state once it has.
       // shortcut: then the flag follows in a transaction of its own, a few milliseconds later.
@@ -192,6 +210,7 @@ export async function openLocalBoard(
         missed ||= edit;
         return;
       }
+      if (edit && failure) edits.stored?.(failure);
       try {
         const tx = db.transaction(['updates', 'custom'], 'readwrite');
         if (edit) tx.objectStore('custom').put(1, 'unsaved');
@@ -199,31 +218,45 @@ export async function openLocalBoard(
         if (++persistence._dbsize < PREFERRED_TRIM_SIZE) return;
         clearTimeout(persistence._storeTimeoutId);
         persistence._storeTimeoutId = setTimeout(trim, persistence._storeTimeout);
-      } catch {
+      } catch (err) {
         // The database closed under it: `versionchange` lets the copy go.
+        if (edit) edits.stored?.(err);
       }
     };
+    // The copy has every edit made here so far: failing to store the board again loses none.
+    let held = !edits.before() || Y.snapshotContainsUpdate(read, Y.encodeStateAsUpdate(doc));
     doc.on('update', store);
-    const stop = () => {
+    const letGo = () => {
       doc.off('update', store);
       return persistence.destroy();
     };
+    stop = letGo;
     const gone = persistence._db.then(
       (db) =>
         new Promise<void>((resolve) => {
           db.addEventListener('versionchange', () => {
             // Deleted elsewhere: writing to the closed database would break the document's updates.
             lost = true;
-            void stop().finally(release);
+            void letGo().finally(release);
             onLost();
             resolve();
           });
+          // Every transaction of this copy that fails says so here.
+          db.addEventListener('abort', ({ target }) => {
+            failure = (target as IDBTransaction).error ?? new Error('Not stored.');
+            if (!held) edits.stored?.(failure);
+          });
+          // Runs once the one that stores the board, opened just before, is over.
+          db.transaction('updates').oncomplete = () => {
+            if (!failure || held) edits.stored?.(null);
+          };
         }),
     );
     // Closed before it has stored the board, it never says it has.
     await Promise.race([persistence.whenSynced, gone]);
     if (missed) await persistence.set('unsaved', 1).catch(() => {});
     if (lost) throw new Error('Deleted while it opened.');
+    goesOn();
     // Every open adds the whole board, and an empty row: past those of a first open, one row again.
     persistence._storeTimeoutId ??= setTimeout(() => {
       if (persistence._dbsize > 2) trim();
@@ -254,16 +287,27 @@ export async function openLocalBoard(
         }
       },
       close: () => {
-        closed ??= stop()
+        closed ??= letGo()
           .catch(() => {})
           .finally(release);
         return closed;
       },
     };
   } catch (err) {
+    await stop?.().catch(() => {});
     release();
     throw err;
   }
+}
+
+/** Whether a copy, read with `unsavedCopy`, has all of a board. */
+export function hasAll(copy: Uint8Array | null, board: Uint8Array): boolean {
+  if (!copy) return false;
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, copy);
+  const all = Y.snapshotContainsUpdate(Y.snapshot(doc), board);
+  doc.destroy();
+  return all;
 }
 
 /**
@@ -276,7 +320,11 @@ export async function unsavedCopy(name: string): Promise<Uint8Array | null> {
     flag = custom.get('unsaved');
     return updates.getAll();
   });
-  return flag?.result === 1 && rows?.length ? Y.mergeUpdates(rows) : null;
+  if (flag?.result !== 1 || !rows?.length) return null;
+  const merged = Y.mergeUpdates(rows);
+  // `y-indexeddb` writes an empty `[0, 0]` update on open: flagged before edits are stored,
+  // it still holds nothing to set aside.
+  return merged.length > 2 || merged.some(Boolean) ? merged : null;
 }
 
 /**
@@ -620,12 +668,15 @@ export function keptFileUpdate(text: string, boardId: string): Uint8Array {
  * The edits set aside for a board, as a JSON file: the board as this device had it (`content`,
  * readable) and the same document as a Yjs update (`update`, base64), which restores it exactly.
  * `restorable`: within the limits `keptFileUpdate` reads; a larger one can only be consulted.
+ * `unstored`: edits the device had no room for, instead of the ones set aside on it.
  */
 export async function keptFile(
   userId: string,
   boardId: string,
+  unstored?: Uint8Array,
 ): Promise<{ blob: Blob; name: string; restorable: boolean }> {
-  const doc = await readKept(userId, boardId);
+  const doc = unstored ? new Y.Doc() : await readKept(userId, boardId);
+  if (unstored) Y.applyUpdate(doc, unstored);
   const { meta, elements } = roots(doc);
   const update = Y.encodeStateAsUpdate(doc);
   const file = {
@@ -654,10 +705,15 @@ export async function keptFile(
  * They stay on the device: the browser never says whether the file was saved, or the person
  * cancelled it. Returns whether the file can be restored from.
  */
-export async function downloadKept(userId: string, boardId: string): Promise<boolean> {
+export async function downloadKept(
+  userId: string,
+  boardId: string,
+  unstored?: Uint8Array,
+): Promise<boolean> {
   // Discarded or restored in another tab: an empty file would pass for the changes.
-  if (!(await hasKept(userId, boardId))) throw new Error('Nothing set aside for this board.');
-  const { blob, name, restorable } = await keptFile(userId, boardId);
+  if (!unstored && !(await hasKept(userId, boardId)))
+    throw new Error('Nothing set aside for this board.');
+  const { blob, name, restorable } = await keptFile(userId, boardId, unstored);
   downloadBlob(blob, name);
   return restorable;
 }

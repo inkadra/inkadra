@@ -110,6 +110,7 @@ import { RestoredToast } from './RestoredToast.tsx';
 import { useRoleRecheck } from './role-recheck.ts';
 import { isMac } from './shortcuts.ts';
 import { LOCAL, REPAIR } from './store.ts';
+import { useUnstoredNotice } from './UnstoredNotice.tsx';
 import { type VersionPreview, VersionsDialog } from './VersionsDialog.tsx';
 import { beginViewSwitch, slideTabPill, type ViewSwitchMotion } from './view-switch.ts';
 import {
@@ -1307,8 +1308,20 @@ function BoardScreen({
   );
   useHeaderContent(header);
 
+  const unstoredNotice = useUnstoredNotice(
+    conn?.unstored,
+    conn?.schemaTooNew ? t('board.contextual.updateApp') : undefined,
+  );
+
   if (!conn || !user) return null;
-  if (conn.status === 'signedOut') return <SignedOut />;
+  // Signed out or refused, the edits still on this tab alone can be downloaded.
+  if (conn.status === 'signedOut')
+    return (
+      <>
+        {unstoredNotice}
+        <SignedOut />
+      </>
+    );
   const shareDialog = detail && (
     <ShareDialog
       open={sharing}
@@ -1317,11 +1330,22 @@ function BoardScreen({
       onClose={() => setSharing(false)}
     />
   );
-  if (conn.gone) return <GoneState reason={conn.gone} kept={conn.kept} />;
+  if (conn.gone)
+    return (
+      <>
+        {unstoredNotice}
+        <GoneState reason={conn.gone} kept={conn.kept} />
+      </>
+    );
   if (conn.status === 'denied') {
     // Only owners have a complete list, including restricted boards. Outsiders keep the
     // same denial for missing and inaccessible boards; no existence probe is added.
-    return missing ? <NotFound /> : <DeniedState />;
+    return (
+      <>
+        {unstoredNotice}
+        {missing ? <NotFound /> : <DeniedState />}
+      </>
+    );
   }
   const versions = versionable && (
     <VersionsDialog
@@ -1425,6 +1449,7 @@ function BoardScreen({
         ? { role: 'tabpanel', id: `${tabsId}-panel`, 'aria-labelledby': `${tabsId}-${view}` }
         : {})}
     >
+      {!conflict && unstoredNotice}
       {conflict && (
         <div role="alert" className="board-update-notice">
           <p>{t('board.contextual.keptConflict')}</p>
@@ -1489,6 +1514,7 @@ function BoardScreen({
         </div>
       )}
       {(conn.sizeLimited || conn.kept) &&
+        !unstoredNotice &&
         !conn.schemaTooNew &&
         !(conflict && !conflict.fromFile) && (
           <div role="alert" className="board-update-notice">
@@ -1534,7 +1560,7 @@ function BoardScreen({
             )}
           </div>
         )}
-      {conn.schemaTooNew && (
+      {conn.schemaTooNew && !unstoredNotice && (
         <div role="alert" className="board-update-notice">
           {t('board.contextual.updateApp')}
         </div>
@@ -1544,7 +1570,9 @@ function BoardScreen({
           store={conn.store}
           boardId={boardId}
           userId={user.id}
-          quiet={!!(conn.sizeLimited || conn.kept || conn.schemaTooNew || conflict)}
+          quiet={
+            !!(conn.sizeLimited || conn.kept || conn.schemaTooNew || conflict || unstoredNotice)
+          }
           open={recovering}
           onOpen={() => setRecovering(true)}
           onClose={closeRecovering}
@@ -1784,6 +1812,7 @@ export function BoardPresence({ conn, selfId }: { conn: BoardConnection; selfId:
       <SyncStatus
         status={conn.status}
         readOnly={conn.readOnly}
+        unstored={!!conn.unstored}
         saves={conn.saves}
         online={online}
         gone={conn.gone}

@@ -3357,6 +3357,7 @@ button.crumb--editable:focus-visible {
 .sync--offline .sync__dot {
   background: var(--ink-status-warn);
 }
+.sync--offlineUnstored .sync__dot,
 .sync--denied .sync__dot {
   background: var(--ink-status-danger);
 }

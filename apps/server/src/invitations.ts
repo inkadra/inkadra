@@ -1,7 +1,7 @@
 import type { AcceptedInvitation, InvitationPreview, ProjectRole } from '@inkadra/shared';
 import { and, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { activeGrant, activeMember, atLeast, boardAccess, projectRole } from './access.ts';
-import { hasExpiredMember, mergeInvitedRole, sweepEndedMembership } from './access-expiry.ts';
+import { hasDatedMember, mergeInvitedRole, sweepEndedMembership } from './access-expiry.ts';
 import type { Database } from './db/client.ts';
 import {
   board,
@@ -183,6 +183,17 @@ export async function revokeAddressedInvitations(
     );
 }
 
+/**
+ * Clears `invitation.invitedBy` and then `boardGrant.grantedBy` for an account before
+ * `DELETE FROM "user"` runs, matching the `revokeAddressedInvitations` → `removeBoardGrants` order
+ * explicitly so account deletion never depends on PostgreSQL's FK trigger creation order (which
+ * reverses after a `pg_dump` restore).
+ */
+export async function clearUserGrantReferences(tx: Pick<Database, 'update'>, userId: string) {
+  await tx.update(invitation).set({ invitedBy: null }).where(eq(invitation.invitedBy, userId));
+  await tx.update(boardGrant).set({ grantedBy: null }).where(eq(boardGrant.grantedBy, userId));
+}
+
 export async function findInvitation(db: Database, token: string): Promise<InvitationRow | null> {
   const [row] = await db
     .select()
@@ -297,13 +308,13 @@ export async function acceptInvitation(
     if (!about) throw new HttpError('not_found', 'This invitation can no longer be used.');
     await lockActiveAccount(tx, userId, ...(about.invitedBy ? [about.invitedBy] : []));
     if (about.projectId) {
-      const expired = await hasExpiredMember(tx, userId, about.projectId);
+      const dated = await hasDatedMember(tx, userId, about.projectId);
       await tx
         .select({ id: project.id })
         .from(project)
         .where(eq(project.id, about.projectId))
-        .for(expired ? 'no key update' : 'share');
-      if (expired) await sweepEndedMembership(tx, userId, about.projectId);
+        .for(dated ? 'no key update' : 'share');
+      if (dated) await sweepEndedMembership(tx, userId, about.projectId);
     }
     const [row] = await tx
       .select()

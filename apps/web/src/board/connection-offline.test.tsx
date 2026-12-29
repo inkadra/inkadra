@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { CURRENT_SCHEMA_VERSION } from '@inkadra/doc-schema';
+import { createElement, deleteElements, listElements } from '@inkadra/canvas-core';
+import { CURRENT_SCHEMA_VERSION, createBoardDoc } from '@inkadra/doc-schema';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import { RequestError } from '../lib/api.ts';
+import { isBusy } from '../pwa/busy.ts';
 import {
   type BoardConnection,
   CACHED_BOARDS,
@@ -12,6 +14,7 @@ import {
   SOCKET_DOCS,
   useBoardConnection,
 } from './connection.ts';
+import { cancelUpload, startUpload } from './uploads.ts';
 
 type Options = {
   document: Y.Doc;
@@ -25,7 +28,14 @@ const person = vi.hoisted(() => ({ id: 'offline-test' }));
 const sockets = vi.hoisted(() => [] as Options[]);
 /** What was destroyed, in order: a shared socket must close after its providers flushed. */
 const destroyed = vi.hoisted(() => [] as string[]);
+const peerSync = vi.hoisted(() => ({ doc: null as Y.Doc | null }));
 const me = vi.hoisted(() => ({ get: vi.fn(async () => ({})) }));
+vi.mock(
+  'tus-js-client',
+  () =>
+    // @ts-expect-error tus-js-client only ships types for its root entry, not the browser subpath.
+    import('tus-js-client/lib.esm/browser/index.js'),
+);
 vi.mock('../lib/api.ts', async (original) => ({
   ...(await original<typeof import('../lib/api.ts')>()),
   api: me,
@@ -36,8 +46,14 @@ vi.mock('@hocuspocus/provider', () => ({
     document: Y.Doc;
     effectiveName = 'board';
     configuration = { websocketProvider: { configuration: { providerMap: new Map() } } };
+    private forward?: (update: Uint8Array) => void;
     constructor(options: Options) {
       this.document = options.document;
+      if (peerSync.doc) {
+        const target = peerSync.doc;
+        this.forward = (update: Uint8Array) => Y.applyUpdate(target, update);
+        this.document.on('update', this.forward);
+      }
       sockets.push(options);
     }
     on() {}
@@ -45,6 +61,7 @@ vi.mock('@hocuspocus/provider', () => ({
     attach() {}
     detach() {}
     destroy() {
+      if (this.forward) this.document.off('update', this.forward);
       destroyed.push('provider');
     }
   },
@@ -63,6 +80,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   sockets.length = 0;
   destroyed.length = 0;
+  peerSync.doc = null;
   person.id = 'offline-test';
   me.get.mockReset();
   me.get.mockResolvedValue({});
@@ -259,4 +277,81 @@ it('fills a socket up to SOCKET_DOCS boards, and never with the same board twice
   await act(async () => root!.unmount());
   root = undefined;
   expect(destroyed.filter((d) => d === 'socket')).toHaveLength(3);
+});
+
+it('flushes pending upload cancellations before provider.destroy() so peers see the card go', async () => {
+  class HeldDeleteXHR {
+    status = 0;
+    responseText = '';
+    upload = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    private method = '';
+    private responseHeaders: Record<string, string> = {};
+    open(method: string) {
+      this.method = method;
+    }
+    setRequestHeader() {}
+    getResponseHeader(name: string) {
+      return this.responseHeaders[name.toLowerCase()] ?? null;
+    }
+    send() {
+      if (this.method === 'POST') {
+        this.status = 201;
+        this.responseHeaders = {
+          location: '/api/v1/uploads/asset-teardown',
+          'inkadra-asset-id': 'asset-teardown',
+          'tus-resumable': '1.0.0',
+        };
+        this.onload?.();
+      }
+      // PATCH and DELETE intentionally stay pending.
+    }
+    abort() {}
+  }
+  vi.stubGlobal('XMLHttpRequest', HeldDeleteXHR);
+  localStorage.clear();
+  try {
+    const peerDoc = createBoardDoc('cancel-teardown');
+    peerSync.doc = peerDoc;
+    const socket = await open('cancel-teardown');
+    await act(async () => socket.onAuthenticated({ scope: 'read-write' }));
+    const doc = connection!.store.doc;
+
+    const key = startUpload({
+      file: new File(['bytes'], 'leaving.mp4', {
+        type: 'video/mp4',
+        lastModified: 1_700_000_000_000,
+      }),
+      projectId: 'p1',
+      boardId: 'cancel-teardown',
+      onAsset: (assetId) => {
+        createElement(doc, 'file', { x: 10, y: 10 }, { assetId }, { userId: person.id });
+      },
+      onCancelled: (assetId) => {
+        const gone = listElements(doc)
+          .filter((e) => e.type === 'file' && e.assetId === assetId)
+          .map((e) => e.id);
+        deleteElements(doc, gone);
+        destroyed.push('cancel-removed');
+      },
+    });
+    // Let findPreviousUploads + POST + PATCH settle.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(listElements(peerDoc).filter((e) => e.type === 'file')).toHaveLength(1);
+
+    cancelUpload(key);
+    // DELETE is held, so the card is still on both docs until teardown flushes it.
+    expect(listElements(peerDoc).filter((e) => e.type === 'file')).toHaveLength(1);
+
+    await act(async () => root!.unmount());
+    root = undefined;
+
+    expect(destroyed).toEqual(['cancel-removed', 'provider']);
+    expect(listElements(peerDoc).filter((e) => e.type === 'file')).toHaveLength(0);
+    expect(isBusy()).toBe(false);
+    peerDoc.destroy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

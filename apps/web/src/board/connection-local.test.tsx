@@ -10,7 +10,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { authApi, RequestError } from '../lib/api.ts';
 import { signOut } from '../lib/sign-out.ts';
-import { holdLock, lockFree, onDevice } from '../test/local-copy.ts';
+import { fillDisk, freeDisk, holdLock, lockFree, onDevice } from '../test/local-copy.ts';
 import { installWebLocks } from '../test/web-locks.ts';
 import {
   type BoardConnection,
@@ -23,18 +23,23 @@ import {
   RESET_RESUME_MS,
   RESET_WINDOW_MS,
   refusalStatus,
+  STORE_RETRY_MAX_MS,
+  STORE_RETRY_MS,
   useBoardConnection,
 } from './connection.ts';
 import {
   clearLocalBoards,
   keepAside,
   keptBoards,
+  keptFileUpdate,
   localBoardName,
   openLocalBoard,
   RestoreError,
   signedOut,
   sweepLocalBoards,
+  unkept,
   unsavedLocalBoards,
+  unstoredHere,
 } from './local-boards.ts';
 
 /** The copy of a board on the device (#791): a reload, a second account, signing out. */
@@ -203,6 +208,8 @@ afterEach(async () => {
   signedOut.clear();
   person.id = 'person-a';
   diskFull.on = false;
+  freeDisk();
+  unkept.clear();
   vi.restoreAllMocks();
 });
 function Board({ id }: { id: string }) {
@@ -1507,4 +1514,475 @@ it('ends the session quietly when the copies cannot be listed', async () => {
   process.off('unhandledRejection', unhandled);
   expect(connection?.status).toBe('signedOut');
   expect(unhandled).not.toHaveBeenCalled();
+});
+
+/**
+ * The device has no room for the edits: the waits between its retries, and nothing else, run on a
+ * clock of the test. IndexedDB goes on by itself.
+ */
+function retryClock() {
+  const { setTimeout: wait, clearTimeout: clear } = globalThis;
+  let now = 0;
+  let last = 1e9;
+  const timers = new Map<unknown, { at: number; run: () => void }>();
+  /** How long each wait was, but for those given up. */
+  const waits = new Map<unknown, number>();
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms = 0) => {
+    if (ms < STORE_RETRY_MS || ms > STORE_RETRY_MAX_MS) return wait(run, ms);
+    timers.set(++last, { at: now + ms, run });
+    waits.set(last, ms);
+    return last;
+  }) as typeof setTimeout);
+  vi.spyOn(globalThis, 'clearTimeout').mockImplementation((id) => {
+    if (timers.delete(id)) waits.delete(id);
+    else clear(id as number);
+  });
+  const fire = (ms: number) => {
+    now += ms;
+    for (const [id, { at, run }] of [...timers]) if (at <= now && timers.delete(id)) run();
+  };
+  const pass = async (ms: number) => {
+    await act(async () => fire(ms));
+    await settle();
+  };
+  return { waits: () => [...waits.values()], fire, pass, armed: () => timers.size };
+}
+/** A board the server and the device have, then offline. */
+async function openedOffline(id: string) {
+  const provider = await open(id);
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    provider.onSynced();
+    provider.confirm();
+    provider.onDisconnect();
+  });
+  return provider;
+}
+/** What the file handed to the browser brings back into the board. */
+async function downloaded(id: string) {
+  let blob: Blob | undefined;
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => {
+    blob = file as Blob;
+    return 'blob:edits';
+  });
+  expect(await connection?.unstored?.download()).toBe(true);
+  const board = new Y.Doc();
+  Y.applyUpdate(board, keptFileUpdate(await (blob as Blob).text(), id));
+  return board.getMap('meta').toJSON();
+}
+
+it('says offline edits do not fit on the device, until there is room again', async () => {
+  const clock = retryClock();
+  const provider = await openedOffline('full-later');
+  await act(async () => typeIn(provider, 'title', 'Fits'));
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  const free = fillDisk();
+  await act(async () => typeIn(provider, 'author', 'Does not fit'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  const said = connection?.unstored;
+  // Read from the board: nothing of it is on the device.
+  expect(await downloaded('full-later')).toEqual({ title: 'Fits', author: 'Does not fit' });
+  // Tried again in vain, it is still the same failure.
+  await clock.pass(STORE_RETRY_MS);
+  expect(connection?.unstored).toBe(said);
+  free();
+  await clock.pass(2 * STORE_RETRY_MS);
+  await until(() => expect(connection?.unstored).toBeNull());
+  expect(await onDevice(copyOf('full-later'))).toEqual({
+    meta: { title: 'Fits', author: 'Does not fit' },
+    unsaved: 1,
+  });
+  // A new failure is another one.
+  const freeAgain = fillDisk();
+  await act(async () => typeIn(provider, 'title', 'Does not fit either'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  expect(connection?.unstored).not.toBe(said);
+  freeAgain();
+});
+
+it('says edits typed before the copy opened do not fit, then stores them', async () => {
+  const clock = retryClock();
+  const { provider, letGo } = await openSlow('full-early');
+  const free = fillDisk();
+  await act(async () => provider.onDisconnect());
+  // Not stored yet, but nobody said the device is full.
+  expect(connection?.unstored?.full).toBe(false);
+  await act(async () => letGo());
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  expect((await onDevice(copyOf('full-early')))?.meta).toEqual({ title: 'In the copy' });
+  free();
+  await clock.pass(STORE_RETRY_MS);
+  await until(() => expect(connection?.unstored).toBeNull());
+  expect((await onDevice(copyOf('full-early')))?.meta).toEqual(everything);
+});
+
+it('says nothing of a full device once the server has the edits, or without any', async () => {
+  const free = fillDisk();
+  const provider = await openedOffline('full-online');
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  await act(async () => provider.onSynced());
+  // Online: the server is about to have it.
+  await act(async () => {
+    typeIn(provider, 'title', 'Confirmed');
+    provider.emit('unsyncedChanges', { number: 1 });
+  });
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  await act(async () => provider.confirm());
+  await act(async () => provider.onDisconnect());
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  await act(async () => typeIn(provider, 'title', 'Offline'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  // Back online, it goes with the confirmation, not before.
+  await act(async () => provider.onSynced());
+  expect(connection?.unstored?.full).toBe(true);
+  await act(async () => provider.confirm());
+  expect(connection?.unstored).toBeNull();
+  free();
+});
+
+it('says nothing when the device is full but its copy already has the edits', async () => {
+  await editOffline('full-held', 'Stored before');
+  await reload();
+  const free = fillDisk();
+  await openedOffline('full-held');
+  await settle();
+  expect(title()).toBe('Stored before');
+  expect(connection?.unstored).toBeNull();
+  free();
+});
+
+it.each(['UnknownError', 'no IndexedDB'])(
+  'does not say saved, nor full, when the device fails otherwise: %s',
+  async (failure) => {
+    if (failure === 'no IndexedDB') vi.stubGlobal('indexedDB', undefined);
+    const restore = failure === 'no IndexedDB' ? vi.unstubAllGlobals : fillDisk(failure);
+    const provider = await openedOffline('failing');
+    await act(async () => typeIn(provider, 'title', 'Only here'));
+    await settle();
+    expect(connection?.unstored?.full).toBe(false);
+    restore();
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  },
+);
+
+it('holds refused edits a full device cannot set aside, typed before the copy opened', async () => {
+  const clock = retryClock();
+  const { provider, letGo } = await openSlow('full-refused');
+  const free = fillDisk();
+  await act(async () => provider.onStateless(FROZEN));
+  await act(async () => letGo());
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  // The board was reopened without them.
+  expect(connection?.store.doc.getMap('meta').get('author')).toBeUndefined();
+  expect(await downloaded('full-refused')).toEqual({ author: 'Typed' });
+  // Still there after a visit elsewhere, and only on its board.
+  await act(async () => show('elsewhere'));
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  await act(async () => show('full-refused'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  free();
+  await clock.pass(STORE_RETRY_MS);
+  await until(() => expect(connection?.unstored).toBeNull());
+  expect(await asideOf('full-refused')).toMatchObject({ author: 'Typed' });
+  expect(connection?.kept).toBeTruthy();
+  expect(unkept.size).toBe(0);
+});
+
+it('sets nothing aside when a flagged copy holds only an empty Yjs update', async () => {
+  const letGo = holdLock(copyOf('empty-flagged'));
+  const provider = await open('empty-flagged');
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    typeIn(provider, 'title', 'Confirmed early');
+    provider.emit('unsyncedChanges', { number: 1 });
+  });
+  // Right after `openLocalBoard` flags `unsaved = 1` on the still-empty database (before
+  // `new IndexeddbPersistence` stores `doc`), the server confirms the edit and revokes access.
+  let flagged = false;
+  const { put } = IDBObjectStore.prototype;
+  const set = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    set.mockRestore();
+    flagged = args[0] === 1;
+    this.transaction.addEventListener('complete', () => {
+      provider.confirm();
+      provider.onAuthenticationFailed({ reason: 'Forbidden' });
+    });
+    return put.apply(this, args);
+  });
+  await act(async () => letGo());
+  await until(() => expect(connection?.status).toBe('denied'));
+  await until(async () => expect(await onDevice(copyOf('empty-flagged'))).toBeNull());
+  expect(flagged).toBe(true);
+  expect(await keptBoards(person.id)).not.toContain('empty-flagged');
+  expect(connection?.kept).toBeNull();
+});
+
+/** Fills the disk only once the edit's own write has started: the write is what finds it full. */
+async function typeAsItFills(provider: Provider, then: () => void) {
+  const free = fillDisk();
+  await act(async () => {
+    typeIn(provider, 'author', 'Typed as it filled');
+    provider.emit('unsyncedChanges', { number: 1 });
+    then();
+  });
+  return free;
+}
+
+it.each(['frozen', 'Forbidden'])(
+  'holds an edit the server refuses (%s) before the device has said it does not fit',
+  async (why) => {
+    const id = `full-race-${why}`;
+    const provider = await open(id);
+    await act(async () => {
+      provider.onAuthenticated({ scope: 'read-write' });
+      provider.onSynced();
+      typeIn(provider, 'title', 'Stored');
+      provider.confirm();
+    });
+    await settle();
+    const free = await typeAsItFills(provider, () =>
+      why === 'frozen'
+        ? provider.onStateless(FROZEN)
+        : provider.onAuthenticationFailed({ reason: 'Forbidden' }),
+    );
+    await until(() => expect(connection?.unstored?.full).toBe(true));
+    expect(await downloaded(id)).toMatchObject({ author: 'Typed as it filled' });
+    free();
+    unkept.clear();
+  },
+);
+
+it('does not hold refused edits the copy on the device has', async () => {
+  await editOffline('full-has', 'In the copy');
+  const free = fillDisk();
+  await act(async () => providers.at(-1)?.onStateless(FROZEN));
+  await until(async () => expect(await lockFree(copyOf('full-has'))).toBe(true));
+  await settle();
+  expect(unkept.size).toBe(0);
+  expect((await onDevice(copyOf('full-has')))?.meta).toEqual({ title: 'In the copy' });
+  free();
+});
+
+it('says an edit typed as the copy is flagged does not fit, and tries again', async () => {
+  const clock = retryClock();
+  await editOffline('full-flagging', 'In the copy');
+  // Left and opened again in the same tab: the copy has every edit so far.
+  await act(async () => show('elsewhere'));
+  await settle();
+  let free = () => {};
+  const { put } = IDBObjectStore.prototype;
+  const flag = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    flag.mockRestore();
+    this.transaction.addEventListener('complete', () => {
+      typeIn(providers.at(-1) as Provider, 'author', 'Typed meanwhile');
+      free = fillDisk();
+    });
+    return put.apply(this, args);
+  });
+  await act(async () => show('full-flagging'));
+  await act(async () => providers.at(-1)?.onDisconnect());
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  free();
+  await clock.pass(STORE_RETRY_MS);
+  await until(() => expect(connection?.unstored).toBeNull());
+  expect((await onDevice(copyOf('full-flagging')))?.meta).toMatchObject({
+    author: 'Typed meanwhile',
+  });
+});
+
+it('opens the copy once at a time, and never after the board was left', async () => {
+  const clock = retryClock();
+  await openedOffline('full-slow');
+  // The next opening tells it failed, then takes longer than the wait before a retry.
+  await act(async () => show('elsewhere'));
+  await settle();
+  const { emit } = IndexeddbPersistence.prototype;
+  const late: Array<() => void> = [];
+  const slow = vi.spyOn(IndexeddbPersistence.prototype, 'emit').mockImplementation(function (
+    this: IndexeddbPersistence,
+    ...args
+  ) {
+    if (args[0] === 'synced' && this.doc === providers.at(-1)?.document)
+      late.push(() => emit.apply(this, args));
+    else emit.apply(this, args);
+  });
+  const free = fillDisk();
+  await act(async () => show('full-slow'));
+  await act(async () => providers.at(-1)?.onDisconnect());
+  await until(() => expect(late).toHaveLength(1));
+  await act(async () => typeIn(providers.at(-1) as Provider, 'title', 'Does not fit'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  free();
+  await clock.pass(STORE_RETRY_MS);
+  // Still the first one: the second waits for it.
+  expect(late).toHaveLength(1);
+  await act(async () => late[0]?.());
+  await until(() => expect(late).toHaveLength(2));
+  slow.mockRestore();
+  await act(async () => late[1]?.());
+  await until(() => expect(connection?.unstored).toBeNull());
+  // Left: nobody holds the copy any more.
+  await act(async () => show('elsewhere'));
+  await until(async () => expect(await lockFree(copyOf('full-slow'))).toBe(true));
+});
+
+it('opens nothing again once the board was left', async () => {
+  const clock = retryClock();
+  const provider = await openedOffline('full-left');
+  const free = fillDisk();
+  await act(async () => typeIn(provider, 'title', 'Does not fit'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  const opened = vi.spyOn(indexedDB, 'open');
+  // The board is left as the retry lets the copy go.
+  await act(async () => {
+    clock.fire(STORE_RETRY_MS);
+    show('elsewhere');
+  });
+  await settle();
+  await settle();
+  expect(opened.mock.calls.filter(([name]) => name === copyOf('full-left'))).toEqual([]);
+  expect(await lockFree(copyOf('full-left'))).toBe(true);
+  free();
+});
+
+it('tries again less and less often, soon after a new edit, and not without edits', async () => {
+  const clock = retryClock();
+  const provider = await openedOffline('full-backoff');
+  const free = fillDisk();
+  await act(async () => typeIn(provider, 'title', 'Does not fit'));
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  for (const wait of [1, 2, 4, 8, 8]) await clock.pass(wait * STORE_RETRY_MS);
+  expect(clock.waits()).toEqual([1, 2, 4, 8, 8, 8].map((n) => n * STORE_RETRY_MS));
+  await act(async () => typeIn(provider, 'title', 'Edited again'));
+  await settle();
+  expect(clock.waits().at(-1)).toBe(STORE_RETRY_MS);
+  expect(clock.armed()).toBe(1);
+  // Hidden, it waits without touching the device.
+  const opened = vi.spyOn(indexedDB, 'open');
+  const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  await clock.pass(STORE_RETRY_MS);
+  expect(opened).not.toHaveBeenCalled();
+  hidden.mockRestore();
+  // Confirmed by the server, then offline again: nothing to store.
+  await act(async () => {
+    provider.onSynced();
+    provider.confirm();
+    provider.onDisconnect();
+  });
+  await clock.pass(STORE_RETRY_MAX_MS);
+  expect(opened).not.toHaveBeenCalled();
+  expect(clock.armed()).toBe(0);
+  free();
+});
+
+it('tries to set refused edits aside less and less often, soon after a new edit', async () => {
+  const clock = retryClock();
+  const { provider, letGo } = await openSlow('full-aside');
+  const free = fillDisk();
+  await act(async () => provider.onStateless(FROZEN));
+  await act(async () => letGo());
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  await clock.pass(STORE_RETRY_MS);
+  await clock.pass(2 * STORE_RETRY_MS);
+  expect(clock.waits()).toEqual([1, 2, 4].map((n) => n * STORE_RETRY_MS));
+  await act(async () => typeIn(providers.at(-1) as Provider, 'title', 'Edited again'));
+  expect(clock.waits()).toEqual([1, 2, 1].map((n) => n * STORE_RETRY_MS));
+  free();
+  await clock.pass(STORE_RETRY_MS);
+  await until(() => expect(unkept.size).toBe(0));
+  expect(await asideOf('full-aside')).toMatchObject({ author: 'Typed' });
+});
+
+it("never shows, nor stores, one person's unstored edits to another account", async () => {
+  const clock = retryClock();
+  const { provider, letGo } = await openSlow('full-account');
+  const free = fillDisk();
+  await act(async () => provider.onStateless(FROZEN));
+  await act(async () => letGo());
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  // The account changes in place, as a refresh of the session does.
+  person.id = 'person-b';
+  await act(async () => show('full-account'));
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  free();
+  await clock.pass(STORE_RETRY_MAX_MS);
+  expect(await asideOf('full-account')).toBeUndefined();
+  expect(connection?.kept).toBeNull();
+  expect([...unkept.keys()]).toEqual(['person-a:full-account']);
+  unkept.clear();
+});
+
+it('counts edits only this tab has until they are somewhere else, the board open or left', async () => {
+  const clock = retryClock();
+  const provider = await openedOffline('full-count');
+  expect(unstoredHere.has('person-a:full-count')).toBe(false);
+  const free = fillDisk();
+  await act(async () => typeIn(provider, 'title', 'Only here'));
+  await until(() => expect(unstoredHere.has('person-a:full-count')).toBe(true));
+  await act(async () => show('elsewhere'));
+  await settle();
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, unstoredHere.get('person-a:full-count')?.() as Uint8Array);
+  expect(doc.getMap('meta').get('title')).toBe('Only here');
+  await act(async () => show('full-count'));
+  await act(async () => providers.at(-1)?.onDisconnect());
+  await until(() => expect(connection?.unstored?.full).toBe(true));
+  free();
+  await clock.pass(STORE_RETRY_MS);
+  await until(() => expect(unstoredHere.has('person-a:full-count')).toBe(false));
+});
+
+it.each(['the device', 'the server'])(
+  'counts edits of a board left on a full disk until %s has them, the board open again',
+  async (who) => {
+    const id = `full-again-${who.slice(4)}`;
+    const key = `person-a:${id}`;
+    const provider = await openedOffline(id);
+    const free = fillDisk();
+    await act(async () => typeIn(provider, 'title', 'Only here'));
+    await until(() => expect(unstoredHere.has(key)).toBe(true));
+    await act(async () => show('elsewhere'));
+    await settle();
+    free();
+    const letGo = holdLock(copyOf(id));
+    await act(async () => show(id));
+    await settle();
+    // Open again, but neither has them yet.
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, unstoredHere.get(key)?.() as Uint8Array);
+    expect(doc.getMap('meta').get('title')).toBe('Only here');
+    if (who === 'the server')
+      await act(async () => {
+        providers.at(-1)?.onAuthenticated({ scope: 'read-write' });
+        providers.at(-1)?.onSynced();
+        providers.at(-1)?.confirm();
+      });
+    else await act(async () => letGo());
+    await until(() => expect(unstoredHere.has(key)).toBe(false));
+    await act(async () => letGo());
+  },
+);
+
+it('leaves the edits of another view of the board counted when it lacks them', async () => {
+  const theirs = new Y.Doc();
+  theirs.getMap('meta').set('title', 'In the other view');
+  const entry = () => Y.encodeStateAsUpdate(theirs);
+  unstoredHere.set('person-a:two-views', entry);
+  const provider = await openedOffline('two-views');
+  await settle();
+  expect(provider.document.getMap('meta').get('title')).toBeUndefined();
+  expect(unstoredHere.get('person-a:two-views')).toBe(entry);
+  unstoredHere.delete('person-a:two-views');
 });

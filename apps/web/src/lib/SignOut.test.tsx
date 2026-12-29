@@ -10,7 +10,9 @@ import {
   localBoardName,
   openLocalBoard,
   signedOut,
+  unkept,
   unsavedLocalBoards,
+  unstoredHere,
 } from '../board/local-boards.ts';
 import { authApi } from './api.ts';
 import { useSignOut } from './SignOut.tsx';
@@ -209,5 +211,63 @@ it('names an unreadable copy set aside as set aside, with its download', async (
   expect(button('auth.signOutUnsaved.download')).toBeDefined();
   expect(signOut).not.toHaveBeenCalled();
   await act(async () => button('auth.signOutUnsaved.stay')?.click());
+  await act(async () => root.unmount());
+});
+
+it.each([true, false])(
+  'asks about edits only this tab has, copies listed: %s, and downloads them',
+  async (listed) => {
+    await clearLocalBoards('leaver');
+    signedOut.clear();
+    const update = (title: string) => {
+      const doc = new Y.Doc();
+      doc.getMap('meta').set('title', title);
+      return Y.encodeStateAsUpdate(doc);
+    };
+    unstoredHere.set('leaver:offline', () => update('Offline, the disk full'));
+    unkept.set('leaver:refused', update('Refused, the disk full'));
+    // Another person's are neither counted nor handed over.
+    unstoredHere.set('other:theirs', () => update('Private'));
+    unkept.set('other:theirs', update('Private'));
+    if (!listed) vi.spyOn(indexedDB, 'databases').mockRejectedValue(new DOMException('No list'));
+    save.mockClear();
+    const signOut = vi.spyOn(authApi, 'signOut').mockResolvedValue(null);
+    vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    await act(async () => root.render(<Probe />));
+    await act(async () => start());
+    await settle();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('auth.signOutUnsaved.inTab {"count":1}');
+    expect(document.body.textContent).toContain('auth.signOutUnsaved.kept {"count":1}');
+    expect(document.body.textContent).not.toContain('auth.signOutUnsaved.body');
+    await act(async () => button('auth.signOutUnsaved.download')?.click());
+    await settle();
+    const files = await Promise.all(save.mock.calls.map(([blob]) => blob.text()));
+    expect(files.map((text) => JSON.parse(text).content.meta.title).sort()).toEqual([
+      'Offline, the disk full',
+      'Refused, the disk full',
+    ]);
+    await act(async () => button('auth.signOutUnsaved.confirm')?.click());
+    await settle();
+    expect(signOut).toHaveBeenCalledOnce();
+    unstoredHere.clear();
+    unkept.clear();
+    await act(async () => root.unmount());
+  },
+);
+
+it('does not say opening saves refused edits whose board also has an unsaved copy', async () => {
+  await clearLocalBoards('leaver');
+  signedOut.clear();
+  await unsavedCopy('both');
+  unkept.set('leaver:both', Y.encodeStateAsUpdate(new Y.Doc()));
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  await act(async () => root.render(<Probe />));
+  await act(async () => start());
+  await settle();
+  expect(document.body.textContent).toContain('auth.signOutUnsaved.kept {"count":1}');
+  expect(document.body.textContent).not.toContain('auth.signOutUnsaved.body');
+  unkept.clear();
   await act(async () => root.unmount());
 });

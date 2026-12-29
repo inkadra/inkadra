@@ -1,3 +1,6 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { createSaveStore } from './connection.ts';
@@ -187,6 +190,15 @@ describe('header status', () => {
     expect(html).not.toContain('board.status.online');
   });
 
+  it('never says offline edits are saved when the device could not store them', () => {
+    const html = renderToStaticMarkup(
+      <SyncStatus status="offline" readOnly={false} saves={storeOf(1, null)} online={1} unstored />,
+    );
+    expect(html).toContain('sync--offlineUnstored');
+    expect(html).toContain('title="board.status.offlineUnstored"');
+    expect(html).not.toContain('board.status.offline<');
+  });
+
   it('says the board was deleted or trashed, in red, rather than access denied (#951)', () => {
     for (const [gone, key] of [
       ['deleted', 'board.status.gone'],
@@ -221,9 +233,38 @@ describe('sync announcements', () => {
 
   it('speaks only when the connection changes', () => {
     expect(connectionAnnouncement('synced', 'offline', t)).toBe('board.status.offline');
+    expect(connectionAnnouncement('offline', 'offlineUnstored', t)).toBe(
+      'board.status.offlineUnstored',
+    );
     expect(connectionAnnouncement('offline', 'synced', t)).toBe('board.status.backOnline');
     expect(connectionAnnouncement('synced', 'denied', t)).toBe('board.status.denied');
     expect(connectionAnnouncement('synced', 'synced', t)).toBe('');
+  });
+
+  it('announces what it shows of a read-only board whose edits are not on the device', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const show = (status: 'synced' | 'offline', readOnly: boolean) =>
+      act(async () =>
+        root.render(
+          <SyncStatus
+            status={status}
+            readOnly={readOnly}
+            unstored
+            saves={storeOf(0, null)}
+            online={1}
+          />,
+        ),
+      );
+    const said = () => host.querySelector('.sync__announce')?.textContent;
+    await show('synced', true);
+    await show('offline', true);
+    expect(said()).toBe('board.status.readOnly');
+    await show('offline', false);
+    expect(said()).toBe('board.status.offlineUnstored');
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
   });
 
   it('keeps the visible state quiet and announces nothing while saving', () => {
