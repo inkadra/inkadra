@@ -109,6 +109,12 @@ function FilterChip({
   );
 }
 
+/** Focuses a shot's button and shows its whole row, below the sticky header. */
+function focusShot(button: HTMLElement) {
+  button.focus({ preventScroll: true });
+  button.closest('tr')?.scrollIntoView({ block: 'nearest' });
+}
+
 /** The shot list: the same frames as the storyboard, as a table or kanban. */
 export function ShotList({
   store,
@@ -481,17 +487,28 @@ export function ShotList({
         root && (root.contains(document.activeElement) || root.contains(e.target as Node)),
       );
 
-      // With rows selected, the first Escape clears the selection and the next closes the panel.
-      if (e.key === 'Escape' && openId && !(hasSelection && hasFocus)) {
+      if (e.key === 'Escape') {
         if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+        // A click on a blank part of a popover leaves the focus on the page: the key is still its.
+        if (document.querySelector('dialog[open], [popover]:popover-open')) return;
         const active = document.activeElement;
         // A field left with Escape or Enter gives the focus to the page.
         const nowhere = !active || active === document.body;
         if (!nowhere && !hasFocus) return;
-        e.preventDefault();
-        if (nowhere || active.closest('#shot-frame-panel'))
-          root?.querySelector<HTMLElement>(`[data-shot-row="${CSS.escape(openId)}"]`)?.focus();
-        setSelected(null);
+        // With rows selected, the first Escape clears the selection and the next closes the panel.
+        if (hasSelection) {
+          e.preventDefault();
+          setSelectedIds(new Set());
+        } else if (openId) {
+          e.preventDefault();
+          if (nowhere || active.closest('#shot-frame-panel')) {
+            const button = root?.querySelector<HTMLElement>(
+              `[data-shot-row="${CSS.escape(openId)}"]`,
+            );
+            if (button) focusShot(button);
+          }
+          setSelected(null);
+        }
         return;
       }
 
@@ -502,9 +519,6 @@ export function ShotList({
           e.preventDefault();
           bulkDuplicate();
         }
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        setSelectedIds(new Set());
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -526,8 +540,7 @@ export function ShotList({
       const next = rows[rows.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)];
       if (!next) return;
       e.preventDefault();
-      next.focus({ preventScroll: true });
-      next.closest('tr')?.scrollIntoView({ block: 'nearest' });
+      focusShot(next);
       if (openId && next.dataset.shotRow) openFrame(next.dataset.shotRow);
     }
   };
@@ -1125,11 +1138,13 @@ export function ShotList({
                             }
                             onClick={(e) => {
                               openFrame(isOpen ? null : f.id);
-                              // The arrows go on from the clicked row, unless a control in it
-                              // has the focus.
-                              const row = e.currentTarget;
-                              if (!row.contains(document.activeElement))
-                                row
+                              // The arrows go on from the clicked row, unless the click was on
+                              // a control (Safari doesn't focus them) or selected some text.
+                              const control =
+                                e.target instanceof Element &&
+                                e.target.closest('button, input, textarea, select, a, label');
+                              if (!control && !window.getSelection()?.toString())
+                                e.currentTarget
                                   .querySelector<HTMLElement>('.shots__label-btn')
                                   ?.focus({ preventScroll: true });
                             }}

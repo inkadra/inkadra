@@ -886,3 +886,56 @@ it('closes the shot panel with Escape and gives the focus back to its row', asyn
   await press('Escape');
   expect(open()).toBeNull();
 });
+
+it('clears the selection before the panel when Escape is pressed with the focus on the page', async () => {
+  const { host, row, press, open } = await keyboardList();
+  await act(async () => host.querySelector<HTMLElement>('td input[type="checkbox"]')?.click());
+  expect(open()).toBe('1A');
+  (document.activeElement as HTMLElement | null)?.blur();
+  expect(document.activeElement).toBe(document.body);
+  await press('Escape');
+  expect(host.querySelector('.shots__bulk-toolbar')).toBeNull();
+  expect(open()).toBe('1A');
+  await press('Escape');
+  expect(open()).toBeNull();
+  expect(document.activeElement).toBe(row('1A'));
+});
+
+it('leaves Escape to an open dialog or popover when the focus is on the page', async () => {
+  const { row, press, open } = await keyboardList();
+  await act(async () => row('1A').click());
+  const dialog = document.createElement('dialog');
+  dialog.open = true;
+  document.body.append(dialog);
+  await press('Escape');
+  expect(open()).toBe('1A');
+  dialog.remove();
+
+  // happy-dom has no top layer: the open popover is the answer to the selector.
+  const query = document.querySelector.bind(document);
+  const spy = vi
+    .spyOn(document, 'querySelector')
+    .mockImplementation((selector: string) =>
+      selector.includes(':popover-open') ? document.body : query(selector),
+    );
+  await press('Escape');
+  expect(open()).toBe('1A');
+  spy.mockRestore();
+  await press('Escape');
+  expect(open()).toBeNull();
+});
+
+it('keeps the focus where it was when a row click selects text or lands on a control', async () => {
+  const { host, row } = await keyboardList();
+  const picture = host.querySelector<HTMLElement>('td.shots__pic-col');
+  const selection = vi
+    .spyOn(window, 'getSelection')
+    .mockReturnValue({ toString: () => 'text' } as Selection);
+  await act(async () => picture?.click());
+  expect(document.activeElement).toBe(document.body);
+  selection.mockRestore();
+  await act(async () => host.querySelector<HTMLElement>('td .guest-toggle')?.click());
+  expect(document.activeElement).toBe(document.body);
+  await act(async () => picture?.click());
+  expect(document.activeElement).toBe(row('1A'));
+});
