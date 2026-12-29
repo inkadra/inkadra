@@ -421,19 +421,27 @@ export async function openLocalBoard(
       storeTimeoutId = setTimeout(trim, STORE_TIMEOUT_MS);
     };
 
-    const runMark = (target: IDBDatabase, unsaved: boolean): IDBTransaction | null => {
+    const runMark = (
+      target: IDBDatabase,
+      unsaved: boolean,
+      onComplete?: () => void,
+    ): IDBTransaction | null => {
       try {
         const tx = target.transaction(['updates', 'custom'], 'readwrite');
         const custom = tx.objectStore('custom');
         const was = brought;
-        if (unsaved) custom.put(1, 'unsaved');
-        else {
+        if (unsaved) {
+          custom.put(1, 'unsaved');
+          if (onComplete) tx.addEventListener('complete', onComplete);
+        } else {
           // Not a loss: a copy still flagged has all it had.
           tx.addEventListener('abort', (event) => event.stopPropagation());
           catchUp(tx, () => {
             // Not if the copy held something to send, or the board waits for what it lacks.
             if (brought === was && !doc.store.pendingStructs && !doc.store.pendingDs)
               custom.put(0, 'unsaved');
+            // Registered after catchUp's own complete listener so `dbsize` is updated first.
+            if (onComplete) tx.addEventListener('complete', onComplete);
           });
         }
         return tx;
@@ -500,6 +508,23 @@ export async function openLocalBoard(
             (!flushOnClose && (edits.refused?.() || deletions.get(name) !== deleted))
           ) {
             opened.close();
+            if (
+              dbLost() &&
+              !lost &&
+              !isSignedOut(name) &&
+              !edits.refused?.() &&
+              deletions.get(name) === deleted
+            ) {
+              pendingWrite = false;
+              pendingEdit = false;
+              pendingMark = undefined;
+              closeSnapshot = null;
+              lost = true;
+              if (!closed) {
+                void letGo().finally(release);
+                onLost();
+              }
+            }
             return null;
           }
           attachDb(opened);
@@ -724,8 +749,7 @@ export async function openLocalBoard(
               return;
             }
             attachDb(existing.db);
-            const markTx = runMark(existing.db, false);
-            markTx?.addEventListener('complete', () => {
+            runMark(existing.db, false, () => {
               if (dbsize > 2 && !lost && !closed) scheduleTrim();
             });
           })

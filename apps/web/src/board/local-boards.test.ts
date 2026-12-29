@@ -1666,7 +1666,8 @@ it('treats identical boards with prior overwrites/deletions as unchanged and kee
 it('closes freshly opened handles synchronously on versionchange without blocking deleteDatabase', async () => {
   const name = localBoardName('person', 'sync-versionchange');
   const doc = new Y.Doc();
-  const copy = await openLocalBoard(name, 'sync-versionchange', doc, () => {}, typed);
+  const onLost = vi.fn();
+  const copy = await openLocalBoard(name, 'sync-versionchange', doc, onLost, typed);
 
   const realOpen = indexedDB.open.bind(indexedDB);
   let deletePromise: Promise<void> | undefined;
@@ -1693,6 +1694,10 @@ it('closes freshly opened handles synchronously on versionchange without blockin
         setTimeout(() => reject(new Error('deleteDatabase blocked on versionchange')), 1000),
       ),
     ]);
+    await vi.waitFor(() => expect(onLost).toHaveBeenCalledTimes(1));
+    // Subsequent edits must never resurrect a DB deleted elsewhere.
+    doc.getMap('meta').set('title', 'After lost versionchange');
+    await turn();
   } finally {
     spy.mockRestore();
   }
