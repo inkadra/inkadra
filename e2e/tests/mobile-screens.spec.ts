@@ -111,19 +111,49 @@ test('phone screens fit 360 px with finger-sized targets', async ({ page, baseUR
   // A board with one view has no view picker (decision 0121); with Moodboard on it has one.
   await expect(page.getByTestId('canvas')).toBeVisible();
   await expect(page.locator('.mobile-view-switcher')).toHaveCount(0);
+  // Its name is plain text: renaming is in the ⋯ menu.
+  const crumb = header.locator('.crumb--current');
+  await expect(crumb).toHaveCSS('font-size', '16px');
+  await expect(header.locator('button.crumb')).toHaveCount(0);
+  const rename = async (name: string) => {
+    await header.locator('#board-header-menu').click();
+    await page.getByRole('menuitem', { name: 'Rinomina', exact: true }).click();
+    const field = header.locator('.crumb__input');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveCSS('font-size', '16px');
+    await expect(page.locator('.mobile-view-switcher')).toBeHidden();
+    await touchSized(field);
+    const fieldBox = (await field.boundingBox())!;
+    const shareBox = (await header.locator('.board-share').boundingBox())!;
+    expect(fieldBox.x + fieldBox.width).toBeLessThanOrEqual(shareBox.x);
+    await field.fill(name);
+    await field.press('Enter');
+    await expect(crumb).toHaveText(name);
+    // A long name is cut before the actions.
+    const crumbBox = (await crumb.boundingBox())!;
+    expect(crumbBox.x + crumbBox.width).toBeLessThanOrEqual(shareBox.x);
+  };
+  await rename('A phone project whose name is far too long for one row');
   await turnOn(page, 'Moodboard');
   await page.keyboard.press('Escape');
-  // A board: the original 56 px row, with separate AA targets for name and view.
-  await expect(page.locator('.mobile-view-switcher')).toBeVisible();
+  // Several views: still a 56 px row, where name and view are one target that opens the views.
+  const picker = page.locator('.mobile-view-switcher');
+  await expect(picker).toBeVisible();
   const headerBox = (await header.boundingBox())!;
   expect(headerBox.height).toBeLessThanOrEqual(57);
-  const crumb = header.locator('button.crumb--editable');
+  await rename('Another phone project whose name is far too long for one row');
+  await expect(picker).toBeVisible();
   const crumbBox = (await crumb.boundingBox())!;
-  const pickerBox = (await page.locator('.mobile-view-switcher').boundingBox())!;
-  expect(crumbBox.height).toBeGreaterThanOrEqual(24);
-  expect(crumbBox.width).toBeGreaterThanOrEqual(44);
-  expect(pickerBox.height).toBeGreaterThanOrEqual(32);
-  expect(crumbBox.y + crumbBox.height).toBeLessThanOrEqual(pickerBox.y);
+  const pickerBox = (await picker.boundingBox())!;
+  expect(Math.round(pickerBox.height)).toBe(48);
+  expect(crumbBox.x).toBeGreaterThanOrEqual(pickerBox.x);
+  expect(crumbBox.y).toBeGreaterThanOrEqual(pickerBox.y);
+  expect(crumbBox.x + crumbBox.width).toBeLessThanOrEqual(pickerBox.x + pickerBox.width);
+  expect(crumbBox.y + crumbBox.height).toBeLessThanOrEqual(pickerBox.y + pickerBox.height);
+  await page.touchscreen.tap(crumbBox.x + 20, crumbBox.y + crumbBox.height / 2);
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeFocused();
   for (const control of [
     header.getByRole('button', { name: 'Indietro', exact: true }),
     page.locator('.mobile-view-switcher'),

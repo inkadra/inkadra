@@ -255,8 +255,10 @@ function CurrentCrumb({
 }) {
   const { t } = useTranslation();
   const cancelledRef = useRef(false);
+  const isPhone = useIsPhone();
 
-  if (!canRename) {
+  // On a phone the name is only read (a tap there opens the views): ⋯ → Rename opens the field.
+  if (!canRename || (isPhone && !editing)) {
     return (
       <span className="crumb crumb--current" aria-current="page">
         {title}

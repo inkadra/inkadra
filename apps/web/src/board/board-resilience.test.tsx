@@ -461,3 +461,43 @@ it('shows an error toast when toggling views, renaming board/project, or discard
   );
   expect(host.querySelector('.crumb--current')?.textContent).toBe('Film');
 });
+
+it.each([
+  ['one view', 'board'],
+  ['several views', 'storyboard'],
+] as const)('on a phone, with %s, only ⋯ → Rename opens the name field', async (_, kind) => {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (media) =>
+      ({
+        matches: media === '(width < 768px)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+  const patch = vi.fn(async (_path: string, body: object) => body);
+  mock.patchImpl = patch;
+  await openBoard({ kind });
+  const name = () => host.querySelector<HTMLElement>('.ink-header__crumbs .crumb--current');
+  const field = () => host.querySelector<HTMLInputElement>('.crumb__input');
+  expect(!!host.querySelector('.ink-header__crumbs ~ [role="tablist"]')).toBe(
+    kind === 'storyboard',
+  );
+
+  // The name is text: a tap on it renames nothing.
+  expect(name()?.tagName).toBe('SPAN');
+  await act(async () => name()?.click());
+  expect(field()).toBeNull();
+
+  await act(async () => host.querySelector<HTMLButtonElement>('#board-header-menu')?.click());
+  const rename = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (el) => el.textContent === 'Rename',
+  );
+  await act(async () => rename?.click());
+  expect(document.activeElement).toBe(field());
+  await act(async () => {
+    field()!.value = 'Renamed on a phone';
+    field()!.blur();
+  });
+  expect(patch).toHaveBeenCalledWith(`/boards/${ids.boardId}`, { title: 'Renamed on a phone' });
+  expect(name()?.tagName).toBe('SPAN');
+});
