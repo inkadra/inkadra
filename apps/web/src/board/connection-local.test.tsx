@@ -1713,6 +1713,27 @@ it.each([
   for (const listener of reported) process.on('unhandledRejection', listener);
 });
 
+it('says edits are not on the device when its copy fails as it is read', async () => {
+  const { transaction } = IDBDatabase.prototype;
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+    this: IDBDatabase,
+    ...args
+  ) {
+    const tx = transaction.apply(this, args);
+    if (args[1] === 'readwrite') queueMicrotask(() => tx.abort());
+    return tx;
+  });
+  const reported = process.listeners('unhandledRejection');
+  // y-indexeddb leaves a promise of its own rejected.
+  process.removeAllListeners('unhandledRejection').on('unhandledRejection', () => {});
+  const provider = await openedOffline('fails-reading');
+  await act(async () => typeIn(provider, 'title', 'Only here'));
+  await settle();
+  expect(connection?.unstored?.why).toBe('failed');
+  process.removeAllListeners('unhandledRejection');
+  for (const listener of reported) process.on('unhandledRejection', listener);
+});
+
 it('says another reason for the same edits, until they are stored', async () => {
   const provider = await openedOffline('other-reason');
   const free = fillDisk('UnknownError');

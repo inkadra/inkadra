@@ -114,8 +114,17 @@ export async function openLocalBoard(
     // Read apart first: what it holds is checked before it reaches the board.
     const scratch = new Y.Doc();
     const reader = new IndexeddbPersistence(name, scratch);
-    const [, flag] = await Promise.all([reader.whenSynced, reader.get('unsaved')]);
-    await reader.destroy();
+    // Undone before it was read, it would never say so.
+    const failed = reader._db.then(
+      (db) =>
+        new Promise<never>((_, reject) => {
+          db.addEventListener('abort', ({ target }) => {
+            if (!reader.synced) reject((target as IDBTransaction).error ?? new Error('Not read.'));
+          });
+        }),
+    );
+    const reading = Promise.all([reader.whenSynced, reader.get('unsaved')]);
+    const [, flag] = await Promise.race([reading, failed]).finally(() => reader.destroy());
     goesOn();
     const version = getSchemaVersion(scratch);
     if (version > CURRENT_SCHEMA_VERSION) {
