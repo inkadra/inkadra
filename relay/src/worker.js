@@ -21,7 +21,8 @@
  *   also by /48, so nobody can use up the rest;
  * - a daily cap across all installations, in reports (DAILY_LIMIT) and in bytes (DAILY_BYTES);
  * - optionally, Cloudflare's rate limiter per client IP on /challenge and /report;
- * - the ticket, its proof of work and whether it was used are checked before any of the body is read;
+ * - the ticket, its proof of work, whether it was used, and quota/wait limits are checked before
+ *   any of the body is read;
  * - at most 8 files of a closed list of types: videos up to 25 MiB, the rest 10 MiB, 32 MiB per
  *   report in all, named here from their type, never by the client.
  * Used tickets, counters and the daily total live in one Durable Object (`Meter`), so checking and
@@ -73,7 +74,8 @@ const MAX_FILE = 10 * MiB;
 const MAX_VIDEO = 25 * MiB;
 const MAX_TOTAL = 32 * MiB;
 const MAX_FILES = 8;
-const MAX_FORM = MAX_TOTAL + MiB; // the report JSON and multipart overhead on top
+const FORM_OVERHEAD = MiB; // the report JSON and multipart overhead on top
+const MAX_FORM = MAX_TOTAL + FORM_OVERHEAD;
 /** Types GitHub can show in the issue; the others are linked under "Attachments". */
 const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 /**
@@ -193,9 +195,19 @@ async function report(request, env) {
     if (now < payload.nbf) throw new HttpError(403, 'early', { 'retry-after': String(payload.nbf - now) });
     if (now > payload.exp) throw new HttpError(403, 'expired');
     if (!(await powOk(payload.seed, powNonce, payload.bits))) throw new HttpError(403, 'pow');
-    // A cheap read before the body and GitHub, so a replayed ticket costs neither; `claim` below
-    // still decides atomically. The server fetches a new ticket for every send, retries included.
-    if (await meter(env).used(ticket.split('.')[1])) throw new HttpError(409, 'duplicate');
+    const ticketId = ticket.split('.')[1];
+    const keys = meterKeys(payload.ih, who);
+    const limit = dailyLimit(env);
+    const limits = {
+      networkLimit: networkLimit(env),
+      networkBytes: networkBytes(env),
+      bytesLimit: dailyBytes(env),
+    };
+    const estimatedBytes = Number.isFinite(length) && length > FORM_OVERHEAD ? length - FORM_OVERHEAD : 0;
+    // A cheap read before the body and GitHub, so a used ticket, full day, full network,
+    // over-budget payload or early send costs neither; `claim` below still decides atomically.
+    const precheck = await meter(env).check(ticketId, keys, limit, { ...limits, bytes: estimatedBytes });
+    if (!precheck.ok) rejectMeter(precheck);
 
     const form = await boundedFormData(request);
     const rawReport = form.get('report');
@@ -218,6 +230,13 @@ async function report(request, env) {
     if (known && now - known.started < WRITE_GRACE) {
       throw new HttpError(409, 'in progress', { 'retry-after': String(known.started + WRITE_GRACE - now) });
     }
+    const bytes = files.reduce((n, f) => n + f.size, 0);
+    // When Content-Length was absent or within FORM_OVERHEAD, check exact file bytes before an
+    // uncached repository check so over-budget attachments avoid GitHub API calls.
+    if (!known && bytes > estimatedBytes && !(await gh.hasPrivateCache())) {
+      const byteCheck = await meter(env).check(ticketId, keys, limit, { ...limits, bytes });
+      if (!byteCheck.ok) rejectMeter(byteCheck);
+    }
     // Before the claim: an expired token must not use up the day's reports.
     await gh.requirePrivate();
     if (known) {
@@ -232,16 +251,8 @@ async function report(request, env) {
     // the wait, else mark the ticket used and count the report. It happens before the GitHub calls,
     // so a GitHub failure still uses up the ticket (the app then asks for a new one); that's the
     // price of never letting one ticket open two issues.
-    const claim = await meter(env).claim(ticket.split('.')[1], meterKeys(payload.ih, who), dailyLimit(env), {
-      networkLimit: networkLimit(env),
-      networkBytes: networkBytes(env),
-      bytes: files.reduce((n, f) => n + f.size, 0),
-      bytesLimit: dailyBytes(env),
-    });
-    if (!claim.ok) {
-      const headers = claim.retryAfter ? { 'retry-after': String(claim.retryAfter) } : {};
-      throw new HttpError(claim.status, claim.error, headers);
-    }
+    const claim = await meter(env).claim(ticketId, keys, limit, { ...limits, bytes });
+    if (!claim.ok) rejectMeter(claim);
 
     const folder = `reports/${new Date().toISOString().slice(0, 10)}-${randomHex(4)}`;
     const stored = [];
@@ -422,8 +433,34 @@ export function issueBody(r, files) {
 
 // ---- GitHub -------------------------------------------------------------------------------
 
+/** Positive-only cache of verified private repository checks, scoped to the isolate. */
+const PRIVATE_REPO_TTL_MS = 5 * 60 * 1000;
+const privateRepoCache = new Map();
+
+export function clearPrivateRepoCache() {
+  privateRepoCache.clear();
+}
+
+async function privateRepoCacheKey(env) {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', enc.encode(`${env.REPO ?? ''}\0${env.GITHUB_TOKEN ?? ''}`)),
+  );
+  return hex(digest);
+}
+
 function github(env) {
   const base = `https://api.github.com/repos/${env.REPO}`;
+  let cacheKeyPromise;
+  const cacheKey = () => (cacheKeyPromise ??= privateRepoCacheKey(env));
+  const hasPrivateCache = async () => {
+    const key = await cacheKey();
+    const entry = privateRepoCache.get(key);
+    if (!entry) return false;
+    const now = Date.now();
+    if (now >= entry.verifiedAt && now < entry.expiresAt) return true;
+    privateRepoCache.delete(key);
+    return false;
+  };
   // `body` is an object to send as JSON, or an already-encoded stream of JSON.
   const call = async (method, path, body, root = base) => {
     const stream = body instanceof ReadableStream;
@@ -445,6 +482,7 @@ function github(env) {
     });
     if (res.status === 404 && method === 'GET') return null;
     if (!res.ok) {
+      if (res.status === 401 || res.status === 403) privateRepoCache.delete(await cacheKey());
       const empty = res.status === 409 && path.startsWith('/git/')
         && /repository is empty/i.test(await res.text().catch(() => ''));
       console.error(...(empty ? ['GitHub HTTP 409: Git Repository is empty. Push one commit to the target repository.'] : ['GitHub HTTP', res.status]));
@@ -456,12 +494,19 @@ function github(env) {
     return res.status === 204 ? {} : res.json();
   };
   return {
+    hasPrivateCache,
     async requirePrivate() {
+      const key = await cacheKey();
+      if (await hasPrivateCache()) return;
       const repo = await call('GET', '');
       if (repo?.private !== true || repo.full_name !== env.REPO) {
+        privateRepoCache.delete(key);
         console.error('Relay repository is not private or not reachable');
         throw new HttpError(503, 'repository unavailable', {}, false);
       }
+      const now = Date.now();
+      if (privateRepoCache.size >= 16) privateRepoCache.clear();
+      privateRepoCache.set(key, { verifiedAt: now, expiresAt: now + PRIVATE_REPO_TTL_MS });
     },
     /**
      * The report's own issue: the marker closes the body, and text can't forge it. Found by search,
@@ -544,6 +589,10 @@ const waitAfter = (sent) => Math.min(5 * 2 ** sent, MAX_WAIT);
 const utcDay = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10);
 const untilTomorrow = (now) => DAY - (now % DAY);
 const dailyLimitError = () => new HttpError(503, 'daily limit', { 'retry-after': String(Math.min(untilTomorrow(nowSeconds()), 6 * 60 * 60)) });
+function rejectMeter(result) {
+  const headers = result.retryAfter ? { 'retry-after': String(result.retryAfter) } : {};
+  throw new HttpError(result.status, result.error, headers);
+}
 
 /**
  * One global instance (idFromName('global')) holding used tickets, per-key report counters and
@@ -580,6 +629,11 @@ export class Meter extends DurableObject {
     return this.sql.exec('SELECT 1 FROM used WHERE id = ? AND exp >= ?', ticketId, nowSeconds()).toArray().length > 0;
   }
 
+  /** Read-only pre-check matching `claim`; `claim` still makes the atomic decision. */
+  check(ticketId, keys, limit, limits) {
+    return this.#check(ticketId, keys, limit, limits, nowSeconds());
+  }
+
   /** What is known of an issue being opened for this report: when it started, and its number. */
   lookup(key) {
     return this.sql.exec('SELECT started, number, url FROM requests WHERE key = ?', key).toArray()[0] ?? null;
@@ -602,23 +656,12 @@ export class Meter extends DurableObject {
    * or byte budget reached, 429 this network's day is full (reports or bytes), 403 a report from the same installation or network came sooner than its wait allows
    * (tickets fetched in parallel before any report was counted all carry the shortest wait).
    */
-  claim(ticketId, keys, limit, { networkLimit, networkBytes, bytes, bytesLimit }) {
+  claim(ticketId, keys, limit, limits) {
     const now = nowSeconds();
     this.#expire(now);
-    if (this.sql.exec('SELECT 1 FROM used WHERE id = ?', ticketId).toArray().length) {
-      return { ok: false, status: 409, error: 'duplicate' };
-    }
-    if (this.#total(now) >= limit) {
-      return { ok: false, status: 503, error: 'daily limit', retryAfter: Math.min(untilTomorrow(now), 6 * 60 * 60) };
-    }
-    if (bytes && this.#bytes(now) + bytes > bytesLimit) {
-      return { ok: false, status: 503, error: 'daily bytes', retryAfter: Math.min(untilTomorrow(now), 6 * 60 * 60) };
-    }
-    const networkFullFor = this.#networkFullFor(keys, now, networkLimit, bytes, networkBytes);
-    if (networkFullFor) return { ok: false, status: 429, error: 'network limit', retryAfter: networkFullFor };
-    let ready = now;
-    for (const row of this.#rows(keys, now)) ready = Math.max(ready, row.last + waitAfter(row.count));
-    if (ready > now) return { ok: false, status: 403, error: 'early', retryAfter: ready - now };
+    const verdict = this.#check(ticketId, keys, limit, limits, now);
+    if (!verdict.ok) return verdict;
+    const { bytes = 0 } = limits;
 
     this.sql.exec('INSERT INTO used (id, exp) VALUES (?, ?)', ticketId, now + 2 * DAY);
     for (const key of keys) {
@@ -637,6 +680,24 @@ export class Meter extends DurableObject {
       'INSERT INTO days (day, total, bytes) VALUES (?1, 1, ?2) ON CONFLICT (day) DO UPDATE SET total = total + 1, bytes = bytes + ?2',
       utcDay(now), bytes,
     );
+    return { ok: true };
+  }
+
+  #check(ticketId, keys, limit, { networkLimit, networkBytes, bytes = 0, bytesLimit }, now) {
+    if (this.sql.exec('SELECT 1 FROM used WHERE id = ? AND exp >= ?', ticketId, now).toArray().length) {
+      return { ok: false, status: 409, error: 'duplicate' };
+    }
+    if (this.#total(now) >= limit) {
+      return { ok: false, status: 503, error: 'daily limit', retryAfter: Math.min(untilTomorrow(now), 6 * 60 * 60) };
+    }
+    if (bytes && this.#bytes(now) + bytes > bytesLimit) {
+      return { ok: false, status: 503, error: 'daily bytes', retryAfter: Math.min(untilTomorrow(now), 6 * 60 * 60) };
+    }
+    const networkFullFor = this.#networkFullFor(keys, now, networkLimit, bytes, networkBytes);
+    if (networkFullFor) return { ok: false, status: 429, error: 'network limit', retryAfter: networkFullFor };
+    let ready = now;
+    for (const row of this.#rows(keys, now)) ready = Math.max(ready, row.last + waitAfter(row.count));
+    if (ready > now) return { ok: false, status: 403, error: 'early', retryAfter: ready - now };
     return { ok: true };
   }
 
