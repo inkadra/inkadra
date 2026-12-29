@@ -476,16 +476,16 @@ export function GuestBoardScreen({
           )}
         </header>
         {reviewing ? (
-          <div className="guest__body guest__body--review">
+          <main className="guest__body guest__body--review">
             <GuestReview
               snapshot={loaded === boardId ? snapshot : null}
               boardTitle={snapshot?.board.title ?? ''}
               onShowBoard={() => setShowBoard(true)}
             />
-          </div>
+          </main>
         ) : (
           <div className="guest__body">
-            <div className="guest__canvas" data-tour="guest-canvas">
+            <main className="guest__canvas" data-tour="guest-canvas">
               {conn && loaded === boardId ? (
                 <NoSessionProvider>
                   <GuestModeContext.Provider value={true}>
@@ -525,7 +525,7 @@ export function GuestBoardScreen({
               {loaded === boardId && snapshot && drawn.length === 0 && (
                 <p className="guest__empty ink-muted">{t('guest.emptyBoard')}</p>
               )}
-            </div>
+            </main>
             <GuestPanel
               session={session}
               snapshot={snapshot}
