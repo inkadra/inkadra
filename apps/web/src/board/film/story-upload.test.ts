@@ -2,7 +2,7 @@ import { addElement, createBoardDoc, Element, readElement, roots } from '@inkadr
 import { expect, it, vi } from 'vitest';
 import type { BoardStore } from '../store.ts';
 import type { StartUpload } from '../uploads.ts';
-import { dropStoryUpload, uploadToStoryCard } from './story-upload.ts';
+import { uploadToStoryCard } from './story-upload.ts';
 
 const started: StartUpload[] = [];
 vi.mock('../uploads.ts', () => ({
@@ -55,14 +55,6 @@ it('adds a reference to the card as it is when the upload ends, and only once', 
 it('leaves a card locked meanwhile as it is', () => {
   const { store, read } = setup({ name: 'Marta', assetId: 'old', locked: true });
   uploadToStoryCard({ ...common, store, target: 'photo' });
-  started.at(-1)!.onComplete?.('new');
-  expect(read().assetId).toBe('old');
-});
-
-it('ignores a late completion after dropStoryUpload abandoned the upload', () => {
-  const { store, read } = setup({ name: 'Marta', assetId: 'old' });
-  uploadToStoryCard({ ...common, store, target: 'photo' });
-  dropStoryUpload(common.cardId, `u${started.length}`);
   started.at(-1)!.onComplete?.('new');
   expect(read().assetId).toBe('old');
 });

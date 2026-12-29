@@ -33,6 +33,8 @@ export interface UploadItem {
 
 /** Chunks stay below the 100 MB request limit of Cloudflare and similar proxies. */
 const CHUNK = 50 * 1024 * 1024;
+/** Maximum time a cancelled upload waits on tus DELETE before removing its card anyway. */
+const CANCEL_WAIT_MS = 3000;
 
 let items: UploadItem[] = [];
 /** Uploads that can still go on: running, paused offline or failed (for "Riprova"). */
@@ -62,14 +64,6 @@ export function storageRefusal(err: unknown): StorageFull | null {
   }
 }
 
-function responseStatus(err: unknown): number {
-  return (
-    (
-      err as { originalResponse?: { getStatus(): number } | null } | null
-    )?.originalResponse?.getStatus() ?? 0
-  );
-}
-
 /** True when the server refused DELETE because the upload had already completed. */
 function alreadyCompleted(err: unknown): boolean {
   const res = (
@@ -78,17 +72,17 @@ function alreadyCompleted(err: unknown): boolean {
   return res?.getStatus() === 400 && /already completed/i.test(res.getBody());
 }
 
-/** Retries for a cancel DELETE on transient errors (423 lock drain, 5xx, network blip). */
-const MAX_DELETE_RETRIES = 4;
-
 const BUSY = 'uploads';
+/** Pending cancels waiting on tus DELETE, keyed by upload key (with their boardId). */
+const pendingCancels = new Map<string, { boardId: string; flush: () => void }>();
 
 function changed() {
   // A reload for a new version waits for uploads that can still run (running, paused offline,
-  // failed and retryable): their File is in memory only, and reloading would lose it.
-  const live = items.some(
-    (i) => i.state === 'uploading' || i.state === 'offline' || i.state === 'failed',
-  );
+  // failed and retryable) and cancels waiting on tus DELETE: their File is in memory only, or
+  // their card removal has not reached the board yet.
+  const live =
+    pendingCancels.size > 0 ||
+    items.some((i) => i.state === 'uploading' || i.state === 'offline' || i.state === 'failed');
   setBusy(BUSY, live);
   // Closing the tab now asks first, for the same reason.
   setUnsaved(BUSY, live);
@@ -213,43 +207,32 @@ export function startUpload({
   let sampledAt = performance.now();
   let sampledBytes = 0;
   let announced = false;
-  let deleteRetries = 0;
+  const resumeId = resumeKey(projectId, boardId, file);
   const announce = (assetId: string | null) => {
     if (!uploads.has(key) || !assetId || announced) return;
     announced = true;
     patch(key, { assetId });
     onAsset(assetId);
   };
-  const terminateUrl = (url: string) =>
-    typeof Upload.terminate === 'function'
-      ? Upload.terminate(url, upload.options)
-      : Promise.resolve();
   const forgetStoredUrl = () => {
+    const storage = upload.options.urlStorage;
     const storedUrl = upload.url;
-    const storage = upload.options?.urlStorage;
-    if (!storedUrl || !storage) return;
-    void upload
-      .findPreviousUploads()
+    if (!storage || !storedUrl) return;
+    void storage
+      .findUploadsByFingerprint(resumeId)
       .then((previous) =>
         Promise.all(
           previous
-            .filter((p) => p.uploadUrl === storedUrl && p.urlStorageKey)
-            .map((p) => storage.removeUpload(p.urlStorageKey as string)),
+            .filter((p) => p.uploadUrl === storedUrl)
+            .map((p) => storage.removeUpload(p.urlStorageKey)),
         ),
       )
       .catch(() => {});
   };
-  const finishDone = (
-    assetId: string | null,
-    waiting: Array<{ onComplete: StartUpload['onComplete']; onFailed: StartUpload['onFailed'] }>,
-  ) => {
+  const markDone = () => {
     patch(key, { state: 'done', sent: file.size, reconnecting: false });
     const counts = batchCount(myBatch);
     batchCounts.set(myBatch, { ...counts, done: counts.done + 1 });
-    if (assetId) {
-      onComplete?.(assetId);
-      for (const follower of waiting) follower.onComplete?.(assetId);
-    }
     setTimeout(() => dismiss(key), 4000);
   };
   const upload = new Upload(file, {
@@ -259,22 +242,18 @@ export function startUpload({
     // Offline, retrying only burns attempts: the upload pauses and resumes on "online".
     onShouldRetry: (err) => {
       if (!online()) return false;
-      const status = responseStatus(err);
+      const status = err.originalResponse?.getStatus() ?? 0;
       const retry = status < 400 || status >= 500 || status === 409 || status === 423;
       // DELETE runs after cancelUpload removes `key` from `uploads`: still retry transient
-      // errors (such as 423 while PATCH drains its lock), capped so cancel does not stall.
-      if (err.originalRequest?.getMethod?.() === 'DELETE') {
-        if (!retry || deleteRetries >= MAX_DELETE_RETRIES) return false;
-        deleteRetries += 1;
-        return true;
-      }
+      // errors (such as 423 while PATCH drains its lock) in the background.
+      if (err.originalRequest.getMethod() === 'DELETE') return retry;
       if (!uploads.has(key)) return false;
       if (retry) patch(key, { reconnecting: true });
       return retry;
     },
     // tus keys the resume entry by file and endpoint only, the same for every project: without
     // the project and board, the same file dropped elsewhere would resume into the first one.
-    fingerprint: () => Promise.resolve(resumeKey(projectId, boardId, file)),
+    fingerprint: () => Promise.resolve(resumeId),
     storeFingerprintForResuming: true,
     removeFingerprintOnSuccess: true,
     metadata: {
@@ -288,21 +267,7 @@ export function startUpload({
     onBeforeRequest: (req) => {
       if (!uploads.has(key) && req.getMethod() !== 'DELETE') throw new Error('Upload cancelled');
     },
-    onAfterResponse: (req, res) => {
-      const id = res.getHeader('Inkadra-Asset-Id') ?? null;
-      if (!uploads.has(key)) {
-        // Cancelled while POST was in flight and the server still created the upload: drop it.
-        if (req?.getMethod?.() === 'POST' && res?.getStatus?.() === 201 && id) {
-          const location = res.getHeader('Location') ?? `${API_PREFIX}/uploads/${id}`;
-          void terminateUrl(location).then(
-            () => forgetStoredUrl(),
-            () => forgetStoredUrl(),
-          );
-        }
-        return;
-      }
-      announce(id);
-    },
+    onAfterResponse: (_req, res) => announce(res.getHeader('Inkadra-Asset-Id') ?? null),
     onProgress: (sent) => {
       if (!uploads.has(key)) return;
       const now = performance.now();
@@ -332,7 +297,12 @@ export function startUpload({
       cancellers.delete(key);
       const waiting = followers.get(key) ?? [];
       followers.delete(key);
-      finishDone(items.find((i) => i.key === key)?.assetId ?? null, waiting);
+      markDone();
+      const assetId = items.find((i) => i.key === key)?.assetId;
+      if (assetId) {
+        onComplete?.(assetId);
+        for (const follower of waiting) follower.onComplete?.(assetId);
+      }
     },
     onError: (err) => {
       if (!uploads.has(key)) return;
@@ -365,38 +335,48 @@ export function startUpload({
   cancellers.set(key, () => {
     uploads.delete(key);
     cancellers.delete(key);
-    const waiting = followers.get(key) ?? [];
     followers.delete(key);
     const assetId = items.find((i) => i.key === key)?.assetId ?? null;
-    patch(key, { state: 'cancelled', reconnecting: false });
+    // Forget the stored resume URL before abort(true) so dropping the same file during the
+    // DELETE wait starts a fresh upload instead of resuming into the dying one.
+    forgetStoredUrl();
     const finishCancel = () => {
       onCancelled?.(assetId);
       setTimeout(() => dismiss(key), 1500);
     };
-    if (!assetId || !online()) {
-      void upload.abort(false).catch(() => {});
-      forgetStoredUrl();
+    if (!assetId || !online() || !onCancelled) {
+      void upload.abort(Boolean(assetId && online())).catch(() => {});
+      patch(key, { state: 'cancelled', reconnecting: false });
       finishCancel();
       return;
     }
-    // Wait for DELETE to settle before removing the card: if the server already received the
-    // last byte, it refuses termination with 400 and keeps the asset, so the card must stay too.
-    const usedFallback = upload.url == null && typeof Upload.terminate === 'function';
-    const terminate = usedFallback
-      ? upload.abort(false).then(() => terminateUrl(`${API_PREFIX}/uploads/${assetId}`))
-      : upload.abort(true);
-    void terminate.then(
-      () => {
-        if (usedFallback) forgetStoredUrl();
-        finishCancel();
-      },
+    // Wait up to CANCEL_WAIT_MS for DELETE before removing the card: if the server already
+    // finished the upload, it refuses DELETE with 400 and keeps the asset, so the card stays too.
+    let settled = false;
+    const stopWait = () => {
+      settled = true;
+      clearTimeout(timer);
+      pendingCancels.delete(key);
+    };
+    const settle = () => {
+      if (settled) return;
+      stopWait();
+      finishCancel();
+      changed();
+    };
+    const timer = setTimeout(settle, CANCEL_WAIT_MS);
+    pendingCancels.set(key, { boardId, flush: settle });
+    patch(key, { state: 'cancelled', reconnecting: false });
+    void upload.abort(true).then(
+      () => settle(),
       (err) => {
-        forgetStoredUrl();
+        if (settled) return;
         if (alreadyCompleted(err)) {
-          finishDone(assetId, waiting);
+          stopWait();
+          markDone();
           return;
         }
-        finishCancel();
+        settle();
       },
     );
   });
@@ -424,6 +404,12 @@ export function retryUpload(key: string) {
 
 export function cancelUpload(key: string) {
   cancellers.get(key)?.();
+}
+
+/** Finishes pending cancel waits on this board so card removals sync before teardown. */
+export function flushCancels(boardId: string) {
+  for (const pending of [...pendingCancels.values()])
+    if (pending.boardId === boardId) pending.flush();
 }
 
 /** Takes refused uploads out of the panel once their notice is closed. */

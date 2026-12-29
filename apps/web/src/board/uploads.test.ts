@@ -33,20 +33,11 @@ async function readUploads(): Promise<Array<Record<string, unknown>>> {
 const { FakeUpload } = vi.hoisted(() => {
   class FakeUpload {
     static all: FakeUpload[] = [];
-    static terminated: string[] = [];
-    static nextTerminate: (() => Promise<void>) | null = null;
-    static terminate = (url: string) => {
-      FakeUpload.terminated.push(url);
-      const next = FakeUpload.nextTerminate;
-      FakeUpload.nextTerminate = null;
-      return next ? next() : Promise.resolve();
-    };
     // The tus options the upload was created with (onError, onSuccess, …).
     options: Record<string, (...args: unknown[]) => unknown> = {};
     script: Array<() => void> = [];
     starts = 0;
     aborted = false;
-    abortWithTerminate: boolean | undefined;
     url: string | null = null;
     abortResult: Promise<void> = Promise.resolve();
     constructor(_file: File, options: Record<string, (...args: unknown[]) => unknown>) {
@@ -60,9 +51,8 @@ const { FakeUpload } = vi.hoisted(() => {
       const step = this.script.shift();
       step?.();
     };
-    abort = (shouldTerminate?: boolean) => {
+    abort = () => {
       this.aborted = true;
-      this.abortWithTerminate = shouldTerminate;
       return this.abortResult;
     };
   }
@@ -102,8 +92,6 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.resetModules();
   FakeUpload.all = [];
-  FakeUpload.terminated = [];
-  FakeUpload.nextTerminate = null;
   ({ isBusy, whenIdle } = await import('../pwa/busy.ts'));
   ({ cancelUpload, localPreview, retryUpload, startUpload, useUploads } = await import(
     './uploads.ts'
@@ -392,9 +380,11 @@ it('keeps the card and finishes when cancel loses the race to completion (DELETE
   const upload = FakeUpload.all.at(-1)!;
   upload.url = '/api/v1/uploads/asset-raced';
   const removeUpload = vi.fn(() => Promise.resolve());
-  upload.options.urlStorage = { removeUpload } as never;
-  upload.findPreviousUploads = () =>
-    Promise.resolve([{ uploadUrl: '/api/v1/uploads/asset-raced', urlStorageKey: 'k1' }] as never);
+  upload.options.urlStorage = {
+    findUploadsByFingerprint: () =>
+      Promise.resolve([{ uploadUrl: '/api/v1/uploads/asset-raced', urlStorageKey: 'k1' }]),
+    removeUpload,
+  } as never;
   upload.options.onAfterResponse!(null, { getHeader: () => 'asset-raced' });
   expect(localPreview('asset-raced')).toBe('blob:raced');
 
@@ -403,8 +393,11 @@ it('keeps the card and finishes when cancel loses the race to completion (DELETE
     rejectDelete = reject;
   });
   cancelUpload(key);
-  // While DELETE is in flight, the card has not been removed yet.
+  // While DELETE is in flight, the card has not been removed yet and the stored URL is forgotten.
   expect(onCancelled).not.toHaveBeenCalled();
+  expect(isBusy()).toBe(true);
+  await flush();
+  expect(removeUpload).toHaveBeenCalledExactlyOnceWith('k1');
 
   rejectDelete({
     originalResponse: {
@@ -415,9 +408,10 @@ it('keeps the card and finishes when cancel loses the race to completion (DELETE
   await flush();
 
   expect(onCancelled).not.toHaveBeenCalled();
-  expect(onComplete).toHaveBeenCalledExactlyOnceWith('asset-raced');
-  expect(followerComplete).toHaveBeenCalledExactlyOnceWith('asset-raced');
-  expect(removeUpload).toHaveBeenCalledExactlyOnceWith('k1');
+  // Explicit cancel never applies onComplete or followers even when DELETE returned 400.
+  expect(onComplete).not.toHaveBeenCalled();
+  expect(followerComplete).not.toHaveBeenCalled();
+  expect(isBusy()).toBe(false);
   expect((await readUploads()).find((i) => i.key === key)).toMatchObject({
     state: 'done',
     sent: file.size,
@@ -448,63 +442,34 @@ it('retries transient DELETE failures after cancel without marking the item reco
 
   // PATCH must never retry once cancelled.
   expect(shouldRetry({ originalRequest: req('PATCH'), originalResponse: res(503) })).toBe(false);
-  // DELETE retries transient errors (423, 500, 503, network) up to its cap, never 400.
+  // DELETE retries transient errors (423, 500, 503, network), never 400 or 404.
   expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(400) })).toBe(false);
+  expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(404) })).toBe(false);
   expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(423) })).toBe(true);
   expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(500) })).toBe(true);
   expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(503) })).toBe(true);
   expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: null })).toBe(true);
-  // Capped so cancel does not stall for minutes if the server stays down.
-  expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(503) })).toBe(false);
   expect((await readUploads()).find((i) => i.key === key)?.reconnecting).toBe(false);
 });
 
-it('still sends DELETE when cancelled inside onAsset before tus sets upload.url', async () => {
+it('finishes cancel synchronously when offline', async () => {
   const onCancelled = vi.fn();
-  let key = '';
-  key = startUpload({
-    file: pdf('sync-cancel.pdf'),
+  const key = startUpload({
+    file: pdf('offline-cancel.pdf'),
     projectId: 'p1',
     boardId: 'b1',
-    onAsset: () => cancelUpload(key),
+    onAsset: vi.fn(),
     onCancelled,
   });
   await flush();
   const upload = FakeUpload.all.at(-1)!;
-  // upload.url is still null when onAfterResponse runs on POST 201.
-  upload.options.onAfterResponse!(
-    { getMethod: () => 'POST' },
-    { getHeader: (h: string) => (h === 'Inkadra-Asset-Id' ? 'asset-sync' : null) },
-  );
-  await flush();
-  expect(FakeUpload.terminated).toEqual(['/api/v1/uploads/asset-sync']);
-  expect(onCancelled).toHaveBeenCalledExactlyOnceWith('asset-sync');
-});
-
-it('sends DELETE when POST 201 arrives after cancelUpload already ran', async () => {
-  const key = startUpload({
-    file: pdf('late-post.pdf'),
-    projectId: 'p1',
-    boardId: 'b1',
-    onAsset: vi.fn(),
-  });
-  await flush();
-  const upload = FakeUpload.all.at(-1)!;
+  upload.url = '/api/v1/uploads/asset-off';
+  upload.options.onAfterResponse!(null, { getHeader: () => 'asset-off' });
+  const onlineSpy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   cancelUpload(key);
-  upload.options.onAfterResponse!(
-    { getMethod: () => 'POST' },
-    {
-      getStatus: () => 201,
-      getHeader: (h: string) =>
-        h === 'Inkadra-Asset-Id'
-          ? 'asset-late'
-          : h === 'Location'
-            ? '/api/v1/uploads/asset-late'
-            : null,
-    },
-  );
-  await flush();
-  expect(FakeUpload.terminated).toEqual(['/api/v1/uploads/asset-late']);
+  expect(onCancelled).toHaveBeenCalledExactlyOnceWith('asset-off');
+  expect(isBusy()).toBe(false);
+  onlineSpy.mockRestore();
 });
 
 it('says there is no asset when an upload is cancelled before the server made one', async () => {

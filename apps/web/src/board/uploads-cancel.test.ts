@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error tus-js-client only ships types for its root entry, not the browser subpath.
 vi.mock('tus-js-client', () => import('tus-js-client/lib.esm/browser/index.js'));
 
+type Busy = typeof import('../pwa/busy.ts');
 type Uploads = typeof import('./uploads.ts');
+let isBusy: Busy['isBusy'];
+let whenIdle: Busy['whenIdle'];
 let cancelUpload: Uploads['cancelUpload'];
 let startUpload: Uploads['startUpload'];
 
@@ -91,6 +94,7 @@ beforeEach(async () => {
   ScriptedXHR.requests = [];
   ScriptedXHR.handler = null;
   vi.stubGlobal('XMLHttpRequest', ScriptedXHR);
+  ({ isBusy, whenIdle } = await import('../pwa/busy.ts'));
   ({ cancelUpload, startUpload } = await import('./uploads.ts'));
 });
 
@@ -140,9 +144,152 @@ describe('tus upload cancellation races (real tus-js-client)', () => {
     expect(patchReq!.aborted).toBe(true);
     expect(ScriptedXHR.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
     expect(onCancelled).not.toHaveBeenCalled();
-    expect(onComplete).toHaveBeenCalledExactlyOnceWith('asset-1');
+    // Never applies onComplete after an explicit cancel, even when the server already finished.
+    expect(onComplete).not.toHaveBeenCalled();
     // Stale resume entry is cleared so dropping the same file again starts a fresh upload.
     expect(localStorage.length).toBe(0);
+  });
+
+  it('caps the cancel wait at 3 s, keeps busy/unsaved while waiting, and ignores a late 400', async () => {
+    const onCancelled = vi.fn();
+    const onComplete = vi.fn();
+    let heldDelete: SentRequest | null = null;
+    ScriptedXHR.handler = (req) => {
+      if (req.method === 'POST') {
+        req.respond(201, '', {
+          Location: '/api/v1/uploads/asset-slow',
+          'Inkadra-Asset-Id': 'asset-slow',
+          'Tus-Resumable': '1.0.0',
+        });
+      }
+      if (req.method === 'DELETE') heldDelete = req;
+    };
+
+    const key = startUpload({
+      file: new File(['hello'], 'slow.mp4', { type: 'video/mp4', lastModified: 1_700_000_000_000 }),
+      projectId: 'p1',
+      boardId: 'b1',
+      onAsset: vi.fn(),
+      onComplete,
+      onCancelled,
+    });
+    await flush();
+
+    cancelUpload(key);
+    expect(onCancelled).not.toHaveBeenCalled();
+    expect(isBusy()).toBe(true);
+    const idle = vi.fn();
+    whenIdle(idle);
+    expect(idle).not.toHaveBeenCalled();
+    await flush();
+    expect(heldDelete).not.toBeNull();
+
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(onCancelled).not.toHaveBeenCalled();
+    expect(isBusy()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onCancelled).toHaveBeenCalledExactlyOnceWith('asset-slow');
+    expect(isBusy()).toBe(false);
+    expect(idle).toHaveBeenCalledTimes(1);
+
+    // Late 400 arriving after the 3 s cap must do nothing.
+    heldDelete!.respond(400, 'Cannot terminate an already completed upload', {
+      'Tus-Resumable': '1.0.0',
+    });
+    await flush();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('never applies onComplete on DELETE 400 for replacement uploads (no onCancelled) or followers', async () => {
+    const onComplete = vi.fn();
+    const followerComplete = vi.fn();
+    ScriptedXHR.handler = (req) => {
+      if (req.method === 'POST') {
+        req.respond(201, '', {
+          Location: '/api/v1/uploads/asset-replace',
+          'Inkadra-Asset-Id': 'asset-replace',
+          'Tus-Resumable': '1.0.0',
+        });
+      }
+      if (req.method === 'DELETE') {
+        req.respond(400, 'Cannot terminate an already completed upload', {
+          'Tus-Resumable': '1.0.0',
+        });
+      }
+    };
+
+    const file = new File(['img'], 'replace.png', {
+      type: 'image/png',
+      lastModified: 1_700_000_000_000,
+    });
+    const key = startUpload({
+      file,
+      projectId: 'p1',
+      boardId: 'b1',
+      onAsset: vi.fn(),
+      onComplete,
+    });
+    startUpload({
+      file,
+      projectId: 'p1',
+      boardId: 'b1',
+      onAsset: vi.fn(),
+      onComplete: followerComplete,
+    });
+    await flush();
+
+    cancelUpload(key);
+    await flush();
+
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(followerComplete).not.toHaveBeenCalled();
+  });
+
+  it('does not resume into a dying upload when the same file is dropped again during the DELETE wait', async () => {
+    let posts = 0;
+    ScriptedXHR.handler = (req) => {
+      if (req.method === 'POST') {
+        posts += 1;
+        req.respond(201, '', {
+          Location: `/api/v1/uploads/asset-dup-${posts}`,
+          'Inkadra-Asset-Id': `asset-dup-${posts}`,
+          'Tus-Resumable': '1.0.0',
+        });
+      }
+      // DELETE stays pending while the user drops the same file again.
+    };
+
+    const file = new File(['same'], 'same.mp4', {
+      type: 'video/mp4',
+      lastModified: 1_700_000_000_000,
+    });
+    const first = startUpload({
+      file,
+      projectId: 'p1',
+      boardId: 'b1',
+      onAsset: vi.fn(),
+      onCancelled: vi.fn(),
+    });
+    await flush();
+
+    cancelUpload(first);
+    const second = startUpload({
+      file,
+      projectId: 'p1',
+      boardId: 'b1',
+      onAsset: vi.fn(),
+      onCancelled: vi.fn(),
+    });
+    await flush();
+
+    expect(second).not.toBe(first);
+    expect(posts).toBe(2);
+    expect(ScriptedXHR.requests.filter((r) => r.method === 'HEAD')).toHaveLength(0);
+    expect(
+      ScriptedXHR.requests.filter((r) => r.method === 'PATCH' && r.url.endsWith('/asset-dup-1')),
+    ).toHaveLength(1);
+    cancelUpload(second);
   });
 
   it('retries DELETE after a transient 423 and removes the card once 204 arrives', async () => {
@@ -185,40 +332,6 @@ describe('tus upload cancellation races (real tus-js-client)', () => {
 
     expect(deleteAttempts).toBe(2);
     expect(onCancelled).toHaveBeenCalledExactlyOnceWith('asset-2');
-    expect(localStorage.length).toBe(0);
-  });
-
-  it('sends DELETE and clears stored resume URL when cancelled synchronously inside onAsset', async () => {
-    const onCancelled = vi.fn();
-    ScriptedXHR.handler = (req) => {
-      if (req.method === 'POST') {
-        req.respond(201, '', {
-          Location: '/api/v1/uploads/asset-3',
-          'Inkadra-Asset-Id': 'asset-3',
-          'Tus-Resumable': '1.0.0',
-        });
-      }
-      if (req.method === 'DELETE') {
-        req.respond(204, '', { 'Tus-Resumable': '1.0.0' });
-      }
-    };
-
-    let key = '';
-    key = startUpload({
-      file: new File(['hello'], 'clip3.mp4', {
-        type: 'video/mp4',
-        lastModified: 1_700_000_000_000,
-      }),
-      projectId: 'p1',
-      boardId: 'b1',
-      onAsset: () => cancelUpload(key),
-      onCancelled,
-    });
-    await flush();
-
-    expect(ScriptedXHR.requests.filter((r) => r.method === 'PATCH')).toHaveLength(0);
-    expect(ScriptedXHR.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
-    expect(onCancelled).toHaveBeenCalledExactlyOnceWith('asset-3');
     expect(localStorage.length).toBe(0);
   });
 });

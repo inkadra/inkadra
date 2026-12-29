@@ -33,7 +33,6 @@ export function uploadToStoryCard(input: {
     boardId: input.boardId,
     onAsset: () => {},
     onComplete: (assetId) => {
-      if (!waiting.get(cardId)?.some((entry) => entry.key === key)) return;
       forget(cardId, key);
       // The latest card: this one may have closed or changed while the file travelled.
       const card = store.getSnapshot().byId.get(cardId);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { noteBlocks } from './export/note-text.ts';
-import { parseTrigger } from './NotePhoneTools.tsx';
+import { parseTrigger, removeNoteImages } from './NotePhoneTools.tsx';
 import { isEmpty } from './note.tsx';
 import { plainText } from './note-text.ts';
 import { type Peer, typingIn } from './presence.ts';
@@ -61,6 +61,22 @@ describe('the phone note (#110)', () => {
     expect(noteBlocks(only)).toEqual([
       { kind: 'p', text: '' },
       { kind: 'image', assetId: 'asset-1' },
+    ]);
+  });
+
+  it('removes cancelled noteImage nodes directly from the Yjs fragment after the note closes', () => {
+    const doc = new Y.Doc();
+    const body = doc.getXmlFragment('body');
+    const kept = new Y.XmlElement('noteImage');
+    kept.setAttribute('assetId', 'asset-keep');
+    const gone = new Y.XmlElement('noteImage');
+    gone.setAttribute('assetId', 'asset-cancel');
+    body.insert(0, [new Y.XmlElement('paragraph'), kept, gone]);
+
+    doc.transact(() => removeNoteImages(body, 'asset-cancel'));
+    expect(noteBlocks(body)).toEqual([
+      { kind: 'p', text: '' },
+      { kind: 'image', assetId: 'asset-keep' },
     ]);
   });
 });
