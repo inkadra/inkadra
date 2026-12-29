@@ -85,7 +85,10 @@ test('key pages have no serious or critical axe violations', async ({ page, brow
   const context = await browser.newContext({ locale: 'it-IT' });
   const guest = await context.newPage();
   await guest.goto(url);
-  await expect(guest.getByRole('main').first()).toBeVisible({ timeout: 20_000 });
+  await expect(guest.locator('.guest__canvas').getByRole('application')).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(guest.getByRole('main')).toBeVisible();
   found.push(...(await violations(guest, 'guest review')));
   await context.close();
 

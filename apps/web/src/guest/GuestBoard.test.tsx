@@ -218,4 +218,34 @@ describe('GuestBoardScreen', () => {
       host.remove();
     }
   });
+
+  it('exposes a single main landmark on the canvas and keeps the panel outside it', async () => {
+    vi.spyOn(guestApi, 'snapshot').mockResolvedValue(makeSnapshot('b1'));
+
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <MemoryRouter>
+            <GuestBoardScreen
+              preview={preview}
+              session={baseSession('Ada')}
+              onSession={vi.fn()}
+              onStop={vi.fn()}
+              onPasswordChanged={vi.fn()}
+            />
+          </MemoryRouter>,
+        ),
+      );
+      const mains = host.querySelectorAll('main');
+      expect(mains).toHaveLength(1);
+      expect(mains[0]?.classList.contains('guest__canvas')).toBe(true);
+      expect(mains[0]?.querySelector('[data-testid="panel"]')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
 });
