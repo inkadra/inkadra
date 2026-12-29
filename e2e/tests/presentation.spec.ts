@@ -204,7 +204,9 @@ test('the bars leave after 3 seconds without the mouse and come back with it', a
   const header = present.locator('.present-header');
   const bottom = present.locator('.present-bottom');
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  // Advance slightly ahead of live browser time so pauseAt never lands in the past over CDP;
+  // the mouse.move immediately below restarts the 3 s idle timer from the paused timestamp.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   await page.mouse.move(400, 300);
   await expect(header).toHaveCSS('opacity', '1');
   await page.clock.fastForward(2500);

@@ -43,7 +43,7 @@ test('changing the password keeps the open board connected and editable', async 
     });
   await page.context().addCookies(toCookies(cookie));
 
-  const otherContext = await browser.newContext({ locale: 'it-IT' });
+  const otherContext = await browser.newContext({ baseURL: base, locale: 'it-IT' });
   try {
     await otherContext.addCookies(toCookies(otherCookie));
     const other = await otherContext.newPage();
@@ -66,8 +66,12 @@ test('changing the password keeps the open board connected and editable', async 
     await page.keyboard.press('Escape');
     await expect(page.locator('dialog.settings-window')).toBeHidden();
 
-    // The other session is evicted once the server checks; this tab stays connected.
-    await expect(other.getByText('Sessione terminata')).toBeVisible({ timeout: 40_000 });
+    // The other session is evicted once the server checks (SignedOut calls refresh(), which gets
+    // 401 and redirects to /login); this tab stays connected.
+    await expect(
+      other.getByText('Sessione terminata').or(other.getByRole('button', { name: 'Accedi' })),
+    ).toBeVisible({ timeout: 40_000 });
+    await expect(page).not.toHaveURL(/\/login/);
     await expect(page.getByText('Sessione terminata')).toHaveCount(0);
     await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
   } finally {
