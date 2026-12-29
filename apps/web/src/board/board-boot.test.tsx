@@ -20,6 +20,7 @@ const BOARD = '00000000-0000-4000-8000-000000000012';
 const mock = vi.hoisted(() => ({
   connected: [] as string[],
   conn: null as BoardConnection | null,
+  boardFetch: null as (() => Promise<unknown>) | null,
 }));
 
 vi.mock('./connection.ts', async (original) => ({
@@ -35,6 +36,7 @@ vi.mock('../lib/api.ts', async (original) => ({
   api: {
     get: async (path: string) => {
       if (path === `/boards/${BOARD}` || path === `/boards/${ROOT}`) {
+        if (mock.boardFetch) return mock.boardFetch();
         const isRoot = path === `/boards/${ROOT}`;
         return {
           id: isRoot ? ROOT : BOARD,
@@ -67,6 +69,7 @@ let store: BoardStore;
 beforeEach(async () => {
   await i18nReady;
   mock.connected = [];
+  mock.boardFetch = null;
   const doc = createBoardDoc(BOARD);
   store = new BoardStore(doc);
   mock.conn = {
@@ -127,4 +130,42 @@ it('still waits for the project list on a project root URL without a board id', 
     { id: P, name: 'Film', rootBoardId: ROOT, myRole: 'editor' } as Project,
   ]);
   expect(mock.connected).toContain(ROOT);
+});
+
+it('does not paint a read-only canvas before board metadata or projects arrive, then renders editable once detail arrives', async () => {
+  let resolveBoard!: (v: unknown) => void;
+  mock.boardFetch = () => new Promise((r) => (resolveBoard = r));
+
+  await renderAt(`/p/${P}/b/${BOARD}`, null);
+  expect(mock.connected).toContain(BOARD);
+  expect(host.querySelector('.canvas')).toBeNull();
+
+  await act(async () => {
+    resolveBoard({
+      id: BOARD,
+      projectId: P,
+      parentBoardId: ROOT,
+      kind: 'board',
+      title: 'Scene 1',
+      position: 'a0',
+      coverAssetId: null,
+      docSchemaVersion: 1,
+      myRole: 'editor',
+      views: [],
+      breadcrumb: [{ id: ROOT, title: 'Film' }],
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    });
+  });
+
+  expect(host.querySelector('.canvas')).not.toBeNull();
+  // Editors get the creation toolbar (absent when Canvas mounts read-only).
+  expect(host.querySelector('[role="toolbar"]')).not.toBeNull();
+});
+
+it('still renders the board when offline (board metadata fails with network error while projects are null)', async () => {
+  mock.boardFetch = () => Promise.reject(new TypeError('offline'));
+  await renderAt(`/p/${P}/b/${BOARD}`, null);
+  expect(mock.connected).toContain(BOARD);
+  expect(host.querySelector('.canvas')).not.toBeNull();
 });
