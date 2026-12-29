@@ -24,6 +24,12 @@ services:
       - ./deploy/proxy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          pids: 256
     depends_on:
       - inkadra
     networks:

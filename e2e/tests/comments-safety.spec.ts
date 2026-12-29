@@ -251,9 +251,9 @@ test('guest-link replies state the exact link audience', async ({ page }) => {
   const thread = project.panel.locator(`[data-thread="${original.id}"]`);
   await thread.getByRole('button', { name: 'Rispondi', exact: true }).click();
   await expect(
-    thread.getByText('Anche gli ospiti del link “Cliente” leggono questa risposta.'),
+    thread.getByText('Anche gli ospiti del link «Cliente» leggono questa risposta.'),
   ).toBeVisible();
-  await expect(thread.locator('.review-tag--out')).toHaveText('Solo il link “Cliente”');
+  await expect(thread.locator('.review-tag--out')).toHaveText('Solo il link «Cliente»');
   await captureComments(page, 'link-reply');
 });
 

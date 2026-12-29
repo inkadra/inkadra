@@ -220,7 +220,7 @@ test('the Shooting schedule starts on the Production board, made when missing', 
   await page.keyboard.press('Escape');
 
   // Client review: with the view off everywhere, one line says how to turn it on.
-  await replay(page, 'Revisione cliente');
+  await replay(page, 'Revisione clienti');
   await expect(page.locator('.tour-toast')).toContainText('Accendi Revisione');
   await expect(page.locator('dialog.tour')).toHaveCount(0);
   const views = await page.request.patch(`/api/v1/boards/${project.rootBoardId}`, {
@@ -229,7 +229,7 @@ test('the Shooting schedule starts on the Production board, made when missing', 
   });
   expect(views.ok()).toBe(true);
   // Turned on in a board, the tour opens that board on its Review view.
-  await page.getByRole('button', { name: 'Riproduci Revisione cliente' }).click();
+  await page.getByRole('button', { name: 'Riproduci Revisione clienti' }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${project.id}\\?view=review$`));
   await expect(page.locator('dialog.tour')).toHaveAttribute('data-anchor', /^review-/);
   await page.keyboard.press('Escape');

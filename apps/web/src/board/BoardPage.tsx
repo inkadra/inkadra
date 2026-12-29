@@ -208,7 +208,7 @@ export function BoardPage() {
   const root = openRoot.current;
   const goneRoot =
     !project && !param && root && root.projectId === projectId ? root.boardId : undefined;
-  if (!projectId || !projects) return null;
+  if (!projectId || (!param && !projects)) return null;
   const landing = param || goneRoot ? null : projectLanding(projectId, projects, shared);
   if (landing?.kind === 'loading') return null;
   if (landing?.kind === 'notFound') return <NotFound />;
@@ -1347,6 +1347,10 @@ function BoardScreen({
       </>
     );
   }
+  // Direct board URLs start connecting before /projects arrives; wait for either the board's
+  // own metadata (which carries myRole and kind) or the project list before painting the live
+  // view so editors do not briefly land in a read-only canvas (unless offline: unread is true).
+  if (!detail && !unread && !projects) return null;
   const versions = versionable && (
     <VersionsDialog
       open={versionsOpen}

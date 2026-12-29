@@ -1987,7 +1987,7 @@ export function ScheduleView({
                 });
             }}
           >
-            {t('schedule.delete')}
+            {t(pendingDelete?.kind === 'block' ? 'schedule.removeBlock' : 'schedule.deleteDay')}
           </Button>
         </DialogActions>
       </Dialog>

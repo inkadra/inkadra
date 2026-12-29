@@ -720,6 +720,11 @@ export function drawArrow(
   return ops;
 }
 
+/** Smallest dash + gap period (pt) that stays dashed instead of printing as one solid polyline. */
+const MIN_DASH_PERIOD = 0.5;
+/** Upper bound on dash cycles along one polyline before falling back to a continuous polyline. */
+const MAX_DASH_CYCLES = 10_000;
+
 /** Dashes along a polyline, as lines `on` long with gaps `off` long. */
 export function dashes(
   points: readonly { x: number; y: number }[],
@@ -728,9 +733,35 @@ export function dashes(
   color: string,
   width = 1.5,
 ): Op[] {
+  if (points.length < 2) return [];
+  if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return [];
+  const solid = (): Op[] => [
+    { kind: 'polyline', points: points.flatMap((p) => [p.x, p.y]), color, width },
+  ];
+  const period = on + off;
+  if (
+    !Number.isFinite(on) ||
+    !Number.isFinite(off) ||
+    !Number.isFinite(period) ||
+    on <= 0 ||
+    off <= 0 ||
+    period < MIN_DASH_PERIOD
+  )
+    return solid();
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1] as { x: number; y: number };
+    const b = points[i] as { x: number; y: number };
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!Number.isFinite(seg)) return [];
+    total += seg;
+  }
+  if (total / period > MAX_DASH_CYCLES) return solid();
+  const dashOn = Math.max(on, 1e-3);
+  const dashOff = Math.max(off, 1e-3);
   const ops: Op[] = [];
   let drawing = true;
-  let left = on;
+  let left = dashOn;
   for (const [i, q] of points.entries()) {
     const start = points[i - 1];
     if (!start) continue;
@@ -743,11 +774,13 @@ export function dashes(
       if (drawing)
         ops.push({ kind: 'line', x1: p.x, y1: p.y, x2: next.x, y2: next.y, color, width });
       p = next;
-      len -= step;
+      const nextLen = len - step;
+      if (nextLen >= len) break;
+      len = nextLen;
       left -= step;
       if (left <= 1e-6) {
         drawing = !drawing;
-        left = drawing ? on : off;
+        left = drawing ? dashOn : dashOff;
       }
     }
   }

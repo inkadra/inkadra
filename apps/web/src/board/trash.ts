@@ -6,6 +6,8 @@ import {
   type Element,
   getSchemaVersion,
   hiddenFromGuests,
+  prepareFrameMarksOf,
+  preparePlanListsOf,
   readElement,
   roots,
   UNSORTED,
@@ -106,6 +108,8 @@ export function restoreTrashItem(
     store.undo.stopCapturing();
     store.doc.transact(() => {
       elements.set(id, copy);
+      preparePlanListsOf(copy);
+      prepareFrameMarksOf(copy);
       // Hidden from guests until now, by itself or by where it was, it stays so (decision 0013).
       if (wasHidden && !hidden()) copy.set('guestHidden', true);
     }, LOCAL);

@@ -166,7 +166,6 @@
       "fewerDays": "Weniger anzeigen"
     },
     "recentBoards": "Weitermachen",
-    "continue": "Weiter",
     "recentBoardsHint": "nach letzter Änderung",
     "noRecentBoards": "Noch keine Boards. Erstelle eins.",
     "noBoardsYet": "Hier erscheinen deine Boards.",
@@ -666,7 +665,7 @@
       "removeCover": "Cover entfernen",
       "coverSet": "Board-Cover aktualisiert",
       "coverRemoved": "Cover entfernt: Das erste Bild wird verwendet",
-      "coverFailed": "Cover konnte nicht geändert werden",
+      "coverFailed": "Cover konnte nicht geändert werden. Versuch es noch einmal.",
       "openDoc": "Dokument öffnen",
       "open": "Öffnen",
       "duplicate": "Duplizieren",
@@ -2227,7 +2226,6 @@
       "angle": "Perspektive",
       "movement": "Bewegung",
       "status": "Status",
-      "picture": "Bild",
       "upload": "Bild hochladen",
       "removePicture": "Bild entfernen",
       "draw": "Zeichnen",
@@ -2528,7 +2526,8 @@
       "save": "Festlegen",
       "clear": "Ablauf entfernen",
       "of": "Ende des Zugriffs für {{name}}",
-      "invite": "Ende des Zugriffs für die eingeladene Person"
+      "invite": "Ende des Zugriffs für die eingeladene Person",
+      "helpProject": "Nach diesem Tag wird die Rolle entzogen, zusammen mit jedem Zugriff auf einzelne Boards im Projekt. Die Person und die Projektinhaber werden drei Tage vorher erinnert."
     },
     "accountLead": "Für alle, die am Projekt arbeiten, <b>mit Konto</b>.",
     "inviteField": "Per E-Mail oder Name einladen",
@@ -2815,7 +2814,7 @@
       "onBoard": "Kommentare zum Board",
       "new": "Kommentar schreiben",
       "send": "Kommentieren",
-      "loadFailed": "Die Kommentare konnten nicht geladen werden.",
+      "loadFailed": "Die Kommentare konnten nicht geladen werden. Versuch es noch einmal.",
       "none": "Noch keine Kommentare.",
       "resolved": "Erledigt",
       "moreReplies_one": "{{count}} weitere Antwort nicht angezeigt.",
@@ -2832,7 +2831,7 @@
       "removed": "Kommentar gelöscht.",
       "edited": "(bearbeitet)",
       "deleteConfirm": "Kommentar löschen?",
-      "delete": "Löschen",
+      "delete": "Kommentar löschen",
       "reply": "Antworten",
       "replyLabel": "Antwort schreiben"
     },
@@ -2900,15 +2899,12 @@
     "moreThreads_one": "Eine weitere Diskussion anzeigen",
     "moreThreads_other": "{{count}} weitere Diskussionen anzeigen",
     "readOnly": "Du kannst die Kommentare lesen. Zum Schreiben brauchst du die Rolle Kommentator.",
-    "newOnCard": "Neue Diskussion zur Karte",
-    "newOnBoard": "Neue Diskussion zum Board",
     "pinAdd": "Punkt auf der Karte kommentieren",
     "pinRemove": "Punkt entfernen",
     "pinAttached": "An einem Punkt der Karte",
     "pinPlace": "Wähle den zu kommentierenden Punkt (Enter: Mitte, Esc: abbrechen)",
     "pinOpen": "Kommentar an Punkt {{number}} öffnen",
     "pinNumber": "Punkt {{number}}",
-    "pinsOnCanvas": "Punkte sind nur in der Canvas-Ansicht sichtbar, die sich zum Auswählen öffnet.",
     "cardCount_one": "{{count}} offene Diskussion: Kommentare öffnen",
     "cardCount_other": "{{count}} offene Diskussionen: Kommentare öffnen",
     "resolvedCount_one": "Erledigt · {{count}}",
@@ -2926,8 +2922,6 @@
       "team": "Team",
       "everyone": "Auch Gäste"
     },
-    "teamHint": "Nur Personen mit einer Rolle im Board.",
-    "everyoneHint": "Auch Gäste von Freigabelinks, die Kommentare lesen dürfen.",
     "oneLink": "Nur ein Link",
     "oneLinkNamed": "Nur der Link „{{label}}“",
     "threadLabel": "Diskussion zu {{card}}",
@@ -2942,7 +2936,7 @@
     "resolve": "Erledigen",
     "reopen": "Wieder öffnen",
     "edit": "Bearbeiten",
-    "delete": "Löschen",
+    "delete": "Kommentar löschen",
     "deleteOf": "Kommentar von {{name}} löschen",
     "deleteConfirm": "Kommentar löschen? Die Antworten bleiben.",
     "deleteYes": "Ja, löschen",
@@ -2964,7 +2958,6 @@
     "arrived_one": "Ein neuer Kommentar ist da.",
     "arrived_other": "{{count}} neue Kommentare sind da.",
     "showOnBoard": "Im Board anzeigen",
-    "showOnBoardHint": "Sprechblasen neben Karten mit offenen Diskussionen",
     "popoverLabel": "Diskussionen zu {{card}}",
     "popoverTitle_one": "{{count}} offene Diskussion",
     "popoverTitle_other": "{{count}} offene Diskussionen",
@@ -3048,19 +3041,11 @@
       "server_alert_storage_limit": "Speicher der Instanz: {{percent}} % belegt ({{used}} von {{limit}})",
       "server_alert_storage_request": "bittet um mehr Speicher"
     },
-    "emailHint": "Erwähnungen, Antworten und Reviews auch per E-Mail, wenn der Server sie senden kann.",
-    "emailLabel": "E-Mail senden",
-    "frequency": {
-      "immediate": "Sofort (kurz aufeinanderfolgende Benachrichtigungen kommen in einer E-Mail)",
-      "daily": "Eine Zusammenfassung pro Tag",
-      "off": "Nie"
-    },
     "preferencesError": "Die Einstellung konnte nicht gelesen oder gespeichert werden.",
     "tabs": {
       "all": "Alle",
       "mentions": "Erwähnungen",
       "approvals": "Freigaben",
-      "assigned": "Mir zugewiesen",
       "tasks": "Aufgaben"
     },
     "reviewStatus": "Review",
@@ -3101,15 +3086,7 @@
     "frameTitle": "Frame {{label}}"
   },
   "settings": {
-    "sectionLead": {
-      "preferences": "Lege fest, wie Inkadra für dich aussieht und sich verhält.",
-      "notifications": "Lege fest, welche Benachrichtigungen du per E-Mail erhältst.",
-      "workspace": "Verwalte den Speicher des Workspace und die Upload-Limits.",
-      "instance": "Verwalte Branding und Registrierung der Instanz.",
-      "providers": "Richte die Anbieter ein, die zur Anmeldung verfügbar sind."
-    },
     "title": "Konto",
-    "lead": "Dein Profil, deine Anmeldung und verbundene Apps.",
     "save": "Speichern",
     "saved": "Gespeichert.",
     "profile": {
@@ -3124,14 +3101,12 @@
         "pt": "Português (Brasil)"
       },
       "avatarUpload": "Avatar hochladen oder ersetzen",
-      "avatarRemove": "Avatar entfernen",
-      "avatarHelp": "JPEG, PNG oder WebP, bis zu 1 MiB.",
-      "avatarInvalid": "Wähle ein JPEG-, PNG- oder WebP-Bild bis zu 1 MiB.",
+      "avatarHelp": "JPEG, PNG oder WebP, bis zu 1 MB.",
+      "avatarInvalid": "Wähle ein JPEG-, PNG- oder WebP-Bild bis zu 1 MB.",
       "avatarError": "Der Avatar konnte nicht aktualisiert werden. Prüfe das Bild und versuch es noch mal."
     },
     "methods": {
       "title": "Anmeldemethoden",
-      "body": "Verbinde Google oder den Anbieter deines Studios, um dich ohne Passwort anzumelden.",
       "linked": "Verbunden",
       "notLinked": "Nicht verbunden",
       "link": "Verbinden",
@@ -3139,7 +3114,6 @@
       "last": "Das ist deine einzige Anmeldemethode: Füge zuerst eine weitere hinzu."
     },
     "password": {
-      "title": "Passwort",
       "body": "Beim Ändern werden deine anderen Sitzungen abgemeldet.",
       "current": "Aktuelles Passwort",
       "new": "Neues Passwort",
@@ -3152,23 +3126,18 @@
       "title": "Zwei-Faktor-Anmeldung",
       "on": "An: Bei der Anmeldung wird auch ein Code aus deiner App abgefragt.",
       "off": "Füge einen Code aus einer Authenticator-App hinzu (1Password, Google Authenticator, Aegis…).",
-      "needsPassword": "Dafür braucht dein Konto ein Passwort. Wenn du dich mit Google oder dem Anbieter deines Studios anmeldest, wird die Zwei-Faktor-Anmeldung dort verwaltet.",
       "enable": "Aktivieren",
       "disable": "Deaktivieren",
       "scan": "Scanne den Code mit deiner Authenticator-App und gib dann den 6-stelligen Code ein.",
       "manual": "Oder gib diesen Schlüssel ein:",
       "backup": "Bewahre diese Backup-Codes sicher auf: Jeder bringt dich einmal rein, falls du dein Handy verlierst.",
-      "confirm": "Bestätigen und aktivieren",
-      "enabled": "Zwei-Faktor-Anmeldung ist aktiv.",
-      "disabled": "Zwei-Faktor-Anmeldung ist deaktiviert."
+      "confirm": "Bestätigen und aktivieren"
     },
     "sessions": {
       "title": "Sitzungen",
       "body": "Die Geräte, auf denen du angemeldet bist.",
-      "this": "Dieses Gerät",
       "since": "Zuletzt aktiv {{when}}",
       "end": "Abmelden",
-      "endOthers": "Auf allen anderen Geräten abmelden",
       "unknown": "Unbekanntes Gerät",
       "browser": "Browser"
     },
@@ -3243,7 +3212,7 @@
     "empty": "Noch keine gespeicherten Versionen.",
     "preview": "Vorschau",
     "restore": "Wiederherstellen",
-    "delete": "Löschen",
+    "delete": "Version löschen",
     "close": "Schließen",
     "more": "Weitere Versionen laden",
     "kept": "Behalten",
@@ -3320,13 +3289,12 @@
     "castConflict": "Der Cast überschneidet sich mit einem anderen Block.",
     "removeBlock": "Block entfernen",
     "removeBlockTitle": "Diesen Block entfernen?",
-    "removeBlockBody": "Der Block wird mit Titel und Shots von diesem Tag entfernt. Das lässt sich nicht rückgängig machen.",
+    "removeBlockBody": "Der Block wird mit Titel und Shots von diesem Tag entfernt. Mit Rückgängig holst du ihn zurück.",
     "addBlock": "Block hinzufügen",
     "deleteDay": "Tag löschen",
     "deleteDayTitle": "Diesen Drehtag löschen?",
     "deleteDayBody": "Der Drehtag {{date}} wird mit allen Blöcken entfernt. Das lässt sich nicht rückgängig machen.",
     "cancel": "Abbrechen",
-    "delete": "Löschen",
     "types": {
       "setup": "Aufbau",
       "shot": "Dreh",
@@ -3366,8 +3334,6 @@
     "addBlockShort": "Block",
     "after": "nach {{block}}",
     "afterCall": "nach dem Call",
-    "allCast": "Ganzer Cast",
-    "allScenes": "Alle Szenen",
     "allDetails": "Alle Details",
     "announce": "{{block}}, {{start}}–{{end}}, {{day}} (Tag {{n}})",
     "autosaveHint": "Jede Änderung wird automatisch gespeichert. Mit Strg+Z lässt sie sich auch nach dem Speichern rückgängig machen.",
@@ -3387,7 +3353,6 @@
     "filterScene": "Nach Szene filtern",
     "fixed": "Feste Uhrzeit",
     "fixedHint": "Bleibt an Ort und Stelle, wenn sich die Blöcke davor ändern.",
-    "fixedLabel": "{{time}} fest",
     "free": "{{time}} frei",
     "freeDay": "Drehfreier Tag",
     "invalid": "Prüfe Datum und Call Time: Der Tag wird erst gespeichert, wenn sie gültig sind.",
@@ -4195,7 +4160,6 @@
     "instance": "Instanz",
     "members": "Mitglieder",
     "storage": "Speicher",
-    "branding": "Branding und Registrierung",
     "providers": "Anmeldeanbieter",
     "instanceName": "Name der Instanz",
     "registration": "Registrierung",
@@ -4204,10 +4168,7 @@
       "invite": "Nur Einladung",
       "closed": "Geschlossen"
     },
-    "enabled": "Aktiviert",
-    "disabled": "Deaktiviert",
     "loading": "Wird geladen…",
-    "storageBytes": "{{bytes}} Byte an Originaldateien",
     "storageHelp": "Original-Uploads der gesamten Instanz. Abgeleitete Vorschauen und physische Speicherkapazität sind nicht enthalten.",
     "storageEmpty": "Noch keine hochgeladenen Dateien.",
     "password": "E-Mail und Passwort",
@@ -4240,7 +4201,6 @@
     "inviteSent": "Einladung per E-Mail gesendet.",
     "shareInvite": "Die E-Mail wurde nicht gesendet. Teile diese Einladung vertraulich.",
     "inviteUrl": "Einladungs-URL",
-    "pending": "Ausstehende Einladungen zur Instanz",
     "noInvitations": "Keine ausstehenden Einladungen zur Instanz.",
     "linkInvite": "Einladungslink",
     "linkHelp": "Keine E-Mail-Adresse? Erstelle einen Link: Er gilt einmal, für eine Person.",
@@ -4475,7 +4435,6 @@
     "busy": "Es läuft bereits ein Backup.",
     "startError": "Das Backup konnte nicht gestartet werden. Versuch es noch mal.",
     "loadError": "Die Backups konnten nicht geladen werden.",
-    "last": "Letztes Backup",
     "none": "Noch keine Backups",
     "filesListed_one": "listet {{count}} Datei ({{size}})",
     "filesListed_other": "listet {{count}} Dateien ({{size}})",
@@ -4540,7 +4499,6 @@
     "submit": "Exportieren",
     "busy": "Wird exportiert…",
     "failed": "Der Export ist fehlgeschlagen. Versuch es noch mal.",
-    "openBoard": "Exportieren…",
     "openSelection": "Auswahl exportieren…",
     "openPdf": "PDF exportieren",
     "format": "Format",
@@ -4580,7 +4538,7 @@
     "preview": "Vorschau der ersten Inhaltsseite",
     "pages_one": "{{count}} Seite",
     "pages_other": "{{count}} Seiten",
-    "previewFailed": "Die Vorschau konnte nicht gezeichnet werden.",
+    "previewFailed": "Die Vorschau konnte nicht gezeichnet werden. Versuch es noch einmal.",
     "previewLoading": "Vorschau wird gezeichnet…",
     "pngPages": "Jede Seite wird ein Bild: Die Bilder werden in einer ZIP-Datei heruntergeladen.",
     "pngReduced": "Bei so vielen Seiten werden die Bilder für den Browser-Speicher verkleinert: Nutze für volle Qualität das PDF.",
@@ -5139,7 +5097,7 @@
     "sheets": "Blätter",
     "pages": "Seiten",
     "page": "Seite {{page}} von {{count}}",
-    "error": "Die Seite konnte nicht geladen werden.",
+    "error": "Die Seite konnte nicht geladen werden. Versuch es noch einmal.",
     "previous": "Vorherige Seite",
     "next": "Nächste Seite",
     "zoomOut": "Verkleinern",
@@ -5744,7 +5702,7 @@
           },
           "2": {
             "title": "Verschieben und dehnen",
-            "text": "Zieh zum Umsortieren, mit Alt für eine feste Uhrzeit, an der Unterkante für die Dauer. Auf einem freien Datum legst du einen Drehtag an; Strg+Z macht die ganze Geste rückgängig. Zieh über freie Zeit, um einen Block in 5-Minuten-Schritten zu zeichnen, und wähle dann die Art (Tasten 1–5). Die Ansicht Tag hat auch „Block“ in der Leiste. Mit der Tastatur fügt N einen Block nach dem gewählten ein, oder am Ende des Tages."
+            "text": "Zieh zum Umsortieren, mit Alt für eine feste Uhrzeit, an der Unterkante für die Dauer. Auf einem freien Datum legst du einen Drehtag an; ⌘/Strg+Z macht die ganze Geste rückgängig. Zieh über freie Zeit, um einen Block in 5-Minuten-Schritten zu zeichnen, und wähle dann die Art (Tasten 1–5). Die Ansicht Tag hat auch „Block“ in der Leiste. Mit der Tastatur fügt N einen Block nach dem gewählten ein, oder am Ende des Tages."
           },
           "3": {
             "title": "Einen ganzen Tag verschieben",
@@ -5752,7 +5710,7 @@
           },
           "4": {
             "title": "Speichert von selbst",
-            "text": "Jede Änderung wird gespeichert; Strg+Z macht sie rückgängig, auch über zwei Tage hinweg."
+            "text": "Jede Änderung wird gespeichert; ⌘/Strg+Z macht sie rückgängig, auch über zwei Tage hinweg."
           },
           "5": {
             "title": "Treffzeiten",
@@ -5794,7 +5752,7 @@
           },
           "6": {
             "title": "Im Plan bewegen",
-            "text": "Leertaste und Ziehen, das Mausrad oder zwei Finger verschieben den Plan; Strg und Mausrad oder Fingerspreizen zoomen. Ohne Auswahl verschieben ihn die Pfeiltasten, 0 passt ihn ein, + und − zoomen."
+            "text": "Leertaste und Ziehen, das Mausrad oder zwei Finger verschieben den Plan; ⌘/Strg und Mausrad oder Fingerspreizen zoomen. Ohne Auswahl verschieben ihn die Pfeiltasten, 0 passt ihn ein, + und − zoomen."
           }
         },
         "where": "Öffne einen Setplan (Doppelklick auf seine Karte) und starte die Tour dort erneut."
@@ -6187,7 +6145,7 @@
           },
           "2": {
             "title": "Wer nicht bearbeiten kann",
-            "text": "Gäste und Betrachter öffnen den Plan in einer Ansicht mit Verschieben und Zoom, den Setups, der Legende und dem PDF."
+            "text": "Betrachter — und Gäste auf geteilten Boards, außer Szenenplänen in Storyboards — öffnen den Plan schreibgeschützt mit Verschieben und Zoom, den Setups, der Legende und dem PDF."
           }
         },
         "where": "Öffne einen Setplan (Doppelklick auf seine Karte) und starte die Tour dort erneut."
@@ -6955,7 +6913,7 @@
     "paste": "Aus Liste einfügen",
     "add": "Person hinzufügen",
     "loading": "Team wird geladen…",
-    "error": "Das Team konnte nicht geladen oder gespeichert werden.",
+    "error": "Das Team konnte nicht geladen oder gespeichert werden. Versuch es noch einmal.",
     "retry": "Noch mal versuchen",
     "empty": "Noch niemand im Team.",
     "emptyHint": "Mit „Aus Liste einfügen“ importierst du Personen aus einer alten Tagesdispo.",

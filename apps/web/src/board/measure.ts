@@ -11,10 +11,19 @@ let observer: ResizeObserver | null = null;
 
 function getObserver(): ResizeObserver {
   observer ??= new ResizeObserver((entries) => {
+    const byStore = new Map<BoardStore, Array<readonly [string, number]>>();
     for (const entry of entries) {
       const t = targets.get(entry.target);
-      if (t) t.store.setHeight(t.id, (entry.target as HTMLElement).offsetHeight);
+      if (!t) continue;
+      const height = (entry.target as HTMLElement).offsetHeight;
+      let batch = byStore.get(t.store);
+      if (!batch) {
+        batch = [];
+        byStore.set(t.store, batch);
+      }
+      batch.push([t.id, height]);
     }
+    for (const [store, batch] of byStore) store.setHeights(batch);
   });
   return observer;
 }
@@ -23,12 +32,11 @@ export function useMeasure(store: BoardStore, id: string, enabled = true) {
   const node = useRef<HTMLElement | null>(null);
   const ref = useCallback(
     (el: HTMLElement | null) => {
-      const obs = getObserver();
-      if (node.current) obs.unobserve(node.current);
+      if (node.current) getObserver().unobserve(node.current);
       node.current = el;
       if (el && enabled) {
         targets.set(el, { id, store });
-        obs.observe(el);
+        getObserver().observe(el);
       }
     },
     [store, id, enabled],

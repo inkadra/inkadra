@@ -54,7 +54,7 @@ test('the owner makes an invitation link for the project', async ({ page }) => {
   await signIn(page, admin);
   await openProject(page);
   await page.getByRole('button', { name: 'Condividi' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Condividi “Ultima corsa”' });
+  const dialog = page.getByRole('dialog', { name: 'Condividi «Ultima corsa»' });
   await expect(dialog.getByText('Giulia Bianchi (tu)')).toBeVisible();
   await expect(dialog.getByText('Chi inviti qui entra in tutto il progetto.')).toBeVisible();
   // Links give at most editor: owners are named from the people list (decision 0019).
@@ -176,7 +176,7 @@ test('account settings make a personal token shown once', async ({ page }) => {
   await page.getByRole('button', { name: 'Nuovo token' }).click();
   await page.getByLabel('Nome del token').fill('Script di backup');
   await page.getByRole('button', { name: 'Crea token' }).click();
-  await expect(page.getByText('Token “Script di backup” creato.')).toBeVisible();
+  await expect(page.getByText('Token «Script di backup» creato.')).toBeVisible();
   await expect(page.locator('.settings__token')).toHaveText(/^ink_/);
   await page.getByRole('button', { name: 'Fatto' }).click();
   await expect(page.getByText('Script di backup')).toBeVisible();

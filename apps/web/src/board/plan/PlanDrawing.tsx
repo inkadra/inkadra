@@ -64,6 +64,7 @@ import {
   useContext,
   useId,
   useMemo,
+  useRef,
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -92,20 +93,86 @@ export const PlanCardsContext = createContext<CardsById | null>(null);
 
 const noStore = () => () => {};
 
+function characterOrderKey(byId: CardsById): string {
+  const chars: Array<{ id: string; createdAt: number }> = [];
+  for (const c of byId.values()) {
+    if (c.type === 'character') chars.push({ id: c.id, createdAt: c.createdAt });
+  }
+  chars.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  return chars.map((c) => c.id).join(',');
+}
+
 /**
  * A plan with its links resolved against the cards of the context, else of the board it is
- * drawn on, for drawing and lists.
+ * drawn on, for drawing and lists. Subscribes only when the plan links to board cards and
+ * keeps the resolved plan stable across unrelated board edits.
  */
 export function useLinkedPlan<P extends Pick<PlanElement, 'icons'>>(plan: P): P {
   const given = useContext(PlanCardsContext);
   const board = useContext(BoardContext)?.store;
-  const onBoard = useSyncExternalStore(board?.subscribe ?? noStore, () =>
-    board ? board.getSnapshot().byId : null,
-  );
-  const cards = given ?? onBoard;
+  const links = useMemo(() => {
+    const characters: string[] = [];
+    const frames: string[] = [];
+    const seenChars = new Set<string>();
+    const seenFrames = new Set<string>();
+    for (const icon of plan.icons ?? []) {
+      if (icon.characterId && !seenChars.has(icon.characterId)) {
+        seenChars.add(icon.characterId);
+        characters.push(icon.characterId);
+      }
+      if (icon.lens === undefined && icon.frameId && !seenFrames.has(icon.frameId)) {
+        seenFrames.add(icon.frameId);
+        frames.push(icon.frameId);
+      }
+    }
+    return { characters, frames, active: characters.length > 0 || frames.length > 0 };
+  }, [plan.icons]);
+
+  const cache = useRef<{
+    plan: P;
+    byId: CardsById;
+    characters: readonly unknown[];
+    frames: readonly unknown[];
+    charOrder: string;
+    resolved: P;
+  } | null>(null);
+
+  const subscribe = !given && board && links.active ? board.subscribe : noStore;
+  const getSnapshot = useCallback((): P => {
+    if (given || !board || !links.active) return plan;
+    const byId = board.getSnapshot().byId;
+    const prev = cache.current;
+    if (prev && prev.plan === plan && prev.byId === byId) return prev.resolved;
+
+    const characters = links.characters.map((id) => byId.get(id));
+    const frames = links.frames.map((id) => byId.get(id));
+    const hasCharacter = characters.some(
+      (el) => el !== undefined && (el as { type?: string }).type === 'character',
+    );
+    const charOrder = hasCharacter ? characterOrderKey(byId) : '';
+
+    if (
+      prev &&
+      prev.plan === plan &&
+      prev.charOrder === charOrder &&
+      prev.characters.length === characters.length &&
+      prev.frames.length === frames.length &&
+      characters.every((c, i) => c === prev.characters[i]) &&
+      frames.every((f, i) => f === prev.frames[i])
+    ) {
+      prev.byId = byId;
+      return prev.resolved;
+    }
+
+    const resolved = linkedPlan(plan, byId, { palette: CHARACTER_COLOURS });
+    cache.current = { plan, byId, characters, frames, charOrder, resolved };
+    return resolved;
+  }, [given, board, links, plan]);
+
+  const fromBoard = useSyncExternalStore(subscribe, getSnapshot);
   return useMemo(
-    () => (cards ? linkedPlan(plan, cards, { palette: CHARACTER_COLOURS }) : plan),
-    [plan, cards],
+    () => (given ? linkedPlan(plan, given, { palette: CHARACTER_COLOURS }) : fromBoard),
+    [given, plan, fromBoard],
   );
 }
 

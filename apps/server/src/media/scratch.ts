@@ -96,10 +96,13 @@ export async function freeBytes(dir: string): Promise<number | null> {
 /** The volume of the scratch files is too full for the job: worth another try later. */
 export class NotEnoughSpace extends Error {}
 
+/** Headroom kept on the scratch volume so temporary files never fill the disk. */
+export const FREE_SPACE_MARGIN = 256 * 1024 * 1024;
+
 /** Throws NotEnoughSpace unless `bytes` (plus a 256 MB margin) are free in `dir`. */
 export async function ensureFreeSpace(dir: string, bytes: number, what: string) {
   const free = await freeBytes(dir);
-  const needed = bytes + 256 * 1024 * 1024;
+  const needed = bytes + FREE_SPACE_MARGIN;
   if (free !== null && free < needed)
     throw new NotEnoughSpace(
       `Not enough free space for ${what}: ${formatBytes(needed, 'en', { exact: true })} needed, ` +

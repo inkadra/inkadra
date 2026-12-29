@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+export * from './constants.ts';
 export * from './doc.ts';
 export * from './draw-order.ts';
 export * from './elements.ts';

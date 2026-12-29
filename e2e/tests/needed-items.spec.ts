@@ -168,6 +168,8 @@ for (const theme of ['dark', 'light'] as const)
       } else {
         // The phone opens the board zoomed out: centre the card and zoom in to read it.
         await page.goto(`/p/${project.id}/b/${board.id}?view=canvas&el=${wardrobe}`);
+        // Wait until the board has synced, fitted and centred on the card (?el= is cleared once handled).
+        await expect(page).not.toHaveURL(/[?&]el=/);
         // It centres the scene: zoom to 100 % and scroll down to the list below the frame.
         const zoomIn = page.getByRole('button', { name: 'Ingrandisci', exact: true });
         for (let i = 0; i < 8 && !(await page.getByText('100%', { exact: true }).isVisible()); i++)

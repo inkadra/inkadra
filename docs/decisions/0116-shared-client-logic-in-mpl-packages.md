@@ -184,8 +184,10 @@ read from its stylesheet: only cards on the board change; a column or a scene ke
 surface when a child shows a picture, else it is a block, and its children show only their
 pictures; arrows are drawn as at any zoom. The web keeps drawing it in CSS
 (`canvas__world--far`); a web test renders every kind of card in the far world and fails when
-the stylesheet and `farLook` disagree. Which links play in their card (`videoEmbedUrl`) and
-whether an asset can be shown yet stay with the client and are passed in.
+the stylesheet and `farLook` disagree. Which links play in their card (`videoEmbedUrl`, with `parseYoutubeStartTime`, `youtubeEmbedUrl`,
+`isYoutubeUrl`, `vimeoVideoId`, `isVideoLink`, `isInstagramUrl` and `YOUTUBE_ORIGIN`) moved into
+`packages/shared` (`youtube.ts`), and `apps/web/src/board/youtube.ts` re-exports them; whether an
+asset can be shown yet stays with the client and is passed in.
 
 For the server to render the set plan sheet with the web's code, the exports' pages begin to move
 into a new MPL-2.0 package, `packages/print` (`@inkadra/print`), which draws pages as a list of
@@ -340,8 +342,3 @@ a text's lines on one line (SVG folds the breaks). `placedGlyph` and `planShapeO
 board's drawing, a text's lines each at its own baseline; the board and the exports draw from
 them, and a web test holds `placedGlyph`'s widths and dashes to the board's SVG for every kind.
 Making exports match the board is a change to what they print, for its own PR.
-
-Two things a later move must settle: `referencesOf` sorts by `z` with `localeCompare`, while
-canvas-core sorts `z` by code point, and the two can order the same keys differently; and the
-storage settings print sizes in steps of 1000 (`formatStorage`) while `formatBytes` uses steps
-of 1024, so the same file reads as two different sizes.

@@ -62,7 +62,7 @@ test('the owner sees the end date, moves it closer and removes it', async ({ pag
   await signIn(page, admin);
   await page.goto(`/p/${projectId}`);
   await page.getByRole('button', { name: 'Condividi' }).click();
-  const dialog = page.getByRole('dialog', { name: `Condividi “${projectName}”` });
+  const dialog = page.getByRole('dialog', { name: `Condividi «${projectName}»` });
   const row = dialog.locator('.share__row', { hasText: marta.name });
   await expect(row.locator('.share__expiry')).toContainText('Scade il');
   await expect(row.locator('.share__expiry--soon')).toHaveCount(0);

@@ -1064,6 +1064,52 @@ describe.skipIf(!url)('clip (needs DATABASE_URL)', () => {
     }
   });
 
+  it('aborts a streaming clip file early when user or instance storage quota is exceeded', async () => {
+    // 1. Remaining user quota is smaller than UPLOAD_MAX_SIZE: abort during stream, no temp left.
+    const perUser = await otherApp({
+      env: { UPLOAD_MAX_SIZE: '20MB', STORAGE_LIMIT_PER_USER: '50KB' },
+    });
+    const before = await projectAssets();
+    try {
+      const payload = Buffer.alloc(2 * 1024 * 1024, 9);
+      const started = Date.now();
+      const res = await clip(
+        form({ boardId }, [payload, 'over-quota.bin', 'application/octet-stream']),
+        { token },
+        perUser.base,
+      );
+      expect(res.status).toBe(413);
+      expect(res.json.error.details).toMatchObject({ code: 'storage_full', scope: 'user' });
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(await projectAssets()).toBe(before);
+      await expect.poll(tempDirs).toEqual([]);
+    } finally {
+      await perUser.app.close();
+    }
+
+    // 2. Instance storage quota already full (remaining = 0): refused before writing any temp dir.
+    const instanceFull = await otherApp({
+      env: { UPLOAD_MAX_SIZE: '20MB', STORAGE_LIMIT: '1B' },
+    });
+    try {
+      const res = await clip(
+        form({ boardId }, [png, 'full.png', 'image/png']),
+        { token },
+        instanceFull.base,
+      );
+      expect(res.status).toBe(413);
+      expect(res.json.error.details).toMatchObject({
+        code: 'storage_full',
+        scope: 'instance',
+        remaining: 0,
+      });
+      expect(await projectAssets()).toBe(before);
+      await expect.poll(tempDirs).toEqual([]);
+    } finally {
+      await instanceFull.app.close();
+    }
+  });
+
   describe.skipIf(!redisUrl)('when collab runs on its own (needs REDIS_URL)', () => {
     const prefix = `inkadra-test-${process.pid}`;
     const userId = () => people.owner?.id ?? '';

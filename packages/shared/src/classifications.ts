@@ -5,7 +5,7 @@ import {
   SHOT_MOVEMENTS,
   SHOT_SIZES,
   TODO_LISTS,
-} from '@inkadra/doc-schema';
+} from '@inkadra/doc-schema/constants';
 import { z } from './common.ts';
 import type { Words } from './shot-words.ts';
 

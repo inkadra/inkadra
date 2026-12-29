@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { Asset } from '@inkadra/shared';
-import { act, type ReactNode, useEffect } from 'react';
+import { act, type ReactNode, useEffect, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequestError } from '../lib/api.ts';
@@ -11,6 +11,7 @@ import {
   refetchVideosWithoutCopy,
   resetAssetCache,
   setAssetLoader,
+  useAnimatedAssets,
   useAsset,
 } from './assets.ts';
 
@@ -56,6 +57,18 @@ function Card({ id = asset.id }: { id?: string }) {
 function VideoCard() {
   const value = useAsset(asset.id);
   return <span>{value && value !== 'missing' ? value.proxy?.status : 'loading'}</span>;
+}
+
+function AnimatedProbe({ ids }: { ids: string[] }) {
+  const animated = useAnimatedAssets(ids);
+  return <span>{[...animated].sort().join(',')}</span>;
+}
+
+function PrimeInLayout({ entry }: { entry: Asset }) {
+  useLayoutEffect(() => {
+    primeAsset(entry);
+  }, [entry]);
+  return null;
 }
 
 function GuestPage() {
@@ -342,5 +355,53 @@ describe('mounted asset polling', () => {
     await advance(60_000);
     expect(api.get).toHaveBeenCalledTimes(1);
     expect(guest).toHaveBeenCalledTimes(1);
+  });
+
+  it('subscribes differentially in useAnimatedAssets and skips already-settled assets', async () => {
+    primeAsset({ ...asset, id: 'settled-gif', kind: 'image', status: 'ready', animated: true });
+    primeAsset({ ...asset, id: 'settled-png', kind: 'image', status: 'ready', animated: false });
+    api.get.mockImplementation(async (path: string) => {
+      const id = path.split('/').pop()!;
+      return { ...asset, id, kind: 'image', status: 'ready', animated: id === 'new-gif' };
+    });
+
+    await render(<AnimatedProbe ids={['settled-gif', 'settled-png']} />);
+    expect(container.textContent).toBe('settled-gif');
+    // Already-settled entries are read from cache without polling or fetching.
+    expect(api.get).not.toHaveBeenCalled();
+
+    // Adding an unseen asset fetches only the newly-entered ID.
+    await render(<AnimatedProbe ids={['settled-gif', 'settled-png', 'new-gif']} />);
+    await advance(0);
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledWith('/assets/new-gif');
+    expect(container.textContent).toBe('new-gif,settled-gif');
+
+    // Removing one ID does not re-fetch or re-subscribe remaining settled IDs.
+    await render(<AnimatedProbe ids={['settled-gif', 'new-gif']} />);
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toBe('new-gif,settled-gif');
+  });
+
+  it('detects a newly visible animated asset that settles between render and useEffect', async () => {
+    await render(<AnimatedProbe ids={[]} />);
+    expect(container.textContent).toBe('');
+
+    const raced: Asset = {
+      ...asset,
+      id: 'raced-gif',
+      kind: 'image',
+      status: 'ready',
+      animated: true,
+    };
+    // PrimeInLayout settles the asset in cache during layout phase (after render, before useEffect).
+    await render(
+      <>
+        <AnimatedProbe ids={['raced-gif']} />
+        <PrimeInLayout entry={raced} />
+      </>,
+    );
+    expect(container.textContent).toBe('raced-gif');
+    expect(api.get).not.toHaveBeenCalled();
   });
 });

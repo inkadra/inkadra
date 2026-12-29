@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../i18n/index.ts';
 import { api, RequestError } from './api.ts';
-import { SessionProvider, useSession } from './session.tsx';
+import { prefetchSession, SessionProvider, useSession } from './session.tsx';
 
 const assets = vi.hoisted(() => ({ setAssetLookup: vi.fn() }));
 vi.mock('../board/assets.ts', async (original) => ({
@@ -304,6 +304,91 @@ it('batches asset lookups only on servers that advertise them, and stops on sign
     signedIn = false;
     await act(async () => latestRefresh());
     expect(last()).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('reuses a prefetched session without duplicating requests and starts preferences on /me', async () => {
+  let resolveInstance: (value: Instance) => void = () => {};
+  const instancePromise = new Promise<Instance>((resolve) => {
+    resolveInstance = resolve;
+  });
+  const me = user('en-GB');
+  const get = vi.spyOn(api, 'get').mockImplementation((path) => {
+    if (path === '/instance') return instancePromise;
+    if (path === '/me') return Promise.resolve(me);
+    if (path === '/instance/version') return Promise.resolve({ version: '0.16.0' });
+    if (path === '/me/preferences') return Promise.resolve({});
+    throw new Error(`Unexpected request ${path}`);
+  });
+
+  prefetchSession();
+  // Calling prefetchSession twice does not duplicate the requests.
+  prefetchSession();
+  // Let /me resolve while /instance is still pending: preferences start immediately.
+  await Promise.resolve();
+  expect(get.mock.calls.map(([path]) => path)).toEqual([
+    '/instance',
+    '/me',
+    '/instance/version',
+    '/me/preferences',
+  ]);
+
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>,
+      );
+      resolveInstance(instance);
+    });
+    expect(snapshot.loading).toBe(false);
+    expect(snapshot.user).toEqual(me);
+    expect(snapshot.version).toBe('0.16.0');
+    expect(i18n.language).toBe('en');
+    // SessionProvider consumed the prefetched probe instead of issuing a second set of requests.
+    expect(get.mock.calls.map(([path]) => path)).toEqual([
+      '/instance',
+      '/me',
+      '/instance/version',
+      '/me/preferences',
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('recovers cleanly when a prefetched session fails before mount', async () => {
+  let down = true;
+  vi.spyOn(api, 'get').mockImplementation(async (path) => {
+    if (down) throw new RequestError(502, 'unknown', 'Bad Gateway');
+    if (path === '/me') throw new RequestError(401, 'unauthorized', 'Sign in');
+    return instance;
+  });
+  prefetchSession();
+  await Promise.resolve();
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>,
+      ),
+    );
+    expect(snapshot.loading).toBe(true);
+    expect(snapshot.unreachable).toBe(true);
+    down = false;
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(snapshot.loading).toBe(false);
+    expect(snapshot.unreachable).toBe(false);
   } finally {
     await act(async () => root.unmount());
   }

@@ -13,7 +13,7 @@
   <a href="https://github.com/inkadra/inkadra/actions/workflows/ci.yml"><img src="https://github.com/inkadra/inkadra/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/inkadra/inkadra/releases"><img src="https://img.shields.io/github/v/release/inkadra/inkadra?include_prereleases&label=release" alt="Latest release"></a>
   <a href="https://github.com/inkadra/inkadra/pkgs/container/inkadra"><img src="https://img.shields.io/badge/image-ghcr.io-2563EB" alt="Docker image on ghcr.io"></a>
-  <a href="#licence"><img src="https://img.shields.io/badge/licence-AGPL--3.0%20%2F%20MPL--2.0-808086" alt="Licence: AGPL-3.0 and MPL-2.0"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-AGPL--3.0%20%2F%20MPL--2.0-808086" alt="License: AGPL-3.0 and MPL-2.0"></a>
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/board-dark.png">
-    <img src="docs/screenshots/readme/board-light.png" alt="A moodboard in Inkadra: notes, film stills, a column of references, a colour palette and a checklist on an infinite canvas, with the dock of tools along the bottom">
+    <img src="docs/screenshots/readme/board-light.png" alt="A moodboard in Inkadra: notes, film stills, a column of references, a color palette and a checklist on an infinite canvas, with the dock of tools along the bottom">
   </picture>
 </p>
 
@@ -47,7 +47,7 @@ for one hour with two sample projects, a short film and a photo shoot.
 
 ## What it does
 
-- Boards on an infinite canvas: notes, images, files, links, to-do lists, colours, tables, maps,
+- Boards on an infinite canvas: notes, images, files, links, to-do lists, colors, tables, maps,
   voice notes, columns, arrows and boards inside boards. Uploaded videos and YouTube and Vimeo
   links play inside their card.
 - Storyboards of scenes and frames, with shot size, angle, movement, lens, cast and status. Draw
@@ -150,7 +150,7 @@ going. Telling us what works and what doesn't helps as much: write in
 [Discussions](https://github.com/inkadra/inkadra/discussions), open an issue, or use
 **Report a problem** in the app. A star on GitHub helps other people find it.
 
-## Licence
+## License
 
 The server, the web app and the rest of this repository are under the
 [GNU Affero General Public License v3.0](LICENSE): if you run a modified Inkadra for other people
@@ -159,5 +159,5 @@ over a network, you must offer them the source of your version. The shared packa
 [Mozilla Public License 2.0](packages/shared/LICENSE), and so will be the mobile app. See
 [decision 0008](docs/decisions/0008-licences-per-component.md).
 
-The name "Inkadra" and the logo are not covered by these licences: a modified version or a
+The name "Inkadra" and the logo are not covered by these licenses: a modified version or a
 hosting service needs its own name. See [TRADEMARKS.md](TRADEMARKS.md).

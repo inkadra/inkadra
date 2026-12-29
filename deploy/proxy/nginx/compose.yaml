@@ -24,6 +24,12 @@ services:
       # Paths are relative to the folder of compose.yaml.
       - ./deploy/proxy/nginx/inkadra.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ${NGINX_CERTS:-./certs}:/etc/nginx/certs:ro
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          pids: 256
     depends_on:
       - inkadra
     networks:
