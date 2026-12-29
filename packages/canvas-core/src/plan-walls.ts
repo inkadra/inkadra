@@ -903,25 +903,38 @@ export function planRooms(walls: readonly PlanWall[]): PlanRoom[] {
       prev = v;
     }
   });
-  const neighbours = () => {
-    const m = new Map<number, number[]>();
-    for (const e of edges.values()) {
-      m.set(e.u, [...(m.get(e.u) ?? []), e.v]);
-      m.set(e.v, [...(m.get(e.v) ?? []), e.u]);
+  const adj = new Map<number, Set<number>>();
+  const link = (a: number, b: number) => {
+    let set = adj.get(a);
+    if (!set) {
+      set = new Set();
+      adj.set(a, set);
     }
-    return m;
+    set.add(b);
   };
-  // Sides that lead nowhere (a wall's free end) close no room.
-  for (let pruned = true; pruned; ) {
-    pruned = false;
-    const m = neighbours();
-    for (const [key, e] of edges)
-      if ((m.get(e.u)?.length ?? 0) < 2 || (m.get(e.v)?.length ?? 0) < 2) {
-        edges.delete(key);
-        pruned = true;
-      }
+  for (const e of edges.values()) {
+    link(e.u, e.v);
+    link(e.v, e.u);
   }
-  const m = neighbours();
+  // Sides that lead nowhere (a wall's free end) close no room: O(V + E) 2-core peeling.
+  const queue: number[] = [];
+  for (const [v, ns] of adj) if (ns.size < 2) queue.push(v);
+  for (let head = 0; head < queue.length; head++) {
+    const u = queue[head] as number;
+    const ns = adj.get(u);
+    if (!ns || ns.size === 0) continue;
+    for (const v of ns) {
+      edges.delete(u < v ? `${u},${v}` : `${v},${u}`);
+      const vns = adj.get(v);
+      if (vns) {
+        vns.delete(u);
+        if (vns.size === 1) queue.push(v);
+      }
+    }
+    ns.clear();
+  }
+  const m = new Map<number, number[]>();
+  for (const [v, ns] of adj) if (ns.size > 0) m.set(v, [...ns]);
   const angle = (from: number, to: number) =>
     Math.atan2(
       (verts[to] as Point).y - (verts[from] as Point).y,

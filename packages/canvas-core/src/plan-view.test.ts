@@ -519,4 +519,25 @@ describe('rooms of the wall graph (decision 0119)', () => {
     expect(sideAt(152)).toBe('bottom');
     expect(sideAt(120)).toBe('top');
   });
+
+  it('prunes long open wall chains and branches while preserving closed rooms', () => {
+    // Closed room plus a long 300-segment open chain attached to one corner and a separate tree.
+    const chainPoints: Array<[number, number]> = [[500, 100]];
+    for (let i = 1; i <= 300; i++) chainPoints.push([500 + i * 20, 100 + (i % 2) * 10]);
+    const tail = wall('CHAIN', chainPoints);
+    const branch = wall('BRANCH', [
+      [560, 110],
+      [560, 220],
+      [620, 220],
+    ]);
+    const isolated = wall('ISO', [
+      [10, 500],
+      [100, 500],
+      [200, 550],
+    ]);
+    const rooms = planRooms([outer, tail, branch, isolated]);
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0]?.walls).toEqual([outer.id]);
+    expect(rooms[0]?.points).toHaveLength(4);
+  });
 });
