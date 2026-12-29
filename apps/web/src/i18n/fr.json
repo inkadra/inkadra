@@ -5593,6 +5593,10 @@
           "6": {
             "title": "Par où commencer",
             "text": "Sur un tableau vide : importez un scénario ou ajoutez la Production, un storyboard et un moodboard. Un module désactivé reste grisé, avec Activer."
+          },
+          "7": {
+            "title": "Commandes et raccourcis",
+            "text": "Avec /, vous cherchez une commande. Avec ?, vous voyez les raccourcis clavier de la vue ouverte."
           }
         },
         "where": "La visite commence sur le Canevas d’un tableau que vous pouvez modifier."
@@ -7372,5 +7376,87 @@
     "showProjects_other": "Afficher {{count}} projets",
     "shownProjects_one": "{{shown}} sur {{count}} projet",
     "shownProjects_other": "{{shown}} sur {{count}} projets"
+  },
+  "shortcuts": {
+    "title": "Raccourcis clavier",
+    "here": "Vous êtes ici",
+    "or": "ou",
+    "sections": {
+      "arrange": "Sélection et ordre",
+      "presenting": "Pendant la présentation",
+      "drawing": "En dessinant un plan",
+      "statusColumns": "Colonnes par statut",
+      "block": "Avec un bloc sélectionné",
+      "dayTitle": "Avec le titre d’un jour sélectionné",
+      "objects": "Objets",
+      "viewer": "Dans la visionneuse"
+    },
+    "pan": "Déplacer la vue",
+    "copy": "Copier",
+    "cut": "Couper",
+    "paste": "Coller",
+    "openCard": "Modifier ou ouvrir la carte",
+    "renameBoard": "Renommer le tableau",
+    "crop": "Rogner l’image",
+    "selectAll": "Tout sélectionner",
+    "nudge": "Déplacer la sélection",
+    "nudgeFar": "Déplacer par pas plus grands",
+    "lock": "Verrouiller ou déverrouiller la position",
+    "forward": "Suivant",
+    "back": "Retour",
+    "previousNextFrame": "Plan précédent ou suivant",
+    "zoomInOut": "Zoom avant ou arrière",
+    "panSheet": "Déplacer la feuille",
+    "closeDrawing": "Fermer le dessin",
+    "walkRows": "Passer d’une ligne à l’autre",
+    "togglePanel": "Ouvrir ou fermer le panneau",
+    "duplicateRows": "Dupliquer les lignes sélectionnées",
+    "clearThenClose": "Annuler la sélection, puis fermer le panneau",
+    "moveColumn": "Changer la carte de colonne",
+    "dayView": "Vue Jour",
+    "weekView": "Vue Semaine",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "newBlock": "Nouveau bloc",
+    "newBlockType": "Type du nouveau bloc",
+    "walkBlocks": "Bloc précédent ou suivant",
+    "walkDays": "Jour précédent ou suivant",
+    "reorderBlock": "Déplacer plus tôt ou plus tard",
+    "blockToDay": "Déplacer vers un autre jour",
+    "blockLength": "Changer la durée de 5 minutes",
+    "moveDay": "Déplacer le jour",
+    "panEmpty": "Déplacer la vue, sans sélection",
+    "backThenClose": "Retour, puis fermer",
+    "move": "Déplacer",
+    "rotateBack": "Pivoter de {{degrees}}° dans l’autre sens",
+    "route": "Trajet de l’icône",
+    "group": "Grouper ou dissocier",
+    "editText": "Modifier le texte",
+    "renameSetup": "Renommer le setup",
+    "selectReference": "Sélectionner une référence",
+    "closeThenClear": "Fermer le panneau, puis annuler la sélection",
+    "previousOrNext": "Précédent ou suivant",
+    "stepFrame": "Image précédente ou suivante, en pause",
+    "searchAll": "Rechercher partout",
+    "toggleNavigation": "Réduire ou agrandir la navigation",
+    "contextMenu": "Menu contextuel",
+    "keys": {
+      "space": "Espace",
+      "delete": "Suppr",
+      "drag": "glisser",
+      "click": "clic"
+    },
+    "spoken": {
+      "command": "Commande",
+      "shift": "Maj",
+      "option": "Option",
+      "backspace": "Supprimer",
+      "left": "flèche gauche",
+      "right": "flèche droite",
+      "up": "flèche haut",
+      "down": "flèche bas",
+      "plus": "plus",
+      "minus": "moins"
+    }
   }
 }

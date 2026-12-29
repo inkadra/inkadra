@@ -5593,6 +5593,10 @@
           "6": {
             "title": "Wo anfangen",
             "text": "Auf einem leeren Board: Drehbuch importieren oder Produktion, Storyboard und Moodboard hinzufügen. Ein ausgeschaltetes Modul bleibt grau, mit Einschalten."
+          },
+          "7": {
+            "title": "Befehle und Tastenkürzel",
+            "text": "Mit / suchst du einen Befehl. Mit ? siehst du die Tastenkürzel der Ansicht, in der du bist."
           }
         },
         "where": "Die Tour beginnt auf dem Canvas eines Boards, das du bearbeiten kannst."
@@ -7372,5 +7376,87 @@
     "showProjects_other": "{{count}} Projekte zeigen",
     "shownProjects_one": "{{shown}} von {{count}} Projekt",
     "shownProjects_other": "{{shown}} von {{count}} Projekten"
+  },
+  "shortcuts": {
+    "title": "Tastenkürzel",
+    "here": "Du bist hier",
+    "or": "oder",
+    "sections": {
+      "arrange": "Auswahl und Anordnung",
+      "presenting": "In der Präsentation",
+      "drawing": "Beim Zeichnen eines Frames",
+      "statusColumns": "Spalten nach Status",
+      "block": "Bei ausgewähltem Block",
+      "dayTitle": "Bei ausgewählter Tagesüberschrift",
+      "objects": "Objekte",
+      "viewer": "In der Vollansicht"
+    },
+    "pan": "Ansicht verschieben",
+    "copy": "Kopieren",
+    "cut": "Ausschneiden",
+    "paste": "Einfügen",
+    "openCard": "Karte bearbeiten oder öffnen",
+    "renameBoard": "Board umbenennen",
+    "crop": "Bild zuschneiden",
+    "selectAll": "Alles auswählen",
+    "nudge": "Auswahl verschieben",
+    "nudgeFar": "In größeren Schritten verschieben",
+    "lock": "Position sperren oder entsperren",
+    "forward": "Weiter",
+    "back": "Zurück",
+    "previousNextFrame": "Vorheriger oder nächster Frame",
+    "zoomInOut": "Vergrößern oder verkleinern",
+    "panSheet": "Blatt verschieben",
+    "closeDrawing": "Zeichnung schließen",
+    "walkRows": "Von Zeile zu Zeile gehen",
+    "togglePanel": "Bereich öffnen oder schließen",
+    "duplicateRows": "Ausgewählte Zeilen duplizieren",
+    "clearThenClose": "Auswahl aufheben, dann Bereich schließen",
+    "moveColumn": "Karte in andere Spalte verschieben",
+    "dayView": "Ansicht Tag",
+    "weekView": "Ansicht Woche",
+    "previous": "Zurück",
+    "next": "Weiter",
+    "newBlock": "Neuer Block",
+    "newBlockType": "Art des neuen Blocks",
+    "walkBlocks": "Vorheriger oder nächster Block",
+    "walkDays": "Vorheriger oder nächster Tag",
+    "reorderBlock": "Früher oder später einordnen",
+    "blockToDay": "An einen anderen Tag verschieben",
+    "blockLength": "Dauer um 5 Minuten ändern",
+    "moveDay": "Tag verschieben",
+    "panEmpty": "Ansicht verschieben, ohne Auswahl",
+    "backThenClose": "Zurück, dann schließen",
+    "move": "Verschieben",
+    "rotateBack": "Um {{degrees}}° zurückdrehen",
+    "route": "Weg des Symbols",
+    "group": "Gruppieren oder Gruppierung aufheben",
+    "editText": "Text bearbeiten",
+    "renameSetup": "Setup umbenennen",
+    "selectReference": "Referenz auswählen",
+    "closeThenClear": "Bereich schließen, dann Auswahl aufheben",
+    "previousOrNext": "Zurück oder weiter",
+    "stepFrame": "Vorheriges oder nächstes Standbild, bei Pause",
+    "searchAll": "Überall suchen",
+    "toggleNavigation": "Navigation ein- oder ausklappen",
+    "contextMenu": "Kontextmenü",
+    "keys": {
+      "space": "Leertaste",
+      "delete": "Entf",
+      "drag": "ziehen",
+      "click": "Klick"
+    },
+    "spoken": {
+      "command": "Befehl",
+      "shift": "Umschalt",
+      "option": "Wahl",
+      "backspace": "Löschen",
+      "left": "Pfeil links",
+      "right": "Pfeil rechts",
+      "up": "Pfeil hoch",
+      "down": "Pfeil runter",
+      "plus": "Plus",
+      "minus": "Minus"
+    }
   }
 }

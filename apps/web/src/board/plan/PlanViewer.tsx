@@ -24,6 +24,8 @@ import { useTranslation } from 'react-i18next';
 import { ExportCache } from '../export/cache.ts';
 import type { ExportEnv } from '../export/engine.ts';
 import { sheetInclude } from '../export/plan-sheet.ts';
+import { ShortcutsDialog } from '../ShortcutsDialog.tsx';
+import { commandFor, layerOver } from '../shortcuts.ts';
 import type { BoardStore } from '../store.ts';
 import { foldIcons } from './elements.ts';
 import { kitList, powerLines } from './kit.ts';
@@ -155,6 +157,7 @@ export function PlanViewer({
   const setupTabsId = useId();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [cache] = useState(() => new ExportCache());
   const shown = useLinkedPlan(variantView(plan, base));
   // The same surface as the editor's (decision 0118): the dots, pan and zoom, Fit on the content.
@@ -203,13 +206,17 @@ export function PlanViewer({
       aria-modal="true"
       aria-label={planTitle(t, shown)}
       onKeyDown={(e) => {
-        // The setup tabs took the arrow to move the focus.
-        if (e.defaultPrevented) return;
+        // The setup tabs took the arrow to move the focus; the shortcuts' dialog has its own keys.
+        if (e.defaultPrevented || (e.target as Element).closest('dialog')) return;
         if (e.key === 'Escape') onClose();
         else if (e.key === '+' || e.key === '=') surface.zoomBy(1);
         else if (e.key === '-') surface.zoomBy(-1);
         else if (e.key === '0' || (e.shiftKey && e.code === 'Digit1')) surface.fit();
-        else if (e.key.startsWith('Arrow')) {
+        else if (commandFor(e)?.kind === 'help') {
+          if (layerOver(root.current)) return;
+          e.preventDefault();
+          setShortcutsOpen(true);
+        } else if (e.key.startsWith('Arrow')) {
           const d = 40;
           surface.panBy(
             e.key === 'ArrowLeft' ? d : e.key === 'ArrowRight' ? -d : 0,
@@ -290,6 +297,14 @@ export function PlanViewer({
       {/* After the drawing, which would cover it. */}
       {notice && <div className="plan-float plan-canvas__toast">{notice}</div>}
       {failed && <Toast text={t('export.failed')} error onClose={closeFailed} />}
+      {shortcutsOpen && (
+        <ShortcutsDialog
+          view="setplan"
+          readOnly
+          guest={guest}
+          onClose={() => setShortcutsOpen(false)}
+        />
+      )}
     </div>,
     document.body,
   );

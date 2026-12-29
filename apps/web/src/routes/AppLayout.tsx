@@ -1,4 +1,11 @@
-import type { Board, BoardCount, BoardKind, Project, User } from '@inkadra/shared';
+import {
+  type Board,
+  type BoardCount,
+  type BoardKind,
+  offered,
+  type Project,
+  type User,
+} from '@inkadra/shared';
 import {
   AppShell,
   Avatar,
@@ -50,6 +57,7 @@ import {
 import {
   boardPath,
   canDeleteBoard,
+  canRenameBoard,
   childBoards,
   descendantIds,
   useProjectBoards,
@@ -57,7 +65,8 @@ import {
 } from '../board/boards.ts';
 import { DeleteBoardDialog } from '../board/DeleteBoardDialog.tsx';
 import { useBoardCounts } from '../board/live-counts.ts';
-import { commandFor, insideDialog, isMac, isTyping } from '../board/shortcuts.ts';
+import { ShortcutsDialog } from '../board/ShortcutsDialog.tsx';
+import { commandFor, insideDialog, isMac, isTyping, OPEN_LAYER } from '../board/shortcuts.ts';
 import { beginViewSwitch, type ViewSwitchMotion } from '../board/view-switch.ts';
 import {
   type BoardView,
@@ -70,7 +79,7 @@ import {
   viewIcon,
   viewLabelKey,
 } from '../board/views.ts';
-import { OpenPaletteContext } from '../commands/actions.ts';
+import { OpenPaletteContext, OpenShortcutsContext } from '../commands/actions.ts';
 import { appActions } from '../commands/app-actions.ts';
 import { DemoBar } from '../demo/DemoPill.tsx';
 import { FeedbackEntry } from '../feedback/FeedbackEntry.tsx';
@@ -267,13 +276,6 @@ export function AppLayout({ home }: { home?: ReactNode }) {
   return <SignedInLayout home={home} user={user} />;
 }
 
-/**
- * What the person has open over the page, wherever the focus is: a menu, a field's list or
- * calendar, a panel. A tooltip and the notice of a new version show by themselves and don't count.
- */
-const OPEN_LAYER =
-  'dialog[open], [role="menu"], [role="dialog"]:not(.update-popup), [popover]:not(#ink-tooltip-layer):popover-open';
-
 function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   const setup = useInstanceSetup();
   const { t } = useTranslation();
@@ -314,6 +316,8 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   const [headerContent, setHeaderContent] = useState<HeaderParts | null>(null);
   // The text the search opens with (`>` for the commands); null while it is closed.
   const [searching, setSearching] = useState<string | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const [inboxOpen, setInboxOpen] = useState(false);
   const pending = usePendingPage();
   // Settings open over the page underneath, which stays in sight while they load.
@@ -375,8 +379,8 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   }, []);
 
   // ⌘K / Ctrl+K opens the search from anywhere, even inside a text field, unless a modal is open.
-  // "/" opens it on the commands. The canvas answers that key itself: right after a new note it is
-  // the note's first character, not a command.
+  // "/" opens it on the commands and "?" shows the keyboard shortcuts. The canvas answers those two
+  // itself: right after a new note they are the note's first character, not a command.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const search =
@@ -384,19 +388,19 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
         !e.shiftKey &&
         !e.altKey &&
         e.key.toLowerCase() === 'k';
-      const commands =
-        !e.metaKey &&
-        !e.ctrlKey &&
-        commandFor(e)?.kind === 'palette' &&
+      const kind = !e.metaKey && !e.ctrlKey ? commandFor(e)?.kind : undefined;
+      const command =
+        (kind === 'palette' || kind === 'help') &&
         !e.defaultPrevented &&
         !isTyping(e.target) &&
         !document.querySelector('.canvas') &&
         !document.querySelector(OPEN_LAYER);
-      if (!search && !commands) return;
+      if (!search && !command) return;
       if (insideDialog(e.target) || document.querySelector('dialog:modal, [aria-modal="true"]'))
         return;
       e.preventDefault();
-      setSearching(commands ? '>' : '');
+      if (kind === 'help') setShortcutsOpen(true);
+      else setSearching(search ? '' : '>');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -497,6 +501,11 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
     openBoard,
     openCounts,
   );
+  // Read as BoardPage does: a viewer's board, or one of a module that is off (decision 0121).
+  const readOnly =
+    !canRenameBoard(openBoard) ||
+    !offered(modulesOff, 'kinds', openKind ?? 'board') ||
+    !offered(modulesOff, 'views', currentView ?? 'canvas');
   const openViews = headerViews(openBoard, openCounts, currentView);
 
   // The header switcher, the sidebar and the phone open a view of the open board the same way.
@@ -944,7 +953,9 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
               <UnderlayNavigation open={overlay.open}>
                 <LocationContext.Provider value={underlayLocation}>
                   <OpenPaletteContext.Provider value={setSearching}>
-                    {overlay.content}
+                    <OpenShortcutsContext.Provider value={openShortcuts}>
+                      {overlay.content}
+                    </OpenShortcutsContext.Provider>
                   </OpenPaletteContext.Provider>
                 </LocationContext.Provider>
               </UnderlayNavigation>
@@ -1093,7 +1104,15 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
                 setInboxFilter('all');
                 setInboxOpen(true);
               },
+              openShortcuts: phone ? undefined : openShortcuts,
             })}
+          />
+        )}
+        {shortcutsOpen && (
+          <ShortcutsDialog
+            view={projectId ? currentView : null}
+            readOnly={readOnly}
+            onClose={() => setShortcutsOpen(false)}
           />
         )}
         {/* Mounted only while open: a closed dialog would still leave its fields in the page. */}

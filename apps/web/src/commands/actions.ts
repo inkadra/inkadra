@@ -72,6 +72,9 @@ export function groupActions(
  */
 export const OpenPaletteContext = createContext<(text: string) => void>(() => {});
 
+/** Opens the keyboard shortcuts of the view the person is in; as stable as the one above. */
+export const OpenShortcutsContext = createContext<() => void>(() => {});
+
 const scopes = new Map<string, PaletteAction[]>();
 const listeners = new Set<() => void>();
 let snapshot: PaletteAction[] = [];

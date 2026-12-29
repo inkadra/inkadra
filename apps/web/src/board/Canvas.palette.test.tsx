@@ -5,7 +5,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { OpenPaletteContext, type PaletteAction, useContextActions } from '../commands/actions.ts';
+import {
+  OpenPaletteContext,
+  OpenShortcutsContext,
+  type PaletteAction,
+  useContextActions,
+} from '../commands/actions.ts';
 import { Canvas } from './Canvas.tsx';
 import { type BoardConnection, createSaveStore } from './connection.ts';
 import { GuestModeContext } from './context.ts';
@@ -33,6 +38,7 @@ let host: HTMLElement;
 let root: Root;
 let actions: PaletteAction[] = [];
 const openPalette = vi.fn();
+const openShortcuts = vi.fn();
 const boards: [] = [];
 const openBoard = () => {};
 
@@ -45,6 +51,7 @@ const ids = () => actions.map((a) => a.id);
 beforeEach(() => {
   modules.off = [];
   openPalette.mockReset();
+  openShortcuts.mockReset();
   localStorage.setItem('inkadra.viewport.b1', JSON.stringify({ x: 0, y: 0, zoom: 2 }));
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
@@ -75,18 +82,20 @@ async function render({ canEdit = true, guest = false } = {}) {
     root.render(
       <MemoryRouter>
         <OpenPaletteContext.Provider value={openPalette}>
-          <GuestModeContext.Provider value={guest}>
-            <Canvas
-              conn={conn}
-              projectId="p1"
-              boardId="b1"
-              userId="u1"
-              boards={boards}
-              canEdit={canEdit}
-              peers={NO_PEERS}
-              onOpenBoard={openBoard}
-            />
-          </GuestModeContext.Provider>
+          <OpenShortcutsContext.Provider value={openShortcuts}>
+            <GuestModeContext.Provider value={guest}>
+              <Canvas
+                conn={conn}
+                projectId="p1"
+                boardId="b1"
+                userId="u1"
+                boards={boards}
+                canEdit={canEdit}
+                peers={NO_PEERS}
+                onOpenBoard={openBoard}
+              />
+            </GuestModeContext.Provider>
+          </OpenShortcutsContext.Provider>
         </OpenPaletteContext.Provider>
         <Registered />
       </MemoryRouter>,
@@ -123,19 +132,31 @@ it('offers guests no Unsorted tray', async () => {
   expect(ids()).toEqual(['fit', 'selection', 'reset']);
 });
 
-it('opens the palette on the commands with "/" and "?"', async () => {
+it('opens the commands with "/" and the keyboard shortcuts with "?"', async () => {
   await render();
   await act(async () => press('/'));
   await act(async () => press('?'));
-  expect(openPalette.mock.calls).toEqual([['>'], ['>']]);
+  expect(openPalette.mock.calls).toEqual([['>']]);
+  expect(openShortcuts).toHaveBeenCalledOnce();
+  // Typed in a field, or with something open over the board, it is not a command.
+  const field = host.appendChild(document.createElement('input'));
+  await act(async () =>
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true })),
+  );
+  const menu = host.appendChild(document.createElement('div'));
+  menu.setAttribute('role', 'menu');
+  await act(async () => press('?'));
+  expect(openShortcuts).toHaveBeenCalledOnce();
 });
 
-it('keeps a "/" typed right after a new note as its text', async () => {
+it('keeps a "/" and a "?" typed right after a new note as its text', async () => {
   await render();
   await act(async () => {
     press('n');
     press('/');
+    press('?');
   });
   expect(openPalette).not.toHaveBeenCalled();
+  expect(openShortcuts).not.toHaveBeenCalled();
   expect(store.getSnapshot().canvas).toHaveLength(1);
 });

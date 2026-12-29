@@ -5593,6 +5593,10 @@
           "6": {
             "title": "Por dónde empezar",
             "text": "En un tablero vacío: importa un guion o añade Producción, un storyboard y un moodboard. Un módulo apagado queda en gris, con Encender."
+          },
+          "7": {
+            "title": "Comandos y atajos",
+            "text": "Con / buscas un comando. Con ? ves los atajos de teclado de la vista en la que estás."
           }
         },
         "where": "El recorrido empieza en el Lienzo de un tablero que puedas editar."
@@ -7372,5 +7376,87 @@
     "showProjects_other": "Mostrar {{count}} proyectos",
     "shownProjects_one": "{{shown}} de {{count}} proyecto",
     "shownProjects_other": "{{shown}} de {{count}} proyectos"
+  },
+  "shortcuts": {
+    "title": "Atajos de teclado",
+    "here": "Estás aquí",
+    "or": "o",
+    "sections": {
+      "arrange": "Selección y orden",
+      "presenting": "En la presentación",
+      "drawing": "Al dibujar un plano",
+      "statusColumns": "Columnas por estado",
+      "block": "Con un bloque seleccionado",
+      "dayTitle": "Con el título de un día seleccionado",
+      "objects": "Objetos",
+      "viewer": "En el visor"
+    },
+    "pan": "Mover la vista",
+    "copy": "Copiar",
+    "cut": "Cortar",
+    "paste": "Pegar",
+    "openCard": "Editar o abrir la tarjeta",
+    "renameBoard": "Renombrar el tablero",
+    "crop": "Recortar la imagen",
+    "selectAll": "Seleccionar todo",
+    "nudge": "Mover la selección",
+    "nudgeFar": "Mover a pasos más largos",
+    "lock": "Bloquear o desbloquear posición",
+    "forward": "Avanzar",
+    "back": "Atrás",
+    "previousNextFrame": "Plano anterior o siguiente",
+    "zoomInOut": "Acercar o alejar",
+    "panSheet": "Mover la hoja",
+    "closeDrawing": "Cerrar el dibujo",
+    "walkRows": "Pasar de una fila a otra",
+    "togglePanel": "Abrir o cerrar el panel",
+    "duplicateRows": "Duplicar las filas seleccionadas",
+    "clearThenClose": "Quitar la selección y luego cerrar el panel",
+    "moveColumn": "Mover la tarjeta de columna",
+    "dayView": "Vista Día",
+    "weekView": "Vista Semana",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "newBlock": "Nuevo bloque",
+    "newBlockType": "Tipo del nuevo bloque",
+    "walkBlocks": "Bloque anterior o siguiente",
+    "walkDays": "Día anterior o siguiente",
+    "reorderBlock": "Mover antes o después",
+    "blockToDay": "Mover a otro día",
+    "blockLength": "Cambiar la duración en 5 minutos",
+    "moveDay": "Mover el día",
+    "panEmpty": "Mover la vista, sin selección",
+    "backThenClose": "Atrás y luego cerrar",
+    "move": "Mover",
+    "rotateBack": "Girar {{degrees}}° al revés",
+    "route": "Recorrido del icono",
+    "group": "Agrupar o desagrupar",
+    "editText": "Editar el texto",
+    "renameSetup": "Renombrar el setup",
+    "selectReference": "Seleccionar una referencia",
+    "closeThenClear": "Cerrar el panel y luego quitar la selección",
+    "previousOrNext": "Anterior o siguiente",
+    "stepFrame": "Fotograma anterior o siguiente, en pausa",
+    "searchAll": "Buscar en todo",
+    "toggleNavigation": "Contraer o expandir la navegación",
+    "contextMenu": "Menú contextual",
+    "keys": {
+      "space": "Espacio",
+      "delete": "Supr",
+      "drag": "arrastrar",
+      "click": "clic"
+    },
+    "spoken": {
+      "command": "Comando",
+      "shift": "Mayús",
+      "option": "Opción",
+      "backspace": "Suprimir",
+      "left": "flecha izquierda",
+      "right": "flecha derecha",
+      "up": "flecha arriba",
+      "down": "flecha abajo",
+      "plus": "más",
+      "minus": "menos"
+    }
   }
 }

@@ -176,6 +176,8 @@ export const TOURS: Tour[] = [
       { anchor: null, media: 'types' },
       // An empty board's starting points, by the modules that are on (decision 0121).
       { anchor: 'canvas-start', media: 'types', side: 'top' },
+      // The commands and the keyboard shortcuts: keys alone, with no button on the page.
+      { anchor: null, media: 'search', keys: ['/', '?'] },
     ],
   },
   {

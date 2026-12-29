@@ -4,7 +4,7 @@ import { act, useContext } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OpenPaletteContext } from '../commands/actions.ts';
+import { OpenPaletteContext, OpenShortcutsContext } from '../commands/actions.ts';
 import { api } from '../lib/api.ts';
 import { type GuestActions, useGuestActions } from './actions.ts';
 import { GuestRequestError, guestApi } from './api.ts';
@@ -21,7 +21,13 @@ vi.mock('react-i18next', () => ({
 vi.mock('../board/Canvas.tsx', () => ({
   Canvas: () => {
     const openPalette = useContext(OpenPaletteContext);
-    return <button type="button" data-testid="canvas" onClick={() => openPalette('>')} />;
+    const openShortcuts = useContext(OpenShortcutsContext);
+    return (
+      <>
+        <button type="button" data-testid="canvas" onClick={() => openPalette('>')} />
+        <button type="button" data-testid="help" onClick={openShortcuts} />
+      </>
+    );
   },
 }));
 vi.mock('../tutorial/GuestTutorial.tsx', () => ({
@@ -144,6 +150,23 @@ describe('GuestBoardScreen', () => {
       );
       expect(host.querySelector('.search__modes')).toBeNull();
       expect(get.mock.calls.filter(([path]) => /^\/(search|projects)/.test(path))).toEqual([]);
+      // The keyboard shortcuts are one of them; "?" on the canvas opens the same list.
+      const option = host.querySelector<HTMLElement>('[role="option"]');
+      expect(option?.textContent).toBe('shortcuts.title?');
+      await act(async () => option?.click());
+      const tabs = () => [...host.querySelectorAll('.shortcuts [role="tab"]')];
+      expect(tabs().map((tab) => tab.textContent)).toEqual([
+        'film.views.canvas shortcuts.here',
+        'board.types.plan',
+      ]);
+      // Nothing a guest cannot do: no editing, no search, no navigation.
+      const shown = host.querySelector('.shortcuts')?.textContent;
+      for (const key of ['board.types.note', 'shortcuts.searchAll', 'feedback.title'])
+        expect(shown).not.toContain(key);
+      await act(async () => host.querySelector<HTMLElement>('.shortcuts__close')?.click());
+      expect(tabs()).toEqual([]);
+      await act(async () => host.querySelector<HTMLElement>('[data-testid="help"]')?.click());
+      expect(tabs()).toHaveLength(2);
     } finally {
       await act(async () => root.unmount());
       host.remove();
