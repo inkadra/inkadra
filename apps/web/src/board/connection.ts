@@ -27,6 +27,7 @@ import {
   hasKept,
   isBlocked,
   isFull,
+  isSignedOut,
   keepAside,
   keptUpdate,
   LOCAL_ORIGIN,
@@ -358,6 +359,9 @@ export function releaseSharedSocket(socket: HocuspocusProviderWebsocket, name: s
  */
 type Deletions = { deleted: ReturnType<typeof Y.createDeleteSet>; cards: ReadonlySet<string> };
 const refusedDeletions = new Map<string, Deletions>();
+/** Why the device did not store the edits held in `unkept`. */
+const unkeptWhy = new Map<string, UnstoredEdits['why']>();
+const whyNot = (err: unknown) => (isFull(err) ? 'full' : isBlocked(err) ? 'blocked' : 'failed');
 /** Holds refused edits here, tried again while the board is on screen, or lets them go. */
 const holdUnkept = (key: string, update: Uint8Array | null) => {
   if (update) unkept.set(key, update);
@@ -429,7 +433,8 @@ export function useBoardConnection(
     const unstoredEdits = (): UnstoredEdits | null => {
       if (!edited || !unstored || refused || dropped) return null;
       // Online, the server is about to have them.
-      if (state.status !== 'offline' && !state.unstored) return null;
+      if (state.status !== 'offline' && state.status !== 'signedOut' && !state.unstored)
+        return null;
       const why = unstored === 'opening' ? null : unstored;
       if (state.unstored?.why === why) return state.unstored;
       const download = () => downloadKept(userId, boardId, onlyHere());
@@ -449,7 +454,7 @@ export function useBoardConnection(
     /** The copy holds the edits made here (null), or why it does not. */
     const onStored = (err: unknown) => {
       if (!alive || refused || dropped) return;
-      unstored = err === null ? null : isFull(err) ? 'full' : isBlocked(err) ? 'blocked' : 'failed';
+      unstored = err === null ? null : whyNot(err);
       if (err === null) {
         storing.stop();
         storing.reset();
@@ -492,8 +497,11 @@ export function useBoardConnection(
       // reopens without them.
       if (live && edits)
         live.catch(async (err) => {
-          if (!isFull(err) || hasAll(await within(inStore).catch(() => null), edits)) return;
+          // Signed out, the person chose to leave them.
+          if (isSignedOut(localName)) return;
+          if (hasAll(await within(inStore).catch(() => null), edits)) return;
           const before = unkept.get(cacheKey);
+          unkeptWhy.set(cacheKey, whyNot(err));
           holdUnkept(cacheKey, before ? Y.mergeUpdates([before, edits]) : edits);
           setUnkeptChanges((value) => value + 1);
         });
@@ -944,8 +952,10 @@ export function useBoardConnection(
   // Refused edits the device had no room for: set aside once it has.
   const unkeptKey = `${userId}:${boardId}`;
   const held = unkept.get(unkeptKey);
+  const heldWhy = unkeptWhy.get(unkeptKey) ?? 'failed';
   useEffect(() => {
-    if (!held) return;
+    // Of no use where the browser does not allow it.
+    if (!held || heldWhy === 'blocked') return;
     let current = true;
     const retry = backoff(() => {
       void keepAside(userId, boardId, held).then(
@@ -966,10 +976,10 @@ export function useBoardConnection(
       retry.stop();
       retryUnkept.current = null;
     };
-  }, [held, unkeptKey, userId, boardId]);
+  }, [held, heldWhy, unkeptKey, userId, boardId]);
   const refusedEdits = useMemo<UnstoredEdits | null>(
-    () => (held ? { why: 'full', download: () => downloadKept(userId, boardId, held) } : null),
-    [held, userId, boardId],
+    () => (held ? { why: heldWhy, download: () => downloadKept(userId, boardId, held) } : null),
+    [held, heldWhy, userId, boardId],
   );
   const sizeLimited = limitedBoard === boardId;
   // Said with the edits it set aside; once they are dealt with, the next notice is the usual one.

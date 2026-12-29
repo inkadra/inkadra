@@ -2068,3 +2068,189 @@ it('leaves the edits of another view of the board counted when it lacks them', a
   expect(unstoredHere.get('person-a:two-views')).toBe(entry);
   unstoredHere.delete('person-a:two-views');
 });
+
+/** The browser does not let the page open IndexedDB (y-indexeddb leaves a rejected promise). */
+function blockStorage() {
+  const reported = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection').on('unhandledRejection', () => {});
+  vi.spyOn(indexedDB, 'open').mockImplementation(
+    refusesToOpen(new DOMException('Insecure', 'SecurityError'), true),
+  );
+  return () => {
+    process.removeAllListeners('unhandledRejection');
+    for (const listener of reported) process.on('unhandledRejection', listener);
+  };
+}
+const refusals = {
+  frozen: (provider: Provider) => provider.onStateless(FROZEN),
+  resets: (provider: Provider) => {
+    for (let i = 0; i < RESET_LIMIT; i++) provider.closeDocument(RESET_REASON);
+  },
+  Forbidden: (provider: Provider) => provider.onAuthenticationFailed({ reason: 'Forbidden' }),
+  gone: (provider: Provider) =>
+    provider.onStateless({ payload: JSON.stringify({ type: 'boardGone', reason: 'trash' }) }),
+};
+it.each(
+  (['blocked', 'failed'] as const).flatMap((why) =>
+    (Object.keys(refusals) as (keyof typeof refusals)[]).map((refusal) => [why, refusal] as const),
+  ),
+)('holds edits the server refuses while the device storage is %s: %s', async (why, refusal) => {
+  const id = `held-${why}-${refusal}`;
+  const clock = retryClock();
+  const restore = why === 'blocked' ? blockStorage() : fillDisk('UnknownError');
+  const provider = await open(id);
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    provider.onSynced();
+    typeIn(provider, 'title', 'Refused');
+    provider.emit('unsyncedChanges', { number: 1 });
+  });
+  await settle();
+  await act(async () => refusals[refusal](provider));
+  await until(() => expect(connection?.unstored?.why).toBe(why));
+  expect(await downloaded(id)).toEqual({ title: 'Refused' });
+  // Signing out asks about them.
+  expect(unkept.has(`person-a:${id}`)).toBe(true);
+  // Trying again is of no use where the browser does not allow it.
+  expect(clock.armed()).toBe(why === 'blocked' ? 0 : 1);
+  restore();
+  if (why === 'blocked') return;
+  await clock.pass(STORE_RETRY_MS);
+  await until(() => expect(unkept.size).toBe(0));
+  expect(await asideOf(id)).toMatchObject({ title: 'Refused' });
+});
+
+it('does not hold refused edits of a person who signed out', async () => {
+  const restore = blockStorage();
+  const provider = await openedOffline('held-signed-out');
+  await act(async () => typeIn(provider, 'title', 'Given up'));
+  signedOut.add('person-a');
+  await act(async () => provider.onStateless(FROZEN));
+  await settle();
+  expect(unkept.size).toBe(0);
+  restore();
+});
+
+it('says the browser does not allow it when even looking for IndexedDB throws', async () => {
+  const native = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB') as PropertyDescriptor;
+  Object.defineProperty(globalThis, 'indexedDB', {
+    configurable: true,
+    get: () => {
+      throw new DOMException('Access is denied for this document.', 'SecurityError');
+    },
+  });
+  const provider = await openedOffline('no-getter');
+  await act(async () => typeIn(provider, 'title', 'Only here'));
+  await settle();
+  const why = connection?.unstored?.why;
+  Object.defineProperty(globalThis, 'indexedDB', native);
+  expect(why).toBe('blocked');
+});
+
+it('does not say a stored edit is not, after only the flag of the copy failed', async () => {
+  const provider = await open('flag-failed');
+  await settle();
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    provider.onSynced();
+    typeIn(provider, 'title', 'Confirmed');
+  });
+  await settle();
+  const { put } = IDBObjectStore.prototype;
+  let failed = 0;
+  const flag = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    const request = put.apply(this, args);
+    if (args[0] === 0) {
+      failed++;
+      request.addEventListener('error', (event) => event.preventDefault());
+      this.transaction.abort();
+    }
+    return request;
+  });
+  await act(async () => provider.confirm());
+  await settle();
+  flag.mockRestore();
+  expect(failed).toBe(1);
+  await act(async () => provider.onDisconnect());
+  await act(async () => typeIn(provider, 'author', 'Stored'));
+  await settle();
+  expect(connection?.unstored).toBeNull();
+  expect(await onDevice(copyOf('flag-failed'))).toEqual({
+    meta: { title: 'Confirmed', author: 'Stored' },
+    unsaved: 1,
+  });
+});
+
+it('stores an edit that failed with the next one, and only then says so', async () => {
+  const provider = await openedOffline('failed-once');
+  await settle();
+  const free = fillDisk('UnknownError');
+  await act(async () => typeIn(provider, 'title', 'Failed'));
+  await until(() => expect(connection?.unstored?.why).toBe('failed'));
+  free();
+  // The server's own updates do not bring it.
+  const server = new Y.Doc();
+  server.getMap('meta').set('from', 'server');
+  await act(async () =>
+    Y.applyUpdate(provider.document, Y.encodeStateAsUpdate(server), provider.self),
+  );
+  await settle();
+  expect(connection?.unstored?.why).toBe('failed');
+  await act(async () => typeIn(provider, 'author', 'Stored'));
+  await until(() => expect(connection?.unstored).toBeNull());
+  expect(await onDevice(copyOf('failed-once'))).toEqual({
+    meta: { title: 'Failed', author: 'Stored', from: 'server' },
+    unsaved: 1,
+  });
+});
+
+it('ends its opening, and lets the lock go, when the copy fails as it is stored', async () => {
+  const { transaction } = IDBDatabase.prototype;
+  let writes = 0;
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+    this: IDBDatabase,
+    ...args
+  ) {
+    const tx = transaction.apply(this, args);
+    // The first is of the reader, the second stores the board.
+    if (this.name === copyOf('fails-storing') && args[1] === 'readwrite' && ++writes === 2)
+      queueMicrotask(() => tx.abort());
+    return tx;
+  });
+  const reported = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection').on('unhandledRejection', () => {});
+  const provider = await openedOffline('fails-storing');
+  await settle();
+  expect(writes).toBeGreaterThan(1);
+  await act(async () => typeIn(provider, 'title', 'Stored after all'));
+  await settle();
+  process.removeAllListeners('unhandledRejection');
+  for (const listener of reported) process.on('unhandledRejection', listener);
+  expect(connection?.unstored).toBeNull();
+  expect((await onDevice(copyOf('fails-storing')))?.meta).toEqual({ title: 'Stored after all' });
+  await act(async () => show('elsewhere'));
+  await until(async () => expect(await lockFree(copyOf('fails-storing'))).toBe(true));
+});
+
+it('says so when the session ends online with an edit neither has', async () => {
+  const restore = blockStorage();
+  const provider = await open('expired');
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    provider.onSynced();
+    typeIn(provider, 'title', 'Not sent');
+    provider.emit('unsyncedChanges', { number: 1 });
+  });
+  await settle();
+  expect(connection?.status).toBe('synced');
+  expect(connection?.unstored).toBeNull();
+  await act(async () => provider.onClose({ event: { code: 1000, reason: 'Unauthorized' } }));
+  await settle();
+  expect(connection?.status).toBe('signedOut');
+  expect(connection?.unstored?.why).toBe('blocked');
+  expect(await downloaded('expired')).toEqual({ title: 'Not sent' });
+  restore();
+});
