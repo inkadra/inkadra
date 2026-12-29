@@ -20,6 +20,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { live } from '../access.ts';
 import { auditCsv, changes, listAudit, recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
+import { type BoardNotifier, noNotices } from '../board-notices.ts';
 import {
   deletedIds,
   lockUses,
@@ -62,7 +63,13 @@ import { decodeTextCursor, encodeTextCursor } from './keyset.ts';
 
 export function registerInstanceAdminRoutes(
   app: FastifyInstance,
-  { db, auth, config, jobs }: { db: Database; auth: Auth; config: Config; jobs?: Jobs },
+  {
+    db,
+    auth,
+    config,
+    jobs,
+    notices = noNotices,
+  }: { db: Database; auth: Auth; config: Config; jobs?: Jobs; notices?: BoardNotifier },
 ) {
   const admin = async (req: FastifyRequest) => {
     const { user: actor } = await requireSession(auth, req, db);
@@ -395,6 +402,7 @@ export function registerInstanceAdminRoutes(
         await revokeAppAuthorizations(tx, userId);
       }
     });
+    if (patch.active === false) notices.recheckAccess();
     return { ok: true };
   });
 }

@@ -1070,7 +1070,10 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
   async function managedInvitation(actor: Actor, invitationId: string) {
     const [row] = await db.select().from(invitation).where(eq(invitation.id, invitationId));
     if (!row) throw new HttpError('not_found', 'Invitation not found.');
-    if (row.invitedBy !== actor.id) await managerRole(actor, row);
+    const held = await managerRole(actor, row);
+    const target = invitedRole(row);
+    if (held && target && !atLeast(held, target))
+      throw new HttpError('forbidden', 'You cannot manage an invitation for a higher role.');
     return row;
   }
 

@@ -331,9 +331,10 @@ export function startInlineExpirySweep(
   db: Database,
   log: { error: (obj: unknown, msg: string) => void },
   everyMs = 60_000,
+  onExpired?: () => void,
 ) {
   const run = () =>
-    sweepAccessExpiry(db, undefined, log).catch((err) =>
+    sweepAccessExpiry(db, undefined, log, onExpired).catch((err) =>
       log.error({ err }, 'access expiry sweep failed'),
     );
   // At once too: rows that ended while the server was down are cleaned up and notified.

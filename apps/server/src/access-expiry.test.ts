@@ -3,7 +3,13 @@ import { and, eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { boardAccess, boardRole, boardRoles, boardRolesForPeople } from './access.ts';
-import { mergeInvitedRole, readExpiry, sweepAccessExpiry, widensEnd } from './access-expiry.ts';
+import {
+  mergeInvitedRole,
+  readExpiry,
+  startInlineExpirySweep,
+  sweepAccessExpiry,
+  widensEnd,
+} from './access-expiry.ts';
 import { createAuth } from './auth.ts';
 import { loadConfig } from './config.ts';
 import { createDatabase, runMigrations } from './db/client.ts';
@@ -2628,5 +2634,26 @@ describe.skipIf(!url)('expiring access and project creation (needs DATABASE_URL)
     }
     expect(waitedForShare).toBe(true);
     expect((await regrant).statusCode).toBe(200);
+  });
+
+  it('startInlineExpirySweep calls onExpired when expired access is swept', async () => {
+    const proj = (await call('owner', 'POST', '/projects', { name: 'Inline Sweep' })).json() as {
+      id: string;
+    };
+    await signUp('inline-expired');
+    await db.insert(projectMember).values({
+      projectId: proj.id,
+      userId: id('inline-expired'),
+      role: 'viewer',
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+    const onExpired = vi.fn();
+    const stop = startInlineExpirySweep(db, log, 60_000, onExpired);
+    try {
+      await vi.waitFor(() => expect(onExpired).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    } finally {
+      stop();
+    }
+    await call('owner', 'DELETE', `/projects/${proj.id}`);
   });
 });

@@ -253,12 +253,63 @@ export class StorageFullError extends HttpError {
   }
 }
 
+export interface SpaceBudget {
+  /** Maximum bytes that fit under current storage limits. */
+  maxBytes: number;
+  /** The refusal to report when a file exceeds `maxBytes`. */
+  refusal: StorageFull;
+}
+
 async function limitOf(db: Reader, limits: Limits, userId: string) {
   const [row] = await db
     .select({ override: user.storageLimit })
     .from(user)
     .where(eq(user.id, userId));
   return personLimit(limits, row?.override ?? null);
+}
+
+/**
+ * Current remaining space under the instance and per-user storage limits, used to bound a
+ * streaming upload before it fills temporary disk (the atomic `reserveSpace` call stays
+ * authoritative afterwards). Returns null when neither limit applies.
+ */
+export async function spaceBudget(
+  db: Reader,
+  env: StorageEnv,
+  userId: string,
+): Promise<SpaceBudget | null> {
+  const limits = await readLimits(db, env);
+  const limit = await limitOf(db, limits, userId);
+  let best: SpaceBudget | null = null;
+  if (limits.total !== null) {
+    const used = await reservedBytes(db);
+    const remaining = Math.max(0, limits.total - used);
+    best = {
+      maxBytes: remaining,
+      refusal: {
+        code: 'storage_full',
+        scope: 'instance',
+        remaining,
+        limit: limits.total,
+      },
+    };
+  }
+  if (limit !== null) {
+    const used = await reservedBytes(db, { userId });
+    const remaining = Math.max(0, limit - used);
+    if (!best || remaining < best.maxBytes) {
+      best = {
+        maxBytes: remaining,
+        refusal: {
+          code: 'storage_full',
+          scope: 'user',
+          remaining,
+          limit,
+        },
+      };
+    }
+  }
+  return best;
 }
 
 /**

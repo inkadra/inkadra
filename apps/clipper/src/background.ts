@@ -50,17 +50,31 @@ async function handleFailure(err: unknown, board?: BoardRef): Promise<void> {
   if (err.kind === 'forbidden') await refreshClipBoards().catch(() => {});
 }
 
+const DIRECT_IMAGE_TIMEOUT_MS = 60_000;
+
 /**
  * From the extension itself: data: addresses, CDNs that allow CORS, and the tab's own origin
  * (activeTab). Without cookies, since `Access-Control-Allow-Origin: *` refuses credentials;
  * pictures behind a login are read in the page first.
  */
-function directImageFetcher(): ImageFetcher {
+export function directImageFetcher(maxBytes: number): ImageFetcher {
   return async (srcUrl) => {
-    const res = await fetch(srcUrl, { credentials: 'omit' });
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return blob.type.startsWith('image/') || srcUrl.startsWith('data:image/') ? blob : null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DIRECT_IMAGE_TIMEOUT_MS);
+    try {
+      const res = await fetch(srcUrl, { credentials: 'omit', signal: controller.signal });
+      if (!res.ok) return null;
+      const length = Number(res.headers.get('content-length') ?? 0);
+      if (maxBytes > 0 && length > maxBytes) {
+        await res.body?.cancel().catch(() => {});
+        throw new ClipperError('too_large');
+      }
+      const blob = await res.blob();
+      if (maxBytes > 0 && blob.size > maxBytes) throw new ClipperError('too_large');
+      return blob.type.startsWith('image/') || srcUrl.startsWith('data:image/') ? blob : null;
+    } finally {
+      clearTimeout(timer);
+    }
   };
 }
 
@@ -99,7 +113,7 @@ async function clipTo(
         imageFetchers.push(
           pageImageFetcher(options.tabId, options.frameId ?? 0, connection.uploadMaxBytes),
         );
-      imageFetchers.push(directImageFetcher());
+      imageFetchers.push(directImageFetcher(connection.uploadMaxBytes));
     }
     try {
       const result = await saveClip(

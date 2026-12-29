@@ -150,8 +150,8 @@ services:
       - sh
       - -c
       - |
-        [ -z "$$VALKEY_PASSWORD" ] && exec docker-entrypoint.sh valkey-server --appendonly yes --maxmemory-policy noeviction
-        exec docker-entrypoint.sh valkey-server - --appendonly yes --maxmemory-policy noeviction <<EOF
+        [ -z "$$VALKEY_PASSWORD" ] && exec docker-entrypoint.sh valkey-server --appendonly yes --maxmemory ${VALKEY_MAXMEMORY:-768mb} --maxmemory-policy noeviction
+        exec docker-entrypoint.sh valkey-server - --appendonly yes --maxmemory ${VALKEY_MAXMEMORY:-768mb} --maxmemory-policy noeviction <<EOF
         requirepass $$VALKEY_PASSWORD
         EOF
     environment:
