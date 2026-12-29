@@ -731,7 +731,8 @@ it('exposes a keyboard-accessible button in each table row to open and close fra
   const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
   const openBtn = host.querySelector<HTMLButtonElement>('.shots__label-btn');
   expect(openBtn).not.toBeNull();
-  expect(openBtn?.getAttribute('aria-label')).toContain('1A');
+  expect(openBtn?.textContent).toBe('1A');
+  expect(openBtn?.getAttribute('title')).toContain('1A');
   expect(openBtn?.getAttribute('aria-expanded')).toBe('false');
 
   await act(async () => openBtn?.click());

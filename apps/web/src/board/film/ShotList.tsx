@@ -1114,7 +1114,7 @@ export function ShotList({
                               <button
                                 type="button"
                                 className="shots__label-btn"
-                                aria-label={t('film.list.cardAria', { label })}
+                                title={t('film.list.cardAria', { label })}
                                 aria-expanded={isOpen}
                                 onClick={(e) => {
                                   e.stopPropagation();

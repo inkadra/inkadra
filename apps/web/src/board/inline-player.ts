@@ -74,10 +74,17 @@ export function useInlineStops(id: string, frame: RefObject<Element | null>): vo
   useEffect(() => {
     mounted.current = true;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || insideDialog(event.target)) return;
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        insideDialog(event.target) ||
+        document.querySelector('dialog[open], [popover]:popover-open')
+      )
+        return;
+      event.preventDefault();
       stopInline(id);
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     // Far off-screen means more than a screen away: a small pan keeps the video running.
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -87,7 +94,7 @@ export function useInlineStops(id: string, frame: RefObject<Element | null>): vo
     );
     if (frame.current) observer.observe(frame.current);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       observer.disconnect();
       mounted.current = false;
       // StrictMode remounts at once: only a card that really went away stops.
