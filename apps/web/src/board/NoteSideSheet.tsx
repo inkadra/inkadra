@@ -33,6 +33,7 @@ export interface NoteLive {
   presence: { writing: (elementId: string | null, typing: boolean) => void };
   saves: SaveStore;
   status: ConnectionStatus;
+  unstored: boolean;
   projectId: string | undefined;
   boardId: string | undefined;
 }
@@ -315,7 +316,10 @@ function SavedLabel({ live, readOnly }: { live: NoteLive; readOnly: boolean }) {
     live.saves.get,
     live.saves.get,
   );
-  const summary = syncSummary({ status: live.status, readOnly, pending, savedAt }, 0);
+  const summary = syncSummary(
+    { status: live.status, readOnly, pending, savedAt, unstored: live.unstored },
+    0,
+  );
   return (
     <span className="note-phone__saved">
       {summary.kind === 'saved' ? t('board.status.saved') : t(`board.status.${summary.kind}`)}

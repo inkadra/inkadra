@@ -1151,8 +1151,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Secondary text is under 4.5:1 on the dark teal of a scene (teal-text.test.ts). */
-.schedule__block--scene .schedule__block-meta {
+/* Secondary text is under 4.5:1 on the dark teal of a scene and yellow of a note (teal-text.test.ts). */
+:is(.schedule__block--scene, .schedule__block--note) .schedule__block-meta {
   color: color-mix(in srgb, var(--ink-text-secondary) 90%, var(--ink-text-primary));
 }
 .schedule__block-pic {
