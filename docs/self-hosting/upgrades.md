@@ -123,6 +123,38 @@ to a newer server stay read-only on boards they would damage
 The sections below list what to do for each version, newest first. Read every one between
 your version and the new one. 0.6 and 0.8 need nothing beyond the usual update.
 
+## Upgrading to 0.17
+
+Back up first, as for any release with migrations: the first start writes
+[the backup before an upgrade](#the-backup-before-an-upgrade), and the way back is that backup,
+restored with 0.16.0 (see [Going back to an older version](#going-back-to-an-older-version)).
+
+- **One migration.** 0064 adds the column `tags_text` to the search index
+  (`board_element_index`), fills it for the cards that have tags and indexes it, and adds four
+  small indexes on other tables, in one transaction when the server starts. Boards are not
+  changed. In a test on PostgreSQL 19 with 500,000 indexed cards, a third of them with tags, the
+  search index took about 15 seconds.
+- **RustFS keys.** With `deploy/compose.rustfs.yaml`, `S3_ACCESS_KEY_ID` must have at least 3
+  characters and `S3_SECRET_ACCESS_KEY` at least 8: RustFS 1.1.0 does not start with shorter ones.
+  Neither did 1.0.7, in the file since 0.14, so this concerns only who kept an older file. To
+  change them, write longer values in `.env`, which Inkadra and RustFS both read, and run
+  `docker compose up -d` with your usual files. The files in the bucket stay.
+- **Valkey's memory.** The new `compose.yaml` starts Valkey with `--maxmemory`, 768 MB by default,
+  so that it refuses writes before its container reaches `VALKEY_MEM_LIMIT` (1 GB) and is stopped.
+  If you changed that limit, set `VALKEY_MAXMEMORY` in `.env` to about three quarters of it, for
+  example `VALKEY_MAXMEMORY=1536mb` with `VALKEY_MEM_LIMIT=2g`.
+- **Bundled proxies.** The Caddy, Nginx and Traefik files of `deploy/proxy/` now all set
+  `no-new-privileges` and limits of 256 MB of memory and 256 processes. The Nginx template sends
+  plain HTTP requests to `https://` on `INKADRA_DOMAIN` instead of the host the request named: if
+  you serve more than one name from it, keep your own redirect.
+- **Newer images.** The files pin newer builds of PostgreSQL 19 and Traefik 3.8, and RustFS 1.1.0
+  in place of 1.0.7. The database stays on the same major version: nothing to convert.
+- **Collaboration traffic is compressed.** The bundled proxies pass it through as they are. Each
+  connection that uses it takes about 0.5 MB more memory on the server while open
+  ([decision 0157](../decisions/0157-collab-websocket-compression.md)).
+- **Board documents stay at schema 29.** Browser tabs open from before the upgrade, and the
+  mobile app, keep editing boards. Reload those tabs to get the fixes.
+
 ## Upgrading to 0.16
 
 Back up first, as for any release with migrations: the first start writes
