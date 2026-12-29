@@ -1,7 +1,8 @@
 import type { BoardCount } from '@inkadra/shared';
-import { Suspense, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useSyncExternalStore } from 'react';
 import type { ImportPlan } from '../board/film/screenplay/plan.ts';
 import { lazyPart } from '../lib/lazy-part.tsx';
+import { PartBoundary } from '../lib/Part.tsx';
 
 /**
  * A board to fill from an imported screenplay once it syncs.
@@ -163,20 +164,28 @@ const ProjectSetupSeed = lazyPart(async () => ({
   default: (await import('./ProjectSetupSeed.tsx')).ProjectSetupSeed,
 }));
 
+function FailedSeed({ onFail }: { onFail: () => void }) {
+  useEffect(() => {
+    onFail();
+  }, [onFail]);
+  return null;
+}
+
 /** Mounted once by the app layout. A board that fails to import stays empty. */
 export function SeedQueue() {
   const job = useSyncExternalStore(subscribe, () => queue[0]);
   if (!job) return null;
   return (
-    <Suspense fallback={null}>
-      <ProjectSetupSeed
-        key={job.id}
-        boardId={job.boardId}
-        screenplay={job.screenplay}
-        userId={job.userId}
-        done={seededDone(job.boardId)}
-        failed={next}
-      />
-    </Suspense>
+    <PartBoundary key={job.id} fallback={() => <FailedSeed onFail={next} />}>
+      <Suspense fallback={null}>
+        <ProjectSetupSeed
+          boardId={job.boardId}
+          screenplay={job.screenplay}
+          userId={job.userId}
+          done={seededDone(job.boardId)}
+          failed={next}
+        />
+      </Suspense>
+    </PartBoundary>
   );
 }

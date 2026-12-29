@@ -18,6 +18,7 @@ import {
 import { BoardStore } from './store.ts';
 
 const get = vi.hoisted(() => vi.fn());
+const patch = vi.hoisted(() => vi.fn());
 vi.mock('react-i18next', () => {
   const t = (key: string, o?: { count?: number }) =>
     o?.count === undefined ? key : `${key}:${o.count}`;
@@ -25,7 +26,7 @@ vi.mock('react-i18next', () => {
 });
 vi.mock('../lib/api.ts', async (actual) => ({
   ...(await actual<typeof import('../lib/api.ts')>()),
-  api: { get },
+  api: { get, patch },
 }));
 
 const FILM = '00000000-0000-4000-8000-0000000000f1';
@@ -320,5 +321,49 @@ describe('the card of a sub-board (decision 0121)', () => {
       );
       expect(card.querySelector('.board-card__meta')?.textContent).toBe('');
     });
+  });
+
+  it('notifies and reverts the card title input when renaming a sub-board fails', async () => {
+    patch.mockReset().mockRejectedValueOnce(new Error('network error'));
+    const notify = vi.fn();
+    const docLocal = createBoardDoc('boardRenameErr');
+    const cardId = createElement(
+      docLocal,
+      'board',
+      { x: 0, y: 0 },
+      { boardId: FILM, w: 180 },
+      { userId: null },
+    ).id;
+    const film = { ...board('board', []), myRole: 'editor' } as Board;
+    const context = {
+      store: new BoardStore(docLocal),
+      readOnly: false,
+      projectId: 'p',
+      userId: 'me',
+      boards: [film],
+      setEditing: vi.fn(),
+      notify,
+    } as unknown as BoardContextValue;
+    await act(async () =>
+      root.render(
+        <BoardContext.Provider value={context}>
+          <Card
+            element={readElement(roots(docLocal).elements.get(cardId)!) as Element}
+            selected={false}
+            editing={cardId}
+          />
+        </BoardContext.Provider>,
+      ),
+    );
+    const input = host.querySelector<HTMLInputElement>('.card__inline-input')!;
+    expect(input.value).toBe('Film');
+    await act(async () => {
+      input.focus();
+      input.value = 'Unsaved name';
+      input.blur();
+    });
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('projectsPage.saveError'));
+    expect(patch).toHaveBeenCalledWith(`/boards/${FILM}`, { title: 'Unsaved name' });
+    expect(input.value).toBe('Film');
   });
 });

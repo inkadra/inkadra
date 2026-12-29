@@ -17,12 +17,14 @@ import {
 } from './seed-queue.tsx';
 
 const finish: { done?: (counts?: SeededCounts) => void; failed?: () => void } = {};
+const seedMock = vi.hoisted(() => ({ failChunk: false }));
 vi.mock('./ProjectSetupSeed.tsx', () => ({
   ProjectSetupSeed: (props: {
     boardId: string;
     done: (counts?: SeededCounts) => void;
     failed: () => void;
   }) => {
+    if (seedMock.failChunk) throw new TypeError('Importing a module script failed.');
     finish.done = props.done;
     finish.failed = props.failed;
     return <i data-board={props.boardId} />;
@@ -218,5 +220,37 @@ it('keeps the counts of a closed board while a failed store is retried', async (
     await act(async () => root.unmount());
     host.remove();
     vi.useRealTimers();
+  }
+});
+
+it('catches chunk failures in ProjectSetupSeed without unmounting sibling layout', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  seedMock.failChunk = true;
+  try {
+    await act(async () =>
+      root.render(
+        <>
+          <div data-testid="layout-shell">App stays mounted</div>
+          <SeedQueue />
+        </>,
+      ),
+    );
+    await act(async () => queueSeeds([{ boardId: 'missing-chunk', userId: 'u' }]));
+    expect(host.querySelector('[data-testid="layout-shell"]')?.textContent).toBe(
+      'App stays mounted',
+    );
+    // Once the chunk recovers, subsequent jobs still run.
+    seedMock.failChunk = false;
+    await act(async () => queueSeeds([{ boardId: 'next-board', userId: 'u' }]));
+    expect(host.querySelector('i')?.dataset.board).toBe('next-board');
+    await act(async () => finish.done?.());
+  } finally {
+    seedMock.failChunk = false;
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
   }
 });

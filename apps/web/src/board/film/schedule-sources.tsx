@@ -26,6 +26,7 @@ import {
 import { type GlyphColor, glyphColor } from '@inkadra/ui';
 import {
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -35,6 +36,7 @@ import {
 } from 'react';
 import { api } from '../../lib/api.ts';
 import { lazyPart } from '../../lib/lazy-part.tsx';
+import { PartBoundary } from '../../lib/Part.tsx';
 import { treeOrder } from '../boards.ts';
 import type { BoardConnection } from '../connection.ts';
 import { BoardStore, type Snapshot } from '../store.ts';
@@ -437,7 +439,13 @@ export function useScheduleSources({
   const docs = across
     ? live
         .filter((id) => ids.includes(id))
-        .map((id) => <SourceDoc key={id} boardId={id} onConn={onConn} />)
+        .map((id) => (
+          <PartBoundary key={id} fallback={() => null}>
+            <Suspense fallback={null}>
+              <SourceDoc boardId={id} onConn={onConn} />
+            </Suspense>
+          </PartBoundary>
+        ))
     : null;
   return { sources, docs, openLive };
 }
