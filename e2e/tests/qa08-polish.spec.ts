@@ -283,28 +283,29 @@ for (const width of [1280, 390]) {
         await page.mouse.up({ button: 'middle' });
       }
       await card.click();
-      const danger = await page.evaluate(() =>
-        getComputedStyle(document.documentElement).getPropertyValue('--ink-status-danger').trim(),
-      );
-      const red = await page.evaluate((c) => {
-        const probe = document.createElement('span');
-        probe.style.color = c;
-        document.body.append(probe);
-        const value = getComputedStyle(probe).color;
-        probe.remove();
-        return value;
-      }, danger);
+      const resolveColor = (token: string) =>
+        page.evaluate((name) => {
+          const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+          const probe = document.createElement('span');
+          probe.style.color = raw;
+          document.body.append(probe);
+          const value = getComputedStyle(probe).color;
+          probe.remove();
+          return value;
+        }, token);
+      const red = await resolveColor('--ink-status-danger');
+      const dangerFg = await resolveColor('--ink-danger-fg');
       const lock = page
         .locator('.ctxbar')
         .getByRole('button', { name: 'Blocca posizione', exact: true });
       // Red marks the locked state only, not an action to avoid.
-      await expect(lock).not.toHaveCSS('color', red);
+      await expect(lock).not.toHaveCSS('color', dangerFg);
       await lock.click();
       await expect(card.locator('.card__lock')).toBeVisible();
       await expect(card.locator('.card__lock')).toHaveCSS('color', red);
       await expect(
         page.locator('.ctxbar').getByRole('button', { name: 'Sblocca', exact: true }),
-      ).toHaveCSS('color', red);
+      ).toHaveCSS('color', dangerFg);
       await shot('locked');
       await page.locator('.ctxbar').getByRole('button', { name: 'Sblocca', exact: true }).click();
       await page

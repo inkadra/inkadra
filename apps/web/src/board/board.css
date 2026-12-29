@@ -5728,7 +5728,7 @@ button.card__play {
 }
 /* In normal flow on non-canvas views: a view that fills the page takes the room below the line,
    so wrapped text never overlaps it and sidebar motion carries both together. */
-.view-stage:has(.board-module-off):not(:has(.moodboard, .canvas)) {
+.view-stage:has(.board-module-off):not(:has(.canvas)) {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -5738,6 +5738,10 @@ button.card__play {
   position: relative;
   inset: auto;
   flex: 1;
+  min-height: 0;
+}
+.board-module-off ~ .moodboard {
+  flex: 1 0 auto;
   min-height: 0;
 }
 @media (width >= 768px) {

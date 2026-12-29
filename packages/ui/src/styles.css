@@ -1402,16 +1402,21 @@ select {
   }
   .ink-date {
     height: 44px;
+    min-height: 44px;
     font-size: 16px;
+  }
+  .ink-time {
+    gap: 4px;
   }
   .ink-date__clear,
   .ink-time__btn {
     flex: none;
     width: 44px;
     height: 44px;
+    margin-right: 0;
   }
-  .ink-date__clear:last-child,
-  .ink-time__btn:last-child {
+  .ink-date__clear:last-of-type,
+  .ink-time__btn:last-of-type {
     margin-right: -10px;
   }
   input.ink-input,
@@ -3115,14 +3120,18 @@ select {
   .ink-date {
     min-height: 44px;
   }
+  .ink-time {
+    gap: 4px;
+  }
   .ink-date__clear,
   .ink-time__btn {
     flex: none;
     width: 44px;
     height: 44px;
+    margin-right: 0;
   }
-  .ink-date__clear:last-child,
-  .ink-time__btn:last-child {
+  .ink-date__clear:last-of-type,
+  .ink-time__btn:last-of-type {
     margin-right: -10px;
   }
   .ink-toast__action {

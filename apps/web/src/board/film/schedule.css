@@ -1416,6 +1416,11 @@ fieldset.schedule__field > legend {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
+@media (width < 768px), (pointer: coarse) {
+  .schedule__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .schedule__quick {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1558,6 +1563,11 @@ fieldset.schedule__field > legend {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+@media (width < 768px), (pointer: coarse) {
+  .schedule__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .schedule__fields > label:first-child {
   grid-column: 1 / -1;
@@ -2061,16 +2071,15 @@ fieldset.schedule__field > legend {
 .day-calls__more > .day-calls__row {
   margin: 0 8px;
 }
-/* A phone sheet: the inputs go under the name. */
-@media (width < 768px) {
+/* A phone sheet or touch pointer: the inputs stack under the name with full width. */
+@media (width < 768px), (pointer: coarse) {
   .day-calls__row {
-    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: 24px minmax(0, 1fr);
   }
-  .day-calls__name {
+  .day-calls__name,
+  .day-calls__row > :nth-child(4),
+  .day-calls__row > :nth-child(5) {
     grid-column: 2 / -1;
-  }
-  .day-calls__row > :nth-child(4) {
-    grid-column: 2;
   }
   .schedule__inspector .day-calls__row .ink-input {
     height: 44px;
