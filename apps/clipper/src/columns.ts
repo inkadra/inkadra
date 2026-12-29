@@ -33,12 +33,15 @@ export class ColumnPicker {
     this.changed(this);
   }
 
-  /** Preselects `keep`, or the column of the last save. A failure is kept in `error`. */
-  async select(boardId: string, keep?: ColumnRef): Promise<void> {
+  /**
+   * Preselects `keep`, or the column of the last save. A failure is kept in `error`. False when
+   * another selection took over: the state then belongs to that one.
+   */
+  async select(boardId: string, keep?: ColumnRef): Promise<boolean> {
     this.reset(true);
     const run = this.run;
     const [items, last] = await Promise.allSettled([this.load(boardId), this.recall(boardId)]);
-    if (run !== this.run) return;
+    if (run !== this.run) return false;
     this.loading = false;
     this.last = last.status === 'fulfilled' ? last.value : null;
     if (items.status === 'rejected') this.error = items.reason;
@@ -49,5 +52,6 @@ export class ColumnPicker {
       else this.gone = wanted;
     }
     this.changed(this);
+    return true;
   }
 }

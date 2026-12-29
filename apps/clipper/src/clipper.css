@@ -494,8 +494,19 @@ select:disabled {
   bottom: 0;
   display: grid;
   gap: 8px;
-  padding: 0 12px 12px;
+  padding: 11px 12px 12px;
+  border-top: 1px solid var(--ink-border-muted);
   background: var(--ink-bg-panel);
+}
+
+/* Room for a focus ring above the bar, which has its own space. */
+#clip-form {
+  padding-bottom: 8px;
+}
+
+/* A field reached with the keyboard scrolls clear of the bar and its message. */
+:root:has(.popup) {
+  scroll-padding-bottom: 132px;
 }
 
 .result {

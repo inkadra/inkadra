@@ -101,15 +101,24 @@ export async function rememberBoard(board: BoardRef): Promise<void> {
 
 /** The column of the last save made from the popup on this board. */
 export async function getLastColumn(boardId: string): Promise<ColumnRef | null> {
-  return (await read('lastColumns'))?.[boardId] ?? null;
+  const all = (await read('lastColumns')) ?? {};
+  return Object.hasOwn(all, boardId) ? (all[boardId] ?? null) : null;
+}
+
+/** An entry without a valid time (damaged storage) counts as the oldest. */
+function savedAt(entry: unknown): number {
+  const time = (entry as { savedAt?: unknown } | null)?.savedAt;
+  return typeof time === 'number' && Number.isFinite(time) ? time : 0;
 }
 
 /** After a confirmed save from the popup; null (Unsorted) forgets the board's column. */
 export async function rememberColumn(boardId: string, column: ColumnRef | null): Promise<void> {
-  const { [boardId]: _, ...others } = (await read('lastColumns')) ?? {};
-  const kept = Object.entries(others)
-    .sort(([, a], [, b]) => b.savedAt - a.savedAt)
-    .slice(0, CLIP_BOARD_HISTORY_LIMIT - 1);
+  const all = (await read('lastColumns')) ?? {};
+  if (!column && !Object.hasOwn(all, boardId)) return;
+  const kept = Object.entries(all)
+    .filter(([id]) => id !== boardId)
+    .sort(([, a], [, b]) => savedAt(b) - savedAt(a))
+    .slice(0, column ? CLIP_BOARD_HISTORY_LIMIT - 1 : CLIP_BOARD_HISTORY_LIMIT);
   const lastColumns = Object.fromEntries(kept);
   if (column) lastColumns[boardId] = { id: column.id, title: column.title, savedAt: Date.now() };
   await chrome.storage.local.set({ lastColumns });

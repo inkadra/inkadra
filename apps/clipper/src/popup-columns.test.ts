@@ -36,6 +36,8 @@ const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElem
 const column = () => el<HTMLSelectElement>('column');
 const save = () => el<HTMLButtonElement>('save');
 const action = () => el('result').querySelector<HTMLButtonElement>('button');
+const banner = () => el('load-error');
+const retry = () => banner().querySelector<HTMLButtonElement>('button');
 const flush = () => vi.advanceTimersByTimeAsync(10);
 const saves = () => requests.filter((r) => r.type.startsWith('save-'));
 
@@ -232,8 +234,8 @@ it('blocks saving and offers Retry when the server is unreachable, with recent b
   server.boards = { ok: true, data: { items: [option(board), option(second)], cached: true } };
   server.columns = () => failure('offline');
   await open(palette);
-  expect(el('result').dataset.tone).toBe('error');
-  expect(el('result').textContent).toBe('error_offlineaction_retry');
+  expect(banner().dataset.tone).toBe('error');
+  expect(banner().textContent).toBe('error_offlineaction_retry');
   expect(save().disabled).toBe(true);
   expect(el('board-list').textContent).toContain('Moodboard');
   // The last column stays visible, but nothing can be chosen.
@@ -244,22 +246,22 @@ it('blocks saving and offers Retry when the server is unreachable, with recent b
 
   // The other tab and another board keep the way out in view.
   await chooseImages();
-  expect(action()?.textContent).toBe('action_retry');
+  expect(retry()?.textContent).toBe('action_retry');
   await pick('b2');
-  expect(action()?.textContent).toBe('action_retry');
+  expect(retry()?.textContent).toBe('action_retry');
   expect(save().disabled).toBe(true);
 
   // Still down: the focus stays on Retry.
-  action()?.focus();
-  action()?.click();
+  retry()?.focus();
+  retry()?.click();
   await flush();
-  expect(document.activeElement).toBe(action());
+  expect(document.activeElement).toBe(retry());
 
   server.boards = { ok: true, data: { items: [option(board), option(second)], cached: false } };
   server.columns = () => ({ ok: true, data: [light, palette] });
-  action()?.click();
+  retry()?.click();
   await flush();
-  expect(el('result').hidden).toBe(true);
+  expect(banner().hidden).toBe(true);
   expect(save().disabled).toBe(false);
   expect(el('selected-board').textContent).toBe('Cast'); // The board chosen meanwhile.
   expect(column().disabled).toBe(false);
@@ -271,14 +273,14 @@ it('does not claim there are no boards when the server is unreachable', async ()
   server.boards = { ok: true, data: { items: [], cached: true } };
   await open();
   expect(el('board-list').hidden).toBe(true);
-  expect(el('result').textContent).toBe('error_offlineaction_retry');
+  expect(banner().textContent).toBe('error_offlineaction_retry');
   expect(save().disabled).toBe(true);
 
   // The server is back, and really has no boards.
   server.boards = { ok: true, data: { items: [], cached: false } };
-  action()?.click();
+  retry()?.click();
   await flush();
-  expect(el('result').hidden).toBe(true);
+  expect(banner().hidden).toBe(true);
   expect(el('board-list').hidden).toBe(false);
   expect(el('board-list').textContent).toBe('boards_none');
 });
@@ -290,10 +292,10 @@ it('blocks saving when only the columns cannot be read', async () => {
   el<HTMLFormElement>('clip-form').requestSubmit();
   await flush();
   expect(saves()).toEqual([]);
-  expect(action()?.textContent).toBe('action_retry');
+  expect(retry()?.textContent).toBe('action_retry');
 
   server.columns = () => ({ ok: true, data: [] });
-  action()?.click();
+  retry()?.click();
   await flush();
   expect(save().disabled).toBe(false);
 });
@@ -375,4 +377,100 @@ it('treats the Images tab the same way', async () => {
   expect(action()?.textContent).toBe('toast_open_board');
   action()?.click();
   expect(openTab).toHaveBeenCalledWith({ url: 'https://ink.example/p/p/b/b1' });
+});
+
+const later = () => {
+  let finish!: (value: unknown) => void;
+  const answer = new Promise((done) => {
+    finish = done;
+  });
+  return { answer, finish };
+};
+
+it('keeps Retry in view when a partial save cannot read the columns again', async () => {
+  const [one, two] = ['https://example.com/1.jpg', 'https://example.com/2.jpg'];
+  await open(palette);
+  await chooseImages();
+  server.save = () => ({
+    ok: true,
+    data: {
+      board,
+      boardUrl: 'https://ink.example/saved',
+      saved: [one],
+      failed: [{ srcUrl: two, ...failure('bad_request', 400) }],
+    },
+  });
+  server.columns = () => failure('offline');
+  await pressSave();
+  expect(el('result').textContent).toContain('images_saved_partial_one:1:2');
+  expect(el('result').textContent).toContain('images_failed_one:1');
+  expect(retry()?.textContent).toBe('action_retry');
+  expect(save().disabled).toBe(true);
+
+  server.columns = () => ({ ok: true, data: [light, palette] });
+  retry()?.click();
+  await flush();
+  expect(banner().hidden).toBe(true);
+  expect(save().disabled).toBe(false);
+});
+
+it('shows only the banner when nothing was saved and the columns cannot be read', async () => {
+  await open(palette);
+  server.save = () => failure('bad_request', 400);
+  server.columns = () => failure('offline');
+  await pressSave();
+  expect(el('result').hidden).toBe(true);
+  expect(retry()?.textContent).toBe('action_retry');
+});
+
+it('does not mix up two boards when another is chosen while columns load', async () => {
+  const first = later();
+  stored.lastColumns = {
+    b1: { ...palette, savedAt: 1 },
+    // The same id on both boards: only the board that lost it may forget it.
+    b2: { ...palette, savedAt: 2 },
+  };
+  server.columns = (id) => (id === 'b1' ? first.answer : { ok: true, data: [light] });
+  await open();
+  await pick('b2');
+  expect(el('column-gone').hidden).toBe(false);
+  first.finish({ ok: true, data: [palette] });
+  await flush();
+  expect(Object.keys(stored.lastColumns as object)).toEqual(['b1']);
+  expect([...column().options].map((o) => o.value)).toEqual(['', 'light']);
+});
+
+it.each([
+  ['whose columns load', () => ({ ok: true, data: [light] }), true],
+  ['whose columns fail', () => failure('offline'), false],
+])('reports a refused save after a change to a board %s', async (_name, other, reachable) => {
+  await open(palette);
+  const again = later();
+  server.save = () => failure('bad_request', 400);
+  server.columns = (id) => (id === 'b1' ? again.answer : other());
+  await pressSave();
+  await pick('b2');
+  again.finish({ ok: true, data: [] });
+  await flush();
+  expect(el('result').textContent).toBe('error_bad_request');
+  expect(el('column-gone').hidden).toBe(true);
+  expect(banner().hidden).toBe(reachable);
+  expect(save().disabled).toBe(!reachable);
+  expect(stored.lastColumns).toMatchObject({ b1: palette });
+});
+
+it('ignores a board list that answers after a newer Retry', async () => {
+  const slow = later();
+  server.boards = slow.answer;
+  server.columns = () => failure('offline');
+  await open();
+  server.boards = { ok: true, data: { items: [option(board)], cached: false } };
+  server.columns = () => ({ ok: true, data: [light] });
+  retry()?.click();
+  await flush();
+  slow.finish({ ok: true, data: { items: [], cached: true } });
+  await flush();
+  expect(banner().hidden).toBe(true);
+  expect(save().disabled).toBe(false);
+  expect(el('board-list').textContent).toContain('Moodboard');
 });

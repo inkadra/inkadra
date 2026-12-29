@@ -44,6 +44,8 @@ const columns = new ColumnPicker(
   getLastColumn,
 );
 const result = $<HTMLElement>('result');
+/** Apart from `result`: the outcome of a save never hides the way to unblock the next one. */
+const loadBanner = $<HTMLElement>('load-error');
 const grid = $<HTMLElement>('images-grid');
 
 const SECTION_LABELS: Record<BoardOption['section'], string> = {
@@ -63,7 +65,7 @@ let serverUrl = '';
 let boardPicked = false;
 /** Why the board list could not be read from the server. */
 let boardsError: unknown;
-let loadErrorShown = false;
+let boardsRun = 0;
 let boardsLoading = false;
 let starting: BoardOption[] = [];
 let found: BoardOption[] = [];
@@ -91,9 +93,11 @@ function updateColumnNotes() {
   else column.removeAttribute('aria-describedby');
 }
 
-async function loadColumns(boardId: string, keep?: ColumnRef) {
-  await columns.select(boardId, keep);
-  if (columns.gone) await forgetColumn(boardId, columns.gone.id).catch(console.warn);
+/** False when another board was chosen meanwhile: `columns` then describes that one. */
+async function loadColumns(boardId: string, keep?: ColumnRef): Promise<boolean> {
+  if (!(await columns.select(boardId, keep))) return false;
+  if (columns.gone) void forgetColumn(boardId, columns.gone.id).catch(console.warn);
+  return true;
 }
 
 /** Boards or columns that could not be read: a save now could land in the wrong column. */
@@ -121,26 +125,28 @@ function openOptions() {
   window.close();
 }
 
-function showResult(
-  tone: 'ok' | 'error',
-  text: string,
-  action?: { label: string; run: () => void },
-  warning?: string,
-) {
-  loadErrorShown = false;
-  result.replaceChildren();
-  result.dataset.tone = tone;
+interface Action {
+  label: string;
+  run: () => void;
+}
+
+function fillMessage(box: HTMLElement, text: string, action?: Action) {
   const message = document.createElement('span');
   message.textContent = text;
-  result.append(message);
+  box.replaceChildren(message);
   if (action) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'link';
     button.textContent = action.label;
     button.addEventListener('click', action.run);
-    result.append(button);
+    box.append(button);
   }
+}
+
+function showResult(tone: 'ok' | 'error', text: string, action?: Action, warning?: string) {
+  result.dataset.tone = tone;
+  fillMessage(result, text, action);
   if (warning) {
     const line = document.createElement('p');
     line.className = 'result__warning';
@@ -168,8 +174,12 @@ function openBoardAction(url: string) {
 
 /** What helps after a failed save. Never a retry when the card may already be on the board. */
 function saveAction(kind: ErrorKind | undefined, board: BoardRef) {
-  if (kind === 'clip_unconfirmed') return openBoardAction(boardUrl(serverUrl, board));
-  if (kind === 'offline')
+  if (kind === 'clip_unconfirmed') {
+    const url = webUrl(boardUrl(serverUrl, board));
+    return url ? openBoardAction(url) : undefined;
+  }
+  // On another board chosen meanwhile, a retry would save there.
+  if (kind === 'offline' && selected?.id === board.id)
     return {
       label: t('action_retry'),
       run: () => (loadError() ? void reload() : form.requestSubmit()),
@@ -177,35 +187,25 @@ function saveAction(kind: ErrorKind | undefined, board: BoardRef) {
   return reconnectAction(kind);
 }
 
-function showLoadError() {
-  const err = loadError();
-  showResult(
-    'error',
-    errorText(err),
-    reconnectAction(serializeError(err).kind) ?? {
-      label: t('action_retry'),
-      run: () => void reload(),
-    },
-  );
-  loadErrorShown = true;
-}
-
-/** Shows or clears the banner of loadError(), without covering the outcome of a save. */
+/** Shows or clears the banner of loadError(). */
 function syncLoadError() {
-  if (loadErrorShown || result.hidden) {
-    if (loadError()) showLoadError();
-    else {
-      result.hidden = true;
-      loadErrorShown = false;
-    }
-  }
+  const err = loadError();
+  if (err)
+    fillMessage(
+      loadBanner,
+      errorText(err),
+      reconnectAction(serializeError(err).kind) ?? {
+        label: t('action_retry'),
+        run: () => void reload(),
+      },
+    );
+  loadBanner.hidden = !err;
   updateSelection();
 }
 
 function showError(err: unknown) {
-  // While nothing can be saved, the way out stays in view.
-  if (loadError()) showLoadError();
-  else showResult('error', errorText(err), reconnectAction(serializeError(err).kind));
+  // The banner already says that the server does not answer.
+  if (!loadError()) showResult('error', errorText(err), reconnectAction(serializeError(err).kind));
 }
 
 function matches(board: BoardOption, query: string): boolean {
@@ -372,7 +372,7 @@ function setMode(next: typeof mode) {
   $('note-field').hidden = next !== 'page';
   $('images').hidden = next !== 'images';
   result.hidden = true;
-  syncLoadError();
+  updateSelection();
 }
 
 function renderImages() {
@@ -426,18 +426,21 @@ function renderImages() {
 
 /**
  * The server refuses a clip whose column was deleted meanwhile: read the columns again before
- * blaming the content. True when the popup now says what happened.
+ * blaming the content. `gone` and `error` (columns not read) are already explained by the popup;
+ * `superseded` means another board was chosen, whose columns say nothing about this clip.
  */
 async function columnRefused(
   board: BoardRef,
   sent: ColumnRef | undefined,
   errors: SerializedError[],
-): Promise<boolean> {
-  if (!sent || selected?.id !== board.id || !errors.some(isRefusal)) return false;
-  await loadColumns(board.id, sent);
-  if (columns.gone?.id !== sent.id) return !!columns.error;
+): Promise<'gone' | 'error' | 'kept' | 'superseded'> {
+  if (!sent || !errors.some(isRefusal)) return 'kept';
+  if (selected?.id !== board.id) return 'superseded';
+  if (!(await loadColumns(board.id, sent)) || selected?.id !== board.id) return 'superseded';
+  if (columns.error) return 'error';
+  if (columns.gone?.id !== sent.id) return 'kept';
   $('column-gone').scrollIntoView({ block: 'center' });
-  return true;
+  return 'gone';
 }
 
 /** A refusal by the server; without a status the content could not be read in the browser. */
@@ -457,13 +460,12 @@ async function showSavedImages(outcome: SavedImages, total: number, sent: Column
   const summary = imagesSummary(outcome, total);
   if (summary.saved) columnSaved(outcome.board, sent);
   let { failed } = outcome;
-  if (
-    await columnRefused(
-      outcome.board,
-      sent,
-      failed.map((f) => f.error),
-    )
-  ) {
+  const refused = await columnRefused(
+    outcome.board,
+    sent,
+    failed.map((f) => f.error),
+  );
+  if (refused === 'gone') {
     // The notice under the column explains these; they stay selected.
     failed = failed.filter((f) => !isRefusal(f.error));
     summary.problem = imagesSummary({ ...outcome, failed }, total).problem;
@@ -471,9 +473,13 @@ async function showSavedImages(outcome: SavedImages, total: number, sent: Column
   for (const url of summary.deselect) picked.delete(url);
   renderImages();
   if (!summary.saved) {
-    const main = failed.find((f) => f.error.kind === 'clip_unconfirmed') ?? failed[0];
-    if (summary.problem)
-      showResult('error', summary.problem, saveAction(main?.error.kind, outcome.board));
+    const doubtful = failed.find((f) => f.error.kind === 'clip_unconfirmed');
+    if (summary.problem && (refused !== 'error' || doubtful))
+      showResult(
+        'error',
+        summary.problem,
+        saveAction((doubtful ?? failed[0])?.error.kind, outcome.board),
+      );
     return;
   }
   if (outcome.failed.length === 0) tags.value = '';
@@ -535,7 +541,9 @@ form.addEventListener('submit', async (event) => {
     showResult('ok', t('toast_saved', boardLabel(saved.board)), openBoardAction(saved.boardUrl));
   } catch (err) {
     const error = serializeError(err);
-    if (!(await columnRefused(board, sent, [error])))
+    const refused = await columnRefused(board, sent, [error]);
+    // The failure is told even after a change of board: silence would read as a saved page.
+    if (refused === 'kept' || refused === 'superseded')
       showResult('error', errorText(err), saveAction(error.kind, board));
   } finally {
     endSave();
@@ -551,7 +559,10 @@ function endSave() {
 /** The button pressed was disabled (Save) or went away with its message (Retry). */
 function focusLost(): boolean {
   const active = document.activeElement;
-  return active === document.body || (result.hidden && result.contains(active));
+  return (
+    active === document.body ||
+    [result, loadBanner].some((box) => box.hidden && box.contains(active))
+  );
 }
 
 column.addEventListener('change', () => {
@@ -577,15 +588,18 @@ $('open-options').addEventListener('click', openOptions);
 $('connect').addEventListener('click', openOptions);
 
 async function loadBoards() {
+  const run = ++boardsRun; // A late answer must not undo a newer Retry.
   boardsLoading = true;
   boardsError = undefined;
   renderBoards();
   try {
     const { items, cached } = await send('boards', {});
+    if (run !== boardsRun) return;
     starting = items;
     if (cached) boardsError = new ClipperError('offline');
     // Show the cached destination immediately, then adopt the refreshed server default.
     const fresh = await send('status', {});
+    if (run !== boardsRun) return;
     if (!boardPicked) {
       const before = selected;
       selected = fresh.lastBoard;
@@ -595,10 +609,10 @@ async function loadBoards() {
       } else if (selected.id !== before?.id) void loadColumns(selected.id);
     }
   } catch (err) {
+    if (run !== boardsRun) return;
     boardsError = err;
-  } finally {
-    boardsLoading = false;
   }
+  boardsLoading = false;
   renderBoards();
   syncLoadError();
 }
@@ -608,7 +622,7 @@ async function reload() {
   result.hidden = true;
   await Promise.all([loadBoards(), selected ? loadColumns(selected.id) : undefined]);
   if (!focusLost()) return;
-  if (loadError()) result.querySelector('button')?.focus();
+  if (loadError()) loadBanner.querySelector('button')?.focus();
   else (column.disabled ? search : column).focus();
 }
 

@@ -147,6 +147,9 @@ describe('background clip entry points', () => {
     expect(written()).toEqual([
       { lastColumns: { b: { id: 'col', title: 'References', savedAt: Date.now() } } },
     ]);
+    const read = chromeMock.storage.local.get.getMockImplementation()!;
+    chromeMock.storage.local.get.mockImplementation((async (key: string) =>
+      key === 'lastColumns' ? written().at(-1) : read(key)) as never);
     await send(page);
     expect(written().at(-1)).toEqual({ lastColumns: {} });
 

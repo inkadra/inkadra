@@ -1,6 +1,6 @@
 # Inkadra Clipper privacy policy
 
-Last updated: 6 November 2026
+Last updated: 29 December 2026
 
 Inkadra Clipper is a browser extension published by Matteo Maraffio. It saves images, text and
 links to a board on an Inkadra server. This policy covers the extension only.
@@ -33,7 +33,8 @@ links to a board on an Inkadra server. This policy covers the extension only.
 - the app token that lets the extension act for you, and its id;
 - your name and email on that server, to show which account is connected;
 - your recent boards: their ids, titles and project names, up to 20. Your server keeps this list too,
-  so that it follows you across browsers.
+  so that it follows you across browsers;
+- the last column you saved to on each board: its id and title and when you saved, up to 20 boards.
 
 The extension doesn't use Chrome's sync storage. Chrome removes this data when you remove the
 extension. The extension does not encrypt it, so it is protected as your browser profile is. It is

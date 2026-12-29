@@ -161,6 +161,35 @@ describe('last column of each board', () => {
     expect(await getLastColumn(ids[20]!)).not.toBeNull();
   });
 
+  it('evicts nothing when a board without a column is saved to Unsorted', async () => {
+    const full = Object.fromEntries(
+      Array.from({ length: 20 }, (_, i) => [`b${i}`, { ...column, savedAt: i + 1 }]),
+    );
+    stored.lastColumns = full;
+    await rememberColumn('b21', null);
+    expect(stored.lastColumns).toEqual(full);
+    await rememberColumn('b0', null);
+    expect(Object.keys(stored.lastColumns as object)).toHaveLength(19);
+  });
+
+  it('evicts damaged entries first, and takes nothing from the prototype', async () => {
+    stored.lastColumns = {
+      damaged: { ...column, savedAt: 'soon' },
+      empty: null,
+      ...Object.fromEntries(
+        Array.from({ length: 18 }, (_, i) => [`b${i}`, { ...column, savedAt: i + 1 }]),
+      ),
+    };
+    await rememberColumn('new', column);
+    await rememberColumn('newer', column);
+    const kept = Object.keys(stored.lastColumns as object);
+    expect(kept).toHaveLength(20);
+    expect(kept).not.toContain('damaged');
+    expect(kept).not.toContain('empty');
+    expect(await getLastColumn('b0')).toMatchObject(column);
+    expect(await getLastColumn('constructor')).toBeNull();
+  });
+
   it('forgets a deleted column only while it is the remembered one', async () => {
     await rememberColumn('a', column);
     await forgetColumn('a', 'older');
