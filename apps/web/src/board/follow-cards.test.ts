@@ -60,3 +60,95 @@ it('follows a card while it moves and asks for no frame while the board is still
   await run();
   expect(bubble.hidden).toBe(true);
 });
+
+it('observes only the canvas container without characterData and avoids full-DOM card scans', async () => {
+  const observed: Array<{ target: Node; options?: MutationObserverInit }> = [];
+  const NativeMutationObserver = globalThis.MutationObserver;
+  class SpyMutationObserver extends NativeMutationObserver {
+    override observe(target: Node, options?: MutationObserverInit) {
+      observed.push({ target, options });
+      return super.observe(target, options);
+    }
+  }
+  vi.stubGlobal('MutationObserver', SpyMutationObserver);
+  const queryAllSpy = vi.spyOn(document, 'querySelectorAll');
+
+  const canvas = document.querySelector<HTMLElement>('[data-testid="canvas"]')!;
+  const card = document.querySelector<HTMLElement>('.card')!;
+  box(canvas, () => [0, 0, 800, 600]);
+  box(card, () => [100, 50, 200, 100]);
+
+  ({ stop } = followCards(
+    document.querySelector<HTMLElement>('.comments-on-board')!,
+    () => null,
+    canvas,
+  ));
+  await run();
+
+  expect(observed).toHaveLength(1);
+  expect(observed[0]?.target).toBe(canvas);
+  expect(observed[0]?.options?.characterData).toBeFalsy();
+  expect(observed.some((entry) => entry.target === document.body)).toBe(false);
+
+  // Mutations outside the canvas (e.g. chrome/toasts) do not schedule frames.
+  const outside = document.createElement('div');
+  document.body.append(outside);
+  outside.textContent = 'toast';
+  expect(await run()).toBe(0);
+
+  // Adding/removing an unrelated card inside the canvas does not scan all .card[data-el] nodes.
+  const other = document.createElement('div');
+  other.className = 'card card--free';
+  other.dataset.el = 'b';
+  canvas.append(other);
+  await run();
+  expect(queryAllSpy).not.toHaveBeenCalledWith('.card[data-el]');
+  queryAllSpy.mockRestore();
+});
+
+it('attaches and positions bubbles when the canvas mounts after followCards starts', async () => {
+  const observed: Array<{ target: Node; options?: MutationObserverInit }> = [];
+  const NativeMutationObserver = globalThis.MutationObserver;
+  class SpyMutationObserver extends NativeMutationObserver {
+    override observe(target: Node, options?: MutationObserverInit) {
+      observed.push({ target, options });
+      return super.observe(target, options);
+    }
+  }
+  vi.stubGlobal('MutationObserver', SpyMutationObserver);
+
+  document.body.innerHTML =
+    '<div class="comments-on-board"><button data-bubble="a" hidden></button></div>';
+  const root = document.querySelector<HTMLElement>('.comments-on-board')!;
+  const bubble = document.querySelector<HTMLElement>('[data-bubble="a"]')!;
+
+  ({ stop } = followCards(root, () => null));
+  await run();
+  expect(bubble.hidden).toBe(true);
+  expect(frames).toHaveLength(0);
+  // Temporary body observer watches only childList (no attributes, no characterData).
+  expect(observed).toHaveLength(1);
+  expect(observed[0]?.target).toBe(document.body);
+  expect(observed[0]?.options).toEqual({ subtree: true, childList: true });
+
+  // Canvas mounts later: waiter hands off to the canvas observer and positions the bubble.
+  const canvas = document.createElement('div');
+  canvas.dataset.testid = 'canvas';
+  const card = document.createElement('div');
+  card.className = 'card card--free';
+  card.dataset.el = 'a';
+  canvas.append(card);
+  box(canvas, () => [0, 0, 800, 600]);
+  box(card, () => [100, 50, 200, 100]);
+  document.body.append(canvas);
+
+  await run();
+  expect(bubble.hidden).toBe(false);
+  expect(bubble.style.transform).toContain('translate(300px, 50px)');
+  expect(observed.at(-1)?.target).toBe(canvas);
+
+  // Temporary body observer was disconnected: outside DOM mutations schedule no frames.
+  const outside = document.createElement('div');
+  document.body.append(outside);
+  expect(await run()).toBe(0);
+});

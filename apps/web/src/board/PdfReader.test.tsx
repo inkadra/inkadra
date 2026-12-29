@@ -47,3 +47,29 @@ it('says the reader did not load, not that the PDF is broken', async () => {
   expect(host.querySelector('[role="alert"]')?.textContent).toBe('appError.unreachableTitle');
   vi.restoreAllMocks();
 });
+
+it('cleans up resolved PDF pages on page change and unmount', async () => {
+  const cleanups = [vi.fn(), vi.fn()];
+  const getPage = vi.fn(async (n: number) => ({
+    getViewport: () => ({ width: 800, height: 1000 }),
+    render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+    cleanup: cleanups[n - 1],
+  }));
+  mock.getDocument.mockReturnValue({
+    promise: Promise.resolve({ numPages: 2, getPage }),
+    destroy: vi.fn(async () => {}),
+  });
+
+  await act(async () => root.render(<PdfReader url="/pdf" name="Script" />));
+  expect(cleanups[0]).not.toHaveBeenCalled();
+
+  const next = [...host.querySelectorAll('button')].find(
+    (b) => b.textContent === 'viewer.pdfNext',
+  )!;
+  await act(async () => next.click());
+  expect(cleanups[0]).toHaveBeenCalledTimes(1);
+  expect(cleanups[1]).not.toHaveBeenCalled();
+
+  await act(async () => root.unmount());
+  expect(cleanups[1]).toHaveBeenCalledTimes(1);
+});

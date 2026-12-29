@@ -369,6 +369,69 @@ describe('snapshot trash', () => {
     });
   });
 
+  it('prepares plan lists and frame marks on restore from historical plain-array snapshots', () => {
+    const legacy = createBoardDoc(boardId);
+    const { elements: legacyEls } = roots(legacy);
+    const by = { userId: null };
+    const plan = createElement(legacy, 'plan', { x: 0, y: 0 }, {}, by);
+    const frame = createElement(legacy, 'frame', { x: 0, y: 0 }, {}, by);
+    // Simulate a pre-v29 historical snapshot: plan lists as plain arrays, frame marks as Y.Arrays of plain objects.
+    const planMap = legacyEls.get(plan.id)!;
+    planMap.set('icons', [
+      { id: 'icon_cam_001', kind: 'camera', x: 100, y: 100, rotation: 0, color: '#111111' },
+    ]);
+    planMap.set('walls', [
+      { id: 'wall_main_01', points: [0, 0, 100, 0], thickness: 10, closed: false },
+    ]);
+    const frameMap = legacyEls.get(frame.id)!;
+    frameMap.set(
+      'strokes',
+      Y.Array.from([
+        { id: 'stroke_00001', tool: 'pencil', color: '#FFFFFF', width: 4, points: [0, 0, 10, 10] },
+      ]),
+    );
+    frameMap.set(
+      'shapes',
+      Y.Array.from([
+        {
+          id: 'shape_000001',
+          kind: 'rect',
+          x0: 0,
+          y0: 0,
+          x1: 50,
+          y1: 50,
+          color: '#FFFFFF',
+          width: 2,
+        },
+      ]),
+    );
+    const saved = Y.encodeStateAsUpdate(legacy);
+    legacy.destroy();
+
+    const doc = createBoardDoc(boardId);
+    const store = new BoardStore(doc);
+    const found = new Map<string, TrashItem>();
+    collectTrash(found, version, saved, boardId);
+
+    expect(restoreTrashItem(store, found.get(plan.id)!, saved, boardId)).toBe('restored');
+    expect(restoreTrashItem(store, found.get(frame.id)!, saved, boardId)).toBe('restored');
+
+    const restoredPlan = roots(doc).elements.get(plan.id)!;
+    expect(restoredPlan.get('icons')).toBeInstanceOf(Y.Array);
+    expect((restoredPlan.get('icons') as Y.Array<unknown>).get(0)).toBeInstanceOf(Y.Map);
+    expect(restoredPlan.get('walls')).toBeInstanceOf(Y.Array);
+    expect((restoredPlan.get('walls') as Y.Array<unknown>).get(0)).toBeInstanceOf(Y.Map);
+
+    const restoredFrame = roots(doc).elements.get(frame.id)!;
+    expect(restoredFrame.get('strokes')).toBeInstanceOf(Y.Array);
+    expect((restoredFrame.get('strokes') as Y.Array<unknown>).get(0)).toBeInstanceOf(Y.Map);
+    expect(restoredFrame.get('shapes')).toBeInstanceOf(Y.Array);
+    expect((restoredFrame.get('shapes') as Y.Array<unknown>).get(0)).toBeInstanceOf(Y.Map);
+
+    store.destroy();
+    doc.destroy();
+  });
+
   it('skips elements that are alive in the current document and keeps only the version id', () => {
     const doc = createBoardDoc(boardId);
     const kept = createElement(doc, 'note', { x: 0, y: 0 }, {}, { userId: null });

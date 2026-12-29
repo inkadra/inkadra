@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderImages } from './render-canvas.ts';
+import { drawPage, renderImages } from './render-canvas.ts';
 
 describe('renderImages', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -90,5 +90,59 @@ describe('renderImages', () => {
     await renderImages([at('a'), at('b')] as any, [1, 1], images);
     expect(closed.length).toBe(2);
     expect(peak).toBe(1);
+  });
+
+  it('caches greyscale canvases per ImageBitmap across repeated drawPage calls', () => {
+    let greyBuilds = 0;
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        width: number;
+        height: number;
+        constructor(width: number, height: number) {
+          this.width = width;
+          this.height = height;
+          greyBuilds += 1;
+        }
+        getContext() {
+          return {
+            drawImage() {},
+            getImageData: () => ({ data: new Uint8ClampedArray(16) }),
+            putImageData() {},
+          };
+        }
+      },
+    );
+    const drawnSources: unknown[] = [];
+    const ctx = {
+      save() {},
+      restore() {},
+      setTransform() {},
+      fillRect() {},
+      drawImage(source: unknown) {
+        drawnSources.push(source);
+      },
+      globalAlpha: 1,
+      fillStyle: '',
+      fontKerning: '',
+      textBaseline: '',
+      lineCap: '',
+      lineJoin: '',
+    };
+    const bitmap = { width: 2, height: 2 } as ImageBitmap;
+    const images = new Map([['bg', { width: 2, height: 2, bitmap }]]);
+    const page = {
+      width: 100,
+      height: 100,
+      background: null,
+      ops: [{ kind: 'image', key: 'bg', x: 0, y: 0, w: 100, h: 100, grey: true }],
+    };
+    // biome-ignore lint/suspicious/noExplicitAny: minimal canvas context and page for cache test
+    drawPage(ctx as any, page as any, 1, images);
+    // biome-ignore lint/suspicious/noExplicitAny: minimal canvas context and page for cache test
+    drawPage(ctx as any, page as any, 1, images);
+    expect(greyBuilds).toBe(1);
+    expect(drawnSources).toHaveLength(2);
+    expect(drawnSources[0]).toBe(drawnSources[1]);
   });
 });

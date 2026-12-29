@@ -6,7 +6,7 @@ import { addElement, roots, UNSORTED } from '@inkadra/doc-schema';
 import { generateReferenceBoard } from '@inkadra/doc-schema/reference-board';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import * as Y from 'yjs';
-import { BoardStore, LOCAL, REPAIR } from './store.ts';
+import { BoardStore, hasMeasuredHeight, LOCAL, REPAIR } from './store.ts';
 
 const opts = { userId: null, origin: LOCAL };
 const sorted = (doc: Y.Doc) =>
@@ -1462,4 +1462,42 @@ it.each<[string, Array<(board: Holders) => void>]>([
     matches();
   }
   store.destroy();
+});
+
+it('batches height updates into one sizeVersion bump and skips fixed-height cards in hasMeasuredHeight', () => {
+  const doc = new Y.Doc();
+  const a = createElement(doc, 'note', { x: 0, y: 0 }, {}, opts);
+  const b = createElement(doc, 'note', { x: 0, y: 0 }, {}, opts);
+  const img = createElement(doc, 'image', { x: 0, y: 0 }, { assetId: 'img-1', h: 180 }, opts);
+  const col = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'C' }, opts);
+  const store = new BoardStore(doc);
+
+  let notifications = 0;
+  store.subscribeSizes(() => {
+    notifications += 1;
+  });
+  const before = store.getSizeVersion();
+  store.setHeights([
+    [a.id, 140],
+    [b.id, 220],
+  ]);
+  expect(store.getSizeVersion()).toBe(before + 1);
+  expect(notifications).toBe(1);
+  expect(store.contentHeightOf(a)).toBe(140);
+  expect(store.contentHeightOf(b)).toBe(220);
+
+  // Repeating the same heights within 0.5px does not notify again.
+  store.setHeights([
+    [a.id, 140.2],
+    [b.id, 220.1],
+  ]);
+  expect(notifications).toBe(1);
+
+  expect(hasMeasuredHeight(a)).toBe(true);
+  expect(hasMeasuredHeight(col)).toBe(true);
+  expect(hasMeasuredHeight(img)).toBe(false);
+  expect(hasMeasuredHeight({ ...img, h: undefined })).toBe(true);
+
+  store.destroy();
+  doc.destroy();
 });

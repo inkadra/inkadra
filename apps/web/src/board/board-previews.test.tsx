@@ -4,7 +4,7 @@ import type { BoardPreview } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { resetBoardPreviews, useBoardPreview } from './board-previews.ts';
+import { PREVIEW_CACHE_MAX, resetBoardPreviews, useBoardPreview } from './board-previews.ts';
 
 const get = vi.hoisted(() => vi.fn());
 vi.mock('../lib/api.ts', async (actual) => ({
@@ -107,4 +107,40 @@ it('refreshes a card drawn again while its preview was still fresh', async () =>
   await act(async () => vi.advanceTimersByTimeAsync(30_000));
   expect(get).toHaveBeenCalledTimes(2);
   expect(host.querySelector('output')?.textContent).toBe('1');
+});
+
+it('evicts oldest unsubscribed board previews past the LRU cap while keeping active ones', async () => {
+  // Render one active board plus PREVIEW_CACHE_MAX unsubscribed boards in sequence.
+  await act(async () => root.render(<Card id="pinned" />));
+  for (let i = 0; i < PREVIEW_CACHE_MAX; i++) {
+    await act(async () =>
+      root.render(
+        <>
+          <Card id="pinned" />
+          <Card id={`b-${i}`} />
+        </>,
+      ),
+    );
+  }
+  const callsAfterFill = get.mock.calls.length;
+  // b-0 was evicted past PREVIEW_CACHE_MAX, while the newest entry and pinned remain cached.
+  await act(async () =>
+    root.render(
+      <>
+        <Card id="pinned" />
+        <Card id={`b-${PREVIEW_CACHE_MAX - 1}`} />
+      </>,
+    ),
+  );
+  expect(get).toHaveBeenCalledTimes(callsAfterFill);
+
+  await act(async () =>
+    root.render(
+      <>
+        <Card id="pinned" />
+        <Card id="b-0" />
+      </>,
+    ),
+  );
+  expect(get).toHaveBeenCalledTimes(callsAfterFill + 1);
 });
