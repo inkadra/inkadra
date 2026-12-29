@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // @vitest-environment happy-dom
 import { addFrame, addScene, frameLabels, storyboardOf } from '@inkadra/canvas-core';
+import { DEFAULT_EXPORT_PREFERENCES } from '@inkadra/shared';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { api } from '../lib/api.ts';
 import { PresentationView } from './PresentationView.tsx';
 import { BoardStore } from './store.ts';
+import { headingFamily, headingScreenUrl, screenAccent } from './theme.ts';
 
 const disposals: Array<() => void> = [];
 afterEach(() => {
@@ -316,5 +319,67 @@ describe('PresentationView', () => {
     const toggle = host.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
     await act(async () => toggle?.click());
     expect(host.querySelector('.present-sidebar')).toBeNull();
+  });
+
+  it('keeps the project heading font offline when it was loaded on the device, and falls back to Inter otherwise', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    const fetchMock = vi.fn(async (_url: string) => new Response('wOF2'));
+    vi.stubGlobal('fetch', fetchMock);
+    const getSpy = vi.spyOn(api, 'get');
+    disposals.push(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    const { store } = twoFrames();
+    const all = storyboardOf([...store.getSnapshot().byId.values()]);
+    const labels = frameLabels(all);
+    const open = () =>
+      mount(
+        <PresentationView
+          store={store}
+          projectId="p-offline"
+          groups={all}
+          labels={labels}
+          boardTitle="Spot TV"
+          projectTitle="Campagna"
+          onClose={vi.fn()}
+        />,
+      );
+
+    // Online: reads settings and remembers the theme on the device.
+    getSpy.mockResolvedValueOnce({
+      ...DEFAULT_EXPORT_PREFERENCES,
+      theme: { accent: null, headingFont: 'fraunces' },
+      projectColor: 'teal',
+    });
+    const online = await open();
+    const onlineDialog = online.querySelector<HTMLDialogElement>('dialog.present-view');
+    expect(onlineDialog?.style.getPropertyValue('--present-heading')).toBe(
+      headingFamily('fraunces'),
+    );
+    disposals.pop()?.();
+
+    // Offline, font already on the device: keeps the project's heading font and accent.
+    getSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const offline = await open();
+    const offlineDialog = offline.querySelector<HTMLDialogElement>('dialog.present-view');
+    expect(offlineDialog?.style.getPropertyValue('--present-heading')).toBe(
+      headingFamily('fraunces'),
+    );
+    expect(offlineDialog?.style.getPropertyValue('--present-accent')).toBe(screenAccent('teal'));
+    expect(fetchMock).toHaveBeenCalledWith(headingScreenUrl('fraunces'));
+    disposals.pop()?.();
+
+    // Offline, font never loaded on this device: falls back to Inter.
+    getSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const noFont = await open();
+    const noFontDialog = noFont.querySelector<HTMLDialogElement>('dialog.present-view');
+    expect(noFontDialog?.style.getPropertyValue('--present-heading')).toBe('');
   });
 });
