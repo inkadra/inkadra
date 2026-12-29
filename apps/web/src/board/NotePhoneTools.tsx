@@ -16,6 +16,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import * as Y from 'yjs';
 import { useStoryboard } from './film/storyboard-data.ts';
 import { toggleSelectedHeading } from './note.tsx';
 import { useReviews } from './review-store.ts';
@@ -282,8 +283,21 @@ export function NoteMentionPicker({ editor }: { editor: Editor }) {
   );
 }
 
+/** Removes every `noteImage` for `assetId` straight from the Yjs fragment (after the note closed). */
+export function removeNoteImages(parent: Y.XmlFragment | Y.XmlElement, assetId: string) {
+  const children = parent.toArray();
+  for (let i = children.length - 1; i >= 0; i -= 1) {
+    const child = children[i];
+    if (!(child instanceof Y.XmlElement)) continue;
+    if (child.nodeName === 'noteImage' && child.getAttribute('assetId') === assetId)
+      parent.delete(i, 1);
+    else removeNoteImages(child, assetId);
+  }
+}
+
 export function NotePhoneTools({
   editor,
+  fragment,
   store,
   projectId,
   boardId,
@@ -291,6 +305,7 @@ export function NotePhoneTools({
   onError,
 }: {
   editor: Editor | null;
+  fragment?: Y.XmlFragment | null;
   store: BoardStore;
   projectId: string | undefined;
   boardId: string | undefined;
@@ -344,6 +359,7 @@ export function NotePhoneTools({
 
   const insertPicture = (picked: File) => {
     if (!editor || !projectId || !boardId) return;
+    const noteBody = fragment;
     startUpload({
       file: picked,
       projectId,
@@ -357,14 +373,18 @@ export function NotePhoneTools({
         if (!refused) onError(t('board.note.pictureFailed'));
       },
       onCancelled: (assetId) => {
-        if (!assetId || editor.isDestroyed) return;
-        editor.commands.command(({ tr, state }) => {
-          state.doc.descendants((node, pos) => {
-            if (node.type.name === 'noteImage' && node.attrs.assetId === assetId)
-              tr.delete(tr.mapping.map(pos), tr.mapping.map(pos + node.nodeSize));
+        if (!assetId) return;
+        if (!editor.isDestroyed) {
+          editor.commands.command(({ tr, state }) => {
+            state.doc.descendants((node, pos) => {
+              if (node.type.name === 'noteImage' && node.attrs.assetId === assetId)
+                tr.delete(tr.mapping.map(pos), tr.mapping.map(pos + node.nodeSize));
+            });
+            return true;
           });
-          return true;
-        });
+        } else if (noteBody?.doc) {
+          noteBody.doc.transact(() => removeNoteImages(noteBody, assetId));
+        }
       },
     });
   };

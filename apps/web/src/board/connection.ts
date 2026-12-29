@@ -37,6 +37,7 @@ import {
   unsavedCopy,
 } from './local-boards.ts';
 import { BoardStore } from './store.ts';
+import { flushCancels } from './uploads.ts';
 
 /**
  * `denied`: no access to this board (refused, or removed while open). `signedOut`: the
@@ -760,6 +761,7 @@ export function useBoardConnection(
       stopRetry();
       window.removeEventListener('online', retryNow);
       document.removeEventListener('visibilitychange', retryNow);
+      flushCancels(boardId);
       settleMerge(new RestoreError('notWritable'));
       if (merger.current === merge) merger.current = undefined;
       // Kept: another view may have it open. Once all is confirmed, `sweepLocalBoards` deletes it.
