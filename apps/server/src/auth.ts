@@ -77,6 +77,8 @@ const domainOf = (email: string) => email.split('@').pop()?.toLowerCase() ?? '';
 export interface AuthDeps {
   mailer?: Mailer;
   log?: Logger;
+  /** Called after sessions or tokens are revoked so open collaboration sockets recheck access. */
+  onSessionRevoked?: () => void;
 }
 
 function createAuthInstance(
@@ -224,6 +226,7 @@ function createAuthInstance(
       'token_revoked',
     );
     if (all) await revokeAppAuthorizations(db, user.id);
+    deps.onSessionRevoked?.();
     securityNotification(mailer, user, 'password', mailInstance, deps.log);
   };
   // Invitations whose use the user-create hook counted, by the endpoint context it shares with
@@ -376,6 +379,13 @@ function createAuthInstance(
         }
         if (ctx.path === '/change-password' && ok && ctx.context.session)
           await revokeTokens(ctx.context.session.user);
+        if (
+          ok &&
+          (ctx.path === '/revoke-other-sessions' ||
+            ctx.path === '/revoke-sessions' ||
+            ctx.path === '/sign-out')
+        )
+          deps.onSessionRevoked?.();
         if (ctx.path === '/two-factor/disable' && ok && ctx.context.session)
           securityNotification(
             mailer,
@@ -551,6 +561,7 @@ function createAuthInstance(
                       ne(schema.session.id, current.session.id),
                     ),
                   );
+                deps.onSessionRevoked?.();
               }),
             },
           ],
@@ -735,6 +746,7 @@ function createAuthInstance(
             if (!ctx || !provenAddresses.delete(ctx)) return;
             await revokeStoredTokens(db, eq(schema.personalToken.userId, user.id), 'token_revoked');
             await revokeAppAuthorizations(db, user.id);
+            deps.onSessionRevoked?.();
           },
         },
       },

@@ -24,6 +24,7 @@ import { activeGrant, activeMember } from '../access.ts';
 import { pseudonymizeAudit, recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
 import { FRESH_SIGN_IN_MS } from '../auth-session.ts';
+import { type BoardNotifier, noNotices } from '../board-notices.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
 import {
@@ -71,6 +72,7 @@ interface Deps {
   jobs: Jobs;
   storage: Storage;
   mailer?: Mailer;
+  notices?: BoardNotifier;
 }
 
 const TokenParams = z.object({ tokenId: Id });
@@ -116,6 +118,7 @@ export async function normalizeAvatar(bytes: Buffer): Promise<Buffer> {
 
 export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
   const { config, db, auth, jobs, storage } = deps;
+  const notices = deps.notices ?? noNotices;
   const mailInstance = { instanceName: config.INSTANCE_NAME, publicUrl: config.PUBLIC_URL };
   const v1 = (path: string) => `${API_PREFIX}${path}`;
   const exchangeLimiter = new RateLimiter(20, 60_000, 'account-routes:exchangeLimiter');
@@ -285,6 +288,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
     if (!row) throw new HttpError('not_found', 'Session not found.');
     // Through Better Auth, so that any session cache it keeps is cleared too.
     await (await auth.$context).internalAdapter.deleteSession(row.token);
+    notices.recheckAccess();
     return reply.status(204).send();
   });
 
@@ -354,6 +358,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
       targetId: tokenId,
       ip: req.ip,
     });
+    notices.recheckAccess();
     return reply.status(204).send();
   });
 
@@ -640,6 +645,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
       await recordDeletions(tx, files);
       return files;
     });
+    notices.recheckAccess();
     await removeFilesLater({ db, jobs, storage }, keys, req.log);
     return reply.status(204).send();
   });

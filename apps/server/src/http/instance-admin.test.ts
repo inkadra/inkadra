@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { InstanceMember, InstanceSettings, StorageUsage } from '@inkadra/shared';
 import { eq, sql } from 'drizzle-orm';
 import pino from 'pino';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { disableAdminTwoFactor } from '../admin-two-factor.ts';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
@@ -55,6 +55,7 @@ describe.skipIf(!url)('instance administration', () => {
   const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
   const log = pino({ level: 'silent' });
   const people: Record<string, { id: string; cookie: string }> = {};
+  const notices = { notify: vi.fn(), recheckAccess: vi.fn() };
   let app: Awaited<ReturnType<typeof createApp>>;
   const request = (
     who: string | null,
@@ -95,6 +96,7 @@ describe.skipIf(!url)('instance administration', () => {
       auth: createAuth(config, db),
       log,
       mailer: memoryMailer(),
+      notices,
       ...testDeps(db, log),
     });
     for (const name of ['admin', 'member', 'second']) {
@@ -821,5 +823,31 @@ describe.skipIf(!url)('instance administration', () => {
     } finally {
       await next.close();
     }
+  });
+  it('triggers immediate collab access recheck when deactivating a member', async () => {
+    const [activeAdmin] = await db.select().from(user).where(eq(user.role, 'admin'));
+    const actor = activeAdmin?.id === people.admin?.id ? 'admin' : 'second';
+    const created = await signUp('deact-recheck');
+    expect(created.statusCode).toBe(200);
+    const targetId = created.json().user.id as string;
+    notices.recheckAccess.mockClear();
+    expect(
+      (
+        await request(actor, 'PATCH', `/instance/members/${targetId}`, {
+          canCreateProjects: true,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(notices.recheckAccess).not.toHaveBeenCalled();
+    expect(
+      (await request(actor, 'PATCH', `/instance/members/${targetId}`, { active: false }))
+        .statusCode,
+    ).toBe(200);
+    expect(notices.recheckAccess).toHaveBeenCalledTimes(1);
+    notices.recheckAccess.mockClear();
+    expect(
+      (await request(actor, 'PATCH', `/instance/members/${targetId}`, { active: true })).statusCode,
+    ).toBe(200);
+    expect(notices.recheckAccess).not.toHaveBeenCalled();
   });
 });

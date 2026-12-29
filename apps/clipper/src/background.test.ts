@@ -461,3 +461,53 @@ describe('save-images', () => {
     expect(posts()).toHaveLength(2);
   });
 });
+
+describe('directImageFetcher', () => {
+  it('rejects early on oversized Content-Length without reading the body', async () => {
+    const { directImageFetcher } = await import('./background.ts');
+    const cancel = vi.fn(async () => {});
+    const blob = vi.fn(async () => new Blob(['should-not-run'], { type: 'image/png' }));
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'content-length': '2048', 'content-type': 'image/png' }),
+      body: { cancel },
+      blob,
+    } as unknown as Response);
+    await expect(directImageFetcher(1024)('https://cdn.example/huge.png')).rejects.toMatchObject({
+      kind: 'too_large',
+    });
+    expect(blob).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('aborts the underlying fetch after 60s and clears its timer on success', async () => {
+    const { directImageFetcher } = await import('./background.ts');
+    let seenSignal: AbortSignal | undefined;
+    fetchMock.mockImplementationOnce(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          seenSignal = init?.signal ?? undefined;
+          seenSignal?.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError')),
+          );
+        }),
+    );
+    const pending = directImageFetcher(1024)('https://cdn.example/slow.png');
+    const settled = pending.catch((err) => err);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(seenSignal?.aborted).toBe(true);
+    expect(await settled).toBeInstanceOf(DOMException);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Normal completion leaves no pending timeout timer behind.
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Blob(['ok'], { type: 'image/png' }), {
+        headers: { 'content-length': '2', 'content-type': 'image/png' },
+      }),
+    );
+    const img = await directImageFetcher(1024)('https://cdn.example/ok.png');
+    expect(img).toBeInstanceOf(Blob);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

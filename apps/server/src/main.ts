@@ -299,7 +299,12 @@ async function main() {
   };
   const { db, sql } = createDatabase(config.DATABASE_URL, config.DATABASE_POOL_MAX, timeouts);
   const mailer = createMailer(config, log);
-  const auth = createAuth(config, db, { mailer, log });
+  let authNotices: BoardNotifier | undefined;
+  const auth = createAuth(config, db, {
+    mailer,
+    log,
+    onSessionRevoked: () => authNotices?.recheckAccess(),
+  });
   const storage = createStorage(config);
   for (const warning of redirectWarnings(config)) log.warn(warning);
   const tmpDir = join(config.DATA_DIR, 'tmp');
@@ -484,9 +489,6 @@ async function main() {
     } else {
       log.warn('REDIS_URL is not set: processing uploads inside the web process');
       jobs = inlineJobs(media, log, transfers, monitor);
-      // Without a worker, ended access is swept here (decision 0041).
-      const stopSweep = startInlineExpirySweep(db, log);
-      closers.unshift(async () => stopSweep());
     }
     // Left behind by a clip that was being received when the server stopped.
     const swept = await sweepClipTemp(tmpDir);
@@ -509,6 +511,12 @@ async function main() {
       const queuedNotices = queuedBoardNotifier(config.REDIS_URL, log);
       notices = queuedNotices.notifier;
       closers.unshift(() => queuedNotices.close());
+    }
+    authNotices = notices;
+    if (!config.REDIS_URL) {
+      // Without a worker, ended access is swept here (decision 0041).
+      const stopSweep = startInlineExpirySweep(db, log, undefined, () => notices?.recheckAccess());
+      closers.unshift(async () => stopSweep());
     }
     // Live playback of video rungs runs where requests arrive (decision 0128).
     let live: LiveContext | undefined;

@@ -3,6 +3,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdtemp, open, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import multipart from '@fastify/multipart';
 import { MAX_TAGS } from '@inkadra/doc-schema';
@@ -26,10 +27,11 @@ import { asset, project } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
 import type { Jobs } from '../jobs.ts';
 import { sniffImage } from '../media/heic.ts';
+import { FREE_SPACE_MARGIN, freeBytes } from '../media/scratch.ts';
 import { processFilesLater, removeFilesLater } from '../queues.ts';
 import { FetchRefused, type SafeResponse, safeFetch } from '../safe-fetch.ts';
 import { originalKey, type Storage } from '../storage.ts';
-import { reserveSpace } from '../storage-limits.ts';
+import { reserveSpace, StorageFullError, spaceBudget } from '../storage-limits.ts';
 import { requireActor } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
 import {
@@ -131,6 +133,11 @@ async function readHead(path: string): Promise<Buffer> {
   }
 }
 
+interface StreamLimit {
+  maxBytes: number;
+  toError: () => HttpError;
+}
+
 /**
  * Reads a multipart clip: fields, and at most one file into the folder `dir()` makes.
  * `boardId` must come before the file, and `check` runs before a byte of it is written, so a
@@ -140,6 +147,7 @@ async function readForm(
   req: FastifyRequest,
   dir: () => Promise<string>,
   check: (boardId: string) => Promise<unknown>,
+  limit: () => Promise<StreamLimit | null>,
 ): Promise<{ input: ClipFields; file: TempFile | null }> {
   const fields: Record<string, string> = {};
   const tags: string[] = [];
@@ -158,16 +166,33 @@ async function readForm(
         part.file.resume();
         throw new HttpError('bad_request', 'Text cannot contain a NUL character.');
       }
+      let cap: StreamLimit | null;
       try {
         await check(fields.boardId);
+        cap = await limit();
+        if (cap && cap.maxBytes === 0) throw cap.toError();
       } catch (err) {
         // Drained, or the sender would wait on a request nobody reads.
         part.file.resume();
         throw err;
       }
       const path = join(await dir(), 'file');
-      // Over UPLOAD_MAX_SIZE the stream fails with a 413.
-      await pipeline(part.file, createWriteStream(path));
+      // Over UPLOAD_MAX_SIZE the stream fails with a 413; over remaining storage quota or free
+      // disk headroom it stops early before writing the rest to disk.
+      if (cap) {
+        const { maxBytes, toError } = cap;
+        let seen = 0;
+        const guard = new Transform({
+          transform(chunk: Buffer, _enc, done) {
+            seen += chunk.length;
+            if (seen > maxBytes) done(toError());
+            else done(null, chunk);
+          },
+        });
+        await pipeline(part.file, guard, createWriteStream(path));
+      } else {
+        await pipeline(part.file, createWriteStream(path));
+      }
       const size = (await stat(path)).size;
       if (size === 0) throw new HttpError('bad_request', 'The file is empty.');
       file = { path, filename: (part.filename || 'file').slice(0, 255), mime: part.mimetype, size };
@@ -382,15 +407,45 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
       };
 
       // Made only when a file arrives.
+      const tmpBase = deps.tmpDir ?? tmpdir();
       let dir: Promise<string> | undefined;
       const makeDir = () => {
-        dir ??= mkdtemp(join(deps.tmpDir ?? tmpdir(), 'clip-'));
+        dir ??= mkdtemp(join(tmpBase, 'clip-'));
         return dir;
+      };
+      const streamLimit = async (): Promise<StreamLimit | null> => {
+        let cap: StreamLimit | null = null;
+        if (deps.config) {
+          const budget = await spaceBudget(db, deps.config, actor.id);
+          if (budget) {
+            cap = {
+              maxBytes: budget.maxBytes,
+              toError: () => new StorageFullError(budget.refusal),
+            };
+          }
+        }
+        const free = await freeBytes(tmpBase);
+        if (free !== null) {
+          const diskMax = Math.max(0, free - FREE_SPACE_MARGIN);
+          if (!cap || diskMax < cap.maxBytes) {
+            cap = {
+              maxBytes: diskMax,
+              toError: () =>
+                new HttpError('payload_too_large', 'The server has no room for this file.'),
+            };
+          }
+        }
+        return cap;
       };
       const created: string[] = [];
       try {
         const { input, file } = req.isMultipart()
-          ? await readForm(req, makeDir, (id) => check(ClipFields.shape.boardId.parse(id)))
+          ? await readForm(
+              req,
+              makeDir,
+              (id) => check(ClipFields.shape.boardId.parse(id)),
+              streamLimit,
+            )
           : { input: ClipRequest.parse(req.body), file: null };
         const text = input.text?.trim() ? input.text : undefined;
         if (!file && !input.url && !text)

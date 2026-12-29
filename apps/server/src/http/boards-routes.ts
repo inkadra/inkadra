@@ -983,7 +983,7 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
     if (parentBoardId !== undefined && current.parentBoardId === null)
       throw new HttpError('bad_request', 'The root board cannot be moved.');
     if (parentBoardId === undefined && Object.keys(set).length === 0) return toBoard(current, role);
-    const row = await db.transaction(async (tx) => {
+    const { row, nextRole } = await db.transaction(async (tx) => {
       if (parentBoardId !== undefined) {
         // Checked under the lock of deletes, restores and other moves: the new parent stays out
         // of the trash and out of this board's own subtree.
@@ -1004,9 +1004,12 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
       // Shown by this board now: taking the cover off later does not give it back to the board
       // it was uploaded to (decision 0148). In the same transaction, so a failure leaves neither.
       if (patch.coverAssetId) await leaveUploadBoard(tx, current.projectId, [patch.coverAssetId]);
-      return updated;
+      const nextRole =
+        parentBoardId !== undefined ? ((await boardRole(tx, actor, boardId))?.role ?? role) : role;
+      return { row: updated, nextRole };
     });
-    return toBoard(row, role);
+    if (parentBoardId !== undefined) (deps.notices ?? noNotices).recheckAccess();
+    return toBoard(row, nextRole);
   });
 
   app.delete(v1('/boards/:boardId'), async (req, reply) => {
