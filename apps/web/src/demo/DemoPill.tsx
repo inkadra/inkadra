@@ -117,8 +117,14 @@ export function DemoBar({ demo }: { demo: DemoInfo }) {
       {label}
     </Button>
   );
-  const install = (label: string) => (
-    <Button variant="primary" href={INSTALL_URL} target="_blank" rel="noopener">
+  const install = (label: string, className?: string) => (
+    <Button
+      className={className}
+      variant="primary"
+      href={INSTALL_URL}
+      target="_blank"
+      rel="noopener"
+    >
       {label}
     </Button>
   );
@@ -168,7 +174,7 @@ export function DemoBar({ demo }: { demo: DemoInfo }) {
             <span className="demo-pill__wide">{t('demo.download')}</span>
           </Button>
         )}
-        <span className="demo-pill__install">{install(t('demo.install'))}</span>
+        {install(t('demo.install'), 'demo-pill__install')}
         <IconButton
           icon="more"
           label={t('demo.more')}

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useCardLabel } from './CommentsPanel.tsx';
 import { ContextMenu, type MenuItem } from './chrome.tsx';
 import type { BoardConnection } from './connection.ts';
-import { useHeaderFold } from './header-fold.ts';
+import { focusStandIn, useHeaderFold } from './header-fold.ts';
 import { editingPeople } from './header-status.tsx';
 import type { Peer } from './presence.ts';
 
@@ -25,8 +25,10 @@ function useHeaderLayer() {
     const width = header?.clientWidth;
     const resize = new ResizeObserver(() => {
       if (anchor.offsetWidth > 0 && header?.clientWidth === width) return;
-      if (el.contains(document.activeElement))
-        (anchor.offsetWidth > 0 ? anchor : document.getElementById('board-header-menu'))?.focus();
+      if (el.contains(document.activeElement)) {
+        if (anchor.offsetWidth > 0) anchor.focus();
+        else if (header) focusStandIn(header, anchor);
+      }
       setOpen(false);
     });
     resize.observe(anchor);

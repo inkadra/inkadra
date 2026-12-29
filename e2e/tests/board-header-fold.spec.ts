@@ -105,6 +105,13 @@ test('the header folds to keep the title readable', async ({ page, baseURL }) =>
   await expect(path).toHaveCount(0);
   await expect(more).toBeFocused();
 
+  // Measuring again unfolds the header for an instant: the focus of what stays is not lost.
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect(more).toBeFocused();
+  await page.setViewportSize({ width: 890, height: 900 });
+  await measure(page);
+  await expect(more).toBeFocused();
+
   // A focused button that folds away leaves the focus on ⋯, where its action is.
   await page.setViewportSize({ width: 1440, height: 900 });
   const versions = header.getByRole('button', { name: 'Versioni della board' });

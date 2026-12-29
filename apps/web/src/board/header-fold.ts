@@ -46,6 +46,23 @@ function fits(header: HTMLElement): boolean {
   return last.offsetLeft + last.offsetWidth <= (last.offsetParent?.clientWidth ?? Infinity);
 }
 
+/** Focuses what stands in for `gone`, a control of the header that is no longer shown. */
+export function focusStandIn(header: HTMLElement, gone: Element) {
+  const shown = (selector: string) =>
+    [...header.querySelectorAll<HTMLElement>(selector)].find((el) => el.offsetWidth > 0);
+  const own = gone.closest('.demo-pill')
+    ? // Install is in the demo's own menu.
+      shown('.demo-pill .ink-iconbtn')
+    : gone.closest('.ink-header__crumbs')
+      ? // The path is either its links or the "…".
+        shown('.crumbs__more, .ink-header__crumbs a.crumb')
+      : undefined;
+  // Readers may have no ⋯ menu.
+  (own ?? shown('#board-header-menu') ?? shown('.comments-button') ?? shown('.board-share'))?.focus(
+    { preventScroll: true },
+  );
+}
+
 /** Folds from nothing, one step at a time, until the title is readable. */
 export function foldHeader(header: HTMLElement) {
   if (window.matchMedia('(width < 768px)').matches) {
@@ -61,20 +78,24 @@ export function foldHeader(header: HTMLElement) {
     header.dataset.fold = FOLD_STEPS.slice(0, level).join(' ');
     if (fits(header)) break;
   }
-  if (!focused || focused.offsetWidth > 0) return;
-  // The focus was on something now folded away (or unfolded: the "…" of the path).
-  const shown = (selector: string) =>
-    [...header.querySelectorAll<HTMLElement>(selector)].find((el) => el.offsetWidth > 0);
-  const inPath = focused.closest('.ink-header__crumbs');
-  (
-    (inPath && shown('.ink-header__crumbs :is(a, button)')) ??
-    shown('#board-header-menu') ??
-    shown('.comments-button')
-  )?.focus();
+  if (!focused) return;
+  if (focused.offsetWidth === 0) focusStandIn(header, focused);
+  // Hidden for a moment by the steps tried above, a browser may already have blurred it.
+  else if (document.activeElement !== focused) focused.focus({ preventScroll: true });
 }
 
 /** Texts that change by themselves (the saved timer, who writes where, the demo's time left). */
 const LIVE = '.sync, .board-header-editing, .demo-pill';
+
+/** Menus and lists opened from the header: they take none of its room. */
+const LAYER = '.header-layer, .menu';
+const isLayer = (node: Node) => node instanceof Element && node.matches(LAYER);
+function inLayer({ target, addedNodes, removedNodes }: MutationRecord): boolean {
+  const el = target instanceof Element ? target : target.parentElement;
+  if (el?.closest(LAYER)) return true;
+  const nodes = [...addedNodes, ...removedNodes];
+  return nodes.length > 0 && nodes.every(isLayer);
+}
 
 /**
  * Keeps the header around `path` folded as its room asks. The room depends on the navigation,
@@ -91,7 +112,9 @@ export function useHeaderFold(path: RefObject<HTMLElement | null>) {
     // Only the header, whose size does not follow what is folded in it: no resize loop.
     const resize = new ResizeObserver(fold);
     resize.observe(header);
-    const content = new MutationObserver((changes) => {
+    const content = new MutationObserver((all) => {
+      const changes = all.filter((c) => !inLayer(c));
+      if (changes.length === 0) return;
       const live = changes.every(
         (c) => c.type === 'characterData' && c.target.parentElement?.closest(LIVE),
       );

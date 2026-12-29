@@ -27,6 +27,7 @@ const steps = () => (header().dataset.fold ?? '').split(' ').filter(Boolean);
 const HIDDEN: Array<[string, string]> = [
   ['.versions', 'versions'],
   ['.crumbs__above, .crumbs__above *', 'path'],
+  ['.demo-pill__install', 'demo'],
 ];
 function shown(el: Element) {
   if (el.closest('.crumbs__more')) return steps().includes('path');
@@ -56,8 +57,13 @@ beforeEach(async () => {
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {
-    if (this.matches('.crumb--current'))
+    if (this.matches('.crumb--current')) {
+      // As a browser may: what a step hides loses the focus at the next layout.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body && !shown(active))
+        active.blur();
       return Math.min(page.title, page.room + steps().length * FREED);
+    }
     if (this.matches('nav')) return 2000;
     return shown(this) ? 20 : 0;
   });
@@ -101,6 +107,17 @@ async function show(title = 'Night storyboard', menu = true) {
           Versions
         </button>
         <span className="sync">saved</span>
+        <div className="demo-pill">
+          <button type="button" className="demo-pill__install">
+            Install
+          </button>
+          <button type="button" className="ink-iconbtn">
+            More
+          </button>
+        </div>
+        <button type="button" className="comments-button">
+          Comments
+        </button>
       </header>,
     ),
   );
@@ -213,6 +230,49 @@ it('gives the focus of a folded button to the ⋯ menu, and of the path to its b
   page.room = 200;
   foldHeader(header());
   expect(document.activeElement?.textContent).toBe('Film');
+});
+
+it('keeps the focus of a button that only the measuring hides for a moment', async () => {
+  page.room = -200;
+  await show();
+  const more = host.querySelector<HTMLElement>('.crumbs__more');
+  more?.focus();
+  page.room = -180;
+  foldHeader(header());
+  expect(document.activeElement).toBe(more);
+});
+
+it('Install, folded, hands the focus to the menu of the demo bar', async () => {
+  page.room = 200;
+  await show();
+  host.querySelector<HTMLElement>('.demo-pill__install')?.focus();
+  page.room = -5000;
+  foldHeader(header());
+  expect(document.activeElement?.textContent).toBe('More');
+});
+
+it('without a board menu the focus goes to Comments', async () => {
+  page.room = 200;
+  await show('Night storyboard', false);
+  host.querySelector<HTMLElement>('.versions')?.focus();
+  page.room = -200;
+  foldHeader(header());
+  expect(document.activeElement?.className).toBe('comments-button');
+});
+
+it('opening the path menu does not measure again; unfolded, it closes on the first link', async () => {
+  page.room = -100;
+  await show();
+  const taken = steps().length;
+  page.room = 200;
+  await act(async () => host.querySelector<HTMLElement>('.crumbs__more')?.click());
+  expect(steps()).toHaveLength(taken);
+  expect(document.activeElement?.getAttribute('role')).toBe('menuitem');
+  await act(async () => {
+    for (const run of resized) run();
+  });
+  expect(host.querySelector('[role="menu"]')).toBeNull();
+  expect(document.activeElement).toBe(host.querySelector('.crumbs__above a'));
 });
 
 it('the "…" opens the boards above as a menu, from the keyboard too', async () => {
