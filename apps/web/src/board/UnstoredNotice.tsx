@@ -4,30 +4,41 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UnstoredEdits } from './connection.ts';
 
+const TEXTS = {
+  full: 'board.contextual.unstoredFull',
+  blocked: 'board.contextual.unstoredBlocked',
+  failed: 'board.contextual.unstoredFailed',
+} as const;
+
 /**
- * Says the device has no room for edits the server does not have either, until one of them has
+ * Says why the device does not store edits the server does not have either, until one of them has
  * them or the person closes it: closed, only a new failure brings it back. Null when not shown.
  * `also`: what another notice in the same place would say.
  */
 export function useUnstoredNotice(unstored: UnstoredEdits | null | undefined, also?: string) {
   const { t } = useTranslation();
-  const [closed, setClosed] = useState<readonly UnstoredEdits[]>([]);
-  const [said, setSaid] = useState<{ about: UnstoredEdits; text: string } | null>(null);
-  if (!unstored?.full || closed.includes(unstored)) return null;
-  const say = (text: string) => setSaid({ about: unstored, text });
+  const [closed, setClosed] = useState<readonly UnstoredEdits['download'][]>([]);
+  const [said, setSaid] = useState<{ about: UnstoredEdits['download']; text: string } | null>(null);
+  const [announced, setAnnounced] = useState<{ about: unknown; why: string; quiet: boolean }>();
+  if (!unstored?.why || closed.includes(unstored.download)) return null;
+  const { why, download } = unstored;
+  if (announced?.about !== download) setAnnounced({ about: download, why, quiet: false });
+  else if (announced.why !== why) setAnnounced({ about: download, why, quiet: true });
+  const say = (text: string) => setSaid({ about: download, text });
   return (
     <div className="board-update-notice">
       <div role="alert">
-        {t('board.contextual.unstoredFull')}
+        {/* Another reason for the same edits is shown, not announced again. */}
+        <span aria-live={announced?.quiet ? 'off' : undefined}>{t(TEXTS[why])}</span>
         {also && <p>{also}</p>}
       </div>
       {/* Apart: said on its own, without the notice again. */}
-      <p role="status">{said?.about === unstored && said.text}</p>
+      <p role="status">{said?.about === download && said.text}</p>
       <div className="board-update-notice__actions">
         <Button
           icon="download"
           onClick={() =>
-            void unstored.download().then(
+            void download().then(
               (restorable) =>
                 say(
                   t(
@@ -42,7 +53,7 @@ export function useUnstoredNotice(unstored: UnstoredEdits | null | undefined, al
         >
           {t('board.contextual.keptDownload')}
         </Button>
-        <Button onClick={() => setClosed([...closed, unstored])}>{t('versions.close')}</Button>
+        <Button onClick={() => setClosed([...closed, download])}>{t('versions.close')}</Button>
       </div>
     </div>
   );

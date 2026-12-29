@@ -25,6 +25,7 @@ import {
   dropLocalBoard,
   hasAll,
   hasKept,
+  isBlocked,
   isFull,
   keepAside,
   keptUpdate,
@@ -127,7 +128,7 @@ export interface BoardConnection {
   updateRefused?: boolean;
   /**
    * Edits made here are neither on the server nor on this device: said from when the board is
-   * offline until one of them has them. The same object for as long as it lasts.
+   * offline until one of them has them. The same `download` for as long as it lasts.
    */
   unstored?: UnstoredEdits | null;
   /** The board was deleted or moved to the trash while open (#951); `status` is `denied`. */
@@ -164,8 +165,11 @@ export interface KeptChanges {
 
 /** Edits only this tab has: the device could not store them. */
 export interface UnstoredEdits {
-  /** Because it has no room left, rather than an error or no storage at all. */
-  full: boolean;
+  /**
+   * It has no room left, the browser does not allow it, or anything else; null while the copy is
+   * still opening, which may store them.
+   */
+  why: 'full' | 'blocked' | 'failed' | null;
   /** Reads nothing from the device. Resolves to whether the file can be restored from. */
   download(): Promise<boolean>;
 }
@@ -421,15 +425,15 @@ export function useBoardConnection(
     // The person lost access: the copy is deleted.
     let dropped = false;
     // Why the copy does not hold the edits made here; one still opening does not either.
-    let unstored: 'full' | 'other' | null = 'other';
+    let unstored: UnstoredEdits['why'] | 'opening' = 'opening';
     const unstoredEdits = (): UnstoredEdits | null => {
       if (!edited || !unstored || refused || dropped) return null;
       // Online, the server is about to have them.
       if (state.status !== 'offline' && !state.unstored) return null;
-      const full = unstored === 'full';
-      if (state.unstored?.full === full) return state.unstored;
+      const why = unstored === 'opening' ? null : unstored;
+      if (state.unstored?.why === why) return state.unstored;
       const download = () => downloadKept(userId, boardId, onlyHere());
-      return { full, download };
+      return { why, download: state.unstored?.download ?? download };
     };
     const onlyHere = () => Y.encodeStateAsUpdate(doc);
     // Edits a closed view of the board left in this tab are here now: to be counted until stored.
@@ -445,7 +449,7 @@ export function useBoardConnection(
     /** The copy holds the edits made here (null), or why it does not. */
     const onStored = (err: unknown) => {
       if (!alive || refused || dropped) return;
-      unstored = err === null ? null : unstored === 'full' || isFull(err) ? 'full' : 'other';
+      unstored = err === null ? null : isFull(err) ? 'full' : isBlocked(err) ? 'blocked' : 'failed';
       if (err === null) {
         storing.stop();
         storing.reset();
@@ -577,7 +581,6 @@ export function useBoardConnection(
           local = null;
           // Deleted elsewhere, not to be written again: from here on only this tab has the edits.
           storing.stop();
-          unstored = 'other';
           onStored(new Error('Deleted while open.'));
         },
         // The same updates `onEdit` counts as edits made here.
@@ -599,6 +602,7 @@ export function useBoardConnection(
       // Written by a newer build: kept for it, and this one only reads the board.
       if (opened.tooNew) {
         copyTooNew = true;
+        onStored(new Error('Written by a newer build.'));
         update({});
         return;
       }
@@ -964,7 +968,7 @@ export function useBoardConnection(
     };
   }, [held, unkeptKey, userId, boardId]);
   const refusedEdits = useMemo<UnstoredEdits | null>(
-    () => (held ? { full: true, download: () => downloadKept(userId, boardId, held) } : null),
+    () => (held ? { why: 'full', download: () => downloadKept(userId, boardId, held) } : null),
     [held, userId, boardId],
   );
   const sizeLimited = limitedBoard === boardId;

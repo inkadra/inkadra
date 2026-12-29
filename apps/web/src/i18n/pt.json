@@ -1969,6 +1969,8 @@
       "keptDownloadedReadOnly": "Arquivo grande demais para restaurar, só para consulta. As alterações ficam neste dispositivo.",
       "keptDownloadFailed": "Não foi possível baixar as alterações. Recarregue a página e tente de novo.",
       "unstoredFull": "O espaço neste dispositivo acabou: as últimas alterações não foram salvas. Mantenha esta aba aberta até ficar on-line de novo ou baixe-as para guardar uma cópia.",
+      "unstoredBlocked": "Este navegador não permite salvar no dispositivo: as últimas alterações não foram salvas. Mantenha esta aba aberta até ficar on-line de novo ou baixe-as para guardar uma cópia.",
+      "unstoredFailed": "As últimas alterações não foram salvas neste dispositivo. Mantenha esta aba aberta até ficar on-line de novo ou baixe-as para guardar uma cópia.",
       "unstoredDownloaded": "Confira se o arquivo foi salvo antes de fechar esta aba.",
       "unstoredDownloadedReadOnly": "Arquivo grande demais para restaurar, só para consulta. Mantenha esta aba aberta.",
       "unstoredDownloadFailed": "Não foi possível baixar as alterações. Mantenha esta aba aberta e tente de novo.",

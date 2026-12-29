@@ -74,6 +74,10 @@ export interface Edits {
 /** The device has no room left. y-indexeddb wraps the error, keeping its name in the message. */
 export const isFull = (err: unknown): boolean =>
   /QuotaExceededError/.test(err instanceof Error ? `${err.name} ${err.message}` : '');
+/** The browser has no IndexedDB, or refuses to open one: Chromium's words, then Firefox's. */
+export const isBlocked = (err: unknown): boolean =>
+  typeof indexedDB === 'undefined' ||
+  /SecurityError|denied permission|did not allow mutations/.test(String(err));
 const noEdits: Edits = { before: () => false, is: () => false };
 
 /**
