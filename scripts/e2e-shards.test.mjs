@@ -104,6 +104,11 @@ test('optional E2E servers start only when the project or selected specs use the
   for (const project of ['managed-limits', 'auth-providers', 'perf']) {
     assert.deepEqual(check([`--project=${project}`]), { vite: false, demo: false }, project);
   }
+  // Value flags must not be misread as spec filters, and --project matches case-insensitively with *.
+  assert.deepEqual(check(['-G', 'pdf']), { vite: true, demo: true });
+  assert.deepEqual(check(['--add-reporter', 'json']), { vite: true, demo: true });
+  assert.deepEqual(check(['--project=*smoke']), { vite: true, demo: false });
+  assert.deepEqual(check(['--project=Chromium']), { vite: true, demo: true });
   // Explicit env overrides win.
   assert.deepEqual(check(['--project=perf'], { E2E_VITE: '1', E2E_DEMO: '1' }), {
     vite: true,

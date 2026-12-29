@@ -24,8 +24,10 @@ const playwrightValueFlags = new Set([
   '--config',
   '-g',
   '--grep',
+  '-G',
   '--grep-invert',
   '--reporter',
+  '--add-reporter',
   '--output',
   '--shard',
   '--timeout',
@@ -41,6 +43,9 @@ const playwrightValueFlags = new Set([
   '--tsconfig',
   '--test-list',
   '--test-list-invert',
+  '--last-failed-file',
+  '--run-agents',
+  '--update-source-method',
   '--browser',
   '--channel',
 ]);
@@ -87,6 +92,15 @@ function matchesAnySpec(fileArgs: string[], specs: readonly string[], testsDir: 
   });
 }
 
+function matchesProject(pattern: string, allowedProjects: ReadonlySet<string>) {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
+  const re = new RegExp(`^${escaped}$`, 'i');
+  for (const project of allowedProjects) {
+    if (re.test(project)) return true;
+  }
+  return false;
+}
+
 export function needsOptionalServer(
   envValue: string | undefined,
   allowedProjects: ReadonlySet<string>,
@@ -96,7 +110,10 @@ export function needsOptionalServer(
 ) {
   if (envValue === '1') return true;
   if (envValue === '0') return false;
-  if (parsed.projects.length > 0 && !parsed.projects.some((p) => allowedProjects.has(p))) {
+  if (
+    parsed.projects.length > 0 &&
+    !parsed.projects.some((p) => matchesProject(p, allowedProjects))
+  ) {
     return false;
   }
   if (parsed.fileArgs.length > 0) return matchesAnySpec(parsed.fileArgs, specs, testsDir);
