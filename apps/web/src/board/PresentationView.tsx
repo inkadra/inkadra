@@ -6,7 +6,7 @@ import { Button, Icon, IconButton, KeyCap } from '@inkadra/ui';
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePresetText } from '../lib/classifications.ts';
-import { fetchExportSettings, logoUrl } from './export/settings.ts';
+import { fetchExportSettings, keptTheme, logoUrl } from './export/settings.ts';
 import { useBoardAspect } from './film/aspect.ts';
 import { FramePicture } from './film/FramePicture.tsx';
 import { CHARACTER_COLOURS, PlanDrawing, type PlanLike } from './plan/PlanDrawing.tsx';
@@ -14,7 +14,7 @@ import { plansOfScene } from './plan/scenes.tsx';
 import './presentation.css';
 import { isTyping } from './shortcuts.ts';
 import type { BoardStore } from './store.ts';
-import { headingFamily, loadHeadingFont, resolveTheme, screenAccent } from './theme.ts';
+import { headingFamily, loadHeadingFont, resolveTheme, screenAccent, type Theme } from './theme.ts';
 
 export interface SlideItem {
   id: string;
@@ -68,23 +68,30 @@ export function PresentationView({
   // iPhones have no element fullscreen: no button that would do nothing there.
   const canFullscreen = document.fullscreenEnabled === true;
   const [settings, setSettings] = useState<ExportSettings | null>(null);
+  const [kept, setKept] = useState<Theme | undefined>(undefined);
   useEffect(() => {
     if (!projectId) return;
     let live = true;
+    setSettings(null);
+    setKept(undefined);
     fetchExportSettings(projectId).then(
       (loaded) => {
         if (live) setSettings(loaded);
       },
-      () => {},
+      async () => {
+        const remembered = await keptTheme(projectId, 'screen');
+        if (live) setKept(remembered);
+      },
     );
     return () => {
       live = false;
     };
   }, [projectId]);
-  const theme = resolveTheme(settings);
+  const theme = settings ? resolveTheme(settings) : kept;
+  const headingFont = theme?.headingFont;
   useEffect(() => {
-    void loadHeadingFont(theme.headingFont);
-  }, [theme.headingFont]);
+    if (headingFont) void loadHeadingFont(headingFont);
+  }, [headingFont]);
   // Whatever had focus when the presentation opened gets it back when it closes.
   const opener = useRef<Element | null>(document.activeElement);
 
@@ -259,7 +266,7 @@ export function PresentationView({
       ref={rootRef}
       className={`present-view ink-motion-dialog${idle && current ? ' is-idle' : ''}`}
       style={
-        settings
+        theme
           ? ({
               '--present-accent': screenAccent(theme.color),
               '--present-heading': headingFamily(theme.headingFont),
