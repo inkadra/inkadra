@@ -6,7 +6,6 @@ import {
   migrateBoardDoc,
   roots,
 } from '@inkadra/doc-schema';
-import { IndexeddbPersistence, PREFERRED_TRIM_SIZE } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { downloadBlob } from './export/download.ts';
 import {
@@ -72,13 +71,139 @@ export interface Edits {
    */
   stored?: (err: unknown) => void;
 }
-/** The device has no room left. y-indexeddb wraps the error, keeping its name in the message. */
+/** The device has no room left. Checks both `name` and `message` for wrapped DOMExceptions. */
 export const isFull = (err: unknown): boolean =>
   /QuotaExceededError/.test(err instanceof Error ? `${err.name} ${err.message}` : '');
 /** The browser has no IndexedDB, or refuses to open one: Chromium's words, then Firefox's. */
 export const isBlocked = (err: unknown): boolean =>
   noIndexedDB() || /SecurityError|denied permission|did not allow mutations/.test(String(err));
 const noEdits: Edits = { before: () => false, is: () => false };
+
+/** Number of accumulated update rows before scheduling compaction, matching y-indexeddb. */
+const PREFERRED_TRIM_SIZE = 500;
+/** Delay before compacting accumulated update rows, matching y-indexeddb. */
+const STORE_TIMEOUT_MS = 1000;
+
+/** Whether a Yjs update carries real state rather than an empty `[0, 0]` payload. */
+const hasContent = (update: Uint8Array): boolean => update.length > 2 || update.some(Boolean);
+
+interface InspectedCopy {
+  db: IDBDatabase;
+  rows: Uint8Array[];
+  keys: IDBValidKey[];
+  flag: unknown;
+  lost: () => boolean;
+}
+
+/**
+ * Inspects an existing local copy in one readonly transaction without creating an empty database
+ * or writing an empty row. Resolves to `undefined` when no copy exists on the device.
+ */
+function inspectCopy(name: string): Promise<InspectedCopy | undefined> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(name);
+    let none = false;
+    open.onupgradeneeded = () => {
+      none = true;
+      open.transaction?.abort();
+    };
+    open.onerror = () => (none ? resolve(undefined) : reject(open.error ?? new Error('Not read.')));
+    open.onsuccess = () => {
+      const db = open.result;
+      if (!['custom', 'updates'].every((s) => db.objectStoreNames.contains(s))) {
+        db.close();
+        return resolve(undefined);
+      }
+      let versionChanged = false;
+      db.addEventListener('versionchange', () => {
+        versionChanged = true;
+        db.close();
+      });
+      try {
+        const tx = db.transaction(['custom', 'updates'], 'readonly');
+        const flagReq = tx.objectStore('custom').get('unsaved');
+        const updates = tx.objectStore('updates');
+        const keysReq = updates.getAllKeys();
+        const rowsReq = updates.getAll();
+        tx.oncomplete = () =>
+          resolve({
+            db,
+            rows: rowsReq.result as Uint8Array[],
+            keys: keysReq.result,
+            flag: flagReq.result,
+            lost: () => versionChanged,
+          });
+        tx.onabort = () => {
+          db.close();
+          reject(tx.error ?? new Error('Not read.'));
+        };
+      } catch (err) {
+        db.close();
+        reject(err);
+      }
+    };
+  });
+}
+
+interface OpenedCopy {
+  db: IDBDatabase;
+  created: boolean;
+  lost: () => boolean;
+}
+
+/** Opens a local copy database, creating its object stores when it does not exist yet. */
+function openCopyDb(name: string): Promise<OpenedCopy> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(name);
+    let created = false;
+    open.onupgradeneeded = () => {
+      created = true;
+      const db = open.result;
+      if (!db.objectStoreNames.contains('updates'))
+        db.createObjectStore('updates', { autoIncrement: true });
+      if (!db.objectStoreNames.contains('custom')) db.createObjectStore('custom');
+    };
+    open.onerror = () => reject(open.error ?? new Error('Not opened.'));
+    open.onsuccess = () => {
+      const db = open.result;
+      let versionChanged = false;
+      db.addEventListener('versionchange', () => {
+        versionChanged = true;
+        db.close();
+      });
+      resolve({ db, created, lost: () => versionChanged });
+    };
+  });
+}
+
+/** Opens an existing local copy database without creating one; resolves to `undefined` if absent. */
+function openExistingCopyDb(
+  name: string,
+): Promise<{ db: IDBDatabase; lost: () => boolean } | undefined> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(name);
+    let none = false;
+    open.onupgradeneeded = () => {
+      none = true;
+      open.transaction?.abort();
+    };
+    open.onerror = () =>
+      none ? resolve(undefined) : reject(open.error ?? new Error('Not opened.'));
+    open.onsuccess = () => {
+      const db = open.result;
+      if (!['custom', 'updates'].every((s) => db.objectStoreNames.contains(s))) {
+        db.close();
+        return resolve(undefined);
+      }
+      let versionChanged = false;
+      db.addEventListener('versionchange', () => {
+        versionChanged = true;
+        db.close();
+      });
+      resolve({ db, lost: () => versionChanged });
+    };
+  });
+}
 
 /**
  * Opens the copy of a board into `doc`. A copy written by an older build is migrated before it
@@ -100,6 +225,7 @@ export async function openLocalBoard(
   const started = deletions.get(name) ?? 0;
   const release = await holdShared(name);
   let stop: (() => Promise<void>) | undefined;
+  let inspectedDb: IDBDatabase | null = null;
   try {
     if ((deletions.get(name) ?? 0) !== started)
       throw new Error('Refused or deleted while it opened.');
@@ -111,67 +237,133 @@ export async function openLocalBoard(
         throw new Error('Refused or deleted while it opened.');
     };
     goesOn();
-    // Read apart first: what it holds is checked before it reaches the board.
-    const scratch = new Y.Doc();
-    const reader = new IndexeddbPersistence(name, scratch);
-    // Undone before it was read, it would never say so.
-    const failed = reader._db.then(
-      (db) =>
-        new Promise<never>((_, reject) => {
-          db.addEventListener('abort', ({ target }) => {
-            if (!reader.synced) reject((target as IDBTransaction).error ?? new Error('Not read.'));
-          });
-        }),
-    );
-    const reading = Promise.all([reader.whenSynced, reader.get('unsaved')]);
-    const [, flag] = await Promise.race([reading, failed]).finally(() => reader.destroy());
+    // Read apart first in a readonly transaction: checks schema without creating an empty DB
+    // or writing an empty update row.
+    const inspected = await inspectCopy(name);
+    if (inspected) inspectedDb = inspected.db;
+    if (inspected?.lost()) throw new Error('Deleted while it opened.');
     goesOn();
-    const version = getSchemaVersion(scratch);
-    if (version > CURRENT_SCHEMA_VERSION) {
-      scratch.destroy();
-      release();
-      return { tooNew: true, unsaved: flag === 1, mark: () => {}, close: async () => {} };
+
+    const existed = !!inspected;
+    const flag = inspected?.flag;
+    let migrated = false;
+    let read: Y.Snapshot | null = null;
+    let diskStateVector: Uint8Array | null = null;
+
+    if (inspected && inspected.rows.length > 0) {
+      const scratch = new Y.Doc();
+      try {
+        for (const row of inspected.rows) Y.applyUpdate(scratch, row);
+        const version = getSchemaVersion(scratch);
+        if (version > CURRENT_SCHEMA_VERSION) {
+          inspected.db.close();
+          inspectedDb = null;
+          release();
+          return { tooNew: true, unsaved: flag === 1, mark: () => {}, close: async () => {} };
+        }
+        if (version > 0 && version < CURRENT_SCHEMA_VERSION) {
+          migrateBoardDoc(scratch, boardId);
+          migrated = true;
+        }
+        read = Y.snapshot(scratch);
+        if (!migrated) diskStateVector = Y.encodeStateVector(scratch);
+        const [onlyRow] = inspected.rows;
+        const merged = migrated
+          ? Y.encodeStateAsUpdate(scratch)
+          : inspected.rows.length === 1 && onlyRow
+            ? onlyRow
+            : Y.mergeUpdates(inspected.rows);
+        if (hasContent(merged)) Y.applyUpdate(doc, merged, LOCAL_ORIGIN);
+      } finally {
+        scratch.destroy();
+      }
     }
-    if (version > 0 && version < CURRENT_SCHEMA_VERSION) migrateBoardDoc(scratch, boardId);
-    const read = Y.snapshot(scratch);
-    Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch), LOCAL_ORIGIN);
-    scratch.destroy();
+    if (inspected?.lost()) throw new Error('Deleted while it opened.');
+    goesOn();
+
     // Edits made before it opened are in the state stored below: the flag goes first, also when it
-    // was read as set: another tab may have cleared it since.
+    // was read as set: another tab may have cleared it since. Uses `inCopy` so the open request
+    // serializes behind any concurrent `deleteDatabase` queued while the copy was applied.
     const early = edits.before();
     // Nothing written: another tab deleted it.
-    if (early && !(await inCopy(name, 'readwrite', (custom) => custom.put(1, 'unsaved'))))
+    if (early && !(await inCopy(name, 'readwrite', (custom) => custom.put(1, 'unsaved'), !existed)))
       throw new Error('Deleted while it opened.');
+    if (inspected?.lost()) throw new Error('Deleted while it opened.');
     goesOn();
-    // Stores the board as it now is, the migrated copy included, then follows its edits.
-    const persistence = new IndexeddbPersistence(name, doc);
+
+    // Compute what (if anything) is in `doc` that the copy on disk does not already hold.
+    // Checked after `await inCopy(...)` via `equalSnapshots` (which compares both state vectors
+    // and DeleteSets without encoding) so overwrites/deletions already on disk never look dirty
+    // and edits arriving during the flag write are not missed.
+    const sameAsRead = read !== null && Y.equalSnapshots(read, Y.snapshot(doc));
+    let initialUpdate: Uint8Array | null = null;
+    if (existed) {
+      if (migrated) initialUpdate = Y.encodeStateAsUpdate(doc);
+      else if (!sameAsRead) {
+        const bytes =
+          diskStateVector !== null
+            ? Y.encodeStateAsUpdate(doc, diskStateVector)
+            : Y.encodeStateAsUpdate(doc);
+        if (hasContent(bytes)) initialUpdate = bytes;
+      }
+    } else if (doc.store.clients.size > 0) {
+      const state = Y.encodeStateAsUpdate(doc);
+      if (hasContent(state)) initialUpdate = state;
+    }
+
+    // The copy has every edit made here so far: failing to store the board again loses none.
+    let held = !early || sameAsRead;
+
+    const copyOrigin = {};
+    let db: IDBDatabase | null = null;
+    let dbref = inspected?.keys.length ? Number(inspected.keys.at(-1)) + 1 : 0;
+    let dbsize = inspected?.rows.length ?? 0;
+    let storeTimeoutId: ReturnType<typeof setTimeout> | null = null;
     let lost = false;
     let closed: Promise<void> | null = null;
-    // Every edit is stored with the flag, in one transaction: another tab may have cleared it.
-    // shortcut: private fields of y-indexeddb (`_storeUpdate`, `_dbref`, `_dbsize`, `_storeTimeout`,
-    // `_storeTimeoutId`); check them when it is upgraded.
-    doc.off('update', persistence._storeUpdate);
-    let missed = false;
+    let openingPhase = true;
+    let hasUnsaved = flag === 1 || early;
+    /** Monotonic counter for `mark` and local edits so a stale async `mark(false)` never wins. */
+    let markGen = 0;
     /** Why the copy lacks something of the board: what is stored after it may not be readable. */
     let failure: unknown = null;
     /** The rows of `updates` written here since the copy was last read: the board has them. */
     const own = new Set<IDBValidKey>();
+    /** Pending lazy DB creation when the board opened with no existing copy. */
+    let openingDb: Promise<IDBDatabase | null> | null = null;
+    /** In-flight non-creating probes started by `mark(false)` on a fresh board. */
+    const pendingProbes = new Set<Promise<void>>();
+    let pendingWrite = false;
+    let pendingEdit = false;
+    let pendingMark: boolean | undefined;
+    let closeSnapshot: Uint8Array | null = null;
+    /** True when `close()` started before any drop/refusal, so pending pre-close edits flush. */
+    let flushOnClose = false;
+
     /** Adds a row. Undone with its transaction (a full disk): another tab may get its key then. */
     const addRow = (tx: IDBTransaction, update: Uint8Array) => {
+      let key: IDBValidKey | undefined;
       const added = tx.objectStore('updates').add(update);
-      added.onsuccess = () => own.add(added.result);
-      tx.addEventListener('abort', () => own.delete(added.result));
+      added.onsuccess = () => {
+        key = added.result;
+        own.add(key);
+      };
+      tx.addEventListener('abort', () => {
+        if (key !== undefined) own.delete(key);
+      });
     };
+
     /** How often edits another tab had left in the copy came into the board. */
     let brought = 0;
+
     /**
      * Brings into the board what other tabs stored since the copy was last read, then goes on.
      * What still waits for something, or was written by a newer build, stays there unread, and
-     * nothing goes on.
+     * nothing goes on. Mutates `dbref` and `own` only once the transaction commits.
      */
-    const catchUp = (tx: IDBTransaction, next: () => void) => {
+    const catchUp = (tx: IDBTransaction, next: (nextRef: number) => void) => {
       const updates = tx.objectStore('updates');
-      const unread = IDBKeyRange.lowerBound(persistence._dbref);
+      const unread = IDBKeyRange.lowerBound(dbref);
       const keys = updates.getAllKeys(unread);
       const stored = updates.getAll(unread);
       stored.onsuccess = () => {
@@ -188,39 +380,233 @@ export async function openLocalBoard(
           scratch.destroy();
           if (!whole || !readable) return;
           brought++;
-          Y.applyUpdate(doc, rest, persistence);
+          Y.applyUpdate(doc, rest, copyOrigin);
         }
         const last = keys.result.at(-1);
-        if (last !== undefined) persistence._dbref = Number(last) + 1;
-        own.clear();
-        next();
+        const nextRef = last !== undefined ? Number(last) + 1 : dbref;
+        const fromStart = dbref === 0;
+        const seenRows = keys.result.length;
+        tx.addEventListener('complete', () => {
+          if (fromStart && seenRows > dbsize) dbsize = seenRows;
+          if (nextRef > dbref) dbref = nextRef;
+          for (const key of own) if (Number(key) < nextRef) own.delete(key);
+        });
+        next(nextRef);
       };
     };
+
     /** Replaces what was read of the copy with the board as it is, as y-indexeddb does. */
     const trim = () => {
-      persistence._storeTimeoutId = null;
+      storeTimeoutId = null;
+      if (!db || lost || closed) return;
       try {
-        const tx = (persistence.db as IDBDatabase).transaction('updates', 'readwrite');
+        const tx = db.transaction('updates', 'readwrite');
+        const before = dbsize;
         // Not a loss: the rows it would replace stay.
         tx.addEventListener('abort', (event) => event.stopPropagation());
-        catchUp(tx, () => {
-          tx.objectStore('updates').delete(IDBKeyRange.upperBound(persistence._dbref, true));
+        catchUp(tx, (nextRef) => {
+          tx.objectStore('updates').delete(IDBKeyRange.upperBound(nextRef, true));
           addRow(tx, Y.encodeStateAsUpdate(doc));
-          persistence._dbsize = 1;
+          tx.addEventListener('complete', () => {
+            dbsize = Math.max(1, dbsize - before + 1);
+          });
         });
       } catch {
         // The database closed under it: `versionchange` lets the copy go.
       }
     };
+
+    const scheduleTrim = () => {
+      if (storeTimeoutId !== null) clearTimeout(storeTimeoutId);
+      storeTimeoutId = setTimeout(trim, STORE_TIMEOUT_MS);
+    };
+
+    const runMark = (
+      target: IDBDatabase,
+      unsaved: boolean,
+      onComplete?: () => void,
+    ): IDBTransaction | null => {
+      try {
+        const tx = target.transaction(['updates', 'custom'], 'readwrite');
+        const custom = tx.objectStore('custom');
+        const was = brought;
+        if (unsaved) {
+          custom.put(1, 'unsaved');
+          if (onComplete) tx.addEventListener('complete', onComplete);
+        } else {
+          // Not a loss: a copy still flagged has all it had.
+          tx.addEventListener('abort', (event) => event.stopPropagation());
+          catchUp(tx, () => {
+            // Not if the copy held something to send, or the board waits for what it lacks.
+            if (brought === was && !doc.store.pendingStructs && !doc.store.pendingDs)
+              custom.put(0, 'unsaved');
+            // Registered after catchUp's own complete listener so `dbsize` is updated first.
+            if (onComplete) tx.addEventListener('complete', onComplete);
+          });
+        }
+        return tx;
+      } catch {
+        // The database closed under it: `versionchange` lets the copy go.
+        return null;
+      }
+    };
+
+    const onDestroy = () => {
+      void letGo();
+    };
+
+    const letGo = async () => {
+      if (storeTimeoutId !== null) {
+        clearTimeout(storeTimeoutId);
+        storeTimeoutId = null;
+      }
+      doc.off('update', store);
+      doc.off('destroy', onDestroy);
+      if (openingDb) await openingDb.catch(() => {});
+      if (pendingProbes.size > 0) await Promise.all([...pendingProbes]);
+      db?.close();
+      db = null;
+      inspectedDb?.close();
+      inspectedDb = null;
+    };
+
+    const attachDb = (opened: IDBDatabase) => {
+      db = opened;
+      inspectedDb = null;
+      opened.addEventListener('versionchange', () => {
+        // Deleted elsewhere: close synchronously so deleteDatabase never waits on pending work.
+        lost = true;
+        opened.close();
+        db = null;
+        void letGo().finally(release);
+        onLost();
+      });
+      // Every transaction of this copy that fails says so here.
+      opened.addEventListener('abort', ({ target }) => {
+        failure = (target as IDBTransaction).error ?? new Error('Not stored.');
+        if (!held) edits.stored?.(failure);
+      });
+    };
+
+    /** Lazily opens/creates the DB when a fresh board receives its first update or `mark(true)`. */
+    const ensureDb = () => {
+      if (
+        db ||
+        openingDb ||
+        lost ||
+        isSignedOut(name) ||
+        edits.refused?.() ||
+        deletions.get(name) !== deleted
+      )
+        return;
+      openingDb = openCopyDb(name)
+        .then(async ({ db: opened, created, lost: dbLost }) => {
+          if (
+            dbLost() ||
+            lost ||
+            isSignedOut(name) ||
+            (!flushOnClose && (edits.refused?.() || deletions.get(name) !== deleted))
+          ) {
+            opened.close();
+            if (
+              dbLost() &&
+              !lost &&
+              !isSignedOut(name) &&
+              !edits.refused?.() &&
+              deletions.get(name) === deleted
+            ) {
+              pendingWrite = false;
+              pendingEdit = false;
+              pendingMark = undefined;
+              closeSnapshot = null;
+              lost = true;
+              if (!closed) {
+                void letGo().finally(release);
+                onLost();
+              }
+            }
+            return null;
+          }
+          attachDb(opened);
+          const wantWrite = pendingWrite;
+          const wantEdit = pendingEdit;
+          const wantMark = pendingMark;
+          const snap = closeSnapshot;
+          pendingWrite = false;
+          pendingEdit = false;
+          pendingMark = undefined;
+          closeSnapshot = null;
+          const pendingTxs: Promise<void>[] = [];
+          if (wantWrite) {
+            try {
+              const tx = opened.transaction(['updates', 'custom'], 'readwrite');
+              if (wantEdit) tx.objectStore('custom').put(1, 'unsaved');
+              const bytes =
+                snap ?? (doc.store.clients.size > 0 ? Y.encodeStateAsUpdate(doc) : null);
+              if (bytes && hasContent(bytes)) {
+                addRow(tx, bytes);
+                ++dbsize;
+                tx.addEventListener('abort', () => {
+                  dbsize = Math.max(0, dbsize - 1);
+                });
+              }
+              pendingTxs.push(
+                new Promise<void>((resolve) => {
+                  tx.addEventListener('complete', () => {
+                    if (wantEdit) failure = null;
+                    if (!failure || held) edits.stored?.(null);
+                    resolve();
+                  });
+                  tx.addEventListener('abort', () => resolve());
+                }),
+              );
+            } catch (err) {
+              failure = err;
+              if (wantEdit || !held) edits.stored?.(err);
+            }
+          }
+          if (wantMark !== undefined) {
+            const markTx = runMark(opened, wantMark);
+            if (markTx)
+              pendingTxs.push(
+                new Promise<void>((resolve) => {
+                  markTx.addEventListener('complete', () => resolve());
+                  markTx.addEventListener('abort', () => resolve());
+                }),
+              );
+          }
+          // Another tab created the DB before us: catch up and compact after the debounce window.
+          if (!created && !closed) scheduleTrim();
+          if (closed && pendingTxs.length > 0) await Promise.all(pendingTxs);
+          return opened;
+        })
+        .catch((err) => {
+          failure = err;
+          if (pendingEdit || !held) edits.stored?.(err);
+          pendingWrite = false;
+          pendingEdit = false;
+          pendingMark = undefined;
+          closeSnapshot = null;
+          return null;
+        })
+        .finally(() => {
+          openingDb = null;
+        });
+    };
+
     const store = (update: Uint8Array, origin: unknown) => {
-      if (lost || closed || origin === persistence) return;
+      if (lost || closed || origin === copyOrigin) return;
       const edit = edits.is(origin);
-      if (edit) held = false;
-      const db = persistence.db;
-      // Before the database opens, the edit is stored with the board's state once it has.
-      // shortcut: then the flag follows in a transaction of its own, a few milliseconds later.
+      if (edit) {
+        held = false;
+        hasUnsaved = true;
+        markGen++;
+        if (pendingMark === false) pendingMark = undefined;
+      }
       if (!db) {
-        missed ||= edit;
+        pendingWrite = true;
+        pendingEdit ||= edit;
+        if (!openingPhase) ensureDb();
         return;
       }
       // After a failure an edit brings the whole board, what was not stored included. Not on a full
@@ -231,96 +617,170 @@ export async function openLocalBoard(
         const tx = db.transaction(['updates', 'custom'], 'readwrite');
         if (edit) tx.objectStore('custom').put(1, 'unsaved');
         addRow(tx, whole ? Y.encodeStateAsUpdate(doc) : update);
+        ++dbsize;
+        tx.addEventListener('abort', () => {
+          dbsize = Math.max(0, dbsize - 1);
+        });
         if (whole)
           tx.addEventListener('complete', () => {
             failure = null;
             edits.stored?.(null);
           });
-        if (++persistence._dbsize < PREFERRED_TRIM_SIZE) return;
-        clearTimeout(persistence._storeTimeoutId);
-        persistence._storeTimeoutId = setTimeout(trim, persistence._storeTimeout);
+        if (dbsize < PREFERRED_TRIM_SIZE) return;
+        scheduleTrim();
       } catch (err) {
         // The database closed under it: `versionchange` lets the copy go.
         if (edit) edits.stored?.(err);
       }
     };
-    // The copy has every edit made here so far: failing to store the board again loses none.
-    let held = !edits.before() || Y.snapshotContainsUpdate(read, Y.encodeStateAsUpdate(doc));
+
     doc.on('update', store);
-    const letGo = () => {
-      doc.off('update', store);
-      return persistence.destroy();
-    };
+    doc.on('destroy', onDestroy);
     stop = letGo;
-    const gone = persistence._db.then(
-      (db) =>
-        new Promise<void>((resolve) => {
-          db.addEventListener('versionchange', () => {
-            // Deleted elsewhere: writing to the closed database would break the document's updates.
-            lost = true;
-            void letGo().finally(release);
-            onLost();
+
+    let initialDb: IDBDatabase | null = null;
+    if (inspected) {
+      if (inspected.lost()) throw new Error('Deleted while it opened.');
+      attachDb(inspected.db);
+      initialDb = inspected.db;
+    } else if (early || initialUpdate !== null) {
+      const { db: opened, lost: dbLost } = await openCopyDb(name);
+      if (
+        dbLost() ||
+        lost ||
+        edits.refused?.() ||
+        isSignedOut(name) ||
+        deletions.get(name) !== deleted
+      ) {
+        opened.close();
+        throw new Error('Deleted while it opened.');
+      }
+      attachDb(opened);
+      initialDb = opened;
+    }
+
+    if (initialDb) {
+      const toWrite =
+        pendingWrite && doc.store.clients.size > 0 ? Y.encodeStateAsUpdate(doc) : initialUpdate;
+      const missedEdit = pendingEdit;
+      pendingWrite = false;
+      pendingEdit = false;
+      if (toWrite !== null || missedEdit) {
+        await new Promise<void>((resolve) => {
+          try {
+            const tx = initialDb.transaction(
+              missedEdit ? ['updates', 'custom'] : 'updates',
+              'readwrite',
+            );
+            if (missedEdit) tx.objectStore('custom').put(1, 'unsaved');
+            if (toWrite !== null && hasContent(toWrite)) {
+              addRow(tx, toWrite);
+              ++dbsize;
+              tx.addEventListener('abort', () => {
+                dbsize = Math.max(0, dbsize - 1);
+              });
+            }
+            tx.addEventListener('complete', () => {
+              if (!failure || held) edits.stored?.(null);
+              resolve();
+            });
+            tx.addEventListener('abort', () => {
+              if (held) edits.stored?.(null);
+              resolve();
+            });
+          } catch (err) {
+            failure = err;
+            edits.stored?.(held ? null : err);
             resolve();
-          });
-          // Every transaction of this copy that fails says so here.
-          db.addEventListener('abort', ({ target }) => {
-            failure = (target as IDBTransaction).error ?? new Error('Not stored.');
-            if (!held) edits.stored?.(failure);
-            // It will not say it is synced: the copy goes on, and the next edit stores the board.
-            if (!persistence.synced) resolve();
-          });
-          // Runs once the one that stores the board, opened just before, is over.
-          db.transaction('updates').oncomplete = () => {
-            if (!failure || held) edits.stored?.(null);
-          };
-        }),
-    );
-    // Closed before it has stored the board, it never says it has.
-    await Promise.race([persistence.whenSynced, gone]);
-    if (missed) await persistence.set('unsaved', 1).catch(() => {});
+          }
+        });
+      } else if (!failure || held) {
+        edits.stored?.(null);
+      }
+    } else if (!failure || held) {
+      edits.stored?.(null);
+    }
+
     if (lost) throw new Error('Deleted while it opened.');
     goesOn();
-    // Every open adds the whole board, and an empty row: past those of a first open, one row again.
-    persistence._storeTimeoutId ??= setTimeout(() => {
-      if (persistence._dbsize > 2) trim();
-    }, persistence._storeTimeout);
+    openingPhase = false;
+    if (!db && (pendingWrite || pendingEdit)) ensureDb();
+
+    // Compact only when actually needed: a migration ran or multiple rows accumulated.
+    if (db && (migrated || dbsize > 2)) scheduleTrim();
+
     return {
       tooNew: false,
-      // Also as flagged above: the board takes it back if the server confirmed the edits meanwhile.
-      unsaved: flag === 1 || early || missed,
+      // Getter so an edit stored in the microtask between returning and the caller adopting the
+      // handle still reports unsaved and gets cleared if the server confirmed it in the same turn.
+      get unsaved() {
+        return hasUnsaved;
+      },
       mark: (unsaved) => {
         if (lost || closed) return;
+        const gen = ++markGen;
         // Opened at once, both ways: the last call is the last written.
-        try {
-          const tx = (persistence.db as IDBDatabase).transaction(
-            ['updates', 'custom'],
-            'readwrite',
-          );
-          const flag = tx.objectStore('custom');
-          const was = brought;
-          if (unsaved) flag.put(1, 'unsaved');
-          else {
-            // Not a loss: a copy still flagged has all it had.
-            tx.addEventListener('abort', (event) => event.stopPropagation());
-            catchUp(tx, () => {
-              // Not if the copy held something to send, or the board waits for what it lacks.
-              if (brought === was && !doc.store.pendingStructs && !doc.store.pendingDs)
-                flag.put(0, 'unsaved');
-            });
-          }
-        } catch {
-          // The database closed under it: `versionchange` lets the copy go.
+        if (db) {
+          runMark(db, unsaved);
+          return;
         }
+        if (unsaved || openingDb) {
+          pendingMark = unsaved;
+          ensureDb();
+          return;
+        }
+        // No local copy opened here yet, and clearing `unsaved`: check without creating a DB
+        // whether another tab created one since we probed.
+        const probe = openExistingCopyDb(name)
+          .then((existing) => {
+            if (!existing) return;
+            if (
+              existing.lost() ||
+              gen !== markGen ||
+              lost ||
+              closed ||
+              db ||
+              openingDb ||
+              isSignedOut(name) ||
+              edits.refused?.() ||
+              deletions.get(name) !== deleted
+            ) {
+              existing.db.close();
+              return;
+            }
+            attachDb(existing.db);
+            runMark(existing.db, false, () => {
+              if (dbsize > 2 && !lost && !closed) scheduleTrim();
+            });
+          })
+          .catch(() => {})
+          .finally(() => {
+            pendingProbes.delete(probe);
+          });
+        pendingProbes.add(probe);
       },
       close: () => {
-        closed ??= letGo()
-          .catch(() => {})
-          .finally(release);
+        if (!closed) {
+          if (
+            openingDb &&
+            !lost &&
+            !isSignedOut(name) &&
+            !edits.refused?.() &&
+            deletions.get(name) === deleted
+          )
+            flushOnClose = true;
+          if (pendingWrite && doc.store.clients.size > 0)
+            closeSnapshot = Y.encodeStateAsUpdate(doc);
+          closed = letGo()
+            .catch(() => {})
+            .finally(release);
+        }
         return closed;
       },
     };
   } catch (err) {
     await stop?.().catch(() => {});
+    inspectedDb?.close();
     release();
     throw err;
   }

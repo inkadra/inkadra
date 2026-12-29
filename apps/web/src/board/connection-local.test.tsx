@@ -6,7 +6,6 @@ import { act } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { authApi, RequestError } from '../lib/api.ts';
 import { signOut } from '../lib/sign-out.ts';
@@ -82,10 +81,18 @@ vi.mock('../lib/api.ts', async (original) => ({
 }));
 // A full disk: setting refused edits aside fails.
 const diskFull = vi.hoisted(() => ({ on: false }));
+const openHook = vi.hoisted(() => ({
+  after: null as ((doc: Y.Doc) => Promise<void> | void) | null,
+}));
 vi.mock('./local-boards.ts', async (original) => {
   const actual = await original<typeof import('./local-boards.ts')>();
   return {
     ...actual,
+    openLocalBoard: async (...args: Parameters<typeof actual.openLocalBoard>) => {
+      const opened = await actual.openLocalBoard(...args);
+      if (openHook.after) await openHook.after(args[2]);
+      return opened;
+    },
     keepAside: (...args: Parameters<typeof actual.keepAside>) =>
       diskFull.on ? Promise.reject(new Error('QuotaExceededError')) : actual.keepAside(...args),
   };
@@ -208,6 +215,7 @@ afterEach(async () => {
   signedOut.clear();
   person.id = 'person-a';
   diskFull.on = false;
+  openHook.after = null;
   freeDisk();
   unkept.clear();
   vi.restoreAllMocks();
@@ -1234,7 +1242,7 @@ it.each([
   expect(providers.length).toBe(opened + 1);
   if (moment === 'unread') expect(provider.sent()).toBe(sent);
   expect(connection?.store.doc.getMap('meta').toJSON()).toEqual({});
-  expect((await onDevice(copyOf(id)))?.meta).toEqual({});
+  expect((await onDevice(copyOf(id)))?.meta ?? {}).toEqual({});
 });
 
 it('is refused only once by a server that takes none of the edits', async () => {
@@ -1488,18 +1496,12 @@ it('lets the lock of a lost board go while its screen stays, its copy just open'
   const provider = await open('lost-stays');
   // The copy cannot be set aside, so nothing else closes it.
   diskFull.on = true;
-  const { emit } = IndexeddbPersistence.prototype;
-  const synced = vi.spyOn(IndexeddbPersistence.prototype, 'emit').mockImplementation(function (
-    this: IndexeddbPersistence,
-    ...args
-  ) {
-    emit.apply(this, args);
-    if (this.doc === provider.document && args[0] === 'synced')
-      provider.onAuthenticationFailed({ reason: 'Forbidden' });
-  });
+  openHook.after = (doc) => {
+    if (doc === provider.document) provider.onAuthenticationFailed({ reason: 'Forbidden' });
+  };
   await act(async () => letGo());
   await until(() => expect(connection?.status).toBe('denied'));
-  synced.mockRestore();
+  openHook.after = null;
   await until(async () => expect(await lockFree(copyOf('lost-stays'))).toBe(true));
   expect(await onDevice(copyOf('lost-stays'))).toMatchObject({ unsaved: 1 });
 });
@@ -1889,16 +1891,13 @@ it('opens the copy once at a time, and never after the board was left', async ()
   // The next opening tells it failed, then takes longer than the wait before a retry.
   await act(async () => show('elsewhere'));
   await settle();
-  const { emit } = IndexeddbPersistence.prototype;
   const late: Array<() => void> = [];
-  const slow = vi.spyOn(IndexeddbPersistence.prototype, 'emit').mockImplementation(function (
-    this: IndexeddbPersistence,
-    ...args
-  ) {
-    if (args[0] === 'synced' && this.doc === providers.at(-1)?.document)
-      late.push(() => emit.apply(this, args));
-    else emit.apply(this, args);
-  });
+  openHook.after = (doc) =>
+    doc === providers.at(-1)?.document
+      ? new Promise<void>((resolve) => {
+          late.push(resolve);
+        })
+      : undefined;
   const free = fillDisk();
   await act(async () => show('full-slow'));
   await act(async () => providers.at(-1)?.onDisconnect());
@@ -1911,7 +1910,7 @@ it('opens the copy once at a time, and never after the board was left', async ()
   expect(late).toHaveLength(1);
   await act(async () => late[0]?.());
   await until(() => expect(late).toHaveLength(2));
-  slow.mockRestore();
+  openHook.after = null;
   await act(async () => late[1]?.());
   await until(() => expect(connection?.unstored).toBeNull());
   // Left: nobody holds the copy any more.
@@ -2208,6 +2207,13 @@ it('stores an edit that failed with the next one, and only then says so', async 
 });
 
 it('ends its opening, and lets the lock go, when the copy fails as it is stored', async () => {
+  const seeded = new Y.Doc();
+  seeded.getMap('meta').set('seed', '1');
+  cachedBoards.set(`${person.id}:fails-storing`, {
+    update: Y.encodeStateAsUpdate(seeded),
+    readOnly: false,
+    unsaved: false,
+  });
   const { transaction } = IDBDatabase.prototype;
   let writes = 0;
   vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
@@ -2215,22 +2221,20 @@ it('ends its opening, and lets the lock go, when the copy fails as it is stored'
     ...args
   ) {
     const tx = transaction.apply(this, args);
-    // The first is of the reader, the second stores the board.
-    if (this.name === copyOf('fails-storing') && args[1] === 'readwrite' && ++writes === 2)
+    // The first readwrite transaction stores the board on open.
+    if (this.name === copyOf('fails-storing') && args[1] === 'readwrite' && ++writes === 1)
       queueMicrotask(() => tx.abort());
     return tx;
   });
-  const reported = process.listeners('unhandledRejection');
-  process.removeAllListeners('unhandledRejection').on('unhandledRejection', () => {});
   const provider = await openedOffline('fails-storing');
   await settle();
-  expect(writes).toBeGreaterThan(1);
+  expect(writes).toBe(1);
   await act(async () => typeIn(provider, 'title', 'Stored after all'));
   await settle();
-  process.removeAllListeners('unhandledRejection');
-  for (const listener of reported) process.on('unhandledRejection', listener);
   expect(connection?.unstored).toBeNull();
-  expect((await onDevice(copyOf('fails-storing')))?.meta).toEqual({ title: 'Stored after all' });
+  expect((await onDevice(copyOf('fails-storing')))?.meta).toMatchObject({
+    title: 'Stored after all',
+  });
   await act(async () => show('elsewhere'));
   await until(async () => expect(await lockFree(copyOf('fails-storing'))).toBe(true));
 });
@@ -2253,4 +2257,28 @@ it('says so when the session ends online with an edit neither has', async () => 
   expect(connection?.unstored?.why).toBe('blocked');
   expect(await downloaded('expired')).toEqual({ title: 'Not sent' });
   restore();
+});
+
+it('does not get stuck in opening when migrating an older unsaved copy fails on a full disk', async () => {
+  const id = 'migrated-full-disk';
+  const old = new Y.Doc();
+  old.getMap('meta').set('schemaVersion', 25);
+  old.getMap('meta').set('title', 'Older unsaved');
+  const writer = await openLocalBoard(copyOf(id), id, old, () => {});
+  writer.mark(true);
+  await settle();
+  await writer.close();
+
+  const free = fillDisk();
+  try {
+    const provider = await open(id);
+    await act(async () => provider.onDisconnect());
+    await settle();
+    expect(title()).toBe('Older unsaved');
+    // The disk copy already holds all edits (only writing the deterministic migration failed),
+    // so `unstored` must resolve to null instead of staying stuck at `{ why: null }` ('opening').
+    expect(connection?.unstored).toBeNull();
+  } finally {
+    free();
+  }
 });

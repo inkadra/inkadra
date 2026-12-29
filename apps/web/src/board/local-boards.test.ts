@@ -5,7 +5,7 @@ import { CURRENT_SCHEMA_VERSION, createBoardDoc } from '@inkadra/doc-schema';
 import { expect, it, vi } from 'vitest';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
-import { holdLock, lockFree, onDevice } from '../test/local-copy.ts';
+import { fillDisk, holdLock, lockFree, onDevice } from '../test/local-copy.ts';
 import { installWebLocks } from '../test/web-locks.ts';
 import {
   clearLocalBoards,
@@ -110,6 +110,11 @@ it('never says a copy is saved while it holds what this tab does not', async () 
 /** The rows of a copy, and one more as another tab would write it. */
 async function rows(name: string, add?: Uint8Array): Promise<number> {
   const open = indexedDB.open(name);
+  open.onupgradeneeded = () => {
+    if (!open.result.objectStoreNames.contains('updates'))
+      open.result.createObjectStore('updates', { autoIncrement: true });
+    if (!open.result.objectStoreNames.contains('custom')) open.result.createObjectStore('custom');
+  };
   await new Promise((resolve) => {
     open.onsuccess = resolve;
   });
@@ -167,8 +172,8 @@ it('keeps one row of the board however often its copy opens', async () => {
     await copy.close();
     after.push(await rows(name));
   }
-  // The first open leaves the empty row y-indexeddb adds, and the board.
-  expect(after).toEqual([2, 1, 1, 1, 1, 1]);
+  // Every open keeps a single row with no empty placeholder update.
+  expect(after).toEqual([1, 1, 1, 1, 1, 1]);
   expect(titleOf(await stored(name))).toBe('Board');
 }, 20_000);
 
@@ -277,6 +282,7 @@ it('flags an edit made before the copy opened though another tab clears the flag
 it('brings in the row of another tab that gets the key of one undone by a full disk', async () => {
   const name = localBoardName('person', 'full-disk');
   const doc = new Y.Doc();
+  doc.getMap('meta').set('seed', '1');
   const copy = await openLocalBoard(name, 'full-disk', doc, () => {}, typed);
   await turn();
   const before = await rows(name);
@@ -304,6 +310,7 @@ it('brings in the row of another tab that gets the key of one undone by a full d
 it('leaves an edit of another tab unsaved when it came in while the copy was made smaller', async () => {
   const name = localBoardName('person', 'trimmed');
   const doc = new Y.Doc();
+  doc.getMap('meta').set('seed', '1');
   const copy = await openLocalBoard(name, 'trimmed', doc, () => {}, typed);
   for (let i = 0; i < 600; i++) doc.getMap('meta').set('title', `Edit ${i}`);
   const other = new Y.Doc();
@@ -410,6 +417,9 @@ it('brings nothing into a board already closed', async () => {
 
 it('lets a copy deleted elsewhere go without breaking the document', async () => {
   const name = localBoardName('person', 'deleted-under');
+  const seed = new Y.Doc();
+  seed.getMap('meta').set('author', 'Open');
+  await rows(name, Y.encodeStateAsUpdate(seed));
   const doc = new Y.Doc();
   const lost = vi.fn();
   const copy = await openLocalBoard(name, 'deleted-under', doc, lost);
@@ -984,27 +994,36 @@ it('keeps a copy withheld when a late deletion fails or a newer drop superseded 
 it('lets the lock of a copy go once it is deleted, open or as it opens', async () => {
   const name = localBoardName('person', 'lock-lost');
   const lost = vi.fn();
-  await openLocalBoard(name, 'board', new Y.Doc(), lost, typed);
+  await openLocalBoard(name, 'board', withTitle('Open'), lost, typed);
   indexedDB.deleteDatabase(name);
   await vi.waitFor(() => expect(lost).toHaveBeenCalled(), 10_000);
   await turn();
   expect(await lockFree(name)).toBe(true);
 
   // Deleted as an edit typed meanwhile is flagged, the last thing an opening waits for.
-  const doc = new Y.Doc();
+  const doc = withTitle('Initial');
   const on = doc.on.bind(doc) as (...args: unknown[]) => unknown;
   (doc as { on: unknown }).on = (...args: unknown[]) => {
     if (args[0] === 'destroy') queueMicrotask(() => doc.getMap('meta').set('title', 'Typed'));
     return on(...args);
   };
-  const { set } = IndexeddbPersistence.prototype;
-  const flagging = vi
-    .spyOn(IndexeddbPersistence.prototype, 'set')
-    .mockImplementation(async function (this: IndexeddbPersistence, ...args) {
+  const { put } = IDBObjectStore.prototype;
+  const flagging = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    const req = put.apply(this, args);
+    if (args[0] === 1 && args[1] === 'unsaved') {
       indexedDB.deleteDatabase(name);
-      await turn();
-      return set.apply(this, args);
-    });
+      // Keep the transaction alive long enough for `versionchange` to fire before it commits.
+      let spins = 5;
+      const spin = () => {
+        if (spins-- > 0) this.count().onsuccess = spin;
+      };
+      req.addEventListener('success', spin);
+    }
+    return req;
+  });
   try {
     await expect(openLocalBoard(name, 'board', doc, () => {}, typed)).rejects.toThrow();
     expect(flagging).toHaveBeenCalled();
@@ -1265,7 +1284,7 @@ it('does not merge edits set aside under an older schema, and restores them as n
 });
 
 it('stops following the board when the copy cannot be opened a second time', async () => {
-  const doc = new Y.Doc();
+  const doc = withTitle('Edited');
   const { open } = indexedDB;
   let opened = 0;
   vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
@@ -1288,4 +1307,427 @@ it('stops following the board when the copy cannot be opened a second time', asy
   for (const listener of reported) process.on('unhandledRejection', listener);
   vi.mocked(indexedDB.open).mockRestore();
   expect(listeners().get('update')?.size ?? 0).toBe(0);
+});
+
+it('does not create an empty database or write an empty row when opening a board with no local copy', async () => {
+  const name = localBoardName('person', 'fresh-no-copy');
+  const adds = vi.spyOn(IDBObjectStore.prototype, 'add');
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'fresh-no-copy', doc, () => {}, typed);
+  expect(copy.tooNew).toBe(false);
+  expect(copy.unsaved).toBe(false);
+  expect(adds).not.toHaveBeenCalled();
+  expect(await onDevice(name)).toBeNull();
+  expect((await indexedDB.databases()).some((db) => db.name === name)).toBe(false);
+  // Clearing the unsaved flag on a fresh board still creates no empty database.
+  copy.mark(false);
+  await turn();
+  expect(await onDevice(name)).toBeNull();
+  await copy.close();
+  expect((await indexedDB.databases()).some((db) => db.name === name)).toBe(false);
+  adds.mockRestore();
+});
+
+it('opens an existing local copy with a single readonly read and zero writes', async () => {
+  const name = localBoardName('person', 'single-read-open');
+  await offlineCopy(name, 'Existing board');
+
+  const txModes: Array<{ stores: unknown; mode: unknown }> = [];
+  const { transaction } = IDBDatabase.prototype;
+  const openSpy = vi.spyOn(indexedDB, 'open');
+  const txSpy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+    this: IDBDatabase,
+    ...args
+  ) {
+    if (this.name === name) txModes.push({ stores: args[0], mode: args[1] });
+    return transaction.apply(this, args);
+  });
+  const getAllSpy = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+  const addSpy = vi.spyOn(IDBObjectStore.prototype, 'add');
+  const putSpy = vi.spyOn(IDBObjectStore.prototype, 'put');
+  const deleteSpy = vi.spyOn(IDBObjectStore.prototype, 'delete');
+
+  const doc = new Y.Doc();
+  let applyCount = 0;
+  doc.on('update', () => applyCount++);
+  const copy = await openLocalBoard(name, 'single-read-open', doc, () => {}, typed);
+  // Wait past the trim debounce window to confirm no redundant compaction runs either.
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+
+  expect(titleOf(doc)).toBe('Existing board');
+  expect(copy.unsaved).toBe(true);
+  // Single open, single readonly transaction, single apply, zero writes or trims.
+  expect(openSpy.mock.calls.filter(([dbName]) => dbName === name)).toHaveLength(1);
+  expect(txModes).toHaveLength(1);
+  expect(txModes[0]?.mode).toBe('readonly');
+  expect(getAllSpy).toHaveBeenCalledTimes(1);
+  expect(applyCount).toBe(1);
+  expect(addSpy).not.toHaveBeenCalled();
+  expect(putSpy).not.toHaveBeenCalled();
+  expect(deleteSpy).not.toHaveBeenCalled();
+
+  openSpy.mockRestore();
+  txSpy.mockRestore();
+  getAllSpy.mockRestore();
+  addSpy.mockRestore();
+  putSpy.mockRestore();
+  deleteSpy.mockRestore();
+  await copy.close();
+});
+
+it('does not mutate dbref, own, or dbsize when catchUp or trim transactions abort', async () => {
+  // 1. Aborted `catchUp` during `mark(false)` keeps `dbref` and `own` intact.
+  const catchName = localBoardName('person', 'abort-catchup');
+  const docA = withTitle('Seed');
+  const copyA = await openLocalBoard(catchName, 'abort-catchup', docA, () => {}, typed);
+  let ownKey: IDBValidKey | undefined;
+  const { add } = IDBObjectStore.prototype;
+  const captureKey = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(function (
+    this: IDBObjectStore,
+    value,
+  ) {
+    const req = add.call(this, value);
+    req.addEventListener('success', () => {
+      ownKey = req.result;
+    });
+    return req;
+  });
+  docA.getMap('meta').set('author', 'Mine');
+  await turn();
+  captureKey.mockRestore();
+  expect(ownKey).toBeDefined();
+  // Replace the bytes stored under `ownKey` with a sentinel update: as long as `own` still
+  // contains `ownKey`, `catchUp` skips it and never merges `marker` into `docA`.
+  const sentinel = new Y.Doc();
+  sentinel.getMap('meta').set('marker', 'leaked-if-own-cleared');
+  const sentinelBytes = Y.encodeStateAsUpdate(sentinel);
+  await new Promise<void>((resolve) => {
+    const req = indexedDB.open(catchName);
+    req.onsuccess = () => {
+      const tx = req.result.transaction('updates', 'readwrite');
+      tx.objectStore('updates').put(sentinelBytes, ownKey);
+      tx.oncomplete = () => {
+        req.result.close();
+        resolve();
+      };
+    };
+  });
+
+  const lowerBounds: unknown[] = [];
+  const { getAllKeys } = IDBObjectStore.prototype;
+  const keysSpy = vi.spyOn(IDBObjectStore.prototype, 'getAllKeys').mockImplementation(function (
+    this: IDBObjectStore,
+    query,
+  ) {
+    if (this.name === 'updates' && query instanceof IDBKeyRange) lowerBounds.push(query.lower);
+    return getAllKeys.call(this, query);
+  });
+  // Abort the first `mark(false)` transaction right when it tries to clear the flag.
+  const { put } = IDBObjectStore.prototype;
+  const abortMark = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    const req = put.apply(this, args);
+    req.addEventListener('success', () =>
+      (this.transaction as unknown as { _abort(name: string): void })._abort('QuotaExceededError'),
+    );
+    return req;
+  });
+
+  copyA.mark(false);
+  await turn();
+  abortMark.mockRestore();
+
+  // Next `mark(false)` must query from the exact same `dbref` (not advanced) and still recognise
+  // `ownKey` in `own` (so the sentinel under `ownKey` is still skipped).
+  copyA.mark(false);
+  await turn();
+  expect(lowerBounds).toHaveLength(2);
+  expect(lowerBounds[1]).toBe(lowerBounds[0]);
+  expect(docA.getMap('meta').get('marker')).toBeUndefined();
+
+  // Once committed, a third `mark(false)` sees the advanced `dbref`.
+  copyA.mark(false);
+  await turn();
+  expect(lowerBounds).toHaveLength(3);
+  expect(Number(lowerBounds[2])).toBeGreaterThan(Number(lowerBounds[1]));
+
+  keysSpy.mockRestore();
+  await copyA.close();
+
+  // 2. Aborted `trim()` on QuotaExceededError does not reset `dbsize` to 1, so the next edit
+  // after disk space frees still schedules `trim()` and compacts the copy to 1 row.
+  const trimName = localBoardName('person', 'abort-trim');
+  const docB = withTitle('Seed');
+  const copyB = await openLocalBoard(trimName, 'abort-trim', docB, () => {}, typed);
+  for (let i = 0; i < 500; i++) docB.getMap('meta').set('title', `Edit ${i}`);
+  // Intercept the first `trim()` transaction and abort it with QuotaExceededError after `add`.
+  const { transaction } = IDBDatabase.prototype;
+  let abortedTrim = false;
+  const trimTxSpy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+    this: IDBDatabase,
+    ...args
+  ) {
+    const tx = transaction.apply(this, args);
+    if (this.name === trimName && args[0] === 'updates' && !abortedTrim) {
+      abortedTrim = true;
+      const store = tx.objectStore('updates');
+      const origAdd = store.add.bind(store);
+      store.add = ((value: unknown, key?: IDBValidKey) => {
+        const req = origAdd(value, key);
+        req.addEventListener('success', () =>
+          (tx as unknown as { _abort(name: string): void })._abort('QuotaExceededError'),
+        );
+        return req;
+      }) as IDBObjectStore['add'];
+    }
+    return tx;
+  });
+
+  await vi.waitFor(() => expect(abortedTrim).toBe(true), { timeout: 5000 });
+  await turn();
+  trimTxSpy.mockRestore();
+  // Rollback kept all 500+ rows on disk.
+  expect(await rows(trimName)).toBeGreaterThanOrEqual(500);
+
+  // One more edit: because `dbsize` was not falsely reset to 1, trim schedules again and compacts.
+  docB.getMap('meta').set('title', 'Final');
+  await oneRow(trimName);
+  expect(await rows(trimName)).toBe(1);
+  await copyB.close();
+  expect(titleOf(await stored(trimName))).toBe('Final');
+}, 20_000);
+
+it('does not throw InvalidStateError when addRow transaction aborts before added.onsuccess', async () => {
+  const name = localBoardName('person', 'abort-before-success');
+  const doc = withTitle('Seed');
+  const copy = await openLocalBoard(name, 'abort-before-success', doc, () => {}, typed);
+
+  const errors: unknown[] = [];
+  const onError = (err: unknown) => errors.push(err);
+  const onWindowError = (event: ErrorEvent) => errors.push(event.error ?? event.message);
+  process.on('uncaughtException', onError);
+  window.addEventListener('error', onWindowError);
+  const { add } = IDBObjectStore.prototype;
+  const abortEarly = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(function (
+    this: IDBObjectStore,
+    value,
+  ) {
+    const req = add.call(this, value);
+    // Abort synchronously BEFORE `req.onsuccess` runs: accessing `req.result` would throw
+    // InvalidStateError.
+    this.transaction.abort();
+    return req;
+  });
+
+  try {
+    doc.getMap('meta').set('title', 'Aborted early');
+    await turn();
+  } finally {
+    abortEarly.mockRestore();
+    process.off('uncaughtException', onError);
+    window.removeEventListener('error', onWindowError);
+  }
+
+  expect(errors).toEqual([]);
+  // Subsequent edit still recovers and stores cleanly.
+  doc.getMap('meta').set('title', 'Recovered');
+  await turn();
+  await copy.close();
+  expect(titleOf(await stored(name))).toBe('Recovered');
+});
+
+it('never lets a stale mark(false) clear unsaved after a newer edit or mark(true)', async () => {
+  // Race A: `mark(false)` starts an async `openExistingCopyDb` probe, then a newer edit creates
+  // the DB with `unsaved = 1` before the probe settles.
+  const nameA = localBoardName('person', 'stale-mark-probe');
+  const docA = new Y.Doc();
+  const copyA = await openLocalBoard(nameA, 'stale-mark-probe', docA, () => {}, typed);
+
+  const realOpen = indexedDB.open.bind(indexedDB);
+  let releaseProbe: (() => void) | undefined;
+  let probeIntercepted = false;
+  const deferProbe = vi.spyOn(indexedDB, 'open').mockImplementation((dbName, version) => {
+    if (dbName === nameA && !probeIntercepted) {
+      probeIntercepted = true;
+      const fake = {} as IDBOpenDBRequest;
+      releaseProbe = () => {
+        const real = realOpen(dbName, version);
+        real.onupgradeneeded = (ev) => fake.onupgradeneeded?.(ev);
+        real.onerror = (ev) => {
+          Object.defineProperty(fake, 'error', { value: real.error, configurable: true });
+          fake.onerror?.(ev);
+        };
+        real.onsuccess = (ev) => {
+          Object.defineProperty(fake, 'result', { value: real.result, configurable: true });
+          fake.onsuccess?.(ev);
+        };
+      };
+      return fake;
+    }
+    return realOpen(dbName, version);
+  });
+
+  copyA.mark(false);
+  expect(probeIntercepted).toBe(true);
+  // Newer offline edit arrives and creates the copy with unsaved = 1.
+  docA.getMap('meta').set('title', 'Newer edit');
+  await vi.waitFor(async () => expect((await onDevice(nameA))?.unsaved).toBe(1));
+  // Now the earlier `openExistingCopyDb` probe resolves against the newly created DB.
+  releaseProbe?.();
+  await turn();
+  deferProbe.mockRestore();
+
+  expect(await onDevice(nameA)).toEqual({ meta: { title: 'Newer edit' }, unsaved: 1 });
+  await copyA.close();
+
+  // Race B: Edit 1 starts lazy `ensureDb()`, `mark(false)` sets `pendingMark = false`, then
+  // Edit 2 arrives before `openCopyDb` resolves. Edit 2 must supersede the stale `pendingMark`.
+  const nameB = localBoardName('person', 'stale-pending-mark');
+  const docB = new Y.Doc();
+  const copyB = await openLocalBoard(nameB, 'stale-pending-mark', docB, () => {}, typed);
+
+  docB.getMap('meta').set('title', 'First');
+  copyB.mark(false);
+  docB.getMap('meta').set('author', 'Second');
+  await turn();
+
+  expect(await onDevice(nameB)).toEqual({
+    meta: { title: 'First', author: 'Second' },
+    unsaved: 1,
+  });
+  await copyB.close();
+});
+
+it('treats identical boards with prior overwrites/deletions as unchanged and keeps edits arriving during early flagging', async () => {
+  // Bug 2A: Overwrites and deletions create a non-empty DeleteSet; reopening a cached doc with
+  // the exact same state on a full disk must not rewrite IDB or report an unstored error.
+  const nameA = localBoardName('person', 'delete-set-equal');
+  const orig = new Y.Doc();
+  const writer = await openLocalBoard(nameA, 'delete-set-equal', orig, () => {}, typed);
+  orig.getMap('meta').set('title', 'First');
+  orig.getMap('meta').set('title', 'Second');
+  orig.getMap('meta').set('temp', 'gone');
+  orig.getMap('meta').delete('temp');
+  await turn();
+  await writer.close();
+
+  const cachedState = Y.encodeStateAsUpdate(orig);
+  const reopenedDoc = new Y.Doc();
+  Y.applyUpdate(reopenedDoc, cachedState);
+  const addSpy = vi.spyOn(IDBObjectStore.prototype, 'add');
+  const storedCalls: unknown[] = [];
+  const free = fillDisk();
+  try {
+    // Also test with `early: false` (normal reopen of cached board with DeleteSet).
+    const copyA = await openLocalBoard(nameA, 'delete-set-equal', reopenedDoc, () => {}, {
+      ...typed,
+      stored: (err) => storedCalls.push(err),
+    });
+    expect(addSpy).not.toHaveBeenCalled();
+    expect(storedCalls).toEqual([null]);
+    await copyA.close();
+  } finally {
+    free();
+    addSpy.mockRestore();
+  }
+
+  // Bug 2B: An edit arriving on `doc` during `await inCopy(...)` (early flag write) must still
+  // be persisted on open rather than silently dropped.
+  const nameB = localBoardName('person', 'edit-during-early-flag');
+  await offlineCopy(nameB, 'On disk');
+  const docB = new Y.Doc();
+  const { put } = IDBObjectStore.prototype;
+  const injectDuringFlag = vi
+    .spyOn(IDBObjectStore.prototype, 'put')
+    .mockImplementationOnce(function (this: IDBObjectStore, ...args) {
+      const req = put.apply(this, args);
+      this.transaction.addEventListener('complete', () => {
+        docB.getMap('meta').set('duringFlag', 'Kept');
+      });
+      return req;
+    });
+  try {
+    const copyB = await openLocalBoard(nameB, 'edit-during-early-flag', docB, () => {}, {
+      ...typed,
+      before: () => true,
+    });
+    await copyB.close();
+  } finally {
+    injectDuringFlag.mockRestore();
+  }
+  expect(await onDevice(nameB)).toEqual({
+    meta: { title: 'On disk', duringFlag: 'Kept' },
+    unsaved: 1,
+  });
+});
+
+it('closes freshly opened handles synchronously on versionchange without blocking deleteDatabase', async () => {
+  const name = localBoardName('person', 'sync-versionchange');
+  const doc = new Y.Doc();
+  const onLost = vi.fn();
+  const copy = await openLocalBoard(name, 'sync-versionchange', doc, onLost, typed);
+
+  const realOpen = indexedDB.open.bind(indexedDB);
+  let deletePromise: Promise<void> | undefined;
+  const spy = vi.spyOn(indexedDB, 'open').mockImplementationOnce((dbName, version) => {
+    const req = realOpen(dbName, version);
+    req.addEventListener('success', () => {
+      // Trigger deleteDatabase right after `onsuccess` fires (before `.then()` attaches).
+      deletePromise = new Promise<void>((resolve, reject) => {
+        const del = indexedDB.deleteDatabase(name);
+        del.onsuccess = () => resolve();
+        del.onerror = () => reject(del.error);
+      });
+    });
+    return req;
+  });
+
+  try {
+    doc.getMap('meta').set('title', 'Raced with delete');
+    await vi.waitFor(() => expect(deletePromise).toBeDefined());
+    // Must complete promptly (no 5s block waiting for an unclosed handle).
+    await Promise.race([
+      deletePromise,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('deleteDatabase blocked on versionchange')), 1000),
+      ),
+    ]);
+    await vi.waitFor(() => expect(onLost).toHaveBeenCalledTimes(1));
+    // Subsequent edits must never resurrect a DB deleted elsewhere.
+    doc.getMap('meta').set('title', 'After lost versionchange');
+    await turn();
+  } finally {
+    spy.mockRestore();
+  }
+  await copy.close();
+  expect(await onDevice(name)).toBeNull();
+});
+
+it('never resurrects a dropped or refused fresh board on subsequent edits', async () => {
+  // Case A: `dropLocalBoard` called on a fresh board before any edit.
+  const nameA = localBoardName('person', 'fresh-dropped');
+  const docA = new Y.Doc();
+  const copyA = await openLocalBoard(nameA, 'fresh-dropped', docA, () => {}, typed);
+  await dropLocalBoard(nameA);
+  docA.getMap('meta').set('title', 'After drop');
+  await turn();
+  expect(await onDevice(nameA)).toBeNull();
+  await copyA.close();
+
+  // Case B: `edits.refused()` flips to true while `ensureDb()` is opening the DB.
+  const nameB = localBoardName('person', 'fresh-refused-inflight');
+  let refused = false;
+  const docB = new Y.Doc();
+  const copyB = await openLocalBoard(nameB, 'fresh-refused-inflight', docB, () => {}, {
+    ...typed,
+    refused: () => refused,
+  });
+  docB.getMap('meta').set('title', 'Refused while opening');
+  refused = true;
+  await turn();
+  expect((await onDevice(nameB))?.meta ?? {}).toEqual({});
+  expect((await onDevice(nameB))?.unsaved).not.toBe(1);
+  await copyB.close();
 });
