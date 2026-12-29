@@ -693,3 +693,60 @@ it.each(['/', '/projects', '/p/p1?view=shotlist'])(
     }
   },
 );
+
+it('leaves "/" alone while something is open over the page, but not for a tooltip', async () => {
+  localStorage.clear();
+  const host = document.createElement('div');
+  const layer = document.createElement('div');
+  document.body.append(host, layer);
+  const root = createRoot(host);
+  // happy-dom has no top layer: an attribute stands for an open popover.
+  const query = document.querySelector.bind(document);
+  const spy = vi
+    .spyOn(document, 'querySelector')
+    .mockImplementation((selector: string) =>
+      query(selector.replaceAll(':popover-open', '[data-popover-open]')),
+    );
+  const field = () => host.querySelector('.search__input');
+  const slash = (html: string) => {
+    layer.innerHTML = html;
+    return act(async () =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })),
+    );
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/projects']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="*" element={<div />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    // The focus stays on the page, as after a click on an empty spot of the layer.
+    for (const open of [
+      '<div popover="manual" data-popover-open></div>',
+      '<dialog open></dialog>',
+      '<div class="schedule__popover" role="dialog"></div>',
+      '<div role="menu"></div>',
+    ]) {
+      await slash(open);
+      expect(field(), open).toBeNull();
+    }
+    // Neither a closed popover, a tooltip nor the notice of a new version is in the way.
+    await slash(
+      '<div popover="manual"></div>' +
+        '<div id="ink-tooltip-layer" popover="manual" data-popover-open></div>' +
+        '<section class="update-popup" role="dialog"></section>',
+    );
+    expect(field()).not.toBeNull();
+  } finally {
+    spy.mockRestore();
+    await act(async () => root.unmount());
+    host.remove();
+    layer.remove();
+  }
+});

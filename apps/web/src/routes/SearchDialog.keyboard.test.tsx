@@ -374,8 +374,32 @@ it('offers a guest the commands alone and asks the server for nothing to search'
   );
   expect(buttons()).toEqual([]);
   expect(host.querySelector('dialog')?.getAttribute('aria-label')).toBe('board.palette.title');
-  for (const text of ['fit', '#fit', '>fit']) await type(text);
+  await type('fit');
+  expect(options()).toEqual(['Fit to view']);
+  await type('#fit');
+  expect(options()).toEqual([]);
+  await type('>fit');
   expect(options()).toEqual(['Fit to view']);
   const asked = vi.mocked(api.get).mock.calls.map(([path]) => path);
   expect(asked.filter((path) => /^\/(search|projects)/.test(path))).toEqual([]);
+});
+
+it('aborts a search still running when the text changes, without an error', async () => {
+  const signals: AbortSignal[] = [];
+  vi.mocked(api.get).mockImplementation((path: string, signal?: AbortSignal) => {
+    if (!path.startsWith('/search') || !signal) return Promise.resolve(DEFAULT_CLASSIFICATIONS);
+    signals.push(signal);
+    return new Promise((_, reject) =>
+      signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
+    );
+  });
+  await show({});
+  await type('news');
+  expect(signals.map((s) => s.aborted)).toEqual([false]);
+  await type('newsl');
+  expect(signals.map((s) => s.aborted)).toEqual([true, false]);
+  expect(note()).toBe('search.loading');
+  await type('');
+  expect(signals.map((s) => s.aborted)).toEqual([true, true]);
+  expect(note()).toBe('');
 });

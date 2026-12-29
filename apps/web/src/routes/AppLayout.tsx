@@ -267,6 +267,13 @@ export function AppLayout({ home }: { home?: ReactNode }) {
   return <SignedInLayout home={home} user={user} />;
 }
 
+/**
+ * What the person has open over the page, wherever the focus is: a menu, a field's list or
+ * calendar, a panel. A tooltip and the notice of a new version show by themselves and don't count.
+ */
+const OPEN_LAYER =
+  'dialog[open], [role="menu"], [role="dialog"]:not(.update-popup), [popover]:not(#ink-tooltip-layer):popover-open';
+
 function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   const setup = useInstanceSetup();
   const { t } = useTranslation();
@@ -383,7 +390,8 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
         commandFor(e)?.kind === 'palette' &&
         !e.defaultPrevented &&
         !isTyping(e.target) &&
-        !document.querySelector('.canvas');
+        !document.querySelector('.canvas') &&
+        !document.querySelector(OPEN_LAYER);
       if (!search && !commands) return;
       if (insideDialog(e.target) || document.querySelector('dialog:modal, [aria-modal="true"]'))
         return;

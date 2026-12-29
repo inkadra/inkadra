@@ -111,7 +111,6 @@ export function SearchDialog({
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
   // -1 means no row was picked.
   const [picked, setActive] = useState(-1);
-  const seq = useRef(0);
   const shownHits = useRef(0);
   const contextual = useContextActions();
   const mode = commandsOnly ? 'commands' : modeOf(input);
@@ -237,25 +236,26 @@ export function SearchDialog({
   }
 
   useEffect(() => {
-    const n = ++seq.current;
     if (!query.q && !query.tag) {
       setFound(null);
       setState('idle');
       return;
     }
     setState('loading');
+    // Aborted by the next text or on close: an answer that still arrives is ignored.
+    const request = new AbortController();
     const timer = setTimeout(() => {
       const params = new URLSearchParams({ ...query, limit: '30' });
       api
-        .get<SearchResult>(`/search?${params}`)
+        .get<SearchResult>(`/search?${params}`, request.signal)
         .then((r) => {
-          if (n !== seq.current) return;
+          if (request.signal.aborted) return;
           setFound({ for: query, hits: r.items });
           setActive(r.items.length > 0 ? 0 : -1);
           setState('idle');
         })
         .catch(() => {
-          if (n !== seq.current) return;
+          if (request.signal.aborted) return;
           // An action already picked stays picked: it moves up by the results taken away.
           const gone = shownHits.current;
           setActive((a) => Math.max(-1, a - gone));
@@ -263,7 +263,10 @@ export function SearchDialog({
           setState('error');
         });
     }, DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      request.abort();
+    };
   }, [query]);
 
   function open(hit: SearchHit | undefined) {
