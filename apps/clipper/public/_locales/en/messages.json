@@ -103,6 +103,9 @@
   "board_none_selected": {
     "message": "No board chosen"
   },
+  "boards_loading": {
+    "message": "Loading boards…"
+  },
   "boards_none": {
     "message": "No boards you can add cards to."
   },

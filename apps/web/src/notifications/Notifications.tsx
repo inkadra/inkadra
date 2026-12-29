@@ -698,7 +698,7 @@ export function NotificationList({
                     fontWeight: 600,
                     padding: '1px 7px',
                     borderRadius: 'var(--ink-radius-full)',
-                    background: 'var(--ink-accent-primary)',
+                    background: 'var(--ink-accent-button)',
                     color: 'var(--ink-on-accent)',
                   }}
                 >

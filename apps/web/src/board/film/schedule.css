@@ -371,7 +371,7 @@
 }
 .schedule__month-day.is-today:not([aria-pressed="true"]) {
   font-weight: 600;
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
 }
 .schedule__search {
   position: relative;
@@ -962,6 +962,11 @@
   white-space: normal;
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .schedule__more {
+    min-height: 44px;
+  }
+}
 
 /* Blocks: the kind is the tint, as on the to-do cards. */
 .schedule__block {
@@ -1368,7 +1373,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -1410,6 +1415,11 @@ fieldset.schedule__field > legend {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+@media (width < 768px), (pointer: coarse) {
+  .schedule__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .schedule__quick {
   display: grid;
@@ -1554,6 +1564,11 @@ fieldset.schedule__field > legend {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+@media (width < 768px), (pointer: coarse) {
+  .schedule__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .schedule__fields > label:first-child {
   grid-column: 1 / -1;
 }
@@ -1646,7 +1661,7 @@ fieldset.schedule__field > legend {
     overflow-x: hidden;
   }
   .schedule__more {
-    min-height: 28px;
+    min-height: 44px;
     box-shadow: 0 0 0 6px var(--ink-bg-panel);
   }
   .schedule__block-select,
@@ -2056,16 +2071,15 @@ fieldset.schedule__field > legend {
 .day-calls__more > .day-calls__row {
   margin: 0 8px;
 }
-/* A phone sheet: the inputs go under the name. */
-@media (width < 768px) {
+/* A phone sheet or touch pointer: the inputs stack under the name with full width. */
+@media (width < 768px), (pointer: coarse) {
   .day-calls__row {
-    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: 24px minmax(0, 1fr);
   }
-  .day-calls__name {
+  .day-calls__name,
+  .day-calls__row > :nth-child(4),
+  .day-calls__row > :nth-child(5) {
     grid-column: 2 / -1;
-  }
-  .day-calls__row > :nth-child(4) {
-    grid-column: 2;
   }
   .schedule__inspector .day-calls__row .ink-input {
     height: 44px;

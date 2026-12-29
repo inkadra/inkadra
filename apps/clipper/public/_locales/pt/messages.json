@@ -99,6 +99,9 @@
   "board_none_selected": {
     "message": "Nenhum quadro escolhido"
   },
+  "boards_loading": {
+    "message": "Carregando quadros…"
+  },
   "boards_none": {
     "message": "Nenhum quadro em que você possa adicionar cards."
   },

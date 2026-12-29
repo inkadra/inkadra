@@ -99,6 +99,9 @@
   "board_none_selected": {
     "message": "Ningún tablero elegido"
   },
+  "boards_loading": {
+    "message": "Cargando tableros…"
+  },
   "boards_none": {
     "message": "No hay tableros a los que puedas añadir tarjetas."
   },

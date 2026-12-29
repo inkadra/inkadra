@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
  * concentric `calc(var(--ink-radius-*) - padding)`.
  */
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const scanned = ['packages/ui/src', 'apps/web/src'];
+const scanned = ['packages/ui/src', 'apps/web/src', 'apps/clipper/src'];
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

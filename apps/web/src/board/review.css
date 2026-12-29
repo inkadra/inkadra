@@ -544,8 +544,8 @@
 }
 .review-section .review-chip--changes_requested,
 .client-review .review-chip--changes_requested {
-  background: color-mix(in srgb, var(--ink-status-warn) 16%, transparent);
-  color: var(--ink-status-warn);
+  background: color-mix(in srgb, var(--ink-status-warn) 12%, transparent);
+  color: color-mix(in srgb, var(--ink-status-warn) 85%, var(--ink-text-primary));
 }
 .review-section .review-statuses .review-chip {
   background: transparent;

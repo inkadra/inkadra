@@ -29,6 +29,10 @@ const hit = {
 function setupPopup(options?: {
   freshLastBoard?: typeof board | null;
   columns?: Array<{ id: string; title: string }>;
+  tabUrl?: string;
+  startingBoards?: Array<typeof board & { expandable?: boolean }>;
+  subBoards?: Array<typeof board>;
+  deferBoards?: boolean;
 }) {
   document.documentElement.innerHTML = popupHtml;
   (globalThis as unknown as { Option: unknown }).Option = function Option(text = '', value = '') {
@@ -38,6 +42,7 @@ function setupPopup(options?: {
     return el;
   };
   const pendingSearches: Array<{ query: string; resolve: (v: unknown) => void }> = [];
+  let resolveBoards: ((v: unknown) => void) | undefined;
   let statusCalls = 0;
 
   (globalThis as unknown as { chrome: unknown }).chrome = {
@@ -46,14 +51,16 @@ function setupPopup(options?: {
       getUILanguage: () => 'en',
     },
     tabs: {
-      query: vi.fn(async () => [{ id: 1, url: 'https://example.com', title: 'Example' }]),
+      query: vi.fn(async () => [
+        { id: 1, url: options?.tabUrl ?? 'https://example.com', title: 'Example' },
+      ]),
     },
     scripting: {
       executeScript: vi.fn(async () => [{ result: '' }]),
     },
     runtime: {
       openOptionsPage: vi.fn(),
-      sendMessage: vi.fn(async (msg: { type: string; query?: string }) => {
+      sendMessage: vi.fn(async (msg: { type: string; query?: string; parent?: unknown }) => {
         if (msg.type === 'status') {
           statusCalls++;
           const lastBoard =
@@ -64,7 +71,17 @@ function setupPopup(options?: {
                 : board;
           return { ok: true, data: { connected: true, revoked: false, lastBoard } };
         }
-        if (msg.type === 'boards' && !msg.query) return { ok: true, data: [board] };
+        if (msg.type === 'boards' && msg.parent) {
+          return { ok: true, data: options?.subBoards ?? [] };
+        }
+        if (msg.type === 'boards' && !msg.query) {
+          if (options?.deferBoards) {
+            return new Promise((resolve) => {
+              resolveBoards = resolve;
+            });
+          }
+          return { ok: true, data: options?.startingBoards ?? [board] };
+        }
         if (msg.type === 'boards' && msg.query) {
           return new Promise((resolve) => {
             pendingSearches.push({ query: msg.query ?? '', resolve });
@@ -76,7 +93,10 @@ function setupPopup(options?: {
     },
   };
 
-  return { pendingSearches };
+  return {
+    pendingSearches,
+    resolveBoards: (value: unknown) => resolveBoards?.(value),
+  };
 }
 
 afterEach(() => {
@@ -145,4 +165,116 @@ it('clears the column list when the refreshed default board is gone', async () =
   expect(result.hidden).toBe(true);
   expect([...column.options].map((o) => o.value)).toEqual(['']);
   expect(column.disabled).toBe(true);
+});
+
+it('focuses search before boards load, shows loading with aria-busy, and does not steal focus', async () => {
+  vi.useFakeTimers();
+  const { resolveBoards } = setupPopup({ deferBoards: true });
+  await import('./popup.ts');
+  await vi.advanceTimersByTimeAsync(10);
+
+  const search = document.getElementById('board-search') as HTMLInputElement;
+  const note = document.getElementById('note') as HTMLTextAreaElement;
+  const list = document.getElementById('board-list') as HTMLUListElement;
+
+  expect(document.head.querySelector('style')?.textContent).toContain('--ink-radius-sm:');
+  expect(document.activeElement).toBe(search);
+  expect(list.getAttribute('aria-busy')).toBe('true');
+  expect(list.textContent).toContain('boards_loading');
+
+  // Moving focus while boards are loading must not be undone when the fetch finishes.
+  note.focus();
+  expect(document.activeElement).toBe(note);
+
+  resolveBoards({ ok: true, data: [board] });
+  await vi.advanceTimersByTimeAsync(10);
+
+  expect(list.hasAttribute('aria-busy')).toBe(false);
+  expect(list.textContent).toContain('Main board');
+  expect(document.activeElement).toBe(note);
+});
+
+it('clears aria-busy and loading text when initial board fetch fails', async () => {
+  vi.useFakeTimers();
+  const { resolveBoards } = setupPopup({ deferBoards: true });
+  await import('./popup.ts');
+  await vi.advanceTimersByTimeAsync(10);
+
+  const list = document.getElementById('board-list') as HTMLUListElement;
+  expect(list.getAttribute('aria-busy')).toBe('true');
+
+  resolveBoards({ ok: false, error: { kind: 'offline', message: 'Offline' } });
+  await vi.advanceTimersByTimeAsync(10);
+
+  expect(list.hasAttribute('aria-busy')).toBe(false);
+  expect(list.textContent).toContain('boards_none');
+});
+
+it('preserves keyboard focus when picking a board or toggling sub-boards', async () => {
+  vi.useFakeTimers();
+  const parent = {
+    ...board,
+    id: 'p1',
+    title: 'Project root',
+    section: 'project',
+    expandable: true,
+  };
+  const child = { ...board, id: 'c1', title: 'Sub board', section: 'project', depth: 1 };
+  setupPopup({ startingBoards: [board, parent], subBoards: [child] });
+  await import('./popup.ts');
+  await vi.advanceTimersByTimeAsync(10);
+
+  const list = document.getElementById('board-list') as HTMLUListElement;
+  const pickParent = list.querySelector<HTMLButtonElement>('.board__pick[data-board-id="p1"]');
+  expect(pickParent).not.toBeNull();
+  pickParent?.focus();
+  pickParent?.click();
+  await vi.advanceTimersByTimeAsync(10);
+
+  expect(document.activeElement).toBe(list.querySelector('.board__pick[data-board-id="p1"]'));
+
+  const toggleParent = list.querySelector<HTMLButtonElement>('.board__toggle[data-board-id="p1"]');
+  expect(toggleParent).not.toBeNull();
+  toggleParent?.focus();
+  toggleParent?.click();
+  await vi.advanceTimersByTimeAsync(10);
+
+  expect(list.textContent).toContain('Sub board');
+  expect(document.activeElement).toBe(list.querySelector('.board__toggle[data-board-id="p1"]'));
+
+  // Collapsing also keeps focus on the toggle button.
+  (document.activeElement as HTMLButtonElement).click();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(list.textContent).not.toContain('Sub board');
+  expect(document.activeElement).toBe(list.querySelector('.board__toggle[data-board-id="p1"]'));
+});
+
+it('links #page-url to #save via aria-describedby only on non-web pages in page mode', async () => {
+  vi.useFakeTimers();
+  setupPopup({ tabUrl: 'chrome://extensions' });
+  await import('./popup.ts');
+  await vi.advanceTimersByTimeAsync(10);
+
+  const save = document.getElementById('save') as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  expect(save.getAttribute('aria-describedby')).toBe('page-url');
+  expect(document.getElementById('page-url')?.textContent).toBe('page_not_web');
+
+  const imagesMode = document.querySelector<HTMLInputElement>('input[name="mode"][value="images"]');
+  if (imagesMode) {
+    imagesMode.checked = true;
+    imagesMode.dispatchEvent(new Event('change'));
+  }
+  expect(save.hasAttribute('aria-describedby')).toBe(false);
+});
+
+it('omits aria-describedby on #save when the page URL is saveable', async () => {
+  vi.useFakeTimers();
+  setupPopup({ tabUrl: 'https://example.com/article' });
+  await import('./popup.ts');
+  await vi.advanceTimersByTimeAsync(10);
+
+  const save = document.getElementById('save') as HTMLButtonElement;
+  expect(save.disabled).toBe(false);
+  expect(save.hasAttribute('aria-describedby')).toBe(false);
 });

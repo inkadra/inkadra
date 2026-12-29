@@ -386,8 +386,8 @@
   padding: 2px 6px;
   border-radius: var(--ink-radius-xs);
   font-size: 11px;
-  color: #ededed;
-  background: rgb(14 14 16 / 0.8);
+  color: var(--ink-tooltip-fg);
+  background: color-mix(in srgb, var(--ink-tooltip-bg) 82%, transparent);
 }
 
 .home__more {

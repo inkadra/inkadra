@@ -125,8 +125,8 @@
   min-height: 24px;
   border: 0;
   border-radius: var(--ink-radius-xs);
-  background: rgb(14 14 16 / 0.8);
-  color: #ededed;
+  background: color-mix(in srgb, var(--ink-tooltip-bg) 82%, transparent);
+  color: var(--ink-tooltip-fg);
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
@@ -338,7 +338,7 @@
 .project-setup__invite-error {
   margin: 6px 0 0;
   font-size: 12px;
-  color: var(--ink-status-danger);
+  color: var(--ink-danger-fg);
 }
 .project-setup__people-list {
   display: flex;
@@ -477,8 +477,8 @@
     height: 44px;
   }
   .project-setup__remove {
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
   }
   /* The import link on its own line, Cancel and Create side by side under it. */
   .project-setup__import {
@@ -488,6 +488,12 @@
   }
   .project-setup .ink-dialog__actions > .ink-btn {
     flex: 1;
+  }
+}
+@media (pointer: coarse) {
+  .project-setup__remove {
+    width: 44px;
+    height: 44px;
   }
 }
 

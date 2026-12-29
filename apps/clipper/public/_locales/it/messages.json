@@ -99,6 +99,9 @@
   "board_none_selected": {
     "message": "Nessuna board scelta"
   },
+  "boards_loading": {
+    "message": "Caricamento delle board…"
+  },
   "boards_none": {
     "message": "Nessuna board in cui puoi aggiungere card."
   },
