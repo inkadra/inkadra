@@ -1086,7 +1086,7 @@ export function CopyHexButton({
 }
 
 function BoardCard({ element, editing }: { element: Of<'board'>; editing: boolean }) {
-  const { boards, projectId, setEditing, readOnly } = useBoard();
+  const { boards, projectId, setEditing, readOnly, notify } = useBoard();
   const guest = useContext(GuestModeContext);
   const { t } = useTranslation();
   const board = boards?.find((b) => b.id === element.boardId);
@@ -1102,10 +1102,15 @@ function BoardCard({ element, editing }: { element: Of<'board'>; editing: boolea
         autoFocus
         onFocus={(e) => e.currentTarget.select()}
         onBlur={(e) => {
-          const value = e.target.value.trim();
+          const input = e.currentTarget;
+          const value = input.value.trim();
+          const prev = board.title;
           if (!isContextualFocus(e.relatedTarget)) setEditing(null);
-          if (value && value !== board.title)
-            void renameBoard(projectId, board.id, value).catch(() => {});
+          if (value && value !== prev)
+            void renameBoard(projectId, board.id, value).catch(() => {
+              if (input.isConnected && input.value.trim() === value) input.value = prev;
+              notify?.(t('projectsPage.saveError'));
+            });
         }}
         // Escape leaves the field keeping what was typed, like every other card field: a new
         // board is named by typing and pressing Escape.

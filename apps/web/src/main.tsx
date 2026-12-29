@@ -10,7 +10,7 @@ import { i18nReady } from './i18n/index.ts';
 import { lazyRoute, navigationLeft, reloadOnPreloadError } from './lib/chunks.ts';
 import { DialogTexts } from './lib/DialogTexts.tsx';
 import { lazyPart } from './lib/lazy-part.tsx';
-import { Loading } from './lib/Part.tsx';
+import { Loading, PartBoundary, PartError } from './lib/Part.tsx';
 import { prefetchSession, SessionProvider, useSession } from './lib/session.tsx';
 import { AppContextMenu } from './menus/AppContextMenu.tsx';
 import { followTyping } from './pwa/busy.ts';
@@ -38,9 +38,11 @@ function Root() {
   return (
     <AdminEnrollment
       setup={
-        <Suspense fallback={<Loading />}>
-          <TwoFactor mandatory onDone={() => {}} />
-        </Suspense>
+        <PartBoundary fallback={(retryPart) => <PartError onRetry={retryPart} />}>
+          <Suspense fallback={<Loading />}>
+            <TwoFactor mandatory onDone={() => {}} />
+          </Suspense>
+        </PartBoundary>
       }
     >
       <Outlet />

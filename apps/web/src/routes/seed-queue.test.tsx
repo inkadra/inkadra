@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { BoardCount } from '@inkadra/shared';
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import {
@@ -17,12 +17,15 @@ import {
 } from './seed-queue.tsx';
 
 const finish: { done?: (counts?: SeededCounts) => void; failed?: () => void } = {};
+const seedMock = vi.hoisted(() => ({ failBoardId: null as string | null }));
 vi.mock('./ProjectSetupSeed.tsx', () => ({
   ProjectSetupSeed: (props: {
     boardId: string;
     done: (counts?: SeededCounts) => void;
     failed: () => void;
   }) => {
+    if (seedMock.failBoardId === props.boardId)
+      throw new TypeError('Importing a module script failed.');
     finish.done = props.done;
     finish.failed = props.failed;
     return <i data-board={props.boardId} />;
@@ -218,5 +221,42 @@ it('keeps the counts of a closed board while a failed store is retried', async (
     await act(async () => root.unmount());
     host.remove();
     vi.useRealTimers();
+  }
+});
+
+it('catches chunk failures in ProjectSetupSeed without unmounting sibling layout or dropping the next job under StrictMode', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  seedMock.failBoardId = 'missing-chunk';
+  try {
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          <div data-testid="layout-shell">App stays mounted</div>
+          <SeedQueue />
+        </StrictMode>,
+      ),
+    );
+    // Queue two jobs: the first fails with a chunk error; StrictMode double-effect must only drop
+    // the failed job and still run the second job.
+    await act(async () =>
+      queueSeeds([
+        { boardId: 'missing-chunk', userId: 'u' },
+        { boardId: 'kept-second', userId: 'u' },
+      ]),
+    );
+    expect(host.querySelector('[data-testid="layout-shell"]')?.textContent).toBe(
+      'App stays mounted',
+    );
+    expect(host.querySelector('i')?.dataset.board).toBe('kept-second');
+    await act(async () => finish.done?.());
+    expect(host.querySelector('i')).toBeNull();
+  } finally {
+    seedMock.failBoardId = null;
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
   }
 });

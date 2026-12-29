@@ -162,6 +162,39 @@ it('retries a route once when its file is still on the server, without looping',
   expect(reload).not.toHaveBeenCalled();
 });
 
+it('retries a Safari or generic Firefox chunk error once while online before reloading', async () => {
+  for (const err of [
+    new TypeError('Importing a module script failed.'),
+    new TypeError('error loading dynamically imported module'),
+  ]) {
+    sessionStorage.clear();
+    reload.mockClear();
+    const transient = vi.fn().mockRejectedValueOnce(err).mockResolvedValueOnce('board');
+    expect(await chunks.lazyRoute(transient, staying)).toBe('board');
+    expect(transient).toHaveBeenCalledTimes(2);
+    expect(reload).not.toHaveBeenCalled();
+    expect(prompt.offerReload).not.toHaveBeenCalled();
+
+    // Persistent failure still falls through to a single reload after the retry.
+    const persistent = vi.fn().mockRejectedValue(err);
+    const failed = expect(chunks.lazyRoute(persistent, staying)).rejects.toThrow(err.message);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await failed;
+    expect(persistent).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledOnce();
+  }
+
+  // Already navigated elsewhere: skip the retry and the reload.
+  sessionStorage.clear();
+  reload.mockClear();
+  const left = new AbortController();
+  left.abort();
+  const abandoned = vi.fn().mockRejectedValue(new TypeError('Importing a module script failed.'));
+  await expect(chunks.lazyRoute(abandoned, left.signal)).rejects.toThrow('Importing');
+  expect(abandoned).toHaveBeenCalledOnce();
+  expect(reload).not.toHaveBeenCalled();
+});
+
 it('still reloads when HEAD answers 405 or 503 and the health check succeeds', async () => {
   for (const status of [405, 503]) {
     sessionStorage.clear();

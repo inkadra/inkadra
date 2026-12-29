@@ -1,4 +1,5 @@
 import type { BackendModule, i18n as I18n, ReadCallback } from 'i18next';
+import { isChunkError, reloadForUpdate } from '../lib/chunks.ts';
 
 type Messages = { [key: string]: string | Messages };
 
@@ -58,20 +59,48 @@ export function localeBackend(
   };
 }
 
-/** i18next does not ask twice for a language that failed: this does, once the network is back. */
+/**
+ * i18next does not ask twice for a language that failed: this asks again once the network is back,
+ * or once on focus/visibilitychange if the failure happened while already online, and offers a
+ * reload when an online chunk failure points to a deploy.
+ */
 export function retryOnline(i18n: I18n) {
-  i18n.on('failedLoading', (language) => {
-    window.addEventListener(
-      'online',
-      () =>
-        void i18n
-          .reloadResources(language)
-          // Shown only by a language change, even to the one already chosen.
-          .then(async () => {
-            if (i18n.language === language) await i18n.changeLanguage(language);
-          })
-          .catch(() => {}),
-      { once: true },
-    );
+  const waiting = new Set<string>();
+  const onlineRetried = new Set<string>();
+  i18n.on('loaded', (loaded) => {
+    for (const language of Object.keys(loaded)) onlineRetried.delete(language);
+  });
+  i18n.on('failedLoading', (language, _ns, error: unknown) => {
+    const online = typeof navigator !== 'undefined' && navigator.onLine === true;
+    if (online && isChunkError(error)) void reloadForUpdate(error);
+    if (waiting.has(language)) return;
+    const retry = () => {
+      waiting.delete(language);
+      void i18n
+        .reloadResources(language)
+        // Shown only by a language change, even to the one already chosen.
+        .then(async () => {
+          if (i18n.language === language) await i18n.changeLanguage(language);
+        })
+        .catch(() => {});
+    };
+    waiting.add(language);
+    if (online && !onlineRetried.has(language)) {
+      onlineRetried.add(language);
+      const onFocus = () => run();
+      const onVisible = () => {
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') run();
+      };
+      const run = () => {
+        window.removeEventListener('focus', onFocus);
+        if (typeof document !== 'undefined')
+          document.removeEventListener('visibilitychange', onVisible);
+        retry();
+      };
+      window.addEventListener('focus', onFocus);
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+      return;
+    }
+    window.addEventListener('online', retry, { once: true });
   });
 }

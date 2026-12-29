@@ -115,12 +115,18 @@ export async function lazyRoute<T>(load: () => Promise<T>, left: AbortSignal): P
       return await load();
     } catch (error) {
       if (!isChunkError(error)) throw error;
+      // Safari and generic Firefox module errors do not name the asset path, so probeAsset
+      // cannot verify whether the file is still served: retry once while online first.
+      if (failedAssetPath(error) === null && !retried && !left.aborted && navigator.onLine) {
+        retried = true;
+        continue;
+      }
       const state = await probeAsset(error);
       if (state === 'present' && !retried && !left.aborted) {
         retried = true;
         continue;
       }
-      if (state === 'reload' && (await startReload()))
+      if (state === 'reload' && !left.aborted && (await startReload()))
         await new Promise((resolve) => setTimeout(resolve, RELOAD_MS));
       else if (!navigator.onLine && (await backOnline(left))) continue;
       throw error;

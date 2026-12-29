@@ -1,7 +1,8 @@
 import type { BoardCount } from '@inkadra/shared';
-import { Suspense, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useSyncExternalStore } from 'react';
 import type { ImportPlan } from '../board/film/screenplay/plan.ts';
 import { lazyPart } from '../lib/lazy-part.tsx';
+import { PartBoundary } from '../lib/Part.tsx';
 
 /**
  * A board to fill from an imported screenplay once it syncs.
@@ -56,14 +57,15 @@ export function queueSeeds(jobs: SeedJob[]) {
   emit();
 }
 
-const next = () => {
+const dropJob = (id: number) => {
+  if (queue[0]?.id !== id) return;
   queue = queue.slice(1);
   emit();
 };
 
-const seededDone = (boardId: string) => (counts?: SeededCounts) => {
+const seededDone = (id: number, boardId: string) => (counts?: SeededCounts) => {
   if (counts) seeded = new Map(seeded).set(boardId, counts);
-  next();
+  dropJob(id);
 };
 
 /** Counts of the boards seeded in this session, by board. */
@@ -163,20 +165,28 @@ const ProjectSetupSeed = lazyPart(async () => ({
   default: (await import('./ProjectSetupSeed.tsx')).ProjectSetupSeed,
 }));
 
+function FailedSeed({ id }: { id: number }) {
+  useEffect(() => {
+    dropJob(id);
+  }, [id]);
+  return null;
+}
+
 /** Mounted once by the app layout. A board that fails to import stays empty. */
 export function SeedQueue() {
   const job = useSyncExternalStore(subscribe, () => queue[0]);
   if (!job) return null;
   return (
-    <Suspense fallback={null}>
-      <ProjectSetupSeed
-        key={job.id}
-        boardId={job.boardId}
-        screenplay={job.screenplay}
-        userId={job.userId}
-        done={seededDone(job.boardId)}
-        failed={next}
-      />
-    </Suspense>
+    <PartBoundary key={job.id} fallback={() => <FailedSeed id={job.id} />}>
+      <Suspense fallback={null}>
+        <ProjectSetupSeed
+          boardId={job.boardId}
+          screenplay={job.screenplay}
+          userId={job.userId}
+          done={seededDone(job.id, job.boardId)}
+          failed={() => dropJob(job.id)}
+        />
+      </Suspense>
+    </PartBoundary>
   );
 }

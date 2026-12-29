@@ -18,6 +18,8 @@ import {
 import {
   Avatar,
   Button,
+  Dialog,
+  DialogActions,
   EmptyState,
   Icon,
   IconButton,
@@ -45,7 +47,9 @@ import { openFeedback, useFeedbackStatus } from '../feedback/state.ts';
 import { api, RequestError } from '../lib/api.ts';
 import { useHeaderContent } from '../lib/header.tsx';
 import { lazyPart } from '../lib/lazy-part.tsx';
+import { useMissingPart } from '../lib/missing-part.ts';
 import { MODULE_GLYPHS, setModule, useModules } from '../lib/modules.ts';
+import { Loading, PartBoundary, PartError } from '../lib/Part.tsx';
 import { useIsPhone } from '../lib/phone.ts';
 import { useRetryOnline } from '../lib/retry-online.ts';
 import { useSession } from '../lib/session.tsx';
@@ -311,6 +315,29 @@ function CurrentCrumb({
   );
 }
 
+/** A dialog whose chunk did not load: Retry asks again, Close leaves the board underneath intact. */
+function DialogMissing({
+  title,
+  onRetry,
+  onClose,
+}: {
+  title: string;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [failure] = useState(() => ({}));
+  const why = useMissingPart(failure, onRetry);
+  return (
+    <Dialog open title={title} onClose={onClose}>
+      {why ? <PartError why={why} onRetry={onRetry} /> : <Loading />}
+      <DialogActions>
+        <Button onClick={onClose}>{t('export.close')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 /**
  * "Views of this board" in the ⋯ menu (decision 0121): the view of its kind, ticked and fixed,
  * then the views it may turn on, ticked when on. A view of a module that is off is offered only
@@ -453,6 +480,27 @@ function BoardScreen({
   const moduleOff = kindOff ?? (view === 'moodboard' && !isOn('moodboard') ? 'moodboard' : null);
   // A storyboard's Schedule and Troupe are the Production board's now: old links follow them.
   const [params, setParams] = useSearchParams();
+  const planParam = params.get('plan');
+  const [scenePlanOpened, setScenePlanOpened] = useState(planParam !== null);
+  // setParams runs inside React.startTransition, so planParam stays non-null on the urgent render
+  // after closing DialogMissing; remember the dismissed param until the URL update commits.
+  const [dismissedPlan, setDismissedPlan] = useState<string | null>(null);
+  if (planParam === null && dismissedPlan !== null) setDismissedPlan(null);
+  if (planParam !== null && planParam !== dismissedPlan && !scenePlanOpened)
+    setScenePlanOpened(true);
+  const closeScenePlanMissing = useCallback(() => {
+    setDismissedPlan(planParam);
+    setScenePlanOpened(false);
+    setParams(
+      (p) => {
+        if (!p.has('plan')) return p;
+        const next = new URLSearchParams(p);
+        next.delete('plan');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [planParam, setParams]);
   const moved = movedView(params.get('view'), board, !!production);
   useEffect(() => {
     if (moved && production)
@@ -543,7 +591,19 @@ function BoardScreen({
   const closeScriptToast = useCallback(() => setScriptToast(null), []);
   // Edits set aside, back into the board (#898): from this device or from a downloaded file.
   const [restoring, setRestoring] = useState(false);
-  const [restoreToast, setRestoreToast] = useState<{ text: string; ok: boolean } | null>(null);
+  const toastId = useRef(0);
+  const [restoreToast, setRestoreToast] = useState<{
+    id: number;
+    text: string;
+    ok: boolean;
+    error?: boolean;
+  } | null>(null);
+  const showToast = useCallback(
+    (text: string, ok: boolean, error?: boolean) =>
+      setRestoreToast({ id: ++toastId.current, text, ok, ...(error ? { error: true } : {}) }),
+    [],
+  );
+  const showErrorToast = useCallback((text: string) => showToast(text, false, true), [showToast]);
   // Merging would lose some of them or overwrite newer edits: nothing merged, the person picks.
   const [conflict, setConflict] = useState<{
     found: RestoreConflict;
@@ -563,7 +623,7 @@ function BoardScreen({
         .then(
           () => {
             setConflict(null);
-            setRestoreToast({ text: done ?? t('board.contextual.keptRestored'), ok: true });
+            showToast(done ?? t('board.contextual.keptRestored'), true);
           },
           (err) => {
             const reason = err instanceof RestoreError ? err.reason : 'refused';
@@ -585,28 +645,28 @@ function BoardScreen({
               tooBig: t('board.contextual.keptRestoreTooBig'),
               conflict: t('board.contextual.keptRestoreRefused'),
             }[reason];
-            setRestoreToast({ text, ok: false });
+            showToast(text, false);
           },
         )
         .finally(() => setRestoring(false));
     },
-    [t],
+    [t, showToast],
   );
   const kept = conn?.kept;
   const downloadChanges = useCallback(() => {
     void kept?.download().then(
       (restorable) =>
-        setRestoreToast({
-          text: t(
+        showToast(
+          t(
             restorable
               ? 'board.contextual.keptDownloaded'
               : 'board.contextual.keptDownloadedReadOnly',
           ),
-          ok: restorable,
-        }),
-      () => setRestoreToast({ text: t('board.contextual.keptDownloadFailed'), ok: false }),
+          restorable,
+        ),
+      () => showErrorToast(t('board.contextual.keptDownloadFailed')),
     );
-  }, [kept, t]);
+  }, [kept, t, showToast, showErrorToast]);
   const merge = conn?.merge;
   // A picker made when asked: no file input stays on the page beside the board's own.
   const restoreFromFile = useCallback(() => {
@@ -688,9 +748,9 @@ function BoardScreen({
       const next = on.includes(v) ? on.filter((x) => x !== v) : [...on, v];
       void setBoardViews(projectId, boardId, next)
         .then((b) => setDetail((prev) => (prev && prev.id === b.id ? { ...prev, ...b } : prev)))
-        .catch(() => {});
+        .catch(() => showErrorToast(t('projectsPage.saveError')));
     },
-    [board, viewsKey, projectId, boardId],
+    [board, viewsKey, projectId, boardId, showErrorToast, t],
   );
   // On a storyboard, the cards other than its scenes and frames: its old canvas shows them.
   const outside = kind === 'storyboard' ? (counts?.looseCount ?? 0) : 0;
@@ -781,16 +841,16 @@ function BoardScreen({
               prev && prev.id === rootBoardId ? { ...prev, title: p.name } : prev,
             );
           })
-          .catch(() => {});
+          .catch(() => showErrorToast(t('projectsPage.saveError')));
       } else {
         void renameBoard(projectId, boardId, newTitle)
           .then((b) => {
             setDetail((prev) => (prev && prev.id === b.id ? { ...prev, title: b.title } : prev));
           })
-          .catch(() => {});
+          .catch(() => showErrorToast(t('projectsPage.saveError')));
       }
     },
-    [projectId, boardId, rootBoardId],
+    [projectId, boardId, rootBoardId, showErrorToast, t],
   );
 
   // Read again when the server changes our access, so the role shown and checked is current.
@@ -1159,7 +1219,7 @@ function BoardScreen({
                               ]
                             : []),
                           // Only while the board takes edits: read-only, offline or refused, not.
-                          ...(editable && conn?.merge && conn.status === 'synced'
+                          ...(editable && !preview && conn?.merge && conn.status === 'synced'
                             ? [
                                 {
                                   label: t('board.menu.restoreKept'),
@@ -1265,6 +1325,7 @@ function BoardScreen({
       chooseView,
       detail,
       editable,
+      preview,
       mayEdit,
       headerMenu,
       reportingOn,
@@ -1483,18 +1544,22 @@ function BoardScreen({
               : t('board.contextual.keptConflictNoCards')}
           </p>
           <div className="board-update-notice__actions">
-            {conflict.found.cards.length > 0 && !conn.readOnly && conn.status === 'synced' && (
-              <Button
-                variant="primary"
-                icon="copy"
-                busy={restoring}
-                onClick={() =>
-                  restoreKept(conflict.asNew, undefined, t('board.contextual.keptRestoredAsNew'))
-                }
-              >
-                {t('board.contextual.keptRestoreAsNew')}
-              </Button>
-            )}
+            {conflict.found.cards.length > 0 &&
+              editable &&
+              !preview &&
+              conn.status === 'synced' && (
+                <Button
+                  variant="primary"
+                  icon="copy"
+                  busy={restoring}
+                  onClick={() => {
+                    if (!editable || preview) return;
+                    restoreKept(conflict.asNew, undefined, t('board.contextual.keptRestoredAsNew'));
+                  }}
+                >
+                  {t('board.contextual.keptRestoreAsNew')}
+                </Button>
+              )}
             {conflict.fromFile ? (
               <Button onClick={() => setConflict(null)}>{t('project.cancel')}</Button>
             ) : (
@@ -1502,16 +1567,18 @@ function BoardScreen({
                 <Button icon="download" onClick={downloadChanges}>
                   {t('board.contextual.keptDownload')}
                 </Button>
-                <Button
-                  onClick={() =>
-                    void conn.kept
-                      ?.discard()
-                      .then(() => setConflict(null))
-                      .catch(() => {})
-                  }
-                >
-                  {t('board.contextual.keptDiscard')}
-                </Button>
+                {!preview && (
+                  <Button
+                    onClick={() =>
+                      void conn.kept
+                        ?.discard()
+                        .then(() => setConflict(null))
+                        .catch(() => showErrorToast(t('comments.error')))
+                    }
+                  >
+                    {t('board.contextual.keptDiscard')}
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -1536,7 +1603,7 @@ function BoardScreen({
             {conn.kept && (
               <div className="board-update-notice__actions">
                 {/* The board takes edits again: restored from the trash, access back, room made. */}
-                {!conn.readOnly && conn.status === 'synced' && (
+                {editable && !preview && conn.status === 'synced' && (
                   <Button
                     variant="primary"
                     icon="undo"
@@ -1544,7 +1611,7 @@ function BoardScreen({
                     data-tour="kept-restore"
                     onClick={() => {
                       const kept = conn.kept;
-                      if (kept)
+                      if (kept && editable && !preview)
                         restoreKept(() => kept.restore(), {
                           asNew: (cards) => () => kept.restore(cards),
                           fromFile: false,
@@ -1557,9 +1624,15 @@ function BoardScreen({
                 <Button icon="download" onClick={downloadChanges}>
                   {t('board.contextual.keptDownload')}
                 </Button>
-                <Button onClick={() => void conn.kept?.discard().catch(() => {})}>
-                  {t('board.contextual.keptDiscard')}
-                </Button>
+                {!preview && (
+                  <Button
+                    onClick={() =>
+                      void conn.kept?.discard().catch(() => showErrorToast(t('comments.error')))
+                    }
+                  >
+                    {t('board.contextual.keptDiscard')}
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -1605,63 +1678,81 @@ function BoardScreen({
           style={{ display: view === 'schedule' ? 'contents' : 'none' }}
           inert={view !== 'schedule'}
         >
-          <Suspense fallback={null}>
-            <ScheduleView
-              active={view === 'schedule'}
-              key={`${boardId}-${preview?.version.id ?? 'live'}`}
-              store={preview?.store ?? conn.store}
-              boardTitle={crumbs.at(-1)?.title ?? ''}
-              projectName={projectName}
-              projectId={projectId}
-              timeZone={shootingZone(projectTimeZone)}
-              shootingStart={listed?.shootingStart}
-              datesStatus={datesStatus}
-              canEditCrew={!!projectRole && atLeast(projectRole, 'editor')}
-              boardId={boardId}
-              userId={user.id}
-              readOnly={!!preview || !editable}
-              boards={boards}
-              across={kind === 'production'}
-              onSources={kind === 'production' ? setScheduleSources : undefined}
-              onOpenScene={(sceneId, from) =>
-                navigate(
-                  `${from === boardId ? '' : boardPath(projectId, from, rootBoardId)}?view=storyboard&scene=${encodeURIComponent(sceneId)}`,
-                )
-              }
-              onOpenTroupe={() => navigate('?view=troupe')}
-            />
-          </Suspense>
+          <PartBoundary fallback={(retry) => <PartError onRetry={retry} />}>
+            <Suspense fallback={null}>
+              <ScheduleView
+                active={view === 'schedule'}
+                key={`${boardId}-${preview?.version.id ?? 'live'}`}
+                store={preview?.store ?? conn.store}
+                boardTitle={crumbs.at(-1)?.title ?? ''}
+                projectName={projectName}
+                projectId={projectId}
+                timeZone={shootingZone(projectTimeZone)}
+                shootingStart={listed?.shootingStart}
+                datesStatus={datesStatus}
+                canEditCrew={!!projectRole && atLeast(projectRole, 'editor')}
+                boardId={boardId}
+                userId={user.id}
+                readOnly={!!preview || !editable}
+                boards={boards}
+                across={kind === 'production'}
+                onSources={kind === 'production' ? setScheduleSources : undefined}
+                onOpenScene={(sceneId, from) =>
+                  navigate(
+                    `${from === boardId ? '' : boardPath(projectId, from, rootBoardId)}?view=storyboard&scene=${encodeURIComponent(sceneId)}`,
+                  )
+                }
+                onOpenTroupe={() => navigate('?view=troupe')}
+              />
+            </Suspense>
+          </PartBoundary>
         </div>
       )}
       {(openedFilmViews.troupe || view === 'troupe') && (
         <div style={{ display: view === 'troupe' ? 'contents' : 'none' }} inert={view !== 'troupe'}>
-          <Suspense fallback={null}>
-            <TroupeView
-              key={projectId}
-              store={conn.store}
-              projectId={projectId}
-              boardId={boardId}
-              readOnly={!!preview || !editable}
-            />
-          </Suspense>
+          <PartBoundary fallback={(retry) => <PartError onRetry={retry} />}>
+            <Suspense fallback={null}>
+              <TroupeView
+                key={projectId}
+                store={conn.store}
+                projectId={projectId}
+                boardId={boardId}
+                readOnly={!!preview || !editable}
+              />
+            </Suspense>
+          </PartBoundary>
         </div>
       )}
       <CrewEditorContext.Provider value={!!projectRole && atLeast(projectRole, 'editor')}>
-        <Suspense fallback={null}>{content}</Suspense>
+        <Suspense fallback={null}>
+          <PartBoundary key={view} fallback={(retry) => <PartError onRetry={retry} />}>
+            {content}
+          </PartBoundary>
+        </Suspense>
       </CrewEditorContext.Provider>
       {/* A scene's set plan opens on its own wherever there is no canvas around it. */}
-      {view !== 'canvas' && !preview && (
-        <Suspense fallback={null}>
-          <ScenePlan
-            store={conn.store}
-            projectId={projectId}
-            boardId={boardId}
-            userId={user.id}
-            readOnly={!editable || !isOn('plan')}
-            moduleOff={mayEdit ? (kindOff ?? (isOn('plan') ? null : 'plan')) : null}
-            ready={conn.status === 'synced'}
-          />
-        </Suspense>
+      {view !== 'canvas' && !preview && scenePlanOpened && (
+        <PartBoundary
+          fallback={(retry) => (
+            <DialogMissing
+              title={t('board.plan.name')}
+              onRetry={retry}
+              onClose={closeScenePlanMissing}
+            />
+          )}
+        >
+          <Suspense fallback={null}>
+            <ScenePlan
+              store={conn.store}
+              projectId={projectId}
+              boardId={boardId}
+              userId={user.id}
+              readOnly={!editable || !isOn('plan')}
+              moduleOff={mayEdit ? (kindOff ?? (isOn('plan') ? null : 'plan')) : null}
+              ready={conn.status === 'synced'}
+            />
+          </Suspense>
+        </PartBoundary>
       )}
       {shareDialog}
       {iconBoard && (
@@ -1707,9 +1798,11 @@ function BoardScreen({
       )}
       {restoreToast && (
         <Toast
+          key={restoreToast.id}
           text={restoreToast.text}
           ok={restoreToast.ok}
           warning={restoreToast.ok ? undefined : 'warn'}
+          error={restoreToast.error}
           onClose={() => setRestoreToast(null)}
         />
       )}
@@ -1723,36 +1816,46 @@ function BoardScreen({
         />
       )}
       {exporting && (
-        <Suspense fallback={null}>
-          <ExportDialog
-            source={exporting.source}
-            initialWhat={exporting.what}
-            imageEntry={exporting.imageEntry}
-            pdfEntry={exporting.pdfEntry}
-            store={preview?.store ?? conn.store}
-            projectId={projectId}
-            boardId={boardId}
-            projectName={projectName}
-            timeZone={shootingZone(projectTimeZone)}
-            boardTitle={crumbs.at(-1)?.title ?? detail?.title ?? ''}
-            boards={boards}
-            selection={exporting.selection}
-            visible={exporting.visible}
-            role={detail?.myRole ?? projectRole}
-            across={
-              kind === 'production' && scheduleSources.current
-                ? {
-                    get labels() {
-                      return (scheduleSources.current as ScheduleSources).labels;
-                    },
-                    elementsOf: (day) =>
-                      dayElements(day, scheduleSources.current as ScheduleSources),
-                  }
-                : undefined
-            }
-            onClose={() => setExporting(null)}
-          />
-        </Suspense>
+        <PartBoundary
+          fallback={(retry) => (
+            <DialogMissing
+              title={t('export.title')}
+              onRetry={retry}
+              onClose={() => setExporting(null)}
+            />
+          )}
+        >
+          <Suspense fallback={null}>
+            <ExportDialog
+              source={exporting.source}
+              initialWhat={exporting.what}
+              imageEntry={exporting.imageEntry}
+              pdfEntry={exporting.pdfEntry}
+              store={preview?.store ?? conn.store}
+              projectId={projectId}
+              boardId={boardId}
+              projectName={projectName}
+              timeZone={shootingZone(projectTimeZone)}
+              boardTitle={crumbs.at(-1)?.title ?? detail?.title ?? ''}
+              boards={boards}
+              selection={exporting.selection}
+              visible={exporting.visible}
+              role={detail?.myRole ?? projectRole}
+              across={
+                kind === 'production' && scheduleSources.current
+                  ? {
+                      get labels() {
+                        return (scheduleSources.current as ScheduleSources).labels;
+                      },
+                      elementsOf: (day) =>
+                        dayElements(day, scheduleSources.current as ScheduleSources),
+                    }
+                  : undefined
+              }
+              onClose={() => setExporting(null)}
+            />
+          </Suspense>
+        </PartBoundary>
       )}
       <RestoredToast
         provider={conn.provider}

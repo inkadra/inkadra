@@ -26,6 +26,7 @@ import { FeedbackInbox } from '../feedback/FeedbackSettings.tsx';
 import { api } from '../lib/api.ts';
 import { usePresetText } from '../lib/classifications.ts';
 import { lazyPart } from '../lib/lazy-part.tsx';
+import { PartBoundary } from '../lib/Part.tsx';
 import { useProjects } from '../routes/projects-context.ts';
 import {
   avatarBg,
@@ -71,13 +72,14 @@ export function InboxDetail(props: DetailProps) {
     );
   return props.notification?.boardId && props.notification.elementId ? (
     // The board connection (Hocuspocus, the document) loads only for a card's notification.
-    <Suspense fallback={<InboxDetailWithElement {...props} syncing />}>
-      <ConnectedInboxDetail
-        key={props.notification.boardId}
-        {...props}
-        boardId={props.notification.boardId}
-      />
-    </Suspense>
+    <PartBoundary
+      key={props.notification.boardId}
+      fallback={() => <InboxDetailWithElement {...props} />}
+    >
+      <Suspense fallback={<InboxDetailWithElement {...props} syncing />}>
+        <ConnectedInboxDetail {...props} boardId={props.notification.boardId} />
+      </Suspense>
+    </PartBoundary>
   ) : (
     <InboxDetailWithElement {...props} />
   );
