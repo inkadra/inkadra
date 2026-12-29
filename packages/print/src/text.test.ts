@@ -68,12 +68,49 @@ describe('wrapText', () => {
     expect(wrapped).toEqual(['🎬', '🎥']);
     expect(wrapped.some(hasLoneSurrogate)).toBe(false);
   });
+
+  it('handles maxLines edge cases and stops measuring once maxLines is exceeded', () => {
+    expect(wrapText('uno\ndue\ntre', 50, 10, 400, measure, 0)).toEqual([]);
+    expect(wrapText('', 50, 10, 400, measure, 0)).toEqual([]);
+    // Exact fit with trailing blank lines does not add an ellipsis.
+    expect(wrapText('uno\ndue\n\n\n', 50, 10, 400, measure, 2)).toEqual(['uno', 'due']);
+    expect(wrapText('uno\n', 50, 10, 400, measure, 1)).toEqual(['uno']);
+    // Content after blank lines past maxLines still triggers ellipsis on the last kept line.
+    expect(wrapText('uno\n\n\ndue', 50, 10, 400, measure, 2)).toEqual(['uno', '…']);
+    expect(wrapText('uno\n\ndue', 50, 10, 400, measure, 1)).toEqual(['uno…']);
+    expect(wrapText('uno\ndue\ntre', 50, 10, 400, measure, 3)).toEqual(['uno', 'due', 'tre']);
+
+    // Stops early on very long text with small maxLines: measure() calls stay bounded.
+    let calls = 0;
+    const counted: Measure = (text, size, weight) => {
+      calls += 1;
+      return measure(text, size, weight);
+    };
+    const longText = Array.from({ length: 500 }, (_, i) => `parola${i}`).join(' ');
+    const lines = wrapText(longText, 50, 10, 400, counted, 3);
+    expect(lines).toHaveLength(3);
+    expect(lines[2]?.endsWith('…')).toBe(true);
+    expect(calls).toBeLessThan(40);
+
+    // Also stops early on a single huge word cut across lines.
+    calls = 0;
+    const hugeWord = 'a'.repeat(4000);
+    const wordLines = wrapText(hugeWord, 25, 10, 400, counted, 2);
+    expect(wordLines).toEqual(['aaaaa', 'aaaa…']);
+    expect(calls).toBeLessThan(40);
+  });
 });
 
 describe('ellipsize', () => {
   it('keeps text that fits and cuts text that does not', () => {
     expect(ellipsize('corto', 50, 10, 400, measure)).toBe('corto');
     expect(ellipsize('molto più lungo', 40, 10, 400, measure)).toBe('molto p…');
+    expect(ellipsize('', 50, 10, 400, measure)).toBe('');
+    expect(ellipsize('a', 4, 10, 400, measure)).toBe('');
+    expect(ellipsize('a', 5, 10, 400, measure)).toBe('a');
+    expect(ellipsize('ab   ', 15, 10, 400, measure)).toBe('ab…');
+    expect(ellipsize('   abcdef', 10, 10, 400, measure)).toBe('');
+    expect(ellipsize('molto…', 20, 10, 400, measure)).toBe('mol…');
   });
 
   it('never splits UTF-16 surrogate pairs when ellipsizing', () => {
@@ -81,6 +118,19 @@ describe('ellipsize', () => {
     expect(ellipsize('🎬', 4, 10, 400, measure)).toBe('');
     // Room for one UTF-16 unit after the first emoji: half of the second one must not be kept.
     expect(ellipsize('🎬🎥🎞', 20, 10, 400, (text) => text.length * 5)).toBe('🎬…');
+  });
+
+  it('uses O(log L) measure calls on long strings', () => {
+    let calls = 0;
+    const counted: Measure = (text, size, weight) => {
+      calls += 1;
+      return measure(text, size, weight);
+    };
+    const long = `${'x'.repeat(30)} ${'y'.repeat(4000)}`;
+    const out = ellipsize(long, 175, 10, 400, counted);
+    expect(out).toBe(`${'x'.repeat(30)} yyy…`);
+    // 1 initial check + ceil(log2(4032)) = 13 calls.
+    expect(calls).toBeLessThanOrEqual(20);
   });
 });
 
