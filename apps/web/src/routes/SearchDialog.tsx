@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { boardPath } from '../board/boards.ts';
 import { loadTagsForProjects, normaliseTag } from '../board/project-tags.ts';
-import { type PaletteAction, rankActions, useContextActions } from '../commands/actions.ts';
+import { kindIcon } from '../board/views.ts';
+import { groupActions, type PaletteAction, useContextActions } from '../commands/actions.ts';
 import { api } from '../lib/api.ts';
 import { useClassifications } from '../lib/classifications.ts';
 import { useIsPhone } from '../lib/phone.ts';
@@ -61,21 +62,42 @@ const HIT_VIEWS: Record<string, string | undefined> = { crew: 'troupe', shooting
 
 function iconOf(hit: SearchHit): IconName {
   if (hit.kind === 'project') return 'home';
-  if (hit.kind === 'board') return hit.boardKind === 'storyboard' ? 'storyboard' : 'board';
+  if (hit.kind === 'board') return kindIcon(hit.boardKind ?? 'board');
   return ICONS[hit.elementType ?? ''] ?? 'note';
 }
 
-/** Search across every project the person can open; ⌘K or the search buttons open it. */
+type Mode = 'all' | 'commands' | 'tags';
+/** What the first character asks for: `>` or `/` the commands alone, `#` a tag. */
+function modeOf(input: string): Mode {
+  const first = input.trimStart()[0];
+  return first === '>' || first === '/' ? 'commands' : first === '#' ? 'tags' : 'all';
+}
+const MODES = [
+  { mode: 'all', prefix: '', label: 'search.all' },
+  { mode: 'commands', prefix: '>', label: 'board.palette.title' },
+  { mode: 'tags', prefix: '#', label: 'tags.title' },
+] as const;
+
+/**
+ * Search across every project the person can open, and the commands of the page: ⌘K or the search
+ * buttons open it, `/` opens it on the commands. A guest of a shared link has the commands alone,
+ * and nothing is asked to the server.
+ */
 export function SearchDialog({
-  projects,
-  shared,
+  projects = null,
+  shared = null,
   onClose,
   actions = [],
+  initial = '',
+  commandsOnly = false,
 }: {
   actions?: PaletteAction[];
-  projects: Project[] | null;
-  shared: Board[] | null;
+  projects?: Project[] | null;
+  shared?: Board[] | null;
   onClose: () => void;
+  /** The text it opens with. */
+  initial?: string;
+  commandsOnly?: boolean;
 }) {
   const { tagLabel } = useClassifications();
   const { t } = useTranslation();
@@ -85,30 +107,55 @@ export function SearchDialog({
   const [allProjects, setAllProjects] = useState<Project[] | null>(projects);
   const [availableTags, setAvailableTags] = useState<TagCount[]>([]);
   const [pickedTag, setPickedTag] = useState<string | null>(null);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(initial);
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
-  // -1 means nothing is selected: Enter then does nothing until a row is picked.
-  const [active, setActive] = useState(-1);
+  // -1 means no row was picked.
+  const [picked, setActive] = useState(-1);
   const seq = useRef(0);
   const shownHits = useRef(0);
   const contextual = useContextActions();
-  // Tags filter the server search only; actions match the remaining words.
-  const actionQuery = input.replace(/(^|\s)#\S*/g, ' ');
-  const shownActions = rankActions([...actions, ...contextual], actionQuery);
-  const query = useMemo(() => parseQuery(input, pickedTag), [input, pickedTag]);
+  const mode = commandsOnly ? 'commands' : modeOf(input);
+  const isTagInput = mode === 'tags';
+  const rawAfterHash = input.trimStart().slice(1);
+  const hasSpace = rawAfterHash.includes(' ');
+  const tagQuery = normaliseTag(hasSpace ? (rawAfterHash.split(/\s+/)[0] ?? '') : rawAfterHash);
+  const showingSuggestions =
+    isTagInput && !hasSpace && (pickedTag === null || pickedTag.toLowerCase() !== tagQuery);
+  // Neither the commands nor a tag still being chosen ask the server anything.
+  const searches = mode !== 'commands' && !showingSuggestions;
+  const query = useMemo(
+    () => (searches ? parseQuery(input, pickedTag) : {}),
+    [searches, input, pickedTag],
+  );
   // With the query they answer: the results of the text before stay in sight until the new ones
   // arrive, but the keys skip them and a click does nothing, so none is ever opened.
   const [found, setFound] = useState<{ for: typeof query; hits: SearchHit[] } | null>(null);
-  const hits = found?.hits;
+  const hits = searches ? found?.hits : undefined;
   const hitCount = hits?.length ?? 0;
   const firstRow = found && found.for !== query ? hitCount : 0;
   shownHits.current = hitCount;
-  const resultCount = hitCount + shownActions.length;
+  // Tags filter the server search only; actions match the remaining words.
+  const actionQuery =
+    mode === 'commands'
+      ? input.trimStart().replace(/^[>/]/, '')
+      : isTagInput
+        ? query.q
+        : input.replace(/(^|\s)#\S*/g, ' ');
+  const groups =
+    actionQuery === undefined ? [] : groupActions([...actions, ...contextual], actionQuery);
+  const shownActions = groups.flatMap((group) => group.actions);
   function runAction(action: PaletteAction | undefined) {
     if (!action) return;
     onClose();
     action.run();
   }
+  const suggestions = showingSuggestions
+    ? availableTags.filter((s) => tagLabel(s.tag).toLowerCase().includes(tagQuery)).slice(0, 20)
+    : [];
+  const count = showingSuggestions ? suggestions.length : hitCount + shownActions.length;
+  // Commands and suggested tags start on their first row. Anywhere else nothing is selected until
+  // a row is picked or the results arrive, and Enter does nothing.
+  const active = Math.min(searches ? picked : Math.max(0, picked), count - 1);
   useEffect(() => {
     document.getElementById(`search-option-${active}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
@@ -120,7 +167,10 @@ export function SearchDialog({
   useEffect(() => {
     const el = dialogRef.current;
     if (el && !el.open) el.showModal();
-    inputRef.current?.focus();
+    const field = inputRef.current;
+    field?.focus();
+    // After the prefix it may open with.
+    field?.setSelectionRange(field.value.length, field.value.length);
     return () => {
       if (el?.open) el.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
@@ -128,6 +178,7 @@ export function SearchDialog({
   }, [opener]);
 
   useEffect(() => {
+    if (commandsOnly) return;
     if (projects) {
       setAllProjects(projects);
       return;
@@ -135,9 +186,8 @@ export function SearchDialog({
     loadProjects()
       .then(setAllProjects)
       .catch(() => {});
-  }, [projects]);
+  }, [projects, commandsOnly]);
 
-  const isTagInput = input.trimStart().startsWith('#');
   // Tags are fetched once the person types '#': most searches never need them.
   useEffect(() => {
     if (!isTagInput) return;
@@ -159,19 +209,25 @@ export function SearchDialog({
     };
   }, [isTagInput, allProjects, shared]);
 
-  const rawAfterHash = input.trimStart().slice(1);
-  const hasSpace = rawAfterHash.includes(' ');
-  const tagQuery = normaliseTag(hasSpace ? (rawAfterHash.split(/\s+/)[0] ?? '') : rawAfterHash);
-  const showingSuggestions =
-    isTagInput && !hasSpace && (pickedTag === null || pickedTag.toLowerCase() !== tagQuery);
-  const suggestions = showingSuggestions
-    ? availableTags.filter((s) => tagLabel(s.tag).toLowerCase().includes(tagQuery)).slice(0, 20)
-    : [];
+  function change(next: string) {
+    setInput(next);
+    setActive(-1);
+    if (
+      pickedTag &&
+      next.trim() !== `#${pickedTag}` &&
+      !next.trimStart().startsWith(`#${pickedTag} `)
+    ) {
+      setPickedTag(null);
+    }
+  }
 
-  useEffect(() => {
-    const count = showingSuggestions ? suggestions.length : resultCount;
-    setActive((current) => Math.min(current, count - 1));
-  }, [resultCount, showingSuggestions, suggestions.length]);
+  /** The buttons write the prefix, or take it away, so a phone needs no `>` or `#` key. */
+  function pickMode(prefix: string) {
+    const words = input.trimStart().replace(/^[>/#]\s*/, '');
+    // The words would be read as a tag: a new one starts empty.
+    change(prefix === '#' ? prefix : prefix + words);
+    inputRef.current?.focus();
+  }
 
   function pickTag(tag: string) {
     const normalised = normaliseTag(tagLabel(tag));
@@ -235,16 +291,22 @@ export function SearchDialog({
   }
 
   let note = '';
-  if (showingSuggestions) note = suggestions.length === 0 ? t('search.noTags') : '';
+  if (mode === 'commands') note = count === 0 ? t('board.palette.none') : '';
+  else if (showingSuggestions) note = count === 0 ? t('search.noTags') : '';
   else if (state !== 'idle') note = t(`search.${state}`);
-  else if (!hits) note = t('search.hint');
-  else if (resultCount === 0) note = t('search.none', { q: input.trim() });
+  else if (hits && count === 0) note = t('search.none', { q: input.trim() });
+  const title = t(commandsOnly ? 'board.palette.title' : 'search.title');
+  const placeholder = commandsOnly
+    ? 'board.palette.placeholder'
+    : phone
+      ? 'search.title'
+      : 'search.placeholder';
 
   return (
     <dialog
       ref={dialogRef}
       className="search ink-motion-dialog"
-      aria-label={t('search.title')}
+      aria-label={title}
       {...backdrop}
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -266,97 +328,100 @@ export function SearchDialog({
           className="search__input"
           autoFocus
           value={input}
-          placeholder={t(phone ? 'search.title' : 'search.placeholder')}
-          aria-label={t('search.title')}
+          placeholder={t(placeholder)}
+          aria-label={title}
           role="combobox"
           aria-expanded={true}
           aria-autocomplete="list"
           aria-activedescendant={
-            active >= (showingSuggestions ? 0 : firstRow) &&
-            (showingSuggestions ? suggestions.length : resultCount) > active
-              ? `search-option-${active}`
-              : undefined
+            active >= firstRow && active >= 0 ? `search-option-${active}` : undefined
           }
           aria-controls="search-results"
-          onChange={(e) => {
-            const next = e.target.value;
-            setInput(next);
-            setActive(next.trimStart().startsWith('#') ? 0 : -1);
-            if (
-              pickedTag &&
-              next.trim() !== `#${pickedTag}` &&
-              !next.trimStart().startsWith(`#${pickedTag} `)
-            ) {
-              setPickedTag(null);
-            }
-          }}
+          onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.stopPropagation();
               onClose();
-              e.preventDefault();
-              return;
-            }
-            if (showingSuggestions) {
-              const count = suggestions.length;
-              if (e.key === 'ArrowDown') {
-                setActive((a) => Math.max(0, Math.min(count - 1, a + 1)));
-                e.preventDefault();
-              } else if (e.key === 'ArrowUp') {
-                setActive((a) => Math.max(0, a - 1));
-                e.preventDefault();
-              } else if (e.key === 'Enter') {
-                if (suggestions[active]) {
-                  pickTag(suggestions[active].tag);
-                } else if (tagQuery) {
-                  pickTag(tagQuery);
-                }
-                e.preventDefault();
-              }
-              return;
-            }
-            const count = resultCount;
-            if (count === firstRow && e.key !== 'Enter') return;
-            if (e.key === 'ArrowDown')
-              setActive((a) => Math.max(firstRow, Math.min(count - 1, a + 1)));
-            else if (e.key === 'ArrowUp') setActive((a) => Math.max(firstRow, a - 1));
-            else if (e.key === 'Enter') {
-              if (active < firstRow) return;
-              if (active < hitCount) open(hits?.[active]);
+            } else if (e.key === 'Enter') {
+              if (showingSuggestions) {
+                const tag = suggestions[active]?.tag ?? tagQuery;
+                if (tag) pickTag(tag);
+              } else if (active < firstRow) return;
+              else if (active < hitCount) open(hits?.[active]);
               else runAction(shownActions[active - hitCount]);
-            } else return;
+            } else if (count === firstRow) return;
+            else if (e.key === 'ArrowDown')
+              setActive(Math.max(firstRow, Math.min(count - 1, active + 1)));
+            else if (e.key === 'ArrowUp') setActive(Math.max(firstRow, active - 1));
+            else return;
             e.preventDefault();
           }}
         />
       </div>
-      <div className="search__list">
-        <div id="search-results" role="listbox" aria-label={t('search.title')}>
-          {showingSuggestions ? (
-            suggestions.map((s, i) => (
-              <button
-                id={`search-option-${i}`}
-                tabIndex={-1}
-                onPointerDown={(e) => e.preventDefault()}
-                key={s.tag}
-                type="button"
-                role="option"
-                aria-selected={i === active}
-                className="search__item"
-                onMouseEnter={() => setActive(i)}
-                onClick={() => pickTag(s.tag)}
-              >
-                <Icon name="tag" size={16} />
-                <span className="search__text">
-                  <span className="search__title">#{tagLabel(s.tag)}</span>
-                  <span className="search__where">
-                    {t('search.tagCardCount', { count: s.count })}
-                  </span>
+      {!commandsOnly && (
+        // biome-ignore lint/a11y/useSemanticElements: three buttons, not a form's fields.
+        <div className="search__modes" role="group" aria-label={t('search.modes')}>
+          {MODES.map((m) => (
+            <button
+              key={m.mode}
+              type="button"
+              aria-pressed={m.mode === mode}
+              // The field keeps the focus, and a phone its keyboard.
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => pickMode(m.prefix)}
+            >
+              {t(m.label)}
+              {m.prefix && (
+                <span aria-hidden="true">
+                  <KeyCap>{m.prefix}</KeyCap>
                 </span>
-              </button>
-            ))
-          ) : (
-            <>
-              {hits?.map((hit, i) => (
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="search__list">
+        {searches && !query.q && !query.tag && (
+          <p className="ink-muted search__note">{t('search.hint')}</p>
+        )}
+        <div id="search-results" role="listbox" aria-label={title}>
+          {suggestions.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: a listbox may only own options and ARIA groups.
+            <div role="group" aria-label={t('search.tagSuggestions')}>
+              <p aria-hidden="true" className="search__head">
+                {t('search.tagSuggestions')}
+              </p>
+              {suggestions.map((s, i) => (
+                <button
+                  id={`search-option-${i}`}
+                  tabIndex={-1}
+                  onPointerDown={(e) => e.preventDefault()}
+                  key={s.tag}
+                  type="button"
+                  role="option"
+                  aria-selected={i === active}
+                  className="search__item"
+                  onMouseMove={() => setActive(i)}
+                  onClick={() => pickTag(s.tag)}
+                >
+                  <Icon name="tag" size={16} />
+                  <span className="search__text">
+                    <span className="search__title">#{tagLabel(s.tag)}</span>
+                    <span className="search__where">
+                      {t('search.tagCardCount', { count: s.count })}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {hits && hitCount > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: a listbox may only own options and ARIA groups.
+            <div role="group" aria-label={t('search.results')}>
+              <p aria-hidden="true" className="search__head">
+                {t('search.results')}
+              </p>
+              {hits.map((hit, i) => (
                 <button
                   id={`search-option-${i}`}
                   tabIndex={-1}
@@ -367,7 +432,7 @@ export function SearchDialog({
                   aria-selected={i === active && i >= firstRow}
                   aria-disabled={i < firstRow || undefined}
                   className="search__item"
-                  onMouseEnter={() => i >= firstRow && setActive(i)}
+                  onMouseMove={() => i >= firstRow && setActive(i)}
                   onClick={() => i >= firstRow && open(hit)}
                 >
                   <Icon
@@ -391,39 +456,54 @@ export function SearchDialog({
                   </span>
                 </button>
               ))}
-              {shownActions.length > 0 && (
-                // biome-ignore lint/a11y/useSemanticElements: a listbox may only own options and ARIA groups.
-                <div role="group" aria-label={t('search.actions')}>
-                  <p aria-hidden="true" className="ink-muted search__note">
-                    {t('search.actions')}
-                  </p>
-                  {shownActions.map((action, i) => (
-                    <button
-                      key={action.id}
-                      id={`search-option-${hitCount + i}`}
-                      type="button"
-                      role="option"
-                      tabIndex={-1}
-                      onPointerDown={(e) => e.preventDefault()}
-                      aria-selected={hitCount + i === active}
-                      className="search__item"
-                      onMouseEnter={() => setActive(hitCount + i)}
-                      onClick={() => runAction(action)}
-                    >
-                      <Icon name="arrow" size={16} />
-                      <span className="search__text">{action.label}</span>
-                      {action.hint && <KeyCap>{action.hint}</KeyCap>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
+            </div>
           )}
+          {groups.map(({ group, actions: listed }) => (
+            // biome-ignore lint/a11y/useSemanticElements: a listbox may only own options and ARIA groups.
+            <div key={group} role="group" aria-label={t(`search.groups.${group}`)}>
+              <p aria-hidden="true" className="search__head">
+                {t(`search.groups.${group}`)}
+              </p>
+              {listed.map((action) => {
+                const i = hitCount + shownActions.indexOf(action);
+                return (
+                  <button
+                    key={action.id}
+                    id={`search-option-${i}`}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    onPointerDown={(e) => e.preventDefault()}
+                    aria-selected={i === active}
+                    className="search__item search__item--command"
+                    onMouseMove={() => setActive(i)}
+                    onClick={() => runAction(action)}
+                  >
+                    <Icon name={action.icon ?? 'arrow'} size={16} />
+                    <span className="search__text">{action.label}</span>
+                    {action.hint && <KeyCap>{action.hint}</KeyCap>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
         {/* Below the rows: a note that comes and goes while the search runs never moves the
               actions already listed under the pointer. */}
         <div role="status">{note && <p className="ink-muted search__note">{note}</p>}</div>
       </div>
+      <p className="search__keys" aria-hidden="true">
+        <span>
+          <KeyCap>↑↓</KeyCap> {t('settingsUi.find.move')}
+        </span>
+        <span>
+          <KeyCap>{t('settingsUi.find.enter')}</KeyCap>{' '}
+          {t(mode === 'commands' ? 'search.run' : 'settingsUi.find.open')}
+        </span>
+        <span>
+          <KeyCap>Esc</KeyCap> {t('search.close')}
+        </span>
+      </p>
     </dialog>
   );
 }

@@ -629,3 +629,67 @@ it('ignores Ctrl+K and Ctrl+\\ when a modal dialog is open', async () => {
     host.remove();
   }
 });
+
+it.each(['/', '/projects', '/p/p1?view=shotlist'])(
+  'opens the commands with "/" at %s',
+  async (path) => {
+    localStorage.clear();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const press = async (target: Element | null, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', {
+        key: '/',
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      await act(async () => target?.dispatchEvent(event));
+      return event;
+    };
+    const field = () => host.querySelector<HTMLInputElement>('.search__input');
+    let content = <input data-testid="field" />;
+    const render = () =>
+      act(async () =>
+        root.render(
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route element={<AppLayout />}>
+                <Route path="*" element={content} />
+              </Route>
+            </Routes>
+          </MemoryRouter>,
+        ),
+      );
+    try {
+      await render();
+      // Typed in a field, or with a modifier, it is not a command.
+      await press(host.querySelector('[data-testid="field"]'));
+      await press(document.body, { ctrlKey: true });
+      // Nor when something else answered the key.
+      const claimed = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+      claimed.preventDefault();
+      await act(async () => document.body.dispatchEvent(claimed));
+      expect(field()).toBeNull();
+      // The Italian keyboard types "/" with Shift+7.
+      const event = await press(document.body, { shiftKey: true, code: 'Digit7' });
+      expect(event.defaultPrevented).toBe(true);
+      expect(field()?.value).toBe('>');
+      await press(field(), { key: 'Escape' });
+      expect(field()).toBeNull();
+      // An editor over the page (the set plan searches an icon with it) keeps its own keys.
+      content = <div role="dialog" aria-modal="true" />;
+      await render();
+      await press(document.body);
+      expect(field()).toBeNull();
+      // The canvas decides for itself: "/" may be the first character of a new note.
+      content = <div className="canvas" />;
+      await render();
+      await press(document.body);
+      expect(field()).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  },
+);

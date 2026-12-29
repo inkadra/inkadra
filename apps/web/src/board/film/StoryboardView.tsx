@@ -211,14 +211,30 @@ export function StoryboardView({
     readOnly
       ? []
       : [
-          { id: 'add-scene', label: t('film.scene.add'), run: newScene },
+          {
+            id: 'add-scene',
+            label: t('film.scene.add'),
+            group: 'storyboard',
+            icon: 'scene',
+            run: newScene,
+          },
           {
             id: 'add-frame',
             label: t('film.frame.add'),
+            group: 'storyboard',
+            icon: 'frame',
             run: () => newFrame(current?.parent ?? (filter === LOOSE ? null : filter)),
           },
           ...(onImportScript
-            ? [{ id: 'import-screenplay', label: t('screenplay.open'), run: onImportScript }]
+            ? [
+                {
+                  id: 'import-screenplay',
+                  label: t('screenplay.open'),
+                  group: 'storyboard' as const,
+                  icon: 'page' as const,
+                  run: onImportScript,
+                },
+              ]
             : []),
         ],
   );

@@ -175,8 +175,11 @@ test('arrows join two cards and keep a label', async ({ page }) => {
 test('the command palette offers no templates', async ({ page }) => {
   await openProject(page);
   await page.keyboard.press('/');
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  await palette.getByRole('combobox').fill('modello');
+  const palette = page.getByRole('dialog', { name: 'Cerca' });
+  const field = palette.getByRole('combobox');
+  await expect(field).toHaveValue('>');
+  await expect(palette.getByRole('option', { name: /^Adatta alla vista/ })).toHaveCount(1);
+  await field.fill('>modello');
   await expect(palette.getByRole('option')).toHaveCount(0);
 });
 

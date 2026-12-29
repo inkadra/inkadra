@@ -5,13 +5,11 @@ import {
   type ContentKind,
   Icon,
   type IconName,
-  KeyCap,
   kindStyle,
   Menu,
   swallowOutsidePress,
   type ToolKind,
   toolStyle,
-  useBackdropClick,
   useExitFade,
 } from '@inkadra/ui';
 import type { Editor } from '@tiptap/react';
@@ -32,7 +30,6 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { addActions, type PaletteAction, rankActions } from '../commands/actions.ts';
 import { CLIPPER_STORE_URL } from '../lib/clipper.ts';
 import { setModule, useModules } from '../lib/modules.ts';
 import { updatePreferences, usePreferences } from '../lib/preferences.ts';
@@ -973,7 +970,7 @@ export function ContextBar({
 /** What the Arrange menu does to the selection (#320). */
 export type ArrangeCommand = Alignment | 'distributeX' | 'distributeY' | 'mosaic' | 'rows';
 
-const ALIGN_ITEMS: Array<{ how: Alignment; icon: IconName }> = [
+export const ALIGN_ITEMS: Array<{ how: Alignment; icon: IconName }> = [
   { how: 'left', icon: 'alignLeft' },
   { how: 'center', icon: 'alignCenter' },
   { how: 'right', icon: 'alignRight' },
@@ -1680,145 +1677,5 @@ export function UploadPanel() {
         </section>
       )}
     </>
-  );
-}
-
-export function CommandPalette({
-  readOnly,
-  onClose,
-  onAdd,
-  onZoom,
-  onUndo,
-  onRedo,
-  onToggleUnsorted,
-  extra = [],
-}: {
-  readOnly: boolean;
-  /** Commands of the board itself: snap to grid, arranging the selection. */
-  extra?: PaletteAction[];
-  onClose: () => void;
-  onAdd: (type: ToolType) => void;
-  onZoom: (to: 'in' | 'out' | 'reset' | 'fit' | 'selection') => void;
-  onUndo: () => void;
-  onRedo: () => void;
-  onToggleUnsorted: () => void;
-}) {
-  const { t } = useTranslation();
-  const { offers } = useModules();
-  const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const backdrop = useBackdropClick(() => onClose());
-  const [opener] = useState(() => document.activeElement);
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) el.showModal();
-    inputRef.current?.focus();
-    return () => {
-      if (el?.open) el.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, [opener]);
-  const m = mod();
-  const commands: PaletteAction[] = [
-    ...(readOnly
-      ? []
-      : addActions(
-          TOOLS.filter((tl) => offers('tools', tl.type)),
-          (type) => t('board.palette.add', { type: t(`board.types.${type}`) }),
-          onAdd,
-        )),
-    ...(readOnly ? [] : extra),
-    { id: 'fit', label: t('board.zoom.fit'), hint: '⇧1', run: () => onZoom('fit') },
-    {
-      id: 'selection',
-      label: t('board.zoom.selection'),
-      hint: '⇧2',
-      run: () => onZoom('selection'),
-    },
-    { id: 'reset', label: t('board.zoom.reset'), hint: '⇧0', run: () => onZoom('reset') },
-    { id: 'unsorted', label: t('board.palette.unsorted'), run: onToggleUnsorted },
-    ...(readOnly
-      ? []
-      : [
-          { id: 'undo', label: t('board.palette.undo'), hint: `${m}Z`, run: onUndo },
-          { id: 'redo', label: t('board.palette.redo'), hint: `${m}⇧Z`, run: onRedo },
-        ]),
-  ];
-  const shown = rankActions(commands, query);
-  const run = (c: PaletteAction | undefined) => {
-    if (!c) return;
-    onClose();
-    c.run();
-  };
-  return (
-    <dialog
-      ref={dialogRef}
-      className="palette ink-motion-dialog"
-      data-chrome
-      aria-label={t('board.palette.title')}
-      {...backdrop}
-      onCancel={(e) => {
-        if (e.target !== e.currentTarget) return;
-        e.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
-        }
-      }}
-    >
-      <input
-        ref={inputRef}
-        className="palette__input"
-        autoFocus
-        value={query}
-        placeholder={t('board.palette.placeholder')}
-        aria-label={t('board.palette.title')}
-        role="combobox"
-        aria-expanded="true"
-        aria-controls="palette-list"
-        aria-activedescendant={shown[active] ? `palette-option-${active}` : undefined}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setActive(0);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            onClose();
-          } else if (e.key === 'ArrowDown')
-            setActive((a) => Math.max(0, Math.min(shown.length - 1, a + 1)));
-          else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
-          else if (e.key === 'Enter') run(shown[active]);
-          else return;
-          e.preventDefault();
-        }}
-      />
-      <div id="palette-list" role="listbox" className="palette__list">
-        {shown.map((c, i) => (
-          <button
-            key={c.id}
-            id={`palette-option-${i}`}
-            tabIndex={-1}
-            onPointerDown={(e) => e.preventDefault()}
-            type="button"
-            role="option"
-            aria-selected={i === active}
-            className="palette__item"
-            onMouseEnter={() => setActive(i)}
-            onClick={() => run(c)}
-          >
-            {c.label}
-            {c.hint && <KeyCap>{c.hint}</KeyCap>}
-          </button>
-        ))}
-        {shown.length === 0 && <p className="ink-muted palette__none">{t('board.palette.none')}</p>}
-      </div>
-    </dialog>
   );
 }

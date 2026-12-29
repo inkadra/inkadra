@@ -11,6 +11,8 @@ export function frameStatusActions(store: BoardStore, id: string, t: TFunction):
   return FRAME_STATUSES.map((status) => ({
     id: `frame-status-${status}`,
     label: `${t('film.frame.status')}: ${t(`film.status.${status}`)}`,
+    group: 'selection',
+    icon: 'tag',
     run: () => setFrameStatus(store, id, status),
   }));
 }
@@ -54,13 +56,20 @@ export function framePanelActions({
   if (readOnly) return [];
   return [
     ...frameStatusActions(store, frameId, t),
-    { id: 'duplicate', label: t('film.frame.duplicate'), run: duplicate },
+    {
+      id: 'duplicate',
+      label: t('film.frame.duplicate'),
+      group: 'selection',
+      icon: 'copy',
+      run: duplicate,
+    },
   ];
 }
 
 /**
- * Canvas actions for editors. While the frame panel is open it owns the frame commands
- * (status, duplicate), so the canvas leaves them out instead of registering the same ids.
+ * Canvas actions: the view's own for everyone, the rest for editors. While the frame panel is open
+ * it owns the frame commands (status, duplicate), so the canvas leaves them out instead of
+ * registering the same ids.
  */
 export function canvasActions({
   readOnly,
@@ -74,6 +83,7 @@ export function canvasActions({
   t,
   duplicateHint,
   extra = [],
+  view = [],
 }: {
   readOnly: boolean;
   guest: boolean;
@@ -86,11 +96,13 @@ export function canvasActions({
   store: BoardStore;
   t: TFunction;
   duplicateHint: string;
-  /** Board commands of the canvas itself: snap to grid, arranging the selection. */
+  /** Editing commands of the canvas itself: arranging the selection, undo and redo. */
   extra?: PaletteAction[];
+  /** Commands that change nothing on the board, such as the zoom: in read-only too. */
+  view?: PaletteAction[];
 }): PaletteAction[] {
-  if (readOnly || guest) return [];
-  if (framePanelOpen) return add;
+  if (readOnly || guest) return view;
+  if (framePanelOpen) return [...add, ...extra, ...view];
   return [
     ...add,
     ...extra,
@@ -101,9 +113,12 @@ export function canvasActions({
             id: 'duplicate',
             label: t('board.menu.duplicate'),
             hint: duplicateHint,
+            group: 'selection' as const,
+            icon: 'copy' as const,
             run: duplicate,
           },
         ]
       : []),
+    ...view,
   ];
 }

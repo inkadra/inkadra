@@ -255,3 +255,127 @@ it('opens as a modal dialog via showModal() and closes on Escape even when focus
   expect(close).toHaveBeenCalledOnce();
   showModal.mockRestore();
 });
+
+const buttons = () => [
+  ...host.querySelectorAll<HTMLButtonElement>('.search__modes button[aria-pressed]'),
+];
+const pressed = () => buttons().findIndex((b) => b.getAttribute('aria-pressed') === 'true');
+const options = () => [...host.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+const searched = () =>
+  vi
+    .mocked(api.get)
+    .mock.calls.map(([path]) => path)
+    .filter((path) => path.startsWith('/search'));
+const show = (props: Partial<Parameters<typeof SearchDialog>[0]>) =>
+  act(async () =>
+    root.render(
+      <MemoryRouter>
+        <SearchDialog projects={[]} shared={[]} onClose={close} {...props} />
+      </MemoryRouter>,
+    ),
+  );
+
+it('opens on the commands with ">", the first one selected, and goes back to all without it', async () => {
+  const fit = vi.fn();
+  await show({
+    initial: '>',
+    actions: [
+      { id: 'home', label: 'Home', run: vi.fn() },
+      { id: 'fit', label: 'Fit to view', group: 'view', run: fit },
+    ],
+  });
+  expect(input()?.value).toBe('>');
+  expect(input()?.selectionStart).toBe(1);
+  expect(pressed()).toBe(1);
+  // The view's commands come before General.
+  expect(options()).toEqual(['Fit to view', 'Home']);
+  expect(input()?.getAttribute('aria-activedescendant')).toBe('search-option-0');
+  await type('>zzz');
+  expect(options()).toEqual([]);
+  expect(note()).toBe('board.palette.none');
+  await key('Enter');
+  expect(close).not.toHaveBeenCalled();
+  await type('/fit');
+  await key('Enter');
+  expect(fit).toHaveBeenCalledOnce();
+  expect(searched()).toEqual([]);
+  await type('');
+  expect(pressed()).toBe(0);
+  expect(input()?.getAttribute('aria-activedescendant')).toBeNull();
+  await key('Enter');
+  expect(fit).toHaveBeenCalledOnce();
+});
+
+it('writes and takes away the prefix from the three buttons, and gives the field the focus', async () => {
+  await show({ actions: [{ id: 'home', label: 'Home', run: vi.fn() }] });
+  await type('ho');
+  const press = (i: number) => act(async () => buttons()[i]?.click());
+  await press(1);
+  expect(input()?.value).toBe('>ho');
+  expect(document.activeElement).toBe(input());
+  await press(0);
+  expect(input()?.value).toBe('ho');
+  await press(2);
+  expect(input()?.value).toBe('#');
+  expect(pressed()).toBe(2);
+  await press(0);
+  expect(input()?.value).toBe('');
+});
+
+it('suggests tags with the first one selected, then searches the tag with a word', async () => {
+  vi.mocked(api.get).mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith('/tags')
+        ? { items: [{ tag: 'luce', count: 3 }] }
+        : path.startsWith('/search')
+          ? { items: [hit] }
+          : DEFAULT_CLASSIFICATIONS,
+    ),
+  );
+  const projects = [{ id: 'p1' }] as unknown as Parameters<typeof SearchDialog>[0]['projects'];
+  await show({ projects: projects!, actions: [{ id: 'n', label: 'Notte', run: vi.fn() }] });
+  await type('#');
+  expect(options()).toEqual(['#lucesearch.tagCardCount']);
+  expect(input()?.getAttribute('aria-activedescendant')).toBe('search-option-0');
+  await type('#lu');
+  expect(searched()).toEqual([]);
+  await key('Enter');
+  expect(input()?.value).toBe('#luce');
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 250)));
+  expect(searched()).toEqual(['/search?tag=luce&limit=30']);
+  // A tag alone matches cards, not commands; the word after it matches both.
+  expect(options()).toHaveLength(1);
+  await type('#luce notte');
+  expect(new URLSearchParams(searched()[1]?.split('?')[1]).get('q')).toBe('notte');
+  expect(options().at(-1)).toBe('Notte');
+});
+
+it('never runs a command with Enter before the results of a tag and a word are there', async () => {
+  const run = vi.fn();
+  await show({ actions: [{ id: 'n', label: 'Notte', run }] });
+  vi.mocked(api.get).mockReturnValue(new Promise(() => {}));
+  await type('#luce notte');
+  expect(options()).toEqual(['Notte']);
+  await key('Enter');
+  expect(run).not.toHaveBeenCalled();
+});
+
+it('offers a guest the commands alone and asks the server for nothing to search', async () => {
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <SearchDialog
+          commandsOnly
+          onClose={close}
+          actions={[{ id: 'fit', label: 'Fit to view', group: 'view', run: vi.fn() }]}
+        />
+      </MemoryRouter>,
+    ),
+  );
+  expect(buttons()).toEqual([]);
+  expect(host.querySelector('dialog')?.getAttribute('aria-label')).toBe('board.palette.title');
+  for (const text of ['fit', '#fit', '>fit']) await type(text);
+  expect(options()).toEqual(['Fit to view']);
+  const asked = vi.mocked(api.get).mock.calls.map(([path]) => path);
+  expect(asked.filter((path) => /^\/(search|projects)/.test(path))).toEqual([]);
+});
