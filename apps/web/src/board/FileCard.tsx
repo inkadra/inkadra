@@ -715,7 +715,11 @@ export function AudioPreview({
 
 /** Footer under an image card whose picture is a camera RAW: RAW badge, camera, exposure. */
 export function RawImageFooter({ asset }: { asset: Asset }) {
+  return isRaw(asset) ? <RawFooter asset={asset} /> : null;
+}
+
+/** Apart, so that the many pictures that are not RAW format no size nor exposure. */
+function RawFooter({ asset }: { asset: Asset }) {
   const { family, badge, meta } = useFileMeta(asset);
-  if (!isRaw(asset)) return null;
   return <FileFooter name={asset.filename} family={family} badge={badge} meta={meta} />;
 }

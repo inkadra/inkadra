@@ -568,6 +568,10 @@ function ImageCard({
     return () => window.removeEventListener('inkadra:image-draw', toggle);
   }, [editing, element.id]);
   const ready = asset && asset !== 'missing' ? asset : null;
+  // A huge board opens far out, at the smallest scale: drawing thousands of icons and labels a few
+  // pixels high, only until the first lookup answers, took a third of the main thread's time.
+  // Cards in columns and in Unsorted (which the zoom does not shrink) and uploads keep them.
+  const bare = !asset && progress === null && scale <= 0.25 && element.parent === null;
   const [hover, setHover] = useState(false);
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const src =
@@ -635,7 +639,7 @@ function ImageCard({
               rotation={element.rotation}
             />
           )
-        ) : (
+        ) : bare ? null : (
           <span className="card__media-state">
             <Icon name="image" />
             {asset === 'missing' || ready?.status === 'failed'

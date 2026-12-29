@@ -3,7 +3,7 @@ import type { BoardCount } from '@inkadra/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Card, naturalHeight } from './cards.tsx';
-import { BoardCountsContext } from './context.ts';
+import { BoardCountsContext, GuestModeContext, ScaleContext } from './context.ts';
 
 const state = vi.hoisted(() => ({
   preview: null as string | null,
@@ -476,6 +476,29 @@ describe('file card family', () => {
     state.progress = null;
     expect(html).toContain('board.file.uploading:20');
     expect(html).not.toContain('board.image.processing');
+  });
+
+  it('draws no loading label on an image seen from far, until its file is known', () => {
+    const at = (scale: number, fields: object = {}) =>
+      renderToStaticMarkup(
+        <GuestModeContext.Provider value={true}>
+          <ScaleContext.Provider value={scale}>
+            <Card element={{ ...file, type: 'image', ...fields } as Element} selected={false} />
+          </ScaleContext.Provider>
+        </GuestModeContext.Provider>,
+      );
+    Object.assign(state, { kind: 'image', status: 'loading' });
+    expect(at(0.25)).toContain('card__media');
+    expect(at(0.25)).not.toContain('board.image.processing');
+    expect(at(0.5)).toContain('board.image.processing');
+    expect(at(0.25, { parent: 'unsorted' })).toContain('board.image.processing');
+    state.progress = 0.2;
+    expect(at(0.25)).toContain('board.image.processing');
+    state.progress = null;
+    Object.assign(state, { status: 'ready', asset: { status: 'processing' } });
+    expect(at(0.25)).toContain('board.image.processing');
+    Object.assign(state, { status: 'missing', asset: {} });
+    expect(at(0.25)).toContain('board.image.failed');
   });
 
   it('replaces a local image with the ready server thumbnail for file and image cards', () => {
