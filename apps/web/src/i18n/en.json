@@ -5593,6 +5593,10 @@
           "6": {
             "title": "Where to start",
             "text": "On an empty board: import a screenplay or add Production, a storyboard and a moodboard. A module that is off stays gray, with Turn on."
+          },
+          "7": {
+            "title": "Commands and shortcuts",
+            "text": "Press / to find a command, ? to see the keyboard shortcuts of the view you are in."
           }
         },
         "where": "The tour starts on the Canvas of a board you can edit."
@@ -7372,5 +7376,87 @@
     "showProjects_other": "Show {{count}} projects",
     "shownProjects_one": "{{shown}} of {{count}} project",
     "shownProjects_other": "{{shown}} of {{count}} projects"
+  },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "here": "You are here",
+    "or": "or",
+    "sections": {
+      "arrange": "Selection and order",
+      "presenting": "While presenting",
+      "drawing": "While drawing a frame",
+      "statusColumns": "Columns by status",
+      "block": "With a block selected",
+      "dayTitle": "With a day’s heading selected",
+      "objects": "Objects",
+      "viewer": "In the viewer"
+    },
+    "pan": "Move the view",
+    "copy": "Copy",
+    "cut": "Cut",
+    "paste": "Paste",
+    "openCard": "Edit or open the card",
+    "renameBoard": "Rename the board",
+    "crop": "Crop the image",
+    "selectAll": "Select all",
+    "nudge": "Move the selection",
+    "nudgeFar": "Move in longer steps",
+    "lock": "Lock or unlock position",
+    "forward": "Forward",
+    "back": "Back",
+    "previousNextFrame": "Previous or next frame",
+    "zoomInOut": "Zoom in or out",
+    "panSheet": "Move the sheet",
+    "closeDrawing": "Close the drawing",
+    "walkRows": "Go from row to row",
+    "togglePanel": "Open or close the panel",
+    "duplicateRows": "Duplicate the selected rows",
+    "clearThenClose": "Clear the selection, then close the panel",
+    "moveColumn": "Move the card to another column",
+    "dayView": "Day view",
+    "weekView": "Week view",
+    "previous": "Previous",
+    "next": "Next",
+    "newBlock": "New block",
+    "newBlockType": "Type of the new block",
+    "walkBlocks": "Previous or next block",
+    "walkDays": "Previous or next day",
+    "reorderBlock": "Move earlier or later",
+    "blockToDay": "Move to another day",
+    "blockLength": "Change the length by 5 minutes",
+    "moveDay": "Move the day",
+    "panEmpty": "Move the view, with nothing selected",
+    "backThenClose": "Back, then close",
+    "move": "Move",
+    "rotateBack": "Rotate by {{degrees}}° the other way",
+    "route": "Path of the icon",
+    "group": "Group or ungroup",
+    "editText": "Edit the text",
+    "renameSetup": "Rename the setup",
+    "selectReference": "Select a reference",
+    "closeThenClear": "Close the panel, then clear the selection",
+    "previousOrNext": "Previous or next",
+    "stepFrame": "Previous or next video frame, while paused",
+    "searchAll": "Search everywhere",
+    "toggleNavigation": "Collapse or expand the navigation",
+    "contextMenu": "Context menu",
+    "keys": {
+      "space": "Space",
+      "delete": "Del",
+      "drag": "drag",
+      "click": "click"
+    },
+    "spoken": {
+      "command": "Command",
+      "shift": "Shift",
+      "option": "Option",
+      "backspace": "Delete",
+      "left": "left arrow",
+      "right": "right arrow",
+      "up": "up arrow",
+      "down": "down arrow",
+      "plus": "plus",
+      "minus": "minus"
+    }
   }
 }

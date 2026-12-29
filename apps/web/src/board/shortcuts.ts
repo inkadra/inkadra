@@ -148,6 +148,23 @@ export function insideDialog(target?: EventTarget | null): boolean {
   );
 }
 
+/**
+ * What the person has open over the page, wherever the focus is: a menu, a field's list or
+ * calendar, a panel. A tooltip and the notice of a new version show by themselves and don't count.
+ */
+export const OPEN_LAYER =
+  'dialog[open], [role="menu"], [role="dialog"]:not(.update-popup), [popover]:not(#ink-tooltip-layer):popover-open';
+
+/**
+ * The same for a set plan, itself a dialog over the inert app: something open inside `surface`.
+ * The start panel of an empty plan leaves the editor its keys.
+ */
+export function layerOver(surface: Element | null): boolean {
+  return [...document.querySelectorAll(OPEN_LAYER)].some(
+    (el) => el !== surface && !el.matches('.plan-start') && !el.closest('[inert]'),
+  );
+}
+
 /** Inputs without text or keys of their own: a slider and radio buttons use the arrow keys. */
 const NON_TEXT_INPUTS = new Set(['checkbox', 'button', 'submit', 'reset', 'image', 'file']);
 

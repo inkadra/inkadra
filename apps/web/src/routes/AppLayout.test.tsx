@@ -750,3 +750,71 @@ it('leaves "/" alone while something is open over the page, but not for a toolti
     layer.remove();
   }
 });
+
+it.each([
+  ['/', null],
+  ['/projects', null],
+  ['/p/p1?view=storyboard', 'film.views.storyboard shortcuts.here'],
+  ['/p/p1?view=shotlist', 'film.views.shotlist shortcuts.here'],
+  ['/p/p1?view=troupe', 'film.views.schedule'],
+])('shows the keyboard shortcuts with "?" at %s, and from the palette', async (path, tab) => {
+  localStorage.clear();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const press = (target: Element | null, key = '?') =>
+    act(async () =>
+      target?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })),
+    );
+  const sheet = () => host.querySelector('.shortcuts');
+  const selected = () => sheet()?.querySelector('[aria-selected="true"]')?.textContent ?? null;
+  let content = <input data-testid="field" />;
+  const render = () =>
+    act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="*" element={content} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+  try {
+    await render();
+    await press(host.querySelector('[data-testid="field"]'));
+    // The canvas answers for itself, and so does an open menu or editor.
+    for (const html of [
+      <div key="c" className="canvas" />,
+      <div key="m" role="menu" />,
+      <div key="d" role="dialog" aria-modal="true" />,
+    ]) {
+      content = html;
+      await render();
+      await press(document.body);
+      expect(sheet()).toBeNull();
+    }
+    content = <div />;
+    await render();
+    await press(document.body);
+    expect(sheet()).not.toBeNull();
+    expect(selected()).toBe(tab);
+    await act(async () => sheet()?.querySelector<HTMLElement>('.shortcuts__close')?.click());
+    expect(sheet()).toBeNull();
+    await press(document.body, '/');
+    const option = [...host.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
+      o.textContent?.startsWith('shortcuts.title'),
+    );
+    expect(option?.querySelector('kbd')?.textContent).toBe('?');
+    expect(option?.closest('[role="group"]')?.getAttribute('aria-label')).toBe(
+      'search.groups.general',
+    );
+    await act(async () => option?.click());
+    expect(host.querySelector('.search')).toBeNull();
+    expect(selected()).toBe(tab);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

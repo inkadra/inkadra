@@ -26,8 +26,10 @@ import { Canvas } from '../board/Canvas.tsx';
 import { type BoardConnection, createSaveStore } from '../board/connection.ts';
 import { CardExtrasContext, GuestModeContext } from '../board/context.ts';
 import { NO_PEERS } from '../board/presence.ts';
+import { ShortcutsDialog } from '../board/ShortcutsDialog.tsx';
 import { BoardStore } from '../board/store.ts';
-import { OpenPaletteContext } from '../commands/actions.ts';
+import { OpenPaletteContext, OpenShortcutsContext } from '../commands/actions.ts';
+import { shortcutsAction } from '../commands/app-actions.ts';
 import { retryAfterMs } from '../lib/api.ts';
 import { useIsPhone } from '../lib/phone.ts';
 import { NoSessionProvider } from '../lib/session.tsx';
@@ -119,6 +121,8 @@ export function GuestBoardScreen({
   const [notice, setNotice] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [palette, setPalette] = useState<string | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const version = useRef<string | undefined>(undefined);
   const snapshotRef = useRef<GuestBoardSnapshot | null>(null);
   const sessionAsked = useRef(Date.now());
@@ -494,30 +498,32 @@ export function GuestBoardScreen({
                   <GuestModeContext.Provider value={true}>
                     <CardExtrasContext.Provider value={extras}>
                       <OpenPaletteContext.Provider value={setPalette}>
-                        <Canvas
-                          key={boardId}
-                          conn={conn}
-                          preview
-                          projectId=""
-                          breadcrumb={crumbs.map((c) => c.title)}
-                          boardId={boardId}
-                          userId=""
-                          boards={boards}
-                          canEdit={false}
-                          peers={NO_PEERS}
-                          onOpenBoard={openBoard}
-                          onSelectionChange={onSelectionChange}
-                          onOpen={onOpen}
-                          guestMaps={
-                            session.maps
-                              ? {
-                                  attribution: session.maps.attribution,
-                                  satelliteAttribution: session.maps.satelliteAttribution,
-                                  tiles: `${API_PREFIX}/guest/links/${session.linkId}/map-tiles/{z}/{x}/{y}`,
-                                }
-                              : undefined
-                          }
-                        />
+                        <OpenShortcutsContext.Provider value={openShortcuts}>
+                          <Canvas
+                            key={boardId}
+                            conn={conn}
+                            preview
+                            projectId=""
+                            breadcrumb={crumbs.map((c) => c.title)}
+                            boardId={boardId}
+                            userId=""
+                            boards={boards}
+                            canEdit={false}
+                            peers={NO_PEERS}
+                            onOpenBoard={openBoard}
+                            onSelectionChange={onSelectionChange}
+                            onOpen={onOpen}
+                            guestMaps={
+                              session.maps
+                                ? {
+                                    attribution: session.maps.attribution,
+                                    satelliteAttribution: session.maps.satelliteAttribution,
+                                    tiles: `${API_PREFIX}/guest/links/${session.linkId}/map-tiles/{z}/{x}/{y}`,
+                                  }
+                                : undefined
+                            }
+                          />
+                        </OpenShortcutsContext.Provider>
                       </OpenPaletteContext.Provider>
                     </CardExtrasContext.Provider>
                   </GuestModeContext.Provider>
@@ -542,7 +548,16 @@ export function GuestBoardScreen({
           </div>
         )}
         {viewed && <GuestViewer element={viewed} onClose={() => setViewing(null)} />}
-        {palette !== null && <SearchDialog commandsOnly onClose={() => setPalette(null)} />}
+        {palette !== null && (
+          <SearchDialog
+            commandsOnly
+            actions={phone ? [] : [shortcutsAction(t, openShortcuts)]}
+            onClose={() => setPalette(null)}
+          />
+        )}
+        {shortcutsOpen && (
+          <ShortcutsDialog view="canvas" readOnly guest onClose={() => setShortcutsOpen(false)} />
+        )}
         <NameDialog
           open={naming !== null}
           linkId={linkId}

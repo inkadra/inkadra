@@ -1,0 +1,111 @@
+.ink-dialog:has(> .shortcuts) {
+  box-sizing: border-box;
+  width: min(720px, calc(100vw - 32px));
+  max-width: none;
+}
+/* The title and the tabs stay in sight while a long list scrolls under them. */
+.ink-dialog[open]:has(> .shortcuts) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ink-dialog:has(> .shortcuts) > .ink-dialog__title {
+  flex: none;
+  padding-right: 36px;
+}
+.shortcuts {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.shortcuts > .ink-tabs {
+  flex: none;
+}
+.shortcuts__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+/* The button is larger there, to be touched. */
+@media (width < 768px) {
+  .shortcuts__close {
+    top: 6px;
+    right: 6px;
+  }
+}
+.shortcuts__here {
+  margin-left: 2px;
+  padding: 0 6px;
+  border-radius: var(--ink-radius-full);
+  background: var(--ink-accent-soft-bg);
+  color: var(--ink-accent-soft-fg);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+}
+/* Down to the dialog's edge: a row cut there says that the list goes on. */
+.shortcuts__body {
+  position: relative;
+  min-height: 0;
+  margin-bottom: -16px;
+  padding-bottom: 16px;
+  overflow-y: auto;
+  border-radius: var(--ink-radius-xs);
+  outline: none;
+}
+/* Focused only for the reader to start there: it is no stop for Tab, so it shows no ring. */
+.shortcuts__body[tabindex="-1"]:focus-visible {
+  box-shadow: none;
+}
+.shortcuts__body[tabindex="0"]:focus-visible {
+  box-shadow: var(--ink-focus-ring-inset);
+}
+/* Two columns, one when the window is narrower than about 600px. */
+.shortcuts__columns {
+  columns: 2 270px;
+  column-gap: 28px;
+}
+.shortcuts__section {
+  padding-top: 12px;
+  break-inside: avoid;
+}
+.shortcuts__section h3 {
+  margin: 0 0 4px;
+  color: var(--ink-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.shortcuts__section dl {
+  margin: 0;
+}
+.shortcuts__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 26px;
+  padding: 2px 0;
+  box-sizing: border-box;
+  break-inside: avoid;
+  font-size: 13px;
+}
+.shortcuts__row dt {
+  min-width: 0;
+}
+.shortcuts__row dd {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+  color: var(--ink-text-muted);
+  font-size: 11px;
+}
+.shortcuts__or {
+  padding: 0 3px;
+}
+.shortcuts__general {
+  margin-top: 14px;
+  border-top: 1px solid var(--ink-border-default);
+}

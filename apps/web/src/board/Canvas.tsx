@@ -115,6 +115,7 @@ import * as Y from 'yjs';
 import {
   addActions,
   OpenPaletteContext,
+  OpenShortcutsContext,
   type PaletteAction,
   useRegisterActions,
 } from '../commands/actions.ts';
@@ -256,6 +257,7 @@ import {
   insideDialog,
   isMac,
   isTyping,
+  OPEN_LAYER,
 } from './shortcuts.ts';
 import { LOCAL } from './store.ts';
 import { clipboardGrid, tableMenu } from './table.ts';
@@ -691,6 +693,7 @@ export function Canvas({
     storyboards?: boolean;
   } | null>(null);
   const openPalette = useContext(OpenPaletteContext);
+  const openShortcuts = useContext(OpenShortcutsContext);
   /** The address field of a new link card, or of a map card (an address or a map link). */
   const [linkDraft, setLinkDraft] = useState<{ at: Point; map?: boolean } | null>(null);
   const [unsortedOpen, setUnsortedOpen] = useState(false);
@@ -3503,7 +3506,8 @@ export function Canvas({
         setToast({ text: t(magnetRef.current ? 'board.snap.on' : 'board.snap.off'), undo: false });
         break;
       case 'help':
-        openPalette('>');
+        if (document.querySelector(OPEN_LAYER)) return;
+        openShortcuts();
         break;
     }
     e.preventDefault();

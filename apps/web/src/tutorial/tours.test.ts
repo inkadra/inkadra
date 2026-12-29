@@ -45,10 +45,10 @@ describe('the tours (#502), kept up to date with the interface', () => {
     expect(keys.filter((key) => typeof lookup(key) !== 'string')).toEqual([]);
   });
 
-  it('are short: 2 to 7 steps, ids within the preference limit, each once', () => {
+  it('are short: 2 to 8 steps, ids within the preference limit, each once', () => {
     for (const tour of all) {
       expect(tour.steps.length).toBeGreaterThanOrEqual(2);
-      expect(tour.steps.length).toBeLessThanOrEqual(7);
+      expect(tour.steps.length).toBeLessThanOrEqual(8);
       expect(tour.id.length).toBeLessThanOrEqual(40);
     }
     expect(new Set(all.map((t) => t.id)).size).toBe(all.length);

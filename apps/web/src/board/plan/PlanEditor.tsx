@@ -21,7 +21,8 @@ import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from 
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ContextMenu } from '../chrome.tsx';
-import { canSpacePan, isMac } from '../shortcuts.ts';
+import { ShortcutsDialog } from '../ShortcutsDialog.tsx';
+import { canSpacePan, commandFor, isMac, layerOver } from '../shortcuts.ts';
 import { isIcon, type PlanEditorProps, QUARTER_TURN, usePlanEditing } from './editing.ts';
 import { kitList } from './kit.ts';
 import { isNoteTool, type LibraryItem } from './library.ts';
@@ -107,6 +108,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (ed.tool !== 'select' || ed.armed) setStarting(false);
   }, [ed.tool, ed.armed]);
   const [exporting, setExporting] = useState<{ area: ReturnType<typeof visibleArea> } | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const scaleButton = useRef<HTMLButtonElement>(null);
   const family = props.family?.length ? props.family : [plan];
   const title = planTitle(t, drawn);
@@ -176,6 +178,8 @@ export function PlanEditor(props: PlanEditorProps) {
   // Keys ------------------------------------------------------------------------------
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
+    // A click on its text leaves the focus on the page: the keys are still the dialog's.
+    if (shortcutsOpen) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('.menu, [role="listbox"], .plan-scenes, dialog, [popover]')) return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
@@ -276,6 +280,9 @@ export function PlanEditor(props: PlanEditorProps) {
       requestAnimationFrame(() =>
         document.querySelector<HTMLInputElement>('.plan-lib__search input')?.focus(),
       );
+    } else if (commandFor(e)?.kind === 'help') {
+      if (layerOver(dialogRef.current)) return;
+      setShortcutsOpen(true);
     } else if (!mod && key === 'g') ed.setSnap((v) => !v);
     else if (!mod && key === 'm' && isIcon(item)) ed.startRoute(item);
     else if (!mod && TOOL_KEYS.some((x) => x.key.toLowerCase() === key)) {
@@ -463,6 +470,10 @@ export function PlanEditor(props: PlanEditorProps) {
       style={backgroundOpen}
       onClose={() => setBackgroundOpen(null)}
     />
+  );
+  // Here and not in the app's shell, which is inert while the plan is open.
+  const shortcutsDialog = shortcutsOpen && (
+    <ShortcutsDialog view="setplan" readOnly={false} onClose={() => setShortcutsOpen(false)} />
   );
   const startDialog = starting && empty && (
     <PlanStart ed={ed} picker={picker} onClose={() => setStarting(false)} />
@@ -802,6 +813,7 @@ export function PlanEditor(props: PlanEditorProps) {
         )}
         {scenePicker}
         {exportDialog && <div className="phone-sheet">{exportDialog}</div>}
+        {shortcutsDialog}
       </div>,
       document.body,
     );
@@ -914,6 +926,7 @@ export function PlanEditor(props: PlanEditorProps) {
       {scalePop}
       {scenePicker}
       {exportDialog}
+      {shortcutsDialog}
     </div>,
     document.body,
   );
