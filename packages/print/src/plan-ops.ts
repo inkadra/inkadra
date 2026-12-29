@@ -734,6 +734,7 @@ export function dashes(
   width = 1.5,
 ): Op[] {
   if (points.length < 2) return [];
+  if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return [];
   const solid = (): Op[] => [
     { kind: 'polyline', points: points.flatMap((p) => [p.x, p.y]), color, width },
   ];
@@ -741,6 +742,7 @@ export function dashes(
   if (
     !Number.isFinite(on) ||
     !Number.isFinite(off) ||
+    !Number.isFinite(period) ||
     on <= 0 ||
     off <= 0 ||
     period < MIN_DASH_PERIOD
@@ -753,8 +755,8 @@ export function dashes(
     const seg = Math.hypot(b.x - a.x, b.y - a.y);
     if (!Number.isFinite(seg)) return [];
     total += seg;
-    if (total / period > MAX_DASH_CYCLES) return solid();
   }
+  if (total / period > MAX_DASH_CYCLES) return solid();
   const dashOn = Math.max(on, 1e-3);
   const dashOff = Math.max(off, 1e-3);
   const ops: Op[] = [];

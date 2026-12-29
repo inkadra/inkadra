@@ -209,18 +209,39 @@ it('falls back to a continuous polyline in dashes() for tiny, invalid or extreme
       1,
     ),
   ).toEqual([{ kind: 'polyline', points: [0, 0, 1e7, 0], color: '#000', width: 1 }]);
-  // Non-finite coordinates return no operations.
-  expect(
-    dashes(
+  // Non-finite coordinates return no operations, even when dash inputs would fall back to solid.
+  for (const [badPts, on, off] of [
+    [
       [
         { x: 0, y: 0 },
         { x: Number.NaN, y: 0 },
       ],
       4,
       4,
-      '#000',
-    ),
-  ).toEqual([]);
+    ],
+    [
+      [
+        { x: 0, y: 0 },
+        { x: Number.NaN, y: 0 },
+      ],
+      0,
+      0,
+    ],
+    [
+      [
+        { x: 0, y: 0 },
+        { x: 1e7, y: 0 },
+        { x: Number.NaN, y: 0 },
+      ],
+      2,
+      2,
+    ],
+  ] as const) {
+    expect(dashes(badPts, on, off, '#000')).toEqual([]);
+  }
+  expect(dashes(pts, 1e308, 1e308, '#000', 1.5)).toEqual([
+    { kind: 'polyline', points: [0, 0, 100, 0], color: '#000', width: 1.5 },
+  ]);
   // Normal dashes still emit individual line segments.
   const normal = dashes(pts, 10, 10, '#000', 2);
   expect(normal).toHaveLength(5);
