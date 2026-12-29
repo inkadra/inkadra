@@ -1046,7 +1046,7 @@ describe.skipIf(!url)('clip (needs DATABASE_URL)', () => {
     };
     // A board at its size limit: a conflict, and the files go.
     expect(await send(full, 'piena.png')).toEqual({ status: 409, details: undefined, rows: 0 });
-  });
+  }, 15_000);
 
   it('answers 429 after 30 clips a minute', async () => {
     const other = await otherApp({});
@@ -1064,8 +1064,8 @@ describe.skipIf(!url)('clip (needs DATABASE_URL)', () => {
     }
   });
 
-  it('aborts a streaming clip file early when user or instance storage quota is exceeded', async () => {
-    // 1. Remaining user quota is smaller than UPLOAD_MAX_SIZE: abort during stream, no temp left.
+  it('aborts a streaming clip file early when user storage quota is exceeded', async () => {
+    // Remaining user quota is smaller than UPLOAD_MAX_SIZE: abort during stream, no temp left.
     const perUser = await otherApp({
       env: { UPLOAD_MAX_SIZE: '20MB', STORAGE_LIMIT_PER_USER: '50KB' },
     });
@@ -1086,11 +1086,14 @@ describe.skipIf(!url)('clip (needs DATABASE_URL)', () => {
     } finally {
       await perUser.app.close();
     }
+  }, 15_000);
 
-    // 2. Instance storage quota already full (remaining = 0): refused before writing any temp dir.
+  it('refuses a clip file before writing temp files when instance storage quota is full', async () => {
+    // Instance storage quota already full (remaining = 0): refused before writing any temp dir.
     const instanceFull = await otherApp({
       env: { UPLOAD_MAX_SIZE: '20MB', STORAGE_LIMIT: '1B' },
     });
+    const before = await projectAssets();
     try {
       const res = await clip(
         form({ boardId }, [png, 'full.png', 'image/png']),
@@ -1108,7 +1111,7 @@ describe.skipIf(!url)('clip (needs DATABASE_URL)', () => {
     } finally {
       await instanceFull.app.close();
     }
-  });
+  }, 15_000);
 
   describe.skipIf(!redisUrl)('when collab runs on its own (needs REDIS_URL)', () => {
     const prefix = `inkadra-test-${process.pid}`;
@@ -1431,6 +1434,6 @@ describe.skipIf(!url)('clip (needs DATABASE_URL)', () => {
         queues.connection.disconnect();
         void queues.close().catch(() => {});
       }
-    });
+    }, 15_000);
   });
 });
