@@ -357,21 +357,27 @@ export async function purgeUploads(
   let failed = 0;
   for (const { id } of stale) {
     try {
-      // Under the lock a creation with clientAssetId takes too, and checked again: the row may
-      // be a newer upload with the same id by now (decision 0097).
+      // Keep storage.size + storage.remove serialized under the per-asset lockUpload(tx, id):
+      // purgeUploads deletes client_asset so the same deterministic storage key (`originals/<id>`)
+      // may be recreated immediately by a retry (decision 0097). Moving storage.remove outside
+      // the lock risks deleting a newly recreated file (or returning a spurious 409
+      // client_asset_deleted if client_asset is kept), and moving storage.size outside risks
+      // deleting an upload whose final bytes arrived concurrently. This runs hourly and serially
+      // in the background worker only on >24h abandoned uploads, holding only the per-asset lock
+      // (never storage-limits, and tx.delete(asset) runs after storage.remove).
       const outcome = await db.transaction(async (tx) => {
         await lockUpload(tx, id);
         const [row] = await tx
           .select({ key: asset.storageKey, size: asset.size })
           .from(asset)
           .where(and(eq(asset.id, id), eq(asset.status, 'pending'), lt(asset.createdAt, cutoff)));
-        if (!row) return 'skipped';
-        if ((await storage.size(row.key)) === row.size) return 'complete';
+        if (!row) return 'skipped' as const;
+        if ((await storage.size(row.key)) === row.size) return 'complete' as const;
         await storage.remove([row.key]);
         await tx.delete(asset).where(eq(asset.id, id));
         // Never finished: the same clientAssetId may start it again.
         await tx.delete(clientAsset).where(eq(clientAsset.id, id));
-        return 'removed';
+        return 'removed' as const;
       });
       if (outcome === 'complete') {
         await jobs.processAsset(id);

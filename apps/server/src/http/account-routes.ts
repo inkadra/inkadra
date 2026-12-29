@@ -125,6 +125,8 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
   // The proof needs no token: limited per address and per key (decision 0113).
   const proofLimiter = new RateLimiter(30, 60_000, 'account-routes:proofLimiter');
   const proofKeyLimiter = new RateLimiter(10, 60_000, 'account-routes:proofKeyLimiter');
+  // Scans all assets owned by the user to compute top 50 and hidden totals.
+  const storageFilesLimiter = new RateLimiter(20, 60_000, 'account-routes:storageFiles');
 
   // A normalized avatar belongs to the account row, not project storage. Replacements
   // are atomic and bounded to one image; failed writes cannot leave orphan objects.
@@ -208,6 +210,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
   });
   app.get(v1('/me/storage/files'), async (req, reply) => {
     const actor = await requireActor(auth, req, db);
+    await storageFilesLimiter.require(actor.id, 'Too many requests: wait a minute.');
     reply.header('cache-control', 'private, no-store');
     return largestFiles(db, actor.id, actor.id);
   });

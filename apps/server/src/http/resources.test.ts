@@ -15,7 +15,7 @@ import { Worker } from 'bullmq';
 import { eq, inArray, sql } from 'drizzle-orm';
 import pino from 'pino';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
@@ -23,6 +23,7 @@ import {
   asset,
   assetRendition,
   assetVariant,
+  clientAsset,
   creationRequest,
   pendingFileDeletion,
 } from '../db/schema.ts';
@@ -886,6 +887,118 @@ describe.skipIf(!url)('projects, boards, uploads and assets (needs DATABASE_URL)
     const head = await call('owner', 'HEAD', `/api/v1/uploads/${id}`, undefined, tus);
     expect(head.statusCode).toBe(200);
     expect(head.headers['upload-offset']).toBe('0');
+  });
+
+  it('serializes purgeUploads storage.remove with a concurrent client-id retry without losing the new upload', async () => {
+    const { id, post } = clientCreation('purge-remove.txt', 'text/plain', '100');
+    expect((await post()).statusCode).toBe(201);
+    await db
+      .update(asset)
+      .set({ createdAt: new Date(Date.now() - 2 * 24 * 60 * 60_000) })
+      .where(eq(asset.id, id));
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const atRemove = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const slowRemoveStorage = new Proxy(deps.storage, {
+      get(target, prop) {
+        if (prop === 'remove')
+          return async (keys: string[]) => {
+            if (keys.includes(originalKey(id))) {
+              reached();
+              await paused;
+            }
+            return target.remove(keys);
+          };
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const purge = purgeUploads(db, slowRemoveStorage, deps.jobs);
+    await atRemove;
+    const retry = post();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release();
+    await purge;
+    expect((await retry).statusCode).toBe(201);
+    // The retried upload's stored file must survive the purge that was in flight.
+    const head = await call('owner', 'HEAD', `/api/v1/uploads/${id}`, undefined, tus);
+    expect(head.statusCode).toBe(200);
+    expect(head.headers['upload-offset']).toBe('0');
+  });
+
+  it('rolls back pending rows and records deletion if storage.uploads.create fails on a new client-id upload', async () => {
+    const { id, post } = clientCreation('s3-fail.txt', 'text/plain', '100');
+    const spy = vi.spyOn(deps.storage.uploads, 'create').mockRejectedValueOnce(new Error('S3 503'));
+    try {
+      expect((await post()).statusCode).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await db.select().from(asset).where(eq(asset.id, id))).toEqual([]);
+    expect(await db.select().from(clientAsset).where(eq(clientAsset.id, id))).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(pendingFileDeletion)
+        .where(eq(pendingFileDeletion.key, originalKey(id))),
+    ).toHaveLength(1);
+    // Retrying with the same clientAssetId succeeds cleanly and clears the deletion record.
+    expect((await post()).statusCode).toBe(201);
+    expect(
+      await db
+        .select()
+        .from(pendingFileDeletion)
+        .where(eq(pendingFileDeletion.key, originalKey(id))),
+    ).toEqual([]);
+  });
+
+  it('serializes concurrent pending crash-recovery retries and keeps pending_file_deletion on 404 cancel', async () => {
+    const { id, post } = clientCreation('recover-race.txt', 'text/plain', '100');
+    expect((await post()).statusCode).toBe(201);
+    // Simulate lost stored upload (crash between DB commit and storage).
+    await deps.storage.remove([originalKey(id)]);
+    const createSpy = vi.spyOn(deps.storage.uploads, 'create');
+    try {
+      const results = await Promise.all([post(), post(), post()]);
+      expect(results.map((r) => r.statusCode)).toEqual([201, 201, 201]);
+      expect(createSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      createSpy.mockRestore();
+    }
+    // Cancelling when storage.uploads.remove returns 404 keeps pending_file_deletion for sweep.
+    const removeSpy = vi
+      .spyOn(deps.storage.uploads, 'remove')
+      .mockRejectedValueOnce({ status_code: 404, body: 'Not found' });
+    try {
+      const del = await call('owner', 'DELETE', `/api/v1/uploads/${id}`, undefined, tus);
+      expect(del.statusCode).toBe(204);
+    } finally {
+      removeSpy.mockRestore();
+    }
+    expect(await db.select().from(asset).where(eq(asset.id, id))).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(pendingFileDeletion)
+        .where(eq(pendingFileDeletion.key, originalKey(id))),
+    ).toHaveLength(1);
+    // Subsequent retry returns 409 client_asset_deleted and does not touch storage.uploads.create.
+    const createAfterDelete = vi.spyOn(deps.storage.uploads, 'create');
+    try {
+      const retry = await post();
+      expect(retry.statusCode).toBe(409);
+      expect(createAfterDelete).not.toHaveBeenCalled();
+    } finally {
+      createAfterDelete.mockRestore();
+    }
+    // Clean up deletion record and orphaned test file.
+    await deps.storage.remove([originalKey(id)]);
+    await db.delete(pendingFileDeletion).where(eq(pendingFileDeletion.key, originalKey(id)));
   });
 
   it('keeps purging remaining stale uploads when one storage call fails', async () => {

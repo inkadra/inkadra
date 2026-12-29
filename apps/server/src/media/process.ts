@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -186,6 +187,12 @@ async function sha256(storage: Storage, key: string) {
   return hash.digest('hex');
 }
 
+async function sha256File(path: string) {
+  const hash = createHash('sha256');
+  await pipeline(createReadStream(path), hash);
+  return hash.digest('hex');
+}
+
 /**
  * Turns an uploaded original into a ready asset: checksum always; for images also the real
  * type, dimensions, EXIF without location, palette and WebP thumbnails without metadata; for
@@ -283,22 +290,23 @@ async function processRow(
   const assetId = row.id;
   await db.update(asset).set({ status: 'processing' }).where(eq(asset.id, assetId));
 
-  const digest = await sha256(storage, row.storageKey);
+  // Read only the first 256 bytes to classify the file; paths that acquire a local copy compute
+  // sha256 during that single download instead of pulling the original from S3 twice.
   const head = await readAll(await storage.read(row.storageKey, { start: 0, end: 255 }));
   // Most RAW formats are TIFF inside: they are told apart before the photos.
   const rawType = sniffRaw(head, row.filename, row.mime);
-  if (rawType) return processRaw(deps, row, digest, rawType);
+  if (rawType) return processRaw(deps, row, rawType);
   const design = designExtension(row.filename);
-  if (design) return processDesign(deps, row, digest, design, head);
+  if (design) return processDesign(deps, row, design, head);
   const office = officeExtension(row.filename);
   if (row.kind === 'file' && office) {
-    if (!deps.enqueueOffice) return processOffice(deps, row, digest, office);
+    if (!deps.enqueueOffice) return processOffice(deps, row, office);
     await deps.enqueueOffice(row.id);
     return { queued: 'office' as const };
   }
-  if (row.kind === 'file' && isPdf(head)) return processPdf(deps, row, digest);
-  if (row.kind === 'audio') return processAudio(deps, row, digest, head);
-  if (row.kind === 'file' && isGpx(row, head)) return processGpx(deps, row, digest);
+  if (row.kind === 'file' && isPdf(head)) return processPdf(deps, row);
+  if (row.kind === 'audio') return processAudio(deps, row, head);
+  if (row.kind === 'file' && isGpx(row, head)) return processGpx(deps, row);
   const filePreview =
     row.kind === 'file'
       ? await readFileMetadata(storage, row.storageKey, row.filename, row.size, deps.tmpDir)
@@ -309,6 +317,7 @@ async function processRow(
   const video = !sniffed && !svg && row.kind === 'video' ? sniffVideo(head) : null;
   const tools = video ? await mediaTools() : null;
   if (!sniffed && !svg && !(video && tools?.ffmpeg)) {
+    const digest = await sha256(storage, row.storageKey);
     await db
       .update(asset)
       .set({
@@ -323,6 +332,7 @@ async function processRow(
 
   return withJobDir(deps.tmpDir, async (dir) => {
     const copy = await localSource(storage, row, dir);
+    const digest = copy.sha256;
     const posterPath = join(dir, 'poster.png');
     try {
       if (video && tools?.ffmpeg) {
@@ -450,35 +460,42 @@ async function heicFits(path: string) {
   return !!meta?.width && !!meta.height && meta.width * meta.height <= MAX_INPUT_PIXELS;
 }
 
-/** A path to the original inside the job folder `dir`, after checking a download fits. */
+/** A path to the original inside `dir` and its SHA-256, computed in one pass when copied from S3. */
 async function localSource(storage: Storage, row: typeof asset.$inferSelect, dir: string) {
   if (storage.copiesToLocal) await ensureFreeSpace(dir, row.size, 'the copy of the original');
-  return storage.localCopy(row.storageKey, dir);
+  const copy = await storage.localCopy(row.storageKey, dir);
+  const digest = copy.sha256 ?? (await sha256File(copy.path));
+  return { ...copy, sha256: digest };
 }
 
 /** A missing/broken embedded preview leaves the untouched original as an icon card. */
 async function processDesign(
   deps: MediaDeps,
   row: typeof asset.$inferSelect,
-  digest: string,
   ext: string,
   head: Buffer,
 ) {
   // Keep AI's type: a PDF-compatible Illustrator file still belongs to the design family.
-  if (ext === 'ai' && isPdf(head)) return processPdf(deps, row, digest, row.mime);
-  const plain = {
-    sha256: digest,
-    status: 'ready' as const,
-    animated: false,
-    kind: 'file' as const,
-  };
+  if (ext === 'ai' && isPdf(head)) return processPdf(deps, row, row.mime);
   // shortcut: source files above 2 GiB keep their icon; raise with a streaming use case.
   if (row.size > 2 * 1024 ** 3 || ext === 'ai') {
-    await save(deps.db, row.id, [], plain);
+    const digest = await sha256(deps.storage, row.storageKey);
+    await save(deps.db, row.id, [], {
+      sha256: digest,
+      status: 'ready' as const,
+      animated: false,
+      kind: 'file' as const,
+    });
     return { variants: 0 };
   }
   return withJobDir(deps.tmpDir, async (dir) => {
     const copy = await localSource(deps.storage, row, dir);
+    const plain = {
+      sha256: copy.sha256,
+      status: 'ready' as const,
+      animated: false,
+      kind: 'file' as const,
+    };
     try {
       const photoshop = ext === 'psd' || ext === 'psb' ? await readPhotoshop(copy.path) : null;
       const metadata =
@@ -548,21 +565,17 @@ async function processDesign(
  * developed. Without exiftool, or without a preview, the file is ready with no thumbnails and
  * keeps its kind: a file card with its RAW type.
  */
-async function processRaw(
-  deps: MediaDeps,
-  row: typeof asset.$inferSelect,
-  digest: string,
-  mime: string,
-) {
+async function processRaw(deps: MediaDeps, row: typeof asset.$inferSelect, mime: string) {
   const { db, storage } = deps;
-  const plain = { sha256: digest, mime, status: 'ready' as const, animated: false };
   const { exiftool } = await mediaTools();
   if (deps.raw === false || !exiftool) {
-    await save(db, row.id, [], plain);
+    const digest = await sha256(storage, row.storageKey);
+    await save(db, row.id, [], { sha256: digest, mime, status: 'ready' as const, animated: false });
     return { variants: 0 };
   }
   return withJobDir(deps.tmpDir, async (dir) => {
     const copy = await localSource(storage, row, dir);
+    const plain = { sha256: copy.sha256, mime, status: 'ready' as const, animated: false };
     try {
       const [preview, meta] = await Promise.all([
         extractRawPreview(exiftool, copy.path, join(dir, 'previews')),
@@ -604,18 +617,29 @@ async function processRaw(
 async function processPdf(
   deps: MediaDeps,
   row: typeof asset.$inferSelect,
-  digest: string,
   mime = 'application/pdf',
 ) {
   const { db, storage } = deps;
-  const plain = { sha256: digest, mime, status: 'ready' as const, kind: 'file' as const };
   const { pdftoppm, pdfinfo } = await mediaTools();
   if (deps.pdf === false || !pdftoppm || !pdfinfo) {
-    await save(db, row.id, [], { ...plain, pageCount: null });
+    const digest = await sha256(storage, row.storageKey);
+    await save(db, row.id, [], {
+      sha256: digest,
+      mime,
+      status: 'ready' as const,
+      kind: 'file' as const,
+      pageCount: null,
+    });
     return { variants: 0 };
   }
   return withJobDir(deps.tmpDir, async (dir) => {
     const copy = await localSource(storage, row, dir);
+    const plain = {
+      sha256: copy.sha256,
+      mime,
+      status: 'ready' as const,
+      kind: 'file' as const,
+    };
     const prefix = join(dir, 'page1');
     try {
       const { pageCount } = await readPdfInfo(pdfinfo, copy.path);
@@ -654,14 +678,20 @@ function isGpx(row: typeof asset.$inferSelect, head: Buffer): boolean {
  * when the instance has maps, thumbnails of the map around it. A file past the size limit or
  * without points stays a plain file; a map that cannot be fetched leaves the route alone.
  */
-async function processGpx(deps: MediaDeps, row: typeof asset.$inferSelect, digest: string) {
+async function processGpx(deps: MediaDeps, row: typeof asset.$inferSelect) {
   const { db, storage } = deps;
-  const plain = { sha256: digest, status: 'ready' as const, track: null };
   if (row.size > GPX_MAX_BYTES) {
-    await save(db, row.id, [], plain);
+    const digest = await sha256(storage, row.storageKey);
+    await save(db, row.id, [], { sha256: digest, status: 'ready' as const, track: null });
     return { variants: 0 };
   }
-  const xml = (await readAll(await storage.read(row.storageKey))).toString('utf8');
+  const bytes = await readAll(await storage.read(row.storageKey));
+  const plain = {
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    status: 'ready' as const,
+    track: null,
+  };
+  const xml = bytes.toString('utf8');
   const segments = parseGpx(xml);
   if (segments.length === 0) {
     await save(db, row.id, [], plain);
@@ -695,27 +725,29 @@ async function processGpx(deps: MediaDeps, row: typeof asset.$inferSelect, diges
  * ffmpeg, or for a file that is no audio container, it is ready as it is: the card still
  * plays it, over a flat bar. The real type replaces a vague declared one.
  */
-async function processAudio(
-  deps: MediaDeps,
-  row: typeof asset.$inferSelect,
-  digest: string,
-  head: Uint8Array,
-) {
+async function processAudio(deps: MediaDeps, row: typeof asset.$inferSelect, head: Uint8Array) {
   const { db, storage } = deps;
   const container = sniffAudio(head);
-  const plain = {
-    sha256: digest,
-    status: 'ready' as const,
-    animated: false,
-    ...(container && !row.mime.startsWith('audio/') ? { mime: container } : {}),
-  };
+  const mimeField = container && !row.mime.startsWith('audio/') ? { mime: container } : {};
   const { ffmpeg, ffprobe } = await mediaTools();
   if (!container || !ffmpeg || !ffprobe) {
-    await save(db, row.id, [], plain);
+    const digest = await sha256(storage, row.storageKey);
+    await save(db, row.id, [], {
+      sha256: digest,
+      status: 'ready' as const,
+      animated: false,
+      ...mimeField,
+    });
     return { variants: 0 };
   }
   return withJobDir(deps.tmpDir, async (dir) => {
     const copy = await localSource(storage, row, dir);
+    const plain = {
+      sha256: copy.sha256,
+      status: 'ready' as const,
+      animated: false,
+      ...mimeField,
+    };
     try {
       const input = await privateInput(dir, copy.path);
       const info = await probeVideo(ffprobe, input, container).catch(() => null);
@@ -931,19 +963,19 @@ export async function markFailed(db: Database, assetId: string) {
 }
 
 /** Office uses the same bounded Poppler render and thumbnails as PDFs. */
-async function processOffice(
-  deps: MediaDeps,
-  row: typeof asset.$inferSelect,
-  digest: string,
-  ext: string,
-) {
-  const plain = { sha256: digest, status: 'ready' as const, pageCount: null };
+async function processOffice(deps: MediaDeps, row: typeof asset.$inferSelect, ext: string) {
   return withJobDir(deps.tmpDir, async (dir) => {
     if (row.size > OFFICE_CAPS.input) {
-      await save(deps.db, row.id, [], plain);
+      const digest = await sha256(deps.storage, row.storageKey);
+      await save(deps.db, row.id, [], {
+        sha256: digest,
+        status: 'ready' as const,
+        pageCount: null,
+      });
       return { variants: 0 };
     }
     const copy = await localSource(deps.storage, row, dir);
+    const plain = { sha256: copy.sha256, status: 'ready' as const, pageCount: null };
     let sheets: OfficeSheet[] = [];
     try {
       try {

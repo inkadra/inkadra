@@ -1752,8 +1752,9 @@ export function createCollabServer(deps: {
             if (pendingAssignments.get(document)?.get(key) === value)
               pendingAssignments.get(document)?.delete(key);
           }
+          const assigned = pending?.size ? assignedItems(document) : null;
           for (const [key, item] of pending ?? []) {
-            if (assignedItems(document).get(key)?.assigneeId !== item.assigneeId) continue;
+            if (assigned?.get(key)?.assigneeId !== item.assigneeId) continue;
             try {
               await notifyAssignment(db, boardId, item.elementId, item.assigneeId, item.actorId);
             } catch (err) {

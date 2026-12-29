@@ -633,19 +633,45 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
       })
       .sort((a, b) => b.unsorted.count - a.unsorted.count || a.id.localeCompare(b.id))
       .slice(0, 20);
-    const items = await Promise.all(
-      editable.map(async (r) => {
-        const allowed = await projectMedia(db, r.projectId, r.unsorted.assetIds);
-        return {
-          boardId: r.id,
-          projectId: r.projectId,
-          boardTitle: r.title,
-          projectName: r.projectName,
-          count: r.unsorted.count,
-          assetIds: r.unsorted.assetIds.filter((id) => allowed.has(id)).slice(0, 2),
-        };
-      }),
-    );
+    const allCandidates = [
+      ...new Set(
+        editable.flatMap((r) => r.unsorted.assetIds.filter((id) => AssetId.safeParse(id).success)),
+      ),
+    ];
+    const projectIds = [...new Set(editable.map((r) => r.projectId))];
+    const allowedByProject = new Map<string, Set<string>>();
+    if (allCandidates.length > 0 && projectIds.length > 0) {
+      const files = await db
+        .select({ id: asset.id, projectId: asset.projectId })
+        .from(asset)
+        .where(
+          and(
+            inArray(asset.id, allCandidates),
+            inArray(asset.projectId, projectIds),
+            eq(asset.status, 'ready'),
+            inArray(asset.kind, ['image', 'video']),
+          ),
+        );
+      for (const f of files) {
+        let set = allowedByProject.get(f.projectId);
+        if (!set) {
+          set = new Set();
+          allowedByProject.set(f.projectId, set);
+        }
+        set.add(f.id);
+      }
+    }
+    const items = editable.map((r) => {
+      const allowed = allowedByProject.get(r.projectId);
+      return {
+        boardId: r.id,
+        projectId: r.projectId,
+        boardTitle: r.title,
+        projectName: r.projectName,
+        count: r.unsorted.count,
+        assetIds: allowed ? r.unsorted.assetIds.filter((id) => allowed.has(id)).slice(0, 2) : [],
+      };
+    });
     return { items, total: items.reduce((sum, item) => sum + item.count, 0) };
   });
 

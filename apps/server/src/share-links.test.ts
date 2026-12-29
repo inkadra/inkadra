@@ -358,6 +358,28 @@ describe('guest view of a board document', () => {
       ),
     ).toBe(later);
   });
+
+  it('coalesces concurrent resolveLink calls in flight and runs fresh afterwards', async () => {
+    const docs = new DocViews();
+    let calls = 0;
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const load = async () => {
+      calls += 1;
+      await gate;
+      return { status: 'suspended' as const };
+    };
+    const [a, b] = [docs.coalesceResolve('link-1', load), docs.coalesceResolve('link-1', load)];
+    release();
+    expect(await Promise.all([a, b])).toEqual([{ status: 'suspended' }, { status: 'suspended' }]);
+    expect(calls).toBe(1);
+    // Once settled, the next call runs fresh without staleness.
+    expect(
+      await docs.coalesceResolve('link-1', async () => ({ status: 'revoked' as const })),
+    ).toEqual({ status: 'revoked' });
+  });
 });
 
 describe('guest rules', () => {

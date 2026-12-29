@@ -449,6 +449,13 @@
       "when": 1798286834767,
       "tag": "0063_indexes_for_lists_and_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798534658299,
+      "tag": "0064_search-tags-text-and-fk-indexes",
+      "breakpoints": true
     }
   ]
 }

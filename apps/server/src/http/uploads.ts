@@ -10,18 +10,19 @@ import {
 } from '@inkadra/shared';
 import { Server as TusServer } from '@tus/server';
 import type { DataStore, Upload } from '@tus/utils';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { type Actor, requireAssetRole, requireWriteAccess } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
 import { asset, clientAsset } from '../db/schema.ts';
+import { clearDeletions, recordDeletions } from '../file-deletions.ts';
 import type { Jobs } from '../jobs.ts';
 import { designExtension } from '../media/design.ts';
 import { sniffImage } from '../media/heic.ts';
 import { rawTypeOf } from '../media/raw.ts';
-import { processFilesLater } from '../queues.ts';
+import { processFilesLater, removeFilesLater } from '../queues.ts';
 import { lockUpload, originalKey, type Storage } from '../storage.ts';
 import { reserveSpace, StorageFullError } from '../storage-limits.ts';
 import { requireActor } from './auth-routes.ts';
@@ -139,21 +140,51 @@ class Answer {
 }
 
 /**
- * The upload store, with the pending asset of a cancelled upload removed in the same step.
- * tus writes the 204 right after `remove` returns, so deleting the row any later would let a
- * client that asks for the asset straight away still find it.
+ * The upload store, with the pending asset of a cancelled upload removed before storage I/O.
+ * The DB row is deleted and its key recorded in a short transaction (no S3 I/O inside the tx),
+ * then `target.remove` runs outside the transaction before tus writes 204; if storage removal
+ * fails, `removeFilesLater` + `pending_file_deletion` retries it cleanly.
  */
-function removingAssets(store: DataStore, db: Database): DataStore {
+function removingAssets(
+  store: DataStore,
+  deps: { db: Database; storage: Storage; jobs: Jobs; log: FastifyInstance['log'] },
+  pendingCreates: Map<string, Promise<void>>,
+): DataStore {
+  const { db, storage, jobs, log } = deps;
   return new Proxy(store, {
     get(target, prop) {
       if (prop === 'remove')
-        return (id: string) =>
-          db.transaction(async (tx) => {
-            const assetId = id.slice('originals/'.length);
+        return async (id: string) => {
+          const assetId = id.slice('originals/'.length);
+          for (;;) {
+            const inflight = pendingCreates.get(assetId);
+            if (!inflight) break;
+            await inflight;
+          }
+          const deleted = await db.transaction(async (tx) => {
             await lockUpload(tx, assetId);
-            await target.remove(id);
-            await tx.delete(asset).where(eq(asset.id, assetId));
+            const removed = await tx
+              .delete(asset)
+              .where(eq(asset.id, assetId))
+              .returning({ id: asset.id });
+            if (removed.length > 0) await recordDeletions(tx, [id]);
+            return removed.length > 0;
           });
+          try {
+            await target.remove(id);
+            if (deleted) await clearDeletions(db, [id]);
+          } catch (err) {
+            if (!deleted) throw err;
+            if ((err as { status_code?: number } | null)?.status_code === 404) {
+              // Keep pending_file_deletion on 404: in multi-replica deployments another replica
+              // may still be mid-storage.uploads.create() and land the object moments later.
+              // Because cancellation keeps client_asset, this id can never be reused and
+              // sweepDeletions removes any late object idempotently after the grace period.
+              return;
+            }
+            await removeFilesLater({ db, jobs, storage }, [id], log);
+          }
+        };
       if (prop === 'create')
         return async (upload: Upload) =>
           context.getStore()?.stored ? upload : target.create(upload);
@@ -165,7 +196,13 @@ function removingAssets(store: DataStore, db: Database): DataStore {
 
 export function registerUploads(app: FastifyInstance, deps: Deps) {
   const { config, db, auth, storage, jobs } = deps;
-  const datastore = removingAssets(storage.uploads, db);
+  /** In-flight `storage.uploads.create()` calls for newly committed client-id uploads. */
+  const pendingCreates = new Map<string, Promise<void>>();
+  const datastore = removingAssets(
+    storage.uploads,
+    { db, storage, jobs, log: app.log },
+    pendingCreates,
+  );
 
   /** A refusal for lack of space, as the client reads it (StorageFull). */
   const full = (err: unknown) =>
@@ -293,6 +330,7 @@ export function registerUploads(app: FastifyInstance, deps: Deps) {
           })
           .onConflictDoNothing({ target: asset.id })
           .returning({ id: asset.id });
+        if (made.length > 0) await clearDeletions(tx, [originalKey(assetId)]);
         return made.length > 0;
       },
       assetId,
@@ -305,11 +343,13 @@ export function registerUploads(app: FastifyInstance, deps: Deps) {
 
   /**
    * A creation carrying clientAssetId (decision 0097), under a short lock on the asset id
-   * that the cancellation and the pending purge take too. A new id gets its pending asset,
-   * its client_asset row and its stored upload together, so no step can be left half made;
-   * tus then streams any body with no transaction held. An existing one is answered as tus
-   * answers a creation (Location, Upload-Expires, plus Upload-Offset) with its bytes left
-   * alone. An id whose asset was deleted is refused: the client makes a new clientAssetId.
+   * that the cancellation and the pending purge take too. The DB transaction only commits the
+   * pending asset + client_asset rows (releasing `lockUpload` and the global `storage-limits`
+   * lock in milliseconds); storage I/O (`storage.uploads.create` / `getUpload`) runs outside the
+   * transaction so S3 latency never holds DB locks or pool connections. An existing one is
+   * answered as tus answers a creation (Location, Upload-Expires, plus Upload-Offset) with its
+   * bytes left alone. An id whose asset was deleted is refused: the client makes a new
+   * clientAssetId.
    */
   async function createWithClientId(
     ctx: NonNullable<ReturnType<typeof context.getStore>>,
@@ -327,49 +367,134 @@ export function registerUploads(app: FastifyInstance, deps: Deps) {
         );
       return new Answer(201, '');
     };
-    const answer = await db.transaction(async (tx) => {
-      await lockUpload(tx, ctx.assetId);
-      const [row] = await tx.select().from(asset).where(eq(asset.id, ctx.assetId));
-      if (!row) {
-        const [used] = await tx
+    const deletedAnswer = () => {
+      ctx.raw.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return new Answer(
+        409,
+        JSON.stringify({
+          error: {
+            code: 'conflict',
+            message: 'This upload was deleted: send it with a new clientAssetId.',
+            details: { reason: 'client_asset_deleted' },
+          },
+        }),
+      );
+    };
+    const claimGate = () => {
+      let resolve!: () => void;
+      const gate = new Promise<void>((r) => {
+        resolve = r;
+      });
+      pendingCreates.set(ctx.assetId, gate);
+      return () => {
+        if (pendingCreates.get(ctx.assetId) === gate) pendingCreates.delete(ctx.assetId);
+        resolve();
+      };
+    };
+    let finishCreate: (() => void) | undefined;
+    try {
+      const outcome = await db.transaction(async (tx) => {
+        await lockUpload(tx, ctx.assetId);
+        const [row] = await tx.select().from(asset).where(eq(asset.id, ctx.assetId));
+        if (!row) {
+          const [used] = await tx
+            .select({ id: clientAsset.id })
+            .from(clientAsset)
+            .where(eq(clientAsset.id, ctx.assetId));
+          if (used) return { kind: 'answer' as const, answer: deletedAnswer() };
+          await insertPending(tx, ctx.actor, ctx.assetId, size, meta);
+          await tx.insert(clientAsset).values({ id: ctx.assetId, userId: ctx.actor.id });
+          // Register an in-flight create gate before releasing lockUpload so concurrent retries
+          // and cancellations wait for storage.uploads.create() without holding any DB lock.
+          finishCreate = claimGate();
+          return { kind: 'new' as const };
+        }
+        if (
+          row.createdBy !== ctx.actor.id ||
+          row.projectId !== meta.projectId ||
+          row.filename !== meta.filename ||
+          row.size !== size
+        )
+          return {
+            kind: 'answer' as const,
+            answer: new Answer(409, 'This clientAssetId was used for another file.'),
+          };
+        // Finished: answered as it is, never written or processed again.
+        if (row.status !== 'pending')
+          return { kind: 'answer' as const, answer: created(row.size, undefined) };
+        await tx.update(asset).set({ createdAt: new Date() }).where(eq(asset.id, ctx.assetId));
+        return { kind: 'pending' as const };
+      });
+      if (outcome.kind === 'answer') throw outcome.answer;
+      if (outcome.kind === 'new') {
+        try {
+          await storage.uploads.create(upload);
+          ctx.stored = true;
+          return;
+        } catch (err) {
+          // Release reserved quota immediately if storage creation fails; record the key in
+          // pending_file_deletion so any partially created S3 multipart upload is still swept.
+          await db
+            .transaction(async (tx) => {
+              await lockUpload(tx, ctx.assetId);
+              const removed = await tx
+                .delete(asset)
+                .where(and(eq(asset.id, ctx.assetId), eq(asset.status, 'pending')))
+                .returning({ id: asset.id });
+              if (removed.length > 0) {
+                await tx.delete(clientAsset).where(eq(clientAsset.id, ctx.assetId));
+                await recordDeletions(tx, [upload.id]);
+              }
+            })
+            .catch((cleanupErr) => {
+              app.log.warn(
+                { err: cleanupErr, assetId: ctx.assetId },
+                'failed to roll back pending upload after storage creation error',
+              );
+            });
+          throw err;
+        }
+      }
+      // Wait for any in-flight creation/recovery of the same assetId, then claim our own gate
+      // before inspecting or recreating the stored upload so concurrent retries and DELETEs
+      // cannot race on storage.uploads.create().
+      for (;;) {
+        const inflight = pendingCreates.get(ctx.assetId);
+        if (!inflight) break;
+        await inflight;
+      }
+      finishCreate = claimGate();
+      // Re-check DB state now that any prior in-flight create, rollback, or DELETE has settled.
+      const [current] = await db
+        .select({ status: asset.status, size: asset.size })
+        .from(asset)
+        .where(eq(asset.id, ctx.assetId));
+      if (!current) {
+        const [used] = await db
           .select({ id: clientAsset.id })
           .from(clientAsset)
           .where(eq(clientAsset.id, ctx.assetId));
-        if (used) {
-          ctx.raw.setHeader('Content-Type', 'application/json; charset=utf-8');
-          return new Answer(
-            409,
-            JSON.stringify({
-              error: {
-                code: 'conflict',
-                message: 'This upload was deleted: send it with a new clientAssetId.',
-                details: { reason: 'client_asset_deleted' },
-              },
-            }),
-          );
-        }
-        await insertPending(tx, ctx.actor, ctx.assetId, size, meta);
-        await tx.insert(clientAsset).values({ id: ctx.assetId, userId: ctx.actor.id });
-        await storage.uploads.create(upload);
-        ctx.stored = true;
-        return undefined;
+        if (used) throw deletedAnswer();
+        throw tusError(503, 'Upload creation did not complete: retry.');
       }
-      if (
-        row.createdBy !== ctx.actor.id ||
-        row.projectId !== meta.projectId ||
-        row.filename !== meta.filename ||
-        row.size !== size
-      )
-        return new Answer(409, 'This clientAssetId was used for another file.');
-      // Finished: answered as it is, never written or processed again.
-      if (row.status !== 'pending') return created(row.size, undefined);
+      if (current.status !== 'pending') throw created(current.size, undefined);
       const stored = await storage.uploads.getUpload(upload.id).catch(() => null);
-      if (stored) return created(stored.offset, stored.creation_date);
+      if (stored) throw created(stored.offset, stored.creation_date);
       // The row lost its stored upload (a crash between the two): made usable again.
       await storage.uploads.create(upload);
-      return created(0, upload.creation_date);
-    });
-    if (answer) throw answer;
+      // Guard against a concurrent DELETE on another replica while storage.uploads.create() ran.
+      const [still] = await db
+        .select({ status: asset.status })
+        .from(asset)
+        .where(eq(asset.id, ctx.assetId));
+      if (!still) {
+        await recordDeletions(db, [upload.id]);
+        throw deletedAnswer();
+      }
+      throw created(0, upload.creation_date);
+    } finally {
+      finishCreate?.();
+    }
   }
 
   // tus reads the request body itself: keep Fastify from parsing it.

@@ -398,14 +398,21 @@ async function writeBoardAssets(
   }
 }
 
+/** Lower case tags prefixed with U+0001 for GIN trigram prefix matching, empty when none. */
+export function tagsTextOf(tags: readonly string[]): string {
+  return tags.length > 0 ? `\x01${tags.join('\x01')}` : '';
+}
+
 /** What a row says, the same however Postgres orders the keys of its jsonb data. */
-function rowKey(r: Omit<IndexEntry, 'elementId'> & { projectId: string }): string {
+function rowKey(
+  r: Omit<IndexEntry, 'elementId'> & { projectId: string; tagsText: string },
+): string {
   const sorted = (_key: string, value: unknown) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : value;
   return JSON.stringify(
-    [r.projectId, r.type, r.title, r.text, r.tags, r.assetId ?? null, r.data ?? null],
+    [r.projectId, r.type, r.title, r.text, r.tags, r.tagsText, r.assetId ?? null, r.data ?? null],
     sorted,
   );
 }
@@ -509,13 +516,14 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
       title: boardElementIndex.title,
       text: boardElementIndex.text,
       tags: boardElementIndex.tags,
+      tagsText: boardElementIndex.tagsText,
       assetId: boardElementIndex.assetId,
       data: boardElementIndex.data,
     })
     .from(boardElementIndex)
     .where(eq(boardElementIndex.boardId, boardId));
   const was = new Map(kept.map((r) => [r.elementId, rowKey(r)]));
-  const rows = entries.map((e) => ({ ...e, boardId, projectId }));
+  const rows = entries.map((e) => ({ ...e, tagsText: tagsTextOf(e.tags), boardId, projectId }));
   const changed = rows.filter((r) => was.get(r.elementId) !== rowKey(r));
   const live = new Set(entries.map((e) => e.elementId));
   const gone = kept.flatMap((r) => (live.has(r.elementId) ? [] : [r.elementId]));
@@ -541,6 +549,7 @@ export async function writeBoardIndex(tx: Tx | Database, boardId: string, doc: Y
           title: sql`excluded.title`,
           text: sql`excluded.text`,
           tags: sql`excluded.tags`,
+          tagsText: sql`excluded.tags_text`,
           assetId: sql`excluded.asset_id`,
           data: sql`excluded.data`,
           updatedAt: new Date(),

@@ -627,12 +627,24 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
               }
               if (words.length === 0) return null;
               const wordsArr = textArr(words);
+              if (prefixes.length === 0) return sql`or i.tags && ${wordsArr}`;
               // Avoid a correlated unnest() subplan per row so PostgreSQL can evaluate tag prefix
               // matches in a single scalar expression and parallelize when scanning.
               const useScalarPrefix = !prefixes.some((p) => p.includes('\x01'));
               if (useScalarPrefix) {
-                const linePrefArr = textArr(prefixes.map((p) => `%\x01${p}`));
-                return sql`or i.tags && ${wordsArr} or (cardinality(i.tags) > 0 and (chr(1) || array_to_string(i.tags, chr(1))) like any(${linePrefArr}))`;
+                const linePrefs = prefixes.map((p) => `%\x01${p}`);
+                // Expand small prefix lists into flat LIKE OR branches: PostgreSQL's gin_trgm_ops
+                // does not index LIKE ANY(array), whereas flat ORs allow BitmapOr across all
+                // three GIN indexes (text, tags, tags_text).
+                if (linePrefs.length <= 8) {
+                  const prefixClauses = sql.join(
+                    linePrefs.map((p) => sql`(i.tags_text <> '' and i.tags_text like ${p})`),
+                    sql` or `,
+                  );
+                  return sql`or i.tags && ${wordsArr} or ${prefixClauses}`;
+                }
+                const linePrefArr = textArr(linePrefs);
+                return sql`or i.tags && ${wordsArr} or (i.tags_text <> '' and i.tags_text like any(${linePrefArr}))`;
               }
               const prefArr = textArr(prefixes);
               return sql`or i.tags && ${wordsArr} or exists (select 1 from unnest(i.tags) as t where t like any(${prefArr}))`;

@@ -11,10 +11,10 @@ import {
 } from '@inkadra/shared';
 import type { asset } from '../db/schema.ts';
 import { trackTool } from '../monitor/children.ts';
-import { readAll, type Storage } from '../storage.ts';
+import type { Storage } from '../storage.ts';
 import { encoderMemory, type VideoEncoder } from './hwaccel.ts';
 import { customRate, ladderArgs, renditionCodecs, rungSide, shortSide } from './ladder.ts';
-import { ensureFreeSpace, privateInput } from './scratch.ts';
+import { ensureFreeSpace, privateInput, readPrefix } from './scratch.ts';
 import { ffmpegError, keepTail, limitedCommand, toolEnv } from './tools.ts';
 import {
   decodesOnGpu,
@@ -566,9 +566,7 @@ export class LiveSessions {
       const source = await this.sources.acquire(row);
       session.release = source.release;
       session.source = source.path;
-      const head = await readAll(
-        await this.deps.storage.read(row.storageKey, { start: 0, end: 255 }),
-      ).catch(() => new Uint8Array());
+      const head = await readPrefix(session.source, 256).catch(() => new Uint8Array());
       session.container = sniffVideo(head);
     }
     if (session.ended) return;
