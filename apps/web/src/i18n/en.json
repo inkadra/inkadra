@@ -32,6 +32,8 @@
       "title": "Sign out and delete unsaved edits?",
       "body_one": "{{count}} board has edits saved only on this device. Signing out deletes them. Stay signed in and open it while online to save them.",
       "body_other": "{{count}} boards have edits saved only on this device. Signing out deletes them. Stay signed in and open them while online to save them.",
+      "inTab_one": "{{count}} board has changes that are only in this tab: the device could not save them. Signing out deletes them. Stay signed in and open it online in this tab to save them, or download them to keep a copy.",
+      "inTab_other": "{{count}} boards have changes that are only in this tab: the device could not save them. Signing out deletes them. Stay signed in and open them online in this tab to save them, or download them to keep a copy.",
       "kept_one": "{{count}} board has changes the server would not take (size limit, no access, or in the trash). Opening it does not save them, and signing out deletes them: download them to keep a copy.",
       "kept_other": "{{count}} boards have changes the server would not take (size limit, no access, or in the trash). Opening them does not save them, and signing out deletes them: download them to keep a copy.",
       "confirm": "Sign out and delete",

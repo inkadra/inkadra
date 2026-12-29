@@ -32,6 +32,8 @@
       "title": "Abmelden und ungespeicherte Änderungen löschen?",
       "body_one": "{{count}} Board hat Änderungen, die nur auf diesem Gerät gespeichert sind. Beim Abmelden werden sie gelöscht. Bleib angemeldet und öffne es online, um sie zu speichern.",
       "body_other": "{{count}} Boards haben Änderungen, die nur auf diesem Gerät gespeichert sind. Beim Abmelden werden sie gelöscht. Bleib angemeldet und öffne sie online, um sie zu speichern.",
+      "inTab_one": "{{count}} Board hat Änderungen, die nur in diesem Tab sind: Das Gerät konnte sie nicht speichern. Beim Abmelden werden sie gelöscht. Bleib angemeldet und öffne es online in diesem Tab, um sie zu speichern, oder lade sie herunter, um eine Kopie zu behalten.",
+      "inTab_other": "{{count}} Boards haben Änderungen, die nur in diesem Tab sind: Das Gerät konnte sie nicht speichern. Beim Abmelden werden sie gelöscht. Bleib angemeldet und öffne sie online in diesem Tab, um sie zu speichern, oder lade sie herunter, um eine Kopie zu behalten.",
       "kept_one": "{{count}} Board hat Änderungen, die der Server nicht angenommen hat (Größenbegrenzung, kein Zugriff oder im Papierkorb). Beim Öffnen werden sie nicht gespeichert, und beim Abmelden werden sie gelöscht: Lade sie herunter, um eine Kopie zu behalten.",
       "kept_other": "{{count}} Boards haben Änderungen, die der Server nicht angenommen hat (Größenbegrenzung, kein Zugriff oder im Papierkorb). Beim Öffnen werden sie nicht gespeichert, und beim Abmelden werden sie gelöscht: Lade sie herunter, um eine Kopie zu behalten.",
       "confirm": "Abmelden und löschen",

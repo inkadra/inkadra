@@ -95,6 +95,7 @@ export async function openLocalBoard(
   if (typeof indexedDB === 'undefined') throw new Error('No IndexedDB here.');
   const started = deletions.get(name) ?? 0;
   const release = await holdShared(name);
+  let stop: (() => Promise<void>) | undefined;
   try {
     if ((deletions.get(name) ?? 0) !== started)
       throw new Error('Refused or deleted while it opened.');
@@ -118,10 +119,8 @@ export async function openLocalBoard(
       release();
       return { tooNew: true, unsaved: flag === 1, mark: () => {}, close: async () => {} };
     }
-    // The copy has every edit made here so far: failing to store the board again loses none.
-    let held =
-      !edits.before() || Y.snapshotContainsUpdate(Y.snapshot(scratch), Y.encodeStateAsUpdate(doc));
     if (version > 0 && version < CURRENT_SCHEMA_VERSION) migrateBoardDoc(scratch, boardId);
+    const read = Y.snapshot(scratch);
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch), LOCAL_ORIGIN);
     scratch.destroy();
     // Edits made before it opened are in the state stored below: the flag goes first, also when it
@@ -224,18 +223,21 @@ export async function openLocalBoard(
         if (edit) edits.stored?.(err);
       }
     };
+    // The copy has every edit made here so far: failing to store the board again loses none.
+    let held = !edits.before() || Y.snapshotContainsUpdate(read, Y.encodeStateAsUpdate(doc));
     doc.on('update', store);
-    const stop = () => {
+    const letGo = () => {
       doc.off('update', store);
       return persistence.destroy();
     };
+    stop = letGo;
     const gone = persistence._db.then(
       (db) =>
         new Promise<void>((resolve) => {
           db.addEventListener('versionchange', () => {
             // Deleted elsewhere: writing to the closed database would break the document's updates.
             lost = true;
-            void stop().finally(release);
+            void letGo().finally(release);
             onLost();
             resolve();
           });
@@ -254,10 +256,7 @@ export async function openLocalBoard(
     await Promise.race([persistence.whenSynced, gone]);
     if (missed) await persistence.set('unsaved', 1).catch(() => {});
     if (lost) throw new Error('Deleted while it opened.');
-    if (edits.refused?.() || isSignedOut(name) || deletions.get(name) !== deleted) {
-      await stop().catch(() => {});
-      throw new Error('Refused or deleted while it opened.');
-    }
+    goesOn();
     // Every open adds the whole board, and an empty row: past those of a first open, one row again.
     persistence._storeTimeoutId ??= setTimeout(() => {
       if (persistence._dbsize > 2) trim();
@@ -288,16 +287,27 @@ export async function openLocalBoard(
         }
       },
       close: () => {
-        closed ??= stop()
+        closed ??= letGo()
           .catch(() => {})
           .finally(release);
         return closed;
       },
     };
   } catch (err) {
+    await stop?.().catch(() => {});
     release();
     throw err;
   }
+}
+
+/** Whether a copy, read with `unsavedCopy`, has all of a board. */
+export function hasAll(copy: Uint8Array | null, board: Uint8Array): boolean {
+  if (!copy) return false;
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, copy);
+  const all = Y.snapshotContainsUpdate(Y.snapshot(doc), board);
+  doc.destroy();
+  return all;
 }
 
 /**

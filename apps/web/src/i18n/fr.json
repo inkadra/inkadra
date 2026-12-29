@@ -32,6 +32,8 @@
       "title": "Se déconnecter et supprimer les modifications non enregistrées ?",
       "body_one": "{{count}} tableau a des modifications enregistrées uniquement sur cet appareil. La déconnexion les supprime. Restez connecté et ouvrez-le en ligne pour les enregistrer.",
       "body_other": "{{count}} tableaux ont des modifications enregistrées uniquement sur cet appareil. La déconnexion les supprime. Restez connecté et ouvrez-les en ligne pour les enregistrer.",
+      "inTab_one": "{{count}} tableau a des modifications qui ne sont que dans cet onglet : l’appareil n’a pas pu les enregistrer. La déconnexion les supprime. Restez connecté et ouvrez-le en ligne dans cet onglet pour les enregistrer, ou téléchargez-les pour en garder une copie.",
+      "inTab_other": "{{count}} tableaux ont des modifications qui ne sont que dans cet onglet : l’appareil n’a pas pu les enregistrer. La déconnexion les supprime. Restez connecté et ouvrez-les en ligne dans cet onglet pour les enregistrer, ou téléchargez-les pour en garder une copie.",
       "kept_one": "{{count}} tableau a des modifications que le serveur n’a pas acceptées (taille maximale, aucun accès ou dans la corbeille). L’ouvrir ne les enregistre pas, et la déconnexion les supprime : téléchargez-les pour en garder une copie.",
       "kept_other": "{{count}} tableaux ont des modifications que le serveur n’a pas acceptées (taille maximale, aucun accès ou dans la corbeille). Les ouvrir ne les enregistre pas, et la déconnexion les supprime : téléchargez-les pour en garder une copie.",
       "confirm": "Se déconnecter et supprimer",

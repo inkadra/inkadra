@@ -48,6 +48,19 @@ export const withheld = new Set<string>();
 export const signedOut = new Set<string>();
 export const isSignedOut = (name: string) => signedOut.has(name.split(':')[1] ?? '');
 
+/**
+ * Edits only this tab has, by `userId:boardId`; here so that signing out can ask about them.
+ * `unstoredHere`: made on a board, open or left, and not stored on the device. `unkept`: refused
+ * by the server, with no room on the device to set them aside.
+ */
+export const unstoredHere = new Map<string, () => Uint8Array>();
+export const unkept = new Map<string, Uint8Array>();
+/** The boards of the person in one of the two. */
+export const onlyInTab = (edits: Map<string, unknown>, userId: string): string[] =>
+  [...edits.keys()].flatMap((key) =>
+    key.startsWith(`${userId}:`) ? [key.slice(userId.length + 1)] : [],
+  );
+
 export const lockName = (name: string) => `inkadra-copy:${name}`;
 export const lockManager = (): LockManager | undefined => globalThis.navigator?.locks;
 
@@ -55,7 +68,7 @@ export const lockManager = (): LockManager | undefined => globalThis.navigator?.
 const ANSWER_MS = 5_000;
 /** The same for setting edits aside: a whole board to read and write. */
 const KEEP_MS = 30_000;
-function within<T>(work: Promise<T>, ms = ANSWER_MS): Promise<T> {
+export function within<T>(work: Promise<T>, ms = ANSWER_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error('The device storage does not answer.')), ms);

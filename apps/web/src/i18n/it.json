@@ -32,6 +32,8 @@
       "title": "Uscire ed eliminare le modifiche non salvate?",
       "body_one": "{{count}} board ha modifiche salvate solo su questo dispositivo. Uscendo vengono eliminate. Resta connesso e aprila online per salvarle.",
       "body_other": "{{count}} board hanno modifiche salvate solo su questo dispositivo. Uscendo vengono eliminate. Resta connesso e aprile online per salvarle.",
+      "inTab_one": "{{count}} board ha modifiche che si trovano solo in questa scheda: il dispositivo non ha potuto salvarle. Uscendo vengono eliminate. Resta connesso e aprila online in questa scheda per salvarle, oppure scaricale per tenerne una copia.",
+      "inTab_other": "{{count}} board hanno modifiche che si trovano solo in questa scheda: il dispositivo non ha potuto salvarle. Uscendo vengono eliminate. Resta connesso e aprile online in questa scheda per salvarle, oppure scaricale per tenerne una copia.",
       "kept_one": "{{count}} board ha modifiche che il server non ha accettato (limite di dimensione, nessun accesso o nel cestino). Aprirla non le salva e uscendo vengono eliminate: scaricale per tenerne una copia.",
       "kept_other": "{{count}} board hanno modifiche che il server non ha accettato (limite di dimensione, nessun accesso o nel cestino). Aprirle non le salva e uscendo vengono eliminate: scaricale per tenerne una copia.",
       "confirm": "Esci ed elimina",

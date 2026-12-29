@@ -8,8 +8,8 @@ import { useUnstoredNotice } from './UnstoredNotice.tsx';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 
-function Notice({ unstored }: { unstored: UnstoredEdits | null }) {
-  return useUnstoredNotice(unstored);
+function Notice({ unstored, also }: { unstored: UnstoredEdits | null; also?: string }) {
+  return useUnstoredNotice(unstored, also);
 }
 
 it('stays until closed, and comes back only for another failure', async () => {
@@ -44,9 +44,25 @@ it('stays until closed, and comes back only for another failure', async () => {
   expect(host.innerHTML).toBe('');
   await show(first);
   expect(host.innerHTML).toBe('');
+  // Closed while another is shown: neither comes back.
+  const second = failure();
+  await show(second);
+  expect(host.querySelector('[role="alert"] [role="status"]')).toBeNull();
+  await press('versions.close');
+  await show(first);
+  expect(host.innerHTML).toBe('');
   await show(null);
   await show(failure());
   expect(host.querySelector('[role="alert"]')).not.toBeNull();
-  expect(host.querySelector('[role="status"]')).toBeNull();
+  expect(host.querySelector('[role="status"]')?.textContent).toBe('');
+  await act(async () => root.unmount());
+});
+
+it('says what the notice it stands before would say', async () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const unstored = { full: true, download: async () => true };
+  await act(async () => root.render(<Notice unstored={unstored} also="Update the app" />));
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Update the app');
   await act(async () => root.unmount());
 });

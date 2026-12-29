@@ -32,6 +32,8 @@
       "title": "Sair e descartar as alterações não salvas?",
       "body_one": "{{count}} quadro tem alterações salvas apenas neste dispositivo. Ao sair, elas são descartadas. Continue conectado e abra-o online para salvá-las.",
       "body_other": "{{count}} quadros têm alterações salvas apenas neste dispositivo. Ao sair, elas são descartadas. Continue conectado e abra-os online para salvá-las.",
+      "inTab_one": "{{count}} quadro tem alterações que estão só nesta aba: o dispositivo não conseguiu salvá-las. Ao sair, elas são descartadas. Continue conectado e abra-o online nesta aba para salvá-las, ou baixe-as para guardar uma cópia.",
+      "inTab_other": "{{count}} quadros têm alterações que estão só nesta aba: o dispositivo não conseguiu salvá-las. Ao sair, elas são descartadas. Continue conectado e abra-os online nesta aba para salvá-las, ou baixe-as para guardar uma cópia.",
       "kept_one": "{{count}} quadro tem alterações que o servidor não aceitou (limite de tamanho, sem acesso ou na lixeira). Abri-lo não as salva e, ao sair, elas são descartadas: baixe-as para guardar uma cópia.",
       "kept_other": "{{count}} quadros têm alterações que o servidor não aceitou (limite de tamanho, sem acesso ou na lixeira). Abri-los não as salva e, ao sair, elas são descartadas: baixe-as para guardar uma cópia.",
       "confirm": "Sair e descartar",

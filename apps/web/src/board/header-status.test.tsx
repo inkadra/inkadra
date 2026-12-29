@@ -1,3 +1,6 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { createSaveStore } from './connection.ts';
@@ -236,6 +239,32 @@ describe('sync announcements', () => {
     expect(connectionAnnouncement('offline', 'synced', t)).toBe('board.status.backOnline');
     expect(connectionAnnouncement('synced', 'denied', t)).toBe('board.status.denied');
     expect(connectionAnnouncement('synced', 'synced', t)).toBe('');
+  });
+
+  it('announces what it shows of a read-only board whose edits are not on the device', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const show = (status: 'synced' | 'offline', readOnly: boolean) =>
+      act(async () =>
+        root.render(
+          <SyncStatus
+            status={status}
+            readOnly={readOnly}
+            unstored
+            saves={storeOf(0, null)}
+            online={1}
+          />,
+        ),
+      );
+    const said = () => host.querySelector('.sync__announce')?.textContent;
+    await show('synced', true);
+    await show('offline', true);
+    expect(said()).toBe('board.status.readOnly');
+    await show('offline', false);
+    expect(said()).toBe('board.status.offlineUnstored');
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
   });
 
   it('keeps the visible state quiet and announces nothing while saving', () => {

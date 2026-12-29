@@ -32,6 +32,8 @@
       "title": "¿Cerrar sesión y eliminar los cambios sin guardar?",
       "body_one": "{{count}} tablero tiene cambios guardados solo en este dispositivo. Al cerrar sesión se eliminan. Mantén la sesión y ábrelo con conexión para guardarlos.",
       "body_other": "{{count}} tableros tienen cambios guardados solo en este dispositivo. Al cerrar sesión se eliminan. Mantén la sesión y ábrelos con conexión para guardarlos.",
+      "inTab_one": "{{count}} tablero tiene cambios que solo están en esta pestaña: el dispositivo no pudo guardarlos. Al cerrar sesión se eliminan. Mantén la sesión y ábrelo con conexión en esta pestaña para guardarlos, o descárgalos para conservar una copia.",
+      "inTab_other": "{{count}} tableros tienen cambios que solo están en esta pestaña: el dispositivo no pudo guardarlos. Al cerrar sesión se eliminan. Mantén la sesión y ábrelos con conexión en esta pestaña para guardarlos, o descárgalos para conservar una copia.",
       "kept_one": "{{count}} tablero tiene cambios que el servidor no aceptó (límite de tamaño, sin acceso o en la papelera). Abrirlo no los guarda y al cerrar sesión se eliminan: descárgalos para conservar una copia.",
       "kept_other": "{{count}} tableros tienen cambios que el servidor no aceptó (límite de tamaño, sin acceso o en la papelera). Abrirlos no los guarda y al cerrar sesión se eliminan: descárgalos para conservar una copia.",
       "confirm": "Cerrar sesión y eliminar",

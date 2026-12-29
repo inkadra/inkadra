@@ -1263,3 +1263,29 @@ it('does not merge edits set aside under an older schema, and restores them as n
   expect(copy?.get('x')).toBe(40);
   expect(board.getMap('meta').get('schemaVersion')).toBe(CURRENT_SCHEMA_VERSION);
 });
+
+it('stops following the board when the copy cannot be opened a second time', async () => {
+  const doc = new Y.Doc();
+  const { open } = indexedDB;
+  let opened = 0;
+  vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
+    if (++opened !== 2) return open.apply(indexedDB, args);
+    const failed = { error: new DOMException('Broken') } as unknown as IDBOpenDBRequest;
+    Object.defineProperty(failed, 'onerror', {
+      set: (handler: (event: unknown) => void) => queueMicrotask(() => handler({ target: failed })),
+    });
+    return failed;
+  });
+  const listeners = () => (doc as unknown as { _observers: Map<string, Set<unknown>> })._observers;
+  // y-indexeddb leaves a promise of its own rejected.
+  const reported = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection').on('unhandledRejection', () => {});
+  await expect(
+    openLocalBoard(localBoardName('broken', 'board'), 'board', doc, () => {}),
+  ).rejects.toThrow();
+  await new Promise((resolve) => setTimeout(resolve));
+  process.removeAllListeners('unhandledRejection');
+  for (const listener of reported) process.on('unhandledRejection', listener);
+  vi.mocked(indexedDB.open).mockRestore();
+  expect(listeners().get('update')?.size ?? 0).toBe(0);
+});

@@ -135,10 +135,11 @@ function useNow(active: boolean): number {
   return now;
 }
 
+type Announced = ConnectionStatus | 'offlineUnstored' | 'readOnly';
 /** What a screen reader hears when the connection changes; edits and the timer stay silent. */
 export function connectionAnnouncement(
-  from: ConnectionStatus | 'offlineUnstored',
-  to: ConnectionStatus | 'offlineUnstored',
+  from: Announced,
+  to: Announced,
   t: (key: string) => string,
 ): string {
   if (from === to) return '';
@@ -178,8 +179,8 @@ export function SyncStatus({
         ? t('board.status.saving')
         : t(`board.status.${summary.kind}`);
   // Only a change of connection is announced, never an edit or the timer.
-  const connection: ConnectionStatus | 'offlineUnstored' =
-    status === 'offline' && unstored ? 'offlineUnstored' : status;
+  const connection: Announced =
+    status !== 'offline' || !unstored ? status : readOnly ? 'readOnly' : 'offlineUnstored';
   const last = useRef(connection);
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => {

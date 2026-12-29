@@ -1308,7 +1308,10 @@ function BoardScreen({
   );
   useHeaderContent(header);
 
-  const unstoredNotice = useUnstoredNotice(conn?.unstored);
+  const unstoredNotice = useUnstoredNotice(
+    conn?.unstored,
+    conn?.schemaTooNew ? t('board.contextual.updateApp') : undefined,
+  );
 
   if (!conn || !user) return null;
   // Signed out or refused, the edits still on this tab alone can be downloaded.
