@@ -1,10 +1,4 @@
 {
   "comment": "Changes to /api/v1 since the base release, and to what packages/* export since the parent commit, each accepted on purpose as the exact line scripts/contract-check.mjs prints, with the PR that made it and why installed clients are safe (or BREAKING). CI fails on any other line, and warns on an openapi line it no longer prints: remove those once a release containing them is the base.",
-  "accepted": [
-    {
-      "break": "openapi: #/paths/~1api~1v1~1me~1storage~1files/get/responses/429: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
-      "pr": 1208,
-      "why": "Additive 429 ApiError rate limit (20 req/min per user) on GET /api/v1/me/storage/files; installed clients handle ApiError."
-    }
-  ]
+  "accepted": []
 }
