@@ -1229,7 +1229,18 @@ export function createCollabServer(deps: {
     stopOnSignals: false,
     debounce: 2000,
     maxDebounce: 10_000,
-    websocketOptions: { maxPayload: limits?.maxPayload ?? 16 * 1024 * 1024 },
+    websocketOptions: {
+      maxPayload: limits?.maxPayload ?? 16 * 1024 * 1024,
+      // Stateless permessage-deflate (decision 0157): compresses large sync frames while skipping
+      // small edits/awareness under 1 KiB; ws enforces maxPayload after decompression.
+      perMessageDeflate: {
+        threshold: 1024,
+        serverNoContextTakeover: true,
+        clientNoContextTakeover: true,
+        concurrencyLimit: 10,
+        zlibDeflateOptions: { level: 1, memLevel: 7 },
+      },
+    },
 
     async onConfigure() {
       timer = setInterval(() => {
