@@ -30,6 +30,11 @@ export function headingFamily(font: ThemeFont): string {
   return font === 'inter' ? 'Inter, sans-serif' : `"${FONTS[font].family}", Inter, sans-serif`;
 }
 
+/** The WOFF2 file the page uses for headings; null for Inter, which the app already has. */
+export function headingScreenUrl(font: ThemeFont): string | null {
+  return font === 'inter' ? null : FONTS[font].screen;
+}
+
 /** The WOFF file the PDF embeds for headings; null for Inter, which the export already has. */
 export function headingPdfUrl(font: ThemeFont): string | null {
   return font === 'inter' ? null : FONTS[font].pdf;

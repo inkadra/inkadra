@@ -134,3 +134,55 @@ it('follows a rename and a delete made in the sidebar once loaded, and keeps arc
   await act(async () => void (await refreshProjects()));
   expect(cards().sort()).toEqual(['Renamed', 'Restored']);
 });
+
+it('moves a project archived on another device to Archived, and brings it back when restored', async () => {
+  HTMLElement.prototype.showPopover ??= () => {};
+  HTMLElement.prototype.hidePopover ??= () => {};
+  let active = [project('a', 'First'), project('b', 'Second')];
+  let archived: Project[] = [];
+  vi.mocked(api.get).mockImplementation(async (path) => {
+    if (path === '/projects') return { items: active, nextCursor: null };
+    if (path === '/projects?archived=true') return { items: archived, nextCursor: null };
+    return { items: [], nextCursor: null };
+  });
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <Projects />
+      </MemoryRouter>,
+    ),
+  );
+  const cards = () => [...host.querySelectorAll('.project-card h2')].map((h) => h.textContent);
+  const filterStatus = async (status: 'all' | 'active' | 'archived') => {
+    if (!host.querySelector('[aria-label="projectsPage.status"]')) {
+      await act(async () => host.querySelector<HTMLButtonElement>('.filter-bar__button')?.click());
+    }
+    const trigger = host.querySelector<HTMLElement>('[aria-label="projectsPage.status"]');
+    expect(trigger).not.toBeNull();
+    await act(async () => trigger?.click());
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (el) => el.textContent === `projectsPage.${status}`,
+    );
+    expect(option).not.toBeNull();
+    await act(async () => option?.click());
+  };
+  expect(cards().sort()).toEqual(['First', 'Second']);
+
+  // Archived on another device: leaves the active list and appears under Archived.
+  active = [project('a', 'First')];
+  archived = [{ ...project('b', 'Second'), archivedAt: '2026-12-28T10:00:00Z' }];
+  await act(async () => void (await refreshProjects()));
+  expect(cards().sort()).toEqual(['First', 'Second']);
+  await filterStatus('archived');
+  expect(cards()).toEqual(['Second']);
+  await filterStatus('active');
+  expect(cards()).toEqual(['First']);
+
+  // Restored on another device: leaves Archived and comes back to Active.
+  active = [project('a', 'First'), project('b', 'Second')];
+  archived = [];
+  await act(async () => void (await refreshProjects()));
+  expect(cards().sort()).toEqual(['First', 'Second']);
+  await filterStatus('archived');
+  expect(cards()).toEqual([]);
+});

@@ -93,8 +93,11 @@ export async function openLocalBoard(
   edits: Edits = noEdits,
 ): Promise<LocalBoard & { tooNew: boolean }> {
   if (typeof indexedDB === 'undefined') throw new Error('No IndexedDB here.');
+  const started = deletions.get(name) ?? 0;
   const release = await holdShared(name);
   try {
+    if ((deletions.get(name) ?? 0) !== started)
+      throw new Error('Refused or deleted while it opened.');
     while (deleting.has(name)) await deleting.get(name);
     if (withheld.has(name)) throw new Error('Its edits were refused; kept on the device.');
     const deleted = deletions.get(name);
@@ -251,6 +254,10 @@ export async function openLocalBoard(
     await Promise.race([persistence.whenSynced, gone]);
     if (missed) await persistence.set('unsaved', 1).catch(() => {});
     if (lost) throw new Error('Deleted while it opened.');
+    if (edits.refused?.() || isSignedOut(name) || deletions.get(name) !== deleted) {
+      await stop().catch(() => {});
+      throw new Error('Refused or deleted while it opened.');
+    }
     // Every open adds the whole board, and an empty row: past those of a first open, one row again.
     persistence._storeTimeoutId ??= setTimeout(() => {
       if (persistence._dbsize > 2) trim();
@@ -303,7 +310,11 @@ export async function unsavedCopy(name: string): Promise<Uint8Array | null> {
     flag = custom.get('unsaved');
     return updates.getAll();
   });
-  return flag?.result === 1 && rows?.length ? Y.mergeUpdates(rows) : null;
+  if (flag?.result !== 1 || !rows?.length) return null;
+  const merged = Y.mergeUpdates(rows);
+  // `y-indexeddb` writes an empty `[0, 0]` update on open: flagged before edits are stored,
+  // it still holds nothing to set aside.
+  return merged.length > 2 || merged.some(Boolean) ? merged : null;
 }
 
 /**

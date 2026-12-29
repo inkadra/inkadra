@@ -1665,3 +1665,35 @@ it('holds refused edits a full device cannot set aside, typed before the copy op
   expect(connection?.kept).toBeTruthy();
   expect(unkept.size).toBe(0);
 });
+
+it('sets nothing aside when a flagged copy holds only an empty Yjs update', async () => {
+  const letGo = holdLock(copyOf('empty-flagged'));
+  const provider = await open('empty-flagged');
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    typeIn(provider, 'title', 'Confirmed early');
+    provider.emit('unsyncedChanges', { number: 1 });
+  });
+  // Right after `openLocalBoard` flags `unsaved = 1` on the still-empty database (before
+  // `new IndexeddbPersistence` stores `doc`), the server confirms the edit and revokes access.
+  let flagged = false;
+  const { put } = IDBObjectStore.prototype;
+  const set = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    set.mockRestore();
+    flagged = args[0] === 1;
+    this.transaction.addEventListener('complete', () => {
+      provider.confirm();
+      provider.onAuthenticationFailed({ reason: 'Forbidden' });
+    });
+    return put.apply(this, args);
+  });
+  await act(async () => letGo());
+  await until(() => expect(connection?.status).toBe('denied'));
+  await until(async () => expect(await onDevice(copyOf('empty-flagged'))).toBeNull());
+  expect(flagged).toBe(true);
+  expect(await keptBoards(person.id)).not.toContain('empty-flagged');
+  expect(connection?.kept).toBeNull();
+});
