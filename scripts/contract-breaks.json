@@ -3,7 +3,7 @@
   "accepted": [
     {
       "break": "openapi: #/paths/~1api~1v1~1me~1storage~1files/get/responses/429: (absent) → {\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/ApiError\"}}}}",
-      "pr": 0,
+      "pr": 1208,
       "why": "Additive 429 ApiError rate limit (20 req/min per user) on GET /api/v1/me/storage/files; installed clients handle ApiError."
     }
   ]
