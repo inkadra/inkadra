@@ -168,7 +168,7 @@
     display: none;
   }
   .troupe__row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+    grid-template-columns: minmax(0, 1fr) 44px;
     padding-block: 0;
   }
   /* The whole row height is the person's touch target, as tall as the ⋯ button. */
@@ -384,6 +384,19 @@
 }
 .troupe__role .film-chip {
   flex: none;
+}
+/* Phones: the role under the name, whole even beside its chips. */
+@media (max-width: 700px) {
+  .troupe__person {
+    row-gap: 2px;
+    padding-block: 8px;
+  }
+  .troupe__person > .troupe__role {
+    gap: 8px;
+    /* Under the name: the 22 px avatar and its gap. */
+    padding-left: 30px;
+    color: var(--ink-text-secondary);
+  }
 }
 .troupe__linkcard small {
   font-size: 12px;

@@ -3,12 +3,7 @@ import { CATALOG_UUID, type ShotCatalogKey } from '@inkadra/shared';
 import { Icon, Input, Select, TextArea } from '@inkadra/ui';
 import { type KeyboardEvent, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  addClassification,
-  shotOptionLabel,
-  shotText,
-  useShotCatalogs,
-} from '../../lib/classifications.ts';
+import { addClassification, shotOptionLabel, useShotCatalogs } from '../../lib/classifications.ts';
 import { useIsAdmin } from '../../lib/session-context.ts';
 import type { ShotDisplayStatus } from './film-status.ts';
 
@@ -207,14 +202,6 @@ function ChoiceField({
       </span>
     </div>
   );
-}
-
-/** Text of a preset field: the name of a catalog value, or the text as typed. */
-export function usePresetText() {
-  const { t } = useTranslation();
-  const catalogs = useShotCatalogs();
-  return (catalog: ShotCatalogKey, value: string | undefined) =>
-    shotText(catalogs, catalog, value, t);
 }
 
 export function StatusSelect({

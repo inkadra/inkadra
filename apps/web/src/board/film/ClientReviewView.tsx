@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import type { ReviewStatus } from '@inkadra/shared';
 import { Button, EmptyState, Segmented, Select } from '@inkadra/ui';
 import { type KeyboardEvent, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, RequestError } from '../../lib/api.ts';
+import { usePresetText } from '../../lib/classifications.ts';
 import { ReviewChip } from '../CardReview.tsx';
 import { Thread, useCardLabel } from '../CommentsPanel.tsx';
 import { ReviewSection } from '../ReviewSection.tsx';
@@ -11,7 +13,6 @@ import { canComment, refreshReviews, useReviews } from '../review-store.ts';
 import type { BoardStore } from '../store.ts';
 import { useBoardAspect } from './aspect.ts';
 import { FramePicture } from './FramePicture.tsx';
-import { usePresetText } from './fields.tsx';
 import { useStoryboard } from './storyboard-data.ts';
 import '../review.css';
 import './film.css';

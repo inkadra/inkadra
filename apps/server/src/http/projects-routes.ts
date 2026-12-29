@@ -36,8 +36,16 @@ import {
 } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { generateKeyBetween } from 'fractional-indexing';
-import { type Actor, activeMember, atLeast, higher, live, requireProjectRole } from '../access.ts';
-import { readExpiry, requireProjectCreation } from '../access-expiry.ts';
+import {
+  type Actor,
+  activeMember,
+  atLeast,
+  higher,
+  live,
+  liveGrant,
+  requireProjectRole,
+} from '../access.ts';
+import { readExpiry, requireProjectCreation, sweepEndedMembership } from '../access-expiry.ts';
 import { recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
 import { type BoardNotifier, noNotices } from '../board-notices.ts';
@@ -306,7 +314,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
         where m.user_id = ${actor.id} and ${live('m')}
         union
         select b.project_id from board_grant g join board b on b.id = g.board_id
-        where b.deleted_at is null and g.user_id = ${actor.id} and ${live('g')}`),
+        where b.deleted_at is null and g.user_id = ${actor.id} and ${liveGrant('g')}`),
       db
         .select({ id: user.id, name: user.name, image: user.image })
         .from(user)
@@ -734,7 +742,9 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
             : expiresAt;
       const changed = end?.getTime() !== current?.expiresAt?.getTime();
       // A new member, or one whose access had ended, goes last in their list; a change keeps
-      // the place (decision 0134).
+      // the place (decision 0134). Once the end date has passed, sweep the ended membership first
+      // so old hidden board grants and pre-end email invitations do not return (decision 0156).
+      if (!current) await sweepEndedMembership(tx, userId, projectId);
       const position = current ? undefined : await nextOwnPosition(tx, userId);
       await tx
         .insert(projectMember)

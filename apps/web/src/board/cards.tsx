@@ -64,6 +64,7 @@ import { NoteBody, NoteEditor } from './note.tsx';
 import { noteColor, SECTION_SURFACES } from './note-format.ts';
 import { PlanCard } from './plan/PlanCard.tsx';
 import { loadProjectMembers } from './project-members.ts';
+import { commandFor } from './shortcuts.ts';
 import { LOCAL } from './store.ts';
 import { TableCard } from './TableCard.tsx';
 import { TodoAssignment } from './TodoAssignment.tsx';
@@ -1172,6 +1173,7 @@ function ColumnCard({
   const { t } = useTranslation();
   const slugline = useSlugline();
   const scene = element.type === 'scene' ? element : null;
+  const typed = useRef(false);
   return (
     <>
       <div className="column__head">
@@ -1188,7 +1190,22 @@ function ColumnCard({
               updateElement(store.doc, element.id, { title: e.target.value.trim() }, LOCAL);
               if (!isContextualFocus(e.relatedTarget)) setEditing(null);
             }}
-            onKeyDown={blurOnEnter}
+            onInput={() => {
+              typed.current = true;
+            }}
+            onKeyDown={(e) => {
+              // Nothing typed to undo right after grouping: the shortcut takes the column back.
+              if (
+                commandFor(e)?.kind === 'undo' &&
+                !e.currentTarget.value &&
+                !typed.current &&
+                store.undoesCreation(element.id)
+              ) {
+                e.preventDefault();
+                store.undo.undo();
+                setEditing(null);
+              } else blurOnEnter(e);
+            }}
             aria-label={t('board.column.title')}
           />
         ) : scene && slugline(scene) ? (

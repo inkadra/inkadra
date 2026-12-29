@@ -21,6 +21,23 @@ it('reloads the page only once the server has signed the person out (#831)', asy
   expect(reload).toHaveBeenCalledOnce();
 });
 
+it('reloads the page even when the device never answers for a copy', async () => {
+  const copy = await openLocalBoard(localBoardName('u-stuck', 'b1'), 'b1', new Y.Doc(), () => {});
+  await copy.close();
+  const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+  vi.spyOn(indexedDB, 'deleteDatabase').mockReturnValue({} as IDBOpenDBRequest);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const leaving = clearDeviceAndReload('u-stuck');
+    await vi.waitFor(() => expect(indexedDB.deleteDatabase).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(60_000);
+    await leaving;
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(reload).toHaveBeenCalledOnce();
+});
+
 it('removes local boards, cached preferences and feedback drafts for the person and reloads', async () => {
   const doc = new Y.Doc();
   const copy = await openLocalBoard(localBoardName('u-del', 'b1'), 'b1', doc, () => {});
@@ -30,6 +47,8 @@ it('removes local boards, cached preferences and feedback drafts for the person 
   localStorage.setItem('inkadra.preferences', '{"dotGrid":true}');
   localStorage.setItem('inkadra.feedback.draft:u-del', '{"title":"Draft"}');
   localStorage.setItem('inkadra.feedback.draft:other', '{"title":"Keep"}');
+  localStorage.setItem('inkadra.export.theme:p1', '{"color":"teal","headingFont":"fraunces"}');
+  localStorage.setItem('inkadra.export.theme:p2', '{"color":"blue","headingFont":"inter"}');
 
   const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
   await clearDeviceAndReload('u-del');
@@ -39,4 +58,5 @@ it('removes local boards, cached preferences and feedback drafts for the person 
   expect(localStorage.getItem('inkadra.preferences')).toBeNull();
   expect(localStorage.getItem('inkadra.feedback.draft:u-del')).toBeNull();
   expect(localStorage.getItem('inkadra.feedback.draft:other')).toBe('{"title":"Keep"}');
+  expect(Object.keys(localStorage).filter((key) => key.includes('export.theme'))).toEqual([]);
 });

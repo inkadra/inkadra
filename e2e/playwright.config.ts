@@ -107,6 +107,8 @@ export default defineConfig({
     // #848: the main suite runs in Chromium, in the runner's UTC. These run a smoke subset (sign-in,
     // board, upload, export, guest link, dates) in Firefox and WebKit, and the date-heavy specs in a
     // zone where the local and UTC dates differ for most of the day. CI gives each its own database.
+    // Only in Chromium do a test's routes still answer a page its service worker controls, and the
+    // worker takes the first page too (decision 0155): Firefox and WebKit run without it.
     {
       name: 'firefox-smoke',
       testMatch: smokeSpecs,
@@ -115,6 +117,7 @@ export default defineConfig({
         ...devices['Desktop Firefox'],
         viewport: { width: 1440, height: 900 },
         timezoneId: 'Europe/Rome',
+        serviceWorkers: 'block',
       },
     },
     {
@@ -125,6 +128,7 @@ export default defineConfig({
         ...devices['Desktop Safari'],
         viewport: { width: 1440, height: 900 },
         timezoneId: 'Europe/Rome',
+        serviceWorkers: 'block',
       },
     },
     {

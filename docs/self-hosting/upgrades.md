@@ -123,6 +123,34 @@ to a newer server stay read-only on boards they would damage
 The sections below list what to do for each version, newest first. Read every one between
 your version and the new one. 0.6 and 0.8 need nothing beyond the usual update.
 
+## Upgrading to 0.16
+
+Back up first, as for any release with migrations: the first start writes
+[the backup before an upgrade](#the-backup-before-an-upgrade), and the way back is that backup,
+restored with 0.15.3 (see [Going back to an older version](#going-back-to-an-older-version)).
+
+- **One migration, indexes only.** 0063 adds ten indexes and rebuilds two of the activity log, in one
+  transaction when the server starts. Writes to those tables, and reads of the activity log,
+  wait until it is done. In a test on PostgreSQL 17 with a million activity log entries, 500,000
+  notifications and 100,000 sessions it took about 8 seconds, nearly all on the activity log.
+- **Office worker.** Take the new `deploy/compose.office.yaml`, or add `WORKER_QUEUES: office`
+  under the `environment` of `office-worker`: it then converts Office documents and nothing else.
+  Without it the worker shares every job, as before. Keep the variable out of `.env`
+  ([Office previews](office.md)).
+- **A bucket with the split layout or the Office worker** needs its settings in `.env`, which
+  reaches every container
+  ([what to add](storage.md#a-bucket-with-the-split-layout-or-the-office-worker)).
+- **Expired records are removed every day**: sign-in links and password resets, sessions and ended
+  invitations ([Automatic clean-up](README.md#automatic-clean-up)).
+- **What people may notice.** PDF and image export, maps, PDF files, screenplay import and other
+  languages need the network the first time they are used on a device after the upgrade
+  ([decision 0155](../decisions/0155-precache-only-the-essentials.md)). The boards of a module that
+  a person turned off are read-only for them until they turn it on. Who is removed from a project,
+  leaves it or reaches the end date of their access also loses the access to its single boards;
+  access left by earlier removals and end dates is not changed. File sizes show in decimal units.
+- **Board documents stay at schema 29.** Browser tabs open from before the upgrade, and the
+  mobile app, keep editing boards. Reload those tabs to get the fixes.
+
 ## Upgrading to 0.15
 
 Back up first, as for any release with migrations: the first start writes

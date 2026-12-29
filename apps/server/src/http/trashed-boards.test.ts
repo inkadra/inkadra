@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { Board, ShootingDayInput, TrashedBoard } from '@inkadra/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -6,7 +7,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
 import { createDatabase, runMigrations } from '../db/client.ts';
-import { board, boardGrant, project, projectMember, shareLink, shootingDay } from '../db/schema.ts';
+import {
+  board,
+  boardGrant,
+  project,
+  projectMember,
+  shareLink,
+  shootingDay,
+  user,
+} from '../db/schema.ts';
 import { lockProduction } from '../production.ts';
 import { DocViews, resolveLink } from '../share-links.ts';
 import { testDeps } from '../test-deps.ts';
@@ -32,7 +41,7 @@ describe.skipIf(!url)('boards in the trash (decision 0154, needs DATABASE_URL)',
 
   const request = (
     as: string,
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     payload?: object,
   ) =>
@@ -599,15 +608,15 @@ describe.skipIf(!url)('boards in the trash (decision 0154, needs DATABASE_URL)',
     expect((await grantsOn(child)).map((g) => g.userId)).not.toContain(memberId);
     await restore(container);
 
-    // 2. While a restore transaction holds the project row lock and inserts a copied grant,
-    //    member removal waits for the commit and then removes the copied grant as well.
+    // 2. While a restore transaction holds the project row lock (FOR NO KEY UPDATE) and inserts a
+    //    copied grant, member removal waits for the commit and then removes the copied grant as well.
     const waitedRemove = await db.transaction(async (tx) => {
       await lockProduction(tx, projectId);
       await tx
         .select({ id: project.id })
         .from(project)
         .where(eq(project.id, projectId))
-        .for('update');
+        .for('no key update');
       await tx.insert(boardGrant).values({ boardId: child, userId: memberId, role: 'editor' });
       const removal = request('owner', 'DELETE', `/projects/${projectId}/members/${memberId}`);
       const blocked = vi.waitFor(async () => {
@@ -778,5 +787,201 @@ describe.skipIf(!url)('boards in the trash (decision 0154, needs DATABASE_URL)',
       .update(projectMember)
       .set({ role: 'editor' })
       .where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, editorId)));
+  });
+
+  it('does not deadlock when restoring a board concurrently with crew or shooting day writes', async () => {
+    const liveProd = (await live()).find((b) => b.kind === 'production');
+    const prodId = liveProd ? liveProd.id : await add('Production', root, 'production');
+    const existingDay = (await ok(
+      request('owner', 'POST', `/boards/${prodId}/schedule`, day('2026-11-10')),
+      201,
+    )) as { id: string; revision: number };
+
+    const waitLockCount = (min: number) =>
+      vi.waitFor(
+        async () => {
+          const rows = await db.execute(
+            sql`select 1 from pg_locks where locktype in ('tuple', 'transactionid') and not granted`,
+          );
+          expect(rows.length).toBeGreaterThanOrEqual(min);
+        },
+        { timeout: 5_000 },
+      );
+
+    // 1. Restore holds the project row lock and pauses on the trashed board row before adoptDays;
+    //    POST /crew runs clearingAnswers (locking shooting_day FOR UPDATE) then inserts into
+    //    crew_member (taking FOR KEY SHARE on project). With FOR UPDATE on project in restore,
+    //    crew blocks on project and restore blocks on shooting_day -> deadlock (503).
+    const b1 = await add('Deadlock crew');
+    await remove(b1);
+    const crewRace = await db.transaction(async (tx) => {
+      await tx.select({ id: board.id }).from(board).where(eq(board.id, b1)).for('update');
+      const restoring = request('owner', 'POST', `/boards/${b1}/restore`);
+      await Promise.race([restoring, waitLockCount(1)]);
+      const addingCrew = request('editor', 'POST', `/projects/${projectId}/crew`, {
+        name: 'Gaffer',
+        role: 'Lighting',
+        department: 'Lighting',
+        phone: '',
+        email: '',
+        pickup: '',
+        notes: '',
+        userId: null,
+        character: null,
+        onSetContact: false,
+        position: 0,
+      });
+      await Promise.race([addingCrew, waitLockCount(2)]);
+      return { restoring, addingCrew };
+    });
+    const [r1, c1] = await Promise.all([crewRace.restoring, crewRace.addingCrew]);
+    expect(r1.statusCode, r1.body).toBe(200);
+    expect(c1.statusCode, c1.body).toBe(201);
+
+    // 2. Same interleaving with POST /boards/:prodId/schedule/edit updating an existing day
+    //    (locking shooting_day FOR UPDATE) and inserting a new day (FOR KEY SHARE on project).
+    const b2 = await add('Deadlock schedule');
+    await remove(b2);
+    const scheduleRace = await db.transaction(async (tx) => {
+      await tx.select({ id: board.id }).from(board).where(eq(board.id, b2)).for('update');
+      const restoring = request('owner', 'POST', `/boards/${b2}/restore`);
+      await Promise.race([restoring, waitLockCount(1)]);
+      const editingSchedule = request('owner', 'POST', `/boards/${prodId}/schedule/edit`, {
+        changes: [
+          { id: existingDay.id, revision: existingDay.revision, input: day('2026-11-11') },
+          { id: randomUUID(), revision: 0, input: day('2026-11-12') },
+        ],
+      });
+      await Promise.race([editingSchedule, waitLockCount(2)]);
+      return { restoring, editingSchedule };
+    });
+    const [r2, s2] = await Promise.all([scheduleRace.restoring, scheduleRace.editingSchedule]);
+    expect(r2.statusCode, r2.body).toBe(200);
+    expect(s2.statusCode, s2.body).toBe(200);
+  });
+
+  it('serializes grants and invitations with restore on the project row lock', async () => {
+    const liveBoard = await add('Grant lock board');
+    const guestId = people.guest?.id as string;
+    const strangerId = people.stranger?.id as string;
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, strangerId));
+
+    // Create a valid board invitation link to accept during a restore lock.
+    const linkRes = (await ok(
+      request('owner', 'POST', '/invitations', {
+        kind: 'link',
+        boardId: liveBoard,
+        role: 'viewer',
+      }),
+      201,
+    )) as { status: string; invitation: { url: string } };
+    const token = linkRes.invitation.url.split('/join/')[1] ?? '';
+
+    const waitLock = () =>
+      vi.waitFor(
+        async () => {
+          const rows = await db.execute(
+            sql`select 1 from pg_locks where locktype in ('tuple', 'transactionid') and not granted`,
+          );
+          expect(rows.length).toBeGreaterThan(0);
+        },
+        { timeout: 5_000 },
+      );
+
+    // Holding the project row FOR NO KEY UPDATE (as restore does) blocks lockGrant,
+    // POST /invitations (existing user and new invitation), and acceptInvitation (FOR SHARE).
+    const cases: Array<{ label: string; send: () => ReturnType<typeof request>; status: number }> =
+      [
+        {
+          label: 'PUT grant',
+          send: () =>
+            request('owner', 'PUT', `/boards/${liveBoard}/grants/${guestId}`, { role: 'viewer' }),
+          status: 200,
+        },
+        {
+          label: 'POST invitation (new link)',
+          send: () =>
+            request('owner', 'POST', '/invitations', {
+              kind: 'link',
+              boardId: liveBoard,
+              role: 'commenter',
+            }),
+          status: 201,
+        },
+        {
+          label: 'POST invitation (existing verified user)',
+          send: () =>
+            request('owner', 'POST', '/invitations', {
+              kind: 'email',
+              email: 'stranger@example.com',
+              boardId: liveBoard,
+              role: 'viewer',
+            }),
+          status: 200,
+        },
+        {
+          label: 'POST accept invitation',
+          send: () => request('commenter', 'POST', `/invitations/by-token/${token}/accept`),
+          status: 200,
+        },
+      ];
+
+    for (const c of cases) {
+      let waited = false;
+      const pending = await db.transaction(async (tx) => {
+        await tx
+          .select({ id: project.id })
+          .from(project)
+          .where(eq(project.id, projectId))
+          .for('no key update');
+        const req = c.send();
+        await Promise.race([
+          req,
+          waitLock().then(() => {
+            waited = true;
+          }),
+        ]);
+        return { req };
+      });
+      const res = await pending.req;
+      expect(waited, `${c.label} should wait for FOR NO KEY UPDATE on project`).toBe(true);
+      expect(res.statusCode, `${c.label}: ${res.body}`).toBe(c.status);
+    }
+
+    // Conversely, while a transaction holds project FOR SHARE (as lockGrant/invitations do),
+    // restore waits for it to commit before reading grants.
+    const box = await add('Share lock box');
+    const child = await add('Share lock child', box);
+    await db
+      .insert(boardGrant)
+      .values({ boardId: box, userId: guestId, role: 'editor' })
+      .onConflictDoUpdate({
+        target: [boardGrant.boardId, boardGrant.userId],
+        set: { role: 'editor', expiresAt: null },
+      });
+    await remove(box);
+    let restoreWaited = false;
+    const waitedRestore = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: project.id })
+        .from(project)
+        .where(eq(project.id, projectId))
+        .for('share');
+      const req = restore(child);
+      await Promise.race([
+        req,
+        waitLock().then(() => {
+          restoreWaited = true;
+        }),
+      ]);
+      await tx
+        .delete(boardGrant)
+        .where(and(eq(boardGrant.boardId, box), eq(boardGrant.userId, guestId)));
+      return { req };
+    });
+    await waitedRestore.req;
+    expect(restoreWaited).toBe(true);
+    expect((await grantsOn(child)).map((g) => g.userId)).not.toContain(guestId);
+    await restore(box);
   });
 });

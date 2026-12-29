@@ -27,7 +27,6 @@ import {
 } from '@inkadra/ui';
 import {
   Fragment,
-  lazy,
   type MouseEvent,
   Suspense,
   useCallback,
@@ -45,6 +44,7 @@ import { setFeedbackConnection } from '../feedback/diagnostics.ts';
 import { openFeedback, useFeedbackStatus } from '../feedback/state.ts';
 import { api, RequestError } from '../lib/api.ts';
 import { useHeaderContent } from '../lib/header.tsx';
+import { lazyPart } from '../lib/lazy-part.tsx';
 import { MODULE_GLYPHS, setModule, useModules } from '../lib/modules.ts';
 import { useIsPhone } from '../lib/phone.ts';
 import { useRetryOnline } from '../lib/retry-online.ts';
@@ -99,7 +99,7 @@ import {
   SyncStatus,
   sameBoardPeople,
 } from './header-status.tsx';
-import { useLiveBoardCounts } from './live-counts.ts';
+import { useLiveBoardCounts } from './live-board-counts.ts';
 import {
   keptFileMaxSize,
   keptFileUpdate,
@@ -139,24 +139,28 @@ import { useSceneMoveBusy } from './film/data-moves.ts';
 
 // The film views, the set plan and the export dialog (with pdf-lib) load when first shown,
 // not with the board (#827). Each waits behind its own Suspense: the rest of the page stays.
-const StoryboardView = lazy(async () => ({
+const StoryboardView = lazyPart(async () => ({
   default: (await import('./film/StoryboardView.tsx')).StoryboardView,
 }));
-const ShotList = lazy(async () => ({ default: (await import('./film/ShotList.tsx')).ShotList }));
-const ClientReviewView = lazy(async () => ({
+const ShotList = lazyPart(async () => ({
+  default: (await import('./film/ShotList.tsx')).ShotList,
+}));
+const ClientReviewView = lazyPart(async () => ({
   default: (await import('./film/ClientReviewView.tsx')).ClientReviewView,
 }));
-const MoodboardView = lazy(async () => ({
+const MoodboardView = lazyPart(async () => ({
   default: (await import('./film/MoodboardView.tsx')).MoodboardView,
 }));
-const ScheduleView = lazy(async () => ({
+const ScheduleView = lazyPart(async () => ({
   default: (await import('./film/ScheduleView.tsx')).ScheduleView,
 }));
-const TroupeView = lazy(async () => ({
+const TroupeView = lazyPart(async () => ({
   default: (await import('./film/TroupeView.tsx')).TroupeView,
 }));
-const ScenePlan = lazy(async () => ({ default: (await import('./plan/ScenePlan.tsx')).ScenePlan }));
-const ExportDialog = lazy(async () => ({
+const ScenePlan = lazyPart(async () => ({
+  default: (await import('./plan/ScenePlan.tsx')).ScenePlan,
+}));
+const ExportDialog = lazyPart(async () => ({
   default: (await import('./export/ExportDialog.tsx')).ExportDialog,
 }));
 
@@ -1557,6 +1561,12 @@ function BoardScreen({
         </p>
       )}
       {versions}
+      {/* The tabs name the view for the eyes; a screen reader finds the page by its heading. */}
+      {['storyboard', 'shotlist', 'schedule', 'troupe'].includes(view) && (
+        <h1 className="ink-sr-only" data-feedback-secret>
+          {[t(viewLabelKey(view, kind)), projectName].filter(Boolean).join(' · ')}
+        </h1>
+      )}
       {/* Keep drafts and their saves alive while another view is selected. */}
       {(openedFilmViews.schedule || view === 'schedule' || kind === 'production') && (
         <div

@@ -11,9 +11,10 @@ import {
 } from '@inkadra/ui';
 import { type DragEvent, useId, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { partErrorKey, reloadForUpdate } from '../../../lib/chunks.ts';
 import { useIsPhone } from '../../../lib/phone.ts';
 import { Check, Field, Segmented } from '../../export/fields.tsx';
-import { readScreenplay, SCRIPT_EXTENSIONS } from './parse.ts';
+import { ReaderMissing, readScreenplay, SCRIPT_EXTENSIONS } from './parse.ts';
 import {
   castName,
   defaultOptions,
@@ -176,7 +177,14 @@ export function ScreenplayImportDialog({
       setOverrides(new Map());
       setTarget(targetFor(script));
     } catch (e) {
-      setError(t(`screenplay.errors.${e instanceof ScriptError ? e.code : 'read'}`));
+      if (e instanceof ReaderMissing) void reloadForUpdate();
+      setError(
+        t(
+          e instanceof ReaderMissing
+            ? partErrorKey()
+            : `screenplay.errors.${e instanceof ScriptError ? e.code : 'read'}`,
+        ),
+      );
     } finally {
       setBusy(false);
       if (input.current) input.current.value = '';

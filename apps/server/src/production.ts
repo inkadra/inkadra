@@ -41,8 +41,9 @@ export async function liveProductionBoard(db: Source, projectId: string) {
  * Serializes, in one project, the moves of its days to the Production board and every creation,
  * move to another parent, delete and restore of a board (decision 0154), so a board never ends
  * up under one in the trash or under itself. Taken after the account and the idempotency key
- * (locks.ts), before any row; restores then take the `project` row `FOR UPDATE` (level 8) before
- * reading roles or copying grants, so membership changes serialize with them. Its holders take no
+ * (locks.ts), before any row; restores then take the `project` row `FOR NO KEY UPDATE` (level 8)
+ * before reading roles or copying grants, so membership, grant and invitation changes serialize
+ * with them without blocking FK checks from shooting-day or crew inserts. Its holders take no
  * account or document lock after it, and no holder of the `project` row lock takes it.
  */
 export const lockProduction = (tx: Pick<Database, 'execute'>, projectId: string) =>

@@ -34,7 +34,7 @@ import { ContextMenu, UploadPanel } from '../chrome.tsx';
 import { copyHex, hexToRgb, swatchColors } from '../colors.ts';
 import { uploadBoardId } from '../frame-grab.ts';
 import { croppedRotatedSize, hasImageTransform } from '../image-crop.ts';
-import { fillLinkPreview, webUrl } from '../links.ts';
+import { fillLinkPreview, typedUrl } from '../links.ts';
 import { PresentationView } from '../PresentationView.tsx';
 import { isTyping } from '../shortcuts.ts';
 import { type BoardStore, LOCAL } from '../store.ts';
@@ -261,9 +261,8 @@ function AddReferences({
   };
 
   const addLink = () => {
-    const typed = url.trim();
-    const href = webUrl(/^[a-z]+:\/\//i.test(typed) ? typed : `https://${typed}`);
-    if (!typed || !href) {
+    const href = typedUrl(url);
+    if (!href) {
       setInvalid(true);
       return;
     }

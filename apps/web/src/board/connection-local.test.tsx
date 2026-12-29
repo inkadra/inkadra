@@ -3,11 +3,14 @@ import 'fake-indexeddb/auto';
 import { createElement, deleteElements } from '@inkadra/canvas-core';
 import { createBoardDoc } from '@inkadra/doc-schema';
 import { act } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
+import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { authApi, RequestError } from '../lib/api.ts';
 import { signOut } from '../lib/sign-out.ts';
+import { holdLock, lockFree, onDevice } from '../test/local-copy.ts';
 import { installWebLocks } from '../test/web-locks.ts';
 import {
   type BoardConnection,
@@ -23,9 +26,13 @@ import {
   useBoardConnection,
 } from './connection.ts';
 import {
+  clearLocalBoards,
   keepAside,
   keptBoards,
+  localBoardName,
+  openLocalBoard,
   RestoreError,
+  signedOut,
   sweepLocalBoards,
   unsavedLocalBoards,
 } from './local-boards.ts';
@@ -186,11 +193,14 @@ vi.mock('@hocuspocus/provider', () => {
 });
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 installWebLocks();
+// Longer than `until` waits on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
 
 let root: ReturnType<typeof createRoot> | undefined;
 let connection: BoardConnection | null = null;
 afterEach(async () => {
   await close();
+  signedOut.clear();
   person.id = 'person-a';
   diskFull.on = false;
   vi.restoreAllMocks();
@@ -217,6 +227,7 @@ async function close() {
 /** A new page: what the tab kept in memory is gone. */
 async function reload() {
   await close();
+  signedOut.clear();
   cachedBoards.clear();
 }
 const title = () => connection?.store.doc.getMap('meta').get('title');
@@ -278,6 +289,7 @@ it("deletes the person's copies when they sign out", async () => {
   const reloadPage = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
   await signOut(person.id);
   expect(reloadPage).toHaveBeenCalledOnce();
+  await reload();
   await open('signed-out');
   expect(title()).toBeUndefined();
 });
@@ -1100,4 +1112,431 @@ it('sends the offline edits of a closed tab from the tab still open', async () =
     expect(await unsavedLocalBoards(person.id)).not.toContain('two-tabs'),
   );
   await act(async () => open.tab.unmount());
+});
+
+it('leaves no copy unsaved once the server confirmed the edits while it opened', async () => {
+  const provider = await openHeld('confirmed-early');
+  // Confirmed right after the copy was flagged, before the board is stored in it.
+  let flagged = false;
+  const { put } = IDBObjectStore.prototype;
+  const set = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    set.mockRestore();
+    flagged = args[0] === 1;
+    this.transaction.addEventListener('complete', () => provider.confirm());
+    return put.apply(this, args);
+  });
+  await act(async () => provider.letGo());
+  await settle();
+  expect(flagged).toBe(true);
+  await reload();
+  expect(await unsavedLocalBoards(person.id)).not.toContain('confirmed-early');
+  await sweepLocalBoards();
+  await open('confirmed-early');
+  expect(title()).toBeUndefined();
+});
+
+/** An edit made while the copy waits for its lock, as on a slow device, until `letGo`. */
+async function openHeld(id: string) {
+  const letGo = holdLock(copyOf(id));
+  const provider = await open(id);
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    provider.document.getMap('meta').set('title', 'Confirmed');
+    provider.emit('unsyncedChanges', { number: 1 });
+  });
+  return { confirm: provider.confirm, letGo };
+}
+
+const FROZEN = { payload: JSON.stringify({ type: 'writeRefused', reason: 'frozen' }) };
+const copyOf = (id: string) => localBoardName(person.id, id);
+const asideOf = async (id: string) => (await onDevice(`inkadra-kept:${person.id}:${id}`))?.meta;
+const until = (check: () => unknown) =>
+  vi.waitFor(
+    async () => {
+      await settle();
+      await check();
+    },
+    { timeout: 10_000 },
+  );
+const show = (id: string) => root!.render(<Board id={id} />);
+const typeIn = (provider: Provider, key: string, value: string) =>
+  provider.document.getMap('meta').set(key, value);
+/** Opens a board with offline edits in its copy, its lock held, and types an edit meanwhile. */
+async function openSlow(id: string) {
+  await editOffline(id, 'In the copy');
+  await reload();
+  const letGo = holdLock(copyOf(id));
+  const provider = await open(id);
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    typeIn(provider, 'author', 'Typed');
+  });
+  return { provider, letGo };
+}
+const everything = { title: 'In the copy', author: 'Typed' };
+/** Runs `then` as the copy reaches the board, or once it stores the board, before it has. */
+function atOpening(provider: Provider, moment: 'merged' | 'storing', then: () => void) {
+  const { document: doc } = provider;
+  if (moment === 'merged') {
+    const merged = (_update: Uint8Array, origin: unknown) => {
+      if (typeof origin !== 'symbol') return;
+      doc.off('update', merged);
+      then();
+    };
+    doc.on('update', merged);
+    return;
+  }
+  // The persistence that stores the board follows its end.
+  const on = doc.on.bind(doc) as (...args: unknown[]) => unknown;
+  (doc as { on: unknown }).on = (...args: unknown[]) => {
+    if (args[0] === 'destroy') queueMicrotask(then);
+    return on(...args);
+  };
+}
+
+/** The server refuses the board while its copy still opens. */
+it.each([
+  ['at the size limit, before the copy is read', 'unread', 'frozen'],
+  ['again and again, before the copy is read', 'unread', 'reset'],
+  ['at the size limit, as the copy reaches the board', 'merged', 'frozen'],
+  ['at the size limit, as the copy stores the board', 'storing', 'frozen'],
+] as const)('sets all edits aside once when refused %s', async (_name, moment, refusal) => {
+  const id = `opening-${moment}-${refusal}`;
+  const { provider, letGo } = await openSlow(id);
+  const opened = providers.length;
+  const refuse = () => {
+    if (refusal === 'frozen') provider.onStateless(FROZEN);
+    else for (let i = 0; i < RESET_LIMIT; i++) provider.closeDocument(RESET_REASON);
+  };
+  if (moment === 'unread') await act(async () => refuse());
+  else atOpening(provider, moment, refuse);
+  if (moment === 'unread') {
+    await settle();
+    // Reopened at once, whatever the copy waits for.
+    expect(providers.length).toBe(opened + 1);
+  }
+  const sent = provider.sent();
+  await act(async () => letGo());
+  await until(async () => expect(await asideOf(id)).toMatchObject(everything));
+  await until(async () => expect((await onDevice(copyOf(id)))?.unsaved).not.toBe(1));
+  await until(() => expect(connection?.kept).toBeTruthy());
+  // One reload. Neither the refused board nor the reopened one sends any of it again.
+  expect(providers.length).toBe(opened + 1);
+  if (moment === 'unread') expect(provider.sent()).toBe(sent);
+  expect(connection?.store.doc.getMap('meta').toJSON()).toEqual({});
+  expect((await onDevice(copyOf(id)))?.meta).toEqual({});
+});
+
+it('is refused only once by a server that takes none of the edits', async () => {
+  await editOffline('refuses-all', 'In the copy');
+  await reload();
+  let refusals = 0;
+  const { push } = providers;
+  vi.spyOn(providers, 'push').mockImplementation((...added) => {
+    for (const provider of added)
+      provider.document.on('update', (_update: Uint8Array, origin: unknown) => {
+        const held = Object.keys(provider.document.getMap('meta').toJSON()).length > 0;
+        if (origin === provider.self || !held || refusals > 10) return;
+        refusals++;
+        provider.onStateless(FROZEN);
+      });
+    return push.apply(providers, added);
+  });
+  await open('refuses-all');
+  await until(async () => expect(await asideOf('refuses-all')).toEqual({ title: 'In the copy' }));
+  await until(() => expect(connection?.kept).toBeTruthy());
+  await settle();
+  expect(refusals).toBe(1);
+});
+
+it('sets all edits aside when the board is left right after a refusal', async () => {
+  const { provider, letGo } = await openSlow('refused-left');
+  await act(async () => {
+    provider.onStateless(FROZEN);
+    show('elsewhere');
+  });
+  await act(async () => letGo());
+  await until(async () => expect(await asideOf('refused-left')).toEqual(everything));
+  await until(async () => expect(await onDevice(copyOf('refused-left'))).toBeNull());
+  // Not this board's edits.
+  expect(connection?.kept).toBeNull();
+});
+
+it('sets all edits aside when the copy never opens, and still signs out', async () => {
+  const { provider, letGo } = await openSlow('never-opens');
+  await act(async () => provider.onStateless(FROZEN));
+  await until(async () => expect(await asideOf('never-opens')).toEqual(everything));
+  await until(() => expect(connection?.kept).toBeTruthy());
+  await clearLocalBoards(person.id);
+  expect(await onDevice(copyOf('never-opens'))).toBeNull();
+  await act(async () => letGo());
+});
+
+it('sets what was typed aside when the device never answers for the copy', async () => {
+  await editOffline('blocked', 'In the copy');
+  await reload();
+  const provider = await open('blocked');
+  await act(async () => typeIn(provider, 'author', 'Typed'));
+  await until(async () => expect((await onDevice(copyOf('blocked')))?.meta).toEqual(everything));
+  const { open: answer } = indexedDB;
+  const silent = vi
+    .spyOn(indexedDB, 'open')
+    .mockImplementation((...args) =>
+      args[0] === copyOf('blocked') ? ({} as IDBOpenDBRequest) : answer.apply(indexedDB, args),
+    );
+  const opened = providers.length;
+  await act(async () => provider.onStateless(FROZEN));
+  await until(() => expect(connection?.kept).toBeTruthy());
+  expect(providers.length).toBe(opened + 1);
+  expect(title()).toBeUndefined();
+  silent.mockRestore();
+  expect(await asideOf('blocked')).toEqual(everything);
+  await clearLocalBoards(person.id);
+});
+
+it('keeps what a board left while its copy stores it had', async () => {
+  const { provider, letGo } = await openSlow('left-storing');
+  atOpening(provider, 'storing', () => flushSync(() => show('elsewhere')));
+  await act(async () => letGo());
+  await until(async () =>
+    expect(await onDevice(copyOf('left-storing'))).toEqual({ meta: everything, unsaved: 1 }),
+  );
+  await until(async () => expect(await lockFree(copyOf('left-storing'))).toBe(true));
+});
+
+it('sets the copy of a lost board aside when the board is left as its copy opens', async () => {
+  for (const moment of ['merged', 'storing'] as const) {
+    const id = `lost-${moment}`;
+    const { provider, letGo } = await openSlow(id);
+    atOpening(provider, moment, () => {
+      provider.onAuthenticationFailed({ reason: 'Forbidden' });
+      flushSync(() => show('elsewhere'));
+    });
+    await act(async () => letGo());
+    await until(async () => expect(await asideOf(id)).toEqual(everything));
+    await until(async () => expect(await onDevice(copyOf(id))).toBeNull());
+    expect(await lockFree(copyOf(id))).toBe(true);
+    await close();
+  }
+});
+
+it('sets a copy of a newer build aside whole, lost while it opens or refused beside it', async () => {
+  for (const refusal of ['lost', 'frozen'] as const) {
+    const id = `newer-${refusal}`;
+    const ahead = new Y.Doc();
+    const writer = await openLocalBoard(copyOf(id), id, ahead, () => {});
+    ahead.getMap('meta').set('schemaVersion', 9999);
+    ahead.getMap('meta').set('title', 'Newer build');
+    writer.mark(true);
+    await until(async () => expect((await onDevice(copyOf(id)))?.unsaved).toBe(1));
+    await writer.close();
+    const letGo = holdLock(copyOf(id));
+    const provider = await open(id);
+    await act(async () => {
+      if (refusal === 'lost') provider.onAuthenticationFailed({ reason: 'Forbidden' });
+      else {
+        provider.onAuthenticated({ scope: 'read-write' });
+        typeIn(provider, 'author', 'Typed');
+      }
+    });
+    await act(async () => letGo());
+    if (refusal === 'frozen') {
+      await until(() => expect(connection?.schemaTooNew).toBe(true));
+      await act(async () => provider.onStateless(FROZEN));
+    }
+    await until(async () =>
+      expect(await asideOf(id)).toMatchObject({
+        title: 'Newer build',
+        ...(refusal === 'frozen' && { author: 'Typed' }),
+      }),
+    );
+    await close();
+  }
+});
+
+it('sets aside what a closed tab left in the copy of a refused board', async () => {
+  const tab = createRoot(document.createElement('div'));
+  await act(async () => tab.render(<Board id="closed-tab" />));
+  await settle();
+  const closed = providers.at(-1)!;
+  const provider = await open('closed-tab');
+  await act(async () => typeIn(closed, 'title', 'In the copy'));
+  await until(async () => expect((await onDevice(copyOf('closed-tab')))?.unsaved).toBe(1));
+  await act(async () => tab.unmount());
+  cachedBoards.clear();
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    typeIn(provider, 'author', 'Typed');
+    provider.onStateless(FROZEN);
+  });
+  await until(async () => expect(await asideOf('closed-tab')).toEqual(everything));
+});
+
+it('sets a withheld copy aside at the next refusal, then keeps later edits on the device', async () => {
+  await editOffline('withheld', 'In the copy');
+  await reload();
+  const provider = await open('withheld');
+  diskFull.on = true;
+  await act(async () => provider.onStateless(FROZEN));
+  await settle();
+  diskFull.on = false;
+  const again = providers.at(-1)!;
+  expect(again).not.toBe(provider);
+  await act(async () => {
+    again.onAuthenticated({ scope: 'read-write' });
+    typeIn(again, 'author', 'Typed');
+    again.onStateless(FROZEN);
+  });
+  await until(async () => expect(await asideOf('withheld')).toEqual(everything));
+  await until(async () => expect((await onDevice(copyOf('withheld')))?.unsaved).not.toBe(1));
+  await act(async () => typeIn(providers.at(-1)!, 'title', 'Edited later'));
+  await until(async () =>
+    expect(await onDevice(copyOf('withheld'))).toEqual({
+      meta: { title: 'Edited later' },
+      unsaved: 1,
+    }),
+  );
+});
+
+it('leaves the notice of the board on screen to what ends late on another one', async () => {
+  for (const id of ['on-screen', 'discarded']) {
+    const aside = new Y.Doc();
+    aside.getMap('meta').set('title', id);
+    await keepAside(person.id, id, aside);
+  }
+  await editOffline('left-behind', 'In the copy');
+  await reload();
+  const provider = await open('left-behind');
+  await act(async () => {
+    provider.onStateless(FROZEN);
+    show('on-screen');
+  });
+  await until(async () => expect(await asideOf('left-behind')).toEqual({ title: 'In the copy' }));
+  await until(() => expect(connection?.kept).toBeTruthy());
+  await close();
+
+  await open('discarded');
+  await until(() => expect(connection?.kept).toBeTruthy());
+  // Another tab has it open: the deletion waits.
+  const reading = await new Promise<IDBDatabase>((resolve) => {
+    const request = indexedDB.open(`inkadra-kept:${person.id}:discarded`);
+    request.onsuccess = () => resolve(request.result);
+  });
+  const discarding = connection!.kept!.discard();
+  await act(async () => show('on-screen'));
+  await until(() => expect(connection?.kept).toBeTruthy());
+  reading.close();
+  await act(async () => discarding);
+  await settle();
+  expect(connection?.kept).toBeTruthy();
+});
+
+it('sets a refused board aside once, also when its access is lost right after', async () => {
+  await editOffline('refused-lost', 'In the copy');
+  await reload();
+  const provider = await open('refused-lost');
+  const deletions = vi.spyOn(indexedDB, 'deleteDatabase');
+  await act(async () => {
+    provider.onStateless(FROZEN);
+    provider.onStateless({ payload: JSON.stringify({ type: 'boardGone', reason: 'trash' }) });
+  });
+  await until(async () => expect(await asideOf('refused-lost')).toEqual({ title: 'In the copy' }));
+  await settle();
+  expect(deletions).toHaveBeenCalledOnce();
+});
+
+it('leaves no copy unsaved when an edit typed as it stores the board is confirmed at once', async () => {
+  await editOffline('typed-storing', 'Saved');
+  await reload();
+  await open('typed-storing');
+  await act(async () => providers.at(-1)!.confirm());
+  await until(async () => expect((await onDevice(copyOf('typed-storing')))?.unsaved).toBe(0));
+  await reload();
+  const letGo = holdLock(copyOf('typed-storing'));
+  const provider = await open('typed-storing');
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    provider.onSynced();
+  });
+  atOpening(provider, 'storing', () => {
+    typeIn(provider, 'author', 'Typed');
+    provider.confirm();
+  });
+  await act(async () => letGo());
+  await until(async () =>
+    expect(await onDevice(copyOf('typed-storing'))).toEqual({
+      meta: { title: 'Saved', author: 'Typed' },
+      unsaved: 0,
+    }),
+  );
+});
+
+it('lets the lock of a lost board go while its screen stays, its copy just open', async () => {
+  await editOffline('lost-stays', 'In the copy');
+  await reload();
+  const letGo = holdLock(copyOf('lost-stays'));
+  const provider = await open('lost-stays');
+  // The copy cannot be set aside, so nothing else closes it.
+  diskFull.on = true;
+  const { emit } = IndexeddbPersistence.prototype;
+  const synced = vi.spyOn(IndexeddbPersistence.prototype, 'emit').mockImplementation(function (
+    this: IndexeddbPersistence,
+    ...args
+  ) {
+    emit.apply(this, args);
+    if (this.doc === provider.document && args[0] === 'synced')
+      provider.onAuthenticationFailed({ reason: 'Forbidden' });
+  });
+  await act(async () => letGo());
+  await until(() => expect(connection?.status).toBe('denied'));
+  synced.mockRestore();
+  await until(async () => expect(await lockFree(copyOf('lost-stays'))).toBe(true));
+  expect(await onDevice(copyOf('lost-stays'))).toMatchObject({ unsaved: 1 });
+});
+
+it('ends the session quietly when the copies cannot be listed', async () => {
+  const provider = await open('unlisted');
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  vi.spyOn(indexedDB, 'databases').mockRejectedValue(new DOMException('List failed'));
+  await act(async () => provider.onClose({ event: { code: 1000, reason: 'Unauthorized' } }));
+  await settle();
+  process.off('unhandledRejection', unhandled);
+  expect(connection?.status).toBe('signedOut');
+  expect(unhandled).not.toHaveBeenCalled();
+});
+
+it('sets nothing aside when a flagged copy holds only an empty Yjs update', async () => {
+  const letGo = holdLock(copyOf('empty-flagged'));
+  const provider = await open('empty-flagged');
+  await act(async () => {
+    provider.onAuthenticated({ scope: 'read-write' });
+    typeIn(provider, 'title', 'Confirmed early');
+    provider.emit('unsyncedChanges', { number: 1 });
+  });
+  // Right after `openLocalBoard` flags `unsaved = 1` on the still-empty database (before
+  // `new IndexeddbPersistence` stores `doc`), the server confirms the edit and revokes access.
+  let flagged = false;
+  const { put } = IDBObjectStore.prototype;
+  const set = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    set.mockRestore();
+    flagged = args[0] === 1;
+    this.transaction.addEventListener('complete', () => {
+      provider.confirm();
+      provider.onAuthenticationFailed({ reason: 'Forbidden' });
+    });
+    return put.apply(this, args);
+  });
+  await act(async () => letGo());
+  await until(() => expect(connection?.status).toBe('denied'));
+  await until(async () => expect(await onDevice(copyOf('empty-flagged'))).toBeNull());
+  expect(flagged).toBe(true);
+  expect(await keptBoards(person.id)).not.toContain('empty-flagged');
+  expect(connection?.kept).toBeNull();
 });

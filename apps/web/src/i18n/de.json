@@ -167,6 +167,7 @@
     "continue": "Weiter",
     "recentBoardsHint": "nach letzter Änderung",
     "noRecentBoards": "Noch keine Boards. Erstelle eins.",
+    "noBoardsYet": "Hier erscheinen deine Boards.",
     "activity": {
       "title": "Aktivität",
       "hint": "letzte 24 Stunden",
@@ -2304,6 +2305,20 @@
       "shot": "Gedreht",
       "retake": "Retake",
       "approved": "Freigegeben"
+    },
+    "statusCount": {
+      "draft_one": "{{count}} Entwurf",
+      "draft_other": "{{count}} Entwürfe",
+      "todo_one": "{{count}} zu drehen",
+      "todo_other": "{{count}} zu drehen",
+      "ready_one": "{{count}} bereit",
+      "ready_other": "{{count}} bereit",
+      "shot_one": "{{count}} gedreht",
+      "shot_other": "{{count}} gedreht",
+      "retake_one": "{{count}} Retake",
+      "retake_other": "{{count}} Retakes",
+      "approved_one": "{{count}} freigegeben",
+      "approved_other": "{{count}} freigegeben"
     },
     "pen": {
       "title": "Zeichnung · {{label}}",

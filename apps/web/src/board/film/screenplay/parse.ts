@@ -5,6 +5,9 @@ import {
 } from '@inkadra/canvas-core/screenplay/parse';
 import { MAX_SCRIPT_BYTES, type Script, ScriptError } from '@inkadra/canvas-core/screenplay/script';
 
+/** The reader itself did not load (no network, a new version): nothing wrong with the file. */
+export class ReaderMissing extends Error {}
+
 // Parsing moved to an MPL package (decision 0116); reading a browser `File` stays here.
 export { looksLikeScreenplay, parseScreenplay, SCRIPT_EXTENSIONS };
 
@@ -38,7 +41,7 @@ async function inSlot<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-type Reply = { kind?: string; script?: Script; error?: ScriptError['code'] | 'read' };
+type Reply = { kind?: string; script?: Script; error?: ScriptError['code'] | 'read' | 'missing' };
 
 async function readInWorker(file: File): Promise<Script> {
   const worker = new Worker(new URL('./screenplay.worker.ts', import.meta.url), { type: 'module' });
@@ -51,10 +54,13 @@ async function readInWorker(file: File): Promise<Script> {
         if (reply?.kind !== 'screenplay') return;
         if (reply.script) resolve(reply.script);
         // Not a ScriptError: the dialog shows its "could not be read" message.
+        else if (reply.error === 'missing') reject(new ReaderMissing());
         else if (reply.error === 'read') reject(new Error('read'));
         else reject(new ScriptError(reply.error ?? 'invalid'));
       };
-      worker.onerror = () => reject(new ScriptError('invalid'));
+      // A script that does not load says nothing; one that throws comes with its message.
+      worker.onerror = (event) =>
+        reject(event.message ? new ScriptError('invalid') : new ReaderMissing());
       worker.onmessageerror = () => reject(new ScriptError('invalid'));
       worker.postMessage(file);
     });

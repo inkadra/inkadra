@@ -268,7 +268,6 @@
 }
 .project-appearance__reset {
   margin-right: auto;
-  color: var(--ink-text-secondary);
 }
 .project-appearance__close {
   position: absolute;

@@ -538,6 +538,8 @@ export function ScheduleView({
       ? date
       : new Intl.DateTimeFormat(i18n.language, { ...options, timeZone: 'UTC' }).format(time);
   };
+  const pendingEntry =
+    pendingDelete?.kind === 'day' && drafted.find((d) => d.day.id === pendingDelete.id);
   const dayName = (entry: CalendarDay) =>
     `${t('schedule.dayNumber', { n: entry.index + 1 })} · ${dayLong(entry.draft.date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
 
@@ -1594,12 +1596,16 @@ export function ScheduleView({
               <span
                 role="status"
                 className={`schedule__status${staleCount ? ' is-warn' : failedAny ? ' is-alert' : ''}`}
+                // Without a label to compare: the layer cannot tell that the text wrapped away.
+                data-ink-tooltip={staleCount || failedAny ? undefined : statusText}
               >
-                {!staleCount && !failedAny && !savingAny && !unsaved && (
+                {/* Saved or saving, its mark is what stays when the text does not fit (schedule.css). */}
+                {staleCount || failedAny || savingAny || unsaved ? (
+                  <span aria-hidden="true">●</span>
+                ) : (
                   <Icon name="check" size={14} />
                 )}
-                {!staleCount && failedAny && <span aria-hidden="true">●</span>}
-                {statusText}
+                <span className="schedule__status-text">{statusText}</span>
               </span>
             )}
             {!readOnly && (
@@ -1952,7 +1958,9 @@ export function ScheduleView({
           {pendingDelete?.kind === 'block'
             ? t('schedule.removeBlockBody')
             : t('schedule.deleteDayBody', {
-                date: days.find((d) => d.id === pendingDelete?.id)?.date ?? '',
+                date: pendingEntry
+                  ? `${pendingEntry.index + 1} (${dayLong(pendingEntry.draft.date, { weekday: 'long', day: 'numeric', month: 'long' })})`
+                  : '',
               })}
         </p>
         <DialogActions>

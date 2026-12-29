@@ -20,7 +20,7 @@ import {
   UNSORTED,
   type ValidatedSnapshot,
 } from '@inkadra/doc-schema';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 
 /** Transaction origin of edits made in this tab: the undo history tracks only these. */
 export const LOCAL = Symbol('local');
@@ -563,6 +563,13 @@ export class BoardStore {
       columns,
       unsorted,
     };
+  }
+
+  /** Whether the next undo takes back the making of this card, not a change made after it. */
+  undoesCreation(id: string): boolean {
+    const step = this.undo.undoStack.at(-1);
+    const item = this.map(id)?._item;
+    return !!step && !!item && Y.isDeleted(step.insertions, item.id);
   }
 
   subscribe = (listener: () => void) => {

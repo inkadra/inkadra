@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { BoardPreview } from '@inkadra/shared';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useReducer, useSyncExternalStore } from 'react';
 import { api, RequestError } from '../lib/api.ts';
 
 /**
@@ -124,9 +124,49 @@ export function useBoardPreview(boardId: string | null, version: string): Previe
   );
 }
 
+/**
+ * After an import the counts know the new frames before the server has stored them, so the
+ * preview still comes back empty: it is asked again after these waits, then taken as it is
+ * (every frame can sit in an omitted scene, which the preview leaves out).
+ */
+const EMPTY_RETRY_MS = [3000, 6000, 12_000];
+/** The version of each board whose preview stayed empty through every retry. */
+const stayedEmpty = new Map<string, string>();
+
+/** Whether a preview that is `empty` against its count may still fill, asking for it again. */
+export function useEmptyPreviewRetry(boardId: string, version: string, empty: boolean): boolean {
+  const [, render] = useReducer((n: number) => n + 1, 0);
+  const waiting = empty && stayedEmpty.get(boardId) !== version;
+  useEffect(() => {
+    if (!waiting) return;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const next = () => {
+      timer = setTimeout(() => {
+        if (tries < EMPTY_RETRY_MS.length) {
+          // Not younger than the first wait: another card of the board has just asked.
+          if (Date.now() - (loadedAt.get(boardId) ?? 0) >= (EMPTY_RETRY_MS[0] ?? 0)) {
+            loadedAt.delete(boardId);
+            load(boardId, version);
+          }
+          tries++;
+          next();
+        } else {
+          stayedEmpty.set(boardId, version);
+          render();
+        }
+      }, EMPTY_RETRY_MS[tries] ?? EMPTY_RETRY_MS[0]);
+    };
+    next();
+    return () => clearTimeout(timer);
+  }, [waiting, boardId, version]);
+  return waiting;
+}
+
 /** Forgets every preview, for tests: signing out reloads the page (#831). */
 export function resetBoardPreviews() {
   cache.clear();
   loadedAt.clear();
+  stayedEmpty.clear();
   for (const boardId of [...timers.keys()]) stop(boardId);
 }

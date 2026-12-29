@@ -277,6 +277,8 @@ export function ScheduleCalendar({
     new Intl.DateTimeFormat(i18n.language, { ...options, timeZone: 'UTC' }).format(
       Date.parse(`${date}T00:00:00Z`),
     );
+  const longDate = (date: string) =>
+    dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long' });
 
   // The edit a drag would make, drawn live: the blocks after it move as they will.
   const preview = (() => {
@@ -1266,7 +1268,7 @@ export function ScheduleCalendar({
               return (
                 <section
                   key={date}
-                  aria-label={t('schedule.day', { date })}
+                  aria-label={t('schedule.day', { date: longDate(date) })}
                   className={`schedule__column is-free${narrow(column) ? ' is-narrow' : ''}${dayTarget === date || under === date ? ' is-drop' : ''}`}
                   data-day-drop={date}
                   onPointerDown={(event) => beginDraw(event, column)}
@@ -1378,7 +1380,9 @@ export function ScheduleCalendar({
                   else columnRefs.current.delete(entry.day.id);
                 }}
                 className={`schedule__column schedule__day${entry.stale ? ' is-stale' : ''}${isTarget || dropAt?.day === entry.day.id || dayTarget === date ? ' is-drop' : ''}${dayTarget === date ? ' is-day-drop' : ''}`}
-                aria-label={t('schedule.day', { date: draft.date })}
+                aria-label={t('schedule.day', {
+                  date: `${entry.index + 1} (${longDate(draft.date)})`,
+                })}
                 data-day-drop={date}
                 onPointerDown={(event) => beginDraw(event, column)}
                 onDragOver={(event) => {

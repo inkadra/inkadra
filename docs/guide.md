@@ -264,11 +264,12 @@ A project's **Share** dialog lists its members and their role (Owner, Editor, Co
 Any board inside the project can also be shared on its own, either to give a project member a
 different role on that board or to invite someone who is not a member of the project.
 
-When a member is removed from a project, or leaves it, their access on the project's single boards
-is removed with it (boards in the trash included), and any pending invitations they can no longer
-give are withdrawn. If they should keep access to one board, share that board with them again
-afterwards. People who were invited only to single boards and are not project members are not
-affected.
+When a member is removed from a project, leaves it, or their project access ends at its end date,
+their access on the project's single boards is removed with it (boards in the trash included), and
+any pending email invitations of that project addressed to them — or pending invitations they can
+no longer give — are withdrawn. If they should keep access to one board, share that board with
+them again afterwards. People who were invited only to single boards and are not project members
+are not affected.
 
 ## Classifications
 

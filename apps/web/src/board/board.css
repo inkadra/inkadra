@@ -639,7 +639,7 @@
 }
 .fbadge--doc {
   background: var(--ink-tag-red-bg);
-  color: var(--ink-tag-red);
+  color: var(--ink-danger-fg);
 }
 .fbadge--text {
   background: var(--ink-accent-soft-bg);
@@ -655,7 +655,8 @@
 }
 .fbadge--image {
   background: var(--ink-tag-teal-bg);
-  color: var(--ink-tag-teal);
+  /* The plain tag is under 4.5:1 on its light background (teal-text.test.ts). */
+  color: color-mix(in srgb, var(--ink-tag-teal) 90%, var(--ink-text-primary));
 }
 .fbadge--design {
   background: var(--ink-tag-orange-bg);
@@ -1900,6 +1901,20 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
   background: var(--fcard-bg);
   font: inherit;
   animation: mcard-live-in var(--ink-dur-base) var(--ink-ease-out);
+}
+/* Over the picture of the card, which stays under it. */
+.mcard__failed {
+  height: 100%;
+  overflow: auto;
+  border-radius: var(--ink-radius-xs);
+  background: var(--fcard-bg);
+}
+.mcard__failed .app-error {
+  padding: 8px;
+}
+.mcard__failed .ink-empty {
+  padding: 0;
+  border: 0;
 }
 @keyframes mcard-live-in {
   from {
@@ -5767,6 +5782,10 @@ button.card__play {
 }
 .mcard__static {
   pointer-events: none;
+}
+/* A map that did not load is asked for again from the card. */
+.mcard__static .ink-btn {
+  pointer-events: auto;
 }
 .mcard__satellite-credit ~ .mcard__credit {
   display: none;

@@ -22,7 +22,6 @@
   margin: 0;
   padding: 10px 12px;
   font-size: 13px;
-  color: var(--ink-text-muted);
 }
 .people-picker__option {
   display: flex;

@@ -4,7 +4,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 import { resetAssetCache, setAssetLoader } from '../board/assets.ts';
-import { FeedbackLauncher } from '../feedback/Feedback.tsx';
+import { FeedbackLauncher } from '../feedback/LazyFeedback.tsx';
 import { useGuestShotCatalogs } from '../lib/classifications.ts';
 import { NoSessionProvider } from '../lib/session.tsx';
 import { guestApi } from './api.ts';

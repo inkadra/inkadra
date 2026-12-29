@@ -34,6 +34,7 @@ import {
   restoreAsNew,
   restoreConflict,
   sweepLocalBoards,
+  unsavedCopy,
 } from './local-boards.ts';
 import { BoardStore } from './store.ts';
 
@@ -325,9 +326,12 @@ export function useBoardConnection(
   const [keptBoard, setKeptBoard] = useState<string | null>(null);
   const [refusedBoard, setRefusedBoard] = useState<string | null>(null);
   const merger = useRef<BoardConnection['merge']>(undefined);
+  /** The board on screen: what is set aside may be stored only after a switch to another one. */
+  const shown = useRef(boardId);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: A refusal must reopen the document even though its board id is unchanged.
   useEffect(() => {
+    shown.current = boardId;
     let refused = false;
     // A refusal at the size limit carries the deleted cards over to the reopened board; a reset
     // does not.
@@ -359,7 +363,7 @@ export function useBoardConnection(
     const localName = userId ? localBoardName(userId, boardId) : '';
     let local: LocalBoard | null = null;
     let marked = false;
-    // The person lost access: the copy is deleted, also when it opens later.
+    // The person lost access: the copy is deleted.
     let dropped = false;
     /** Says on the device whether the copy holds edits the server has not confirmed. */
     const mark = () => {
@@ -368,34 +372,37 @@ export function useBoardConnection(
       local.mark(edited);
     };
     /**
-     * Deletes the copy, its unsaved edits set aside first (`keepAside`): the server will not
-     * take them. If they cannot be set aside (a full disk), the copy stays, still unsaved.
+     * Deletes the copy, unsaved edits set aside first (`keepAside`), as the server will not take
+     * them: the board's (`unsaved`), and what the copy holds as stored, which may not have reached
+     * the board. If they cannot be set aside (a full disk), the copy stays, still unsaved.
      */
-    const setAside = (closing: Promise<void> | undefined, unsaved: boolean, why?: () => void) => {
+    const setAside = (unsaved: boolean, why?: () => void) => {
       if (!localName) return;
-      const kept = unsaved ? keepAside(userId, boardId, doc) : undefined;
-      const settled = Promise.all([closing, kept]);
-      if (kept)
-        settled.then(
-          () => {
+      // Apart: reading the copy may have to wait for another tab.
+      const live = unsaved ? keepAside(userId, boardId, doc).then(() => true) : false;
+      const stored = unsavedCopy(localName).then(
+        (held) => !!held && keepAside(userId, boardId, held).then(() => true),
+      );
+      for (const kept of [live, stored])
+        void Promise.resolve(kept).then(
+          (done) => {
+            if (!done || shown.current !== boardId) return;
             setKeptBoard(boardId);
             why?.();
           },
           () => {},
         );
-      void dropLocalBoard(localName, settled);
+      void dropLocalBoard(localName, Promise.all([local?.close(), live, stored]));
+      local = null;
     };
     /**
      * The server said the person can no longer open the board (removed, or the board is in the
      * trash and may come back): the copy goes, and edits it holds are set aside.
      */
     const drop = () => {
-      if (dropped) return;
+      if (dropped || refused) return;
       dropped = true;
-      // Not open yet: done once it is, with what it holds.
-      if (!local) return;
-      setAside(local.close(), edited || marked);
-      local = null;
+      setAside(edited);
     };
     // A merge of edits set aside (#898), until the server confirms or refuses it.
     let merging: {
@@ -446,43 +453,45 @@ export function useBoardConnection(
       setBusy(busy, unsynced > 0 || state.status === 'connecting' || state.status === 'offline');
       setUnsaved(cacheKey, edited && state.status !== 'denied');
     };
-    if (localName)
-      void openLocalBoard(
-        localName,
-        boardId,
-        doc,
-        () => {
-          local = null;
-        },
-        // The same updates `onEdit` counts as edits made here.
-        { before: () => edited, is: (origin) => origin !== provider && origin !== LOCAL_ORIGIN },
-      )
-        .then((opened) => {
-          if (dropped) {
-            setAside(opened.close(), edited || opened.unsaved);
-            return;
-          }
-          if (!alive || refused) {
-            void opened.close();
-            return;
-          }
-          // Written by a newer build: kept for it, and this one only reads the board.
-          if (opened.tooNew) {
-            copyTooNew = true;
-            update({});
-            return;
-          }
-          local = opened;
-          marked = opened.unsaved;
-          // Edits a closed tab left on the device: the server confirms them once it has them.
-          if (marked && !edited && (state.status !== 'synced' || unsynced > 0)) {
-            edited = true;
-            hold();
-          }
-          mark();
-        })
-        // No IndexedDB (a private window may refuse it): the board works from memory, as before.
-        .catch(() => {});
+    const copy = localName
+      ? openLocalBoard(
+          localName,
+          boardId,
+          doc,
+          () => {
+            local = null;
+          },
+          // The same updates `onEdit` counts as edits made here.
+          {
+            before: () => edited,
+            is: (origin) => origin !== provider && origin !== LOCAL_ORIGIN,
+            refused: () => refused || dropped,
+          },
+        )
+      : undefined;
+    copy
+      ?.then((opened) => {
+        if (!alive || refused || dropped) {
+          void opened.close();
+          return;
+        }
+        // Written by a newer build: kept for it, and this one only reads the board.
+        if (opened.tooNew) {
+          copyTooNew = true;
+          update({});
+          return;
+        }
+        local = opened;
+        marked = opened.unsaved;
+        // Edits a closed tab left on the device: the server confirms them once it has them.
+        if (marked && !edited && (state.status !== 'synced' || unsynced > 0)) {
+          edited = true;
+          hold();
+        }
+        mark();
+      })
+      // No IndexedDB (a private window may refuse it): the board works from memory, as before.
+      .catch(() => {});
     const socket = shareSocket ? acquireSharedSocket(boardDocName(boardId)) : undefined;
     // Shared-socket providers use sessionAwareness so reloading or remounting the same board on an
     // open socket gets a fresh routing key and never collides with the closing server connection.
@@ -543,8 +552,7 @@ export function useBoardConnection(
             refused = true;
             carryDeletions = true;
             // The refused edits stay on the device, set aside, and the person is told.
-            setAside(local?.close(), edited);
-            local = null;
+            setAside(edited);
             setReload((value) => value + 1);
           }
         }
@@ -687,8 +695,7 @@ export function useBoardConnection(
       // The reopened board holds none of them, so it reloads at most once per run of resets.
       refused = true;
       // Said once they are set aside: earlier edits set aside are not what the server refused.
-      setAside(local?.close(), true, () => setRefusedBoard(boardId));
-      local = null;
+      setAside(true, () => setRefusedBoard(boardId));
       setReload((value) => value + 1);
     };
     const onEdit = (_update: Uint8Array, origin: unknown) => {
@@ -720,7 +727,8 @@ export function useBoardConnection(
       if (state.status === 'denied') settleMerge(new RestoreError('refused'));
       if (state.status === 'signedOut') settleMerge(new RestoreError('notWritable'));
       // The session ended: copies with nothing unsaved go, so none stays on a shared computer.
-      if (state.status === 'signedOut' && was !== 'signedOut') void sweepLocalBoards();
+      if (state.status === 'signedOut' && was !== 'signedOut')
+        void sweepLocalBoards().catch(() => {});
       hold();
       setConn({ store, provider, saves, merge, ...state });
     }
@@ -756,7 +764,6 @@ export function useBoardConnection(
       if (merger.current === merge) merger.current = undefined;
       // Kept: another view may have it open. Once all is confirmed, `sweepLocalBoards` deletes it.
       mark();
-      void local?.close();
       if (carryDeletions)
         refusedDeletions.set(cacheKey, {
           deleted: Y.createDeleteSetFromStructStore(doc.store),
@@ -778,7 +785,11 @@ export function useBoardConnection(
       provider.destroy();
       if (socket) releaseSharedSocket(socket, boardDocName(boardId));
       store.destroy();
-      doc.destroy();
+      // A copy still opening first stores what was typed meanwhile.
+      void Promise.resolve(copy)
+        .then((opened) => opened?.close())
+        .catch(() => {})
+        .then(() => doc.destroy());
       setConn(null);
     };
   }, [boardId, trackBusy, userId, reload]);
@@ -800,8 +811,8 @@ export function useBoardConnection(
   const kept = useMemo<KeptChanges | null>(() => {
     if (keptBoard !== boardId || !userId) return null;
     const settled = () => {
-      setKeptBoard(null);
-      setRefusedBoard(null);
+      setKeptBoard((kept) => (kept === boardId ? null : kept));
+      setRefusedBoard((refused) => (refused === boardId ? null : refused));
     };
     return {
       // Deleted only once the server has them: refused, they stay set aside.

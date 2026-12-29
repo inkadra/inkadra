@@ -4,6 +4,7 @@ import type { AssetTrack } from '@inkadra/shared';
 import { IconButton, useBackdropClick } from '@inkadra/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PartError } from '../lib/Part.tsx';
 import { useBoard } from './context.ts';
 import { playInline, stopInline, useInlinePlaying } from './inline-player.ts';
 import { trackLatLngs } from './maps.ts';
@@ -140,73 +141,77 @@ export function LiveMap({
     };
   }, [id, interactive]);
 
+  const [failed, setFailed] = useState(false);
   const [lat, lon, zoom] = [place?.lat, place?.lon, place?.zoom];
   useEffect(() => {
     const el = holder.current;
-    if (!el || !tiles) return;
+    if (!el || !tiles || failed) return;
     let gone = false;
     let cleanup = () => {};
-    void Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')]).then(([L]) => {
-      if (gone) return;
-      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const map = L.map(el, {
-        attributionControl: false,
-        dragging: interactive,
-        scrollWheelZoom: interactive,
-        doubleClickZoom: interactive,
-        touchZoom: interactive,
-        boxZoom: interactive,
-        keyboard: interactive,
-        zoomControl: false,
-        minZoom: 1,
-        maxZoom: 19,
-        zoomAnimation: !still,
-        fadeAnimation: !still,
-        markerZoomAnimation: !still,
-        inertia: !still,
-      });
-      if (interactive)
-        L.control
-          .zoom({ zoomInTitle: t('board.map.zoomIn'), zoomOutTitle: t('board.map.zoomOut') })
-          .addTo(map);
-      layer.current = L.tileLayer(source.current, {
-        minZoom: 1,
-        maxZoom: 19,
-      }).addTo(map);
-      const line = track ? trackLatLngs(track) : null;
-      const first = line?.[0];
-      const last = line?.[line.length - 1];
-      if (line && first && last) {
-        L.polyline(line, { className: 'mcard__live-halo', interactive: false }).addTo(map);
-        const route = L.polyline(line, { className: 'mcard__live-route', interactive: false });
-        route.addTo(map);
-        const dot = { radius: 6, interactive: false };
-        L.circleMarker(first, { ...dot, className: 'mcard__live-start' }).addTo(map);
-        L.circleMarker(last, { ...dot, className: 'mcard__live-end' }).addTo(map);
-        map.fitBounds(route.getBounds(), { padding: [24, 24], animate: false });
-      } else if (lat !== undefined && lon !== undefined) {
-        map.setView([lat, lon], zoom ?? 16, { animate: false });
-        L.circleMarker([lat, lon], {
-          radius: 6,
-          interactive: false,
-          className: 'mcard__live-pin',
+    void Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')]).then(
+      ([L]) => {
+        if (gone) return;
+        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const map = L.map(el, {
+          attributionControl: false,
+          dragging: interactive,
+          scrollWheelZoom: interactive,
+          doubleClickZoom: interactive,
+          touchZoom: interactive,
+          boxZoom: interactive,
+          keyboard: interactive,
+          zoomControl: false,
+          minZoom: 1,
+          maxZoom: 19,
+          zoomAnimation: !still,
+          fadeAnimation: !still,
+          markerZoomAnimation: !still,
+          inertia: !still,
+        });
+        if (interactive)
+          L.control
+            .zoom({ zoomInTitle: t('board.map.zoomIn'), zoomOutTitle: t('board.map.zoomOut') })
+            .addTo(map);
+        layer.current = L.tileLayer(source.current, {
+          minZoom: 1,
+          maxZoom: 19,
         }).addTo(map);
-      }
-      if (interactive) map.getContainer().focus({ preventScroll: true });
-      // A card resized while explored keeps a whole map.
-      const resized = new ResizeObserver(() => map.invalidateSize({ animate: false }));
-      resized.observe(el);
-      cleanup = () => {
-        resized.disconnect();
-        map.remove();
-        layer.current = null;
-      };
-    });
+        const line = track ? trackLatLngs(track) : null;
+        const first = line?.[0];
+        const last = line?.[line.length - 1];
+        if (line && first && last) {
+          L.polyline(line, { className: 'mcard__live-halo', interactive: false }).addTo(map);
+          const route = L.polyline(line, { className: 'mcard__live-route', interactive: false });
+          route.addTo(map);
+          const dot = { radius: 6, interactive: false };
+          L.circleMarker(first, { ...dot, className: 'mcard__live-start' }).addTo(map);
+          L.circleMarker(last, { ...dot, className: 'mcard__live-end' }).addTo(map);
+          map.fitBounds(route.getBounds(), { padding: [24, 24], animate: false });
+        } else if (lat !== undefined && lon !== undefined) {
+          map.setView([lat, lon], zoom ?? 16, { animate: false });
+          L.circleMarker([lat, lon], {
+            radius: 6,
+            interactive: false,
+            className: 'mcard__live-pin',
+          }).addTo(map);
+        }
+        if (interactive) map.getContainer().focus({ preventScroll: true });
+        // A card resized while explored keeps a whole map.
+        const resized = new ResizeObserver(() => map.invalidateSize({ animate: false }));
+        resized.observe(el);
+        cleanup = () => {
+          resized.disconnect();
+          map.remove();
+          layer.current = null;
+        };
+      },
+      () => !gone && setFailed(true),
+    );
     return () => {
       gone = true;
       cleanup();
     };
-  }, [tiles, lat, lon, zoom, track, t, interactive]);
+  }, [tiles, lat, lon, zoom, track, t, interactive, failed]);
 
   return (
     <div className={`card__embed mcard__live${interactive ? '' : ' mcard__static'}`} ref={frame}>
@@ -218,7 +223,13 @@ export function LiveMap({
         aria-hidden={!interactive}
         aria-label={t('board.map.interactive', { name })}
         data-explored={id}
+        hidden={failed}
       />
+      {failed && (
+        <div className="mcard__failed" data-no-drag>
+          <PartError onRetry={() => setFailed(false)} />
+        </div>
+      )}
     </div>
   );
 }

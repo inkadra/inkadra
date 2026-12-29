@@ -5,8 +5,10 @@ import { CURRENT_SCHEMA_VERSION, createBoardDoc } from '@inkadra/doc-schema';
 import { expect, it, vi } from 'vitest';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
+import { holdLock, lockFree, onDevice } from '../test/local-copy.ts';
 import { installWebLocks } from '../test/web-locks.ts';
 import {
+  clearLocalBoards,
   discardKept,
   downloadKept,
   dropLocalBoard,
@@ -24,13 +26,15 @@ import {
   restorableUpdate,
   restoreAsNew,
   restoreConflict,
+  signedOut,
   sweepLocalBoards,
+  unsavedCopy,
   unsavedLocalBoards,
 } from './local-boards.ts';
 
 installWebLocks();
 // The browser never says whether a download was saved: this one is always cancelled.
-vi.mock('./export/engine.ts', () => ({ downloadBlob: () => {} }));
+vi.mock('./export/download.ts', () => ({ downloadBlob: () => {} }));
 
 /** The copies on the device of one board (#791), as two tabs or two views have them open. */
 const turn = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -136,6 +140,165 @@ it('keeps the copy of a long session small, with what another tab stored in it',
   const read = await stored(name);
   expect(titleOf(read)).toBe('Edit 599');
   expect(read.getMap('meta').get('author')).toBe('Other tab');
+});
+
+/** The copy as an earlier version left it: the whole board added at every open. */
+async function grownCopy(name: string, board: Y.Doc, opens: number) {
+  for (let i = 0; i < opens; i++) {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(board));
+    const old = new IndexeddbPersistence(name, doc);
+    await old.whenSynced;
+    await old.destroy();
+  }
+}
+const oneRow = (name: string) =>
+  vi.waitFor(async () => expect(await rows(name)).toBe(1), { timeout: 5000, interval: 100 });
+
+it('keeps one row of the board however often its copy opens', async () => {
+  const name = localBoardName('person', 'reopened');
+  const after: number[] = [];
+  for (let open = 1; open <= 6; open++) {
+    const doc = new Y.Doc();
+    if (open === 1) doc.getMap('meta').set('title', 'Board');
+    const copy = await openLocalBoard(name, 'reopened', doc, () => {}, typed);
+    expect(titleOf(doc)).toBe('Board');
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    await copy.close();
+    after.push(await rows(name));
+  }
+  // The first open leaves the empty row y-indexeddb adds, and the board.
+  expect(after).toEqual([2, 1, 1, 1, 1, 1]);
+  expect(titleOf(await stored(name))).toBe('Board');
+}, 20_000);
+
+it('makes a grown copy small, with the unsaved edit another tab stores before', async () => {
+  const name = localBoardName('person', 'grown');
+  const board = new Y.Doc();
+  board.getMap('meta').set('title', 'Board');
+  await grownCopy(name, board, 6);
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'grown', doc, () => {}, typed);
+  const tab = new Y.Doc();
+  const other = await openLocalBoard(name, 'grown', tab, () => {}, typed);
+  tab.getMap('meta').set('author', 'Other tab');
+  await turn();
+  await other.close();
+  expect(await rows(name)).toBeGreaterThan(6);
+  await oneRow(name);
+  // It came into this board, to send, and still counts as unsaved.
+  expect(doc.getMap('meta').get('author')).toBe('Other tab');
+  expect(await unsavedLocalBoards('person')).toContain('grown');
+  await copy.close();
+  await sweepLocalBoards();
+  const read = await stored(name);
+  expect(titleOf(read)).toBe('Board');
+  expect(read.getMap('meta').get('author')).toBe('Other tab');
+});
+
+it('leaves a grown copy as it is when it closes before making it small', async () => {
+  const name = localBoardName('person', 'closed-early');
+  const board = new Y.Doc();
+  board.getMap('meta').set('title', 'Board');
+  await grownCopy(name, board, 3);
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'closed-early', doc, () => {}, typed);
+  await turn();
+  await copy.close();
+  const before = await rows(name);
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  expect(await rows(name)).toBe(before);
+  expect(titleOf(await stored(name))).toBe('Board');
+});
+
+it('keeps what another tab stores in a long copy of an older schema it migrates', async () => {
+  for (const newer of [false, true]) {
+    const board = `migrated-${newer}`;
+    const name = localBoardName('person', board);
+    const old = new Y.Doc();
+    old.getMap('meta').set('schemaVersion', 25);
+    await grownCopy(name, old, 1);
+    for (let i = 0; i < 500; i++) await rows(name, Y.encodeStateAsUpdate(old));
+    const doc = new Y.Doc();
+    const copy = await openLocalBoard(name, board, doc, () => {}, typed);
+    const tab = new Y.Doc();
+    const other = await openLocalBoard(name, board, tab, () => {}, typed);
+    // Before either makes the copy small.
+    tab.getMap('meta').set('author', 'Other tab');
+    if (newer) tab.getMap('meta').set('schemaVersion', CURRENT_SCHEMA_VERSION + 1);
+    await turn();
+    await other.close();
+    if (newer) {
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      // Left there for the newer build, unread and unsaved.
+      expect(await rows(name)).toBeGreaterThan(500);
+      expect(doc.getMap('meta').get('schemaVersion')).toBe(CURRENT_SCHEMA_VERSION);
+    } else {
+      await oneRow(name);
+      expect(doc.getMap('meta').get('author')).toBe('Other tab');
+    }
+    expect(await unsavedLocalBoards('person')).toContain(board);
+    await copy.close();
+    await sweepLocalBoards();
+    expect(await unsavedLocalBoards('person')).toContain(board);
+    if (!newer) expect((await stored(name)).getMap('meta').get('author')).toBe('Other tab');
+  }
+}, 30_000);
+
+it('flags an edit made before the copy opened though another tab clears the flag meanwhile', async () => {
+  const name = localBoardName('person', 'cleared');
+  const first = await openLocalBoard(name, 'cleared', new Y.Doc(), () => {}, typed);
+  first.mark(true);
+  await turn();
+  await first.close();
+  const open = indexedDB.open(name);
+  await new Promise((resolve) => {
+    open.onsuccess = resolve;
+  });
+  const clear = () => {
+    open.result.transaction('custom', 'readwrite').objectStore('custom').put(0, 'unsaved');
+  };
+  // The copy holds something, so the board hears when it is merged: the flag was read as set.
+  await rows(name, Y.encodeStateAsUpdate(createBoardDoc('cleared')));
+  const doc = new Y.Doc();
+  doc.getMap('meta').set('title', 'Typed while it opened');
+  doc.once('update', clear);
+  const copy = await openLocalBoard(name, 'cleared', doc, () => {}, {
+    ...typed,
+    before: () => true,
+  });
+  await turn();
+  open.result.close();
+  await copy.close();
+  await sweepLocalBoards();
+  expect(titleOf(await stored(name))).toBe('Typed while it opened');
+});
+
+it('brings in the row of another tab that gets the key of one undone by a full disk', async () => {
+  const name = localBoardName('person', 'full-disk');
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'full-disk', doc, () => {}, typed);
+  await turn();
+  const before = await rows(name);
+  const full = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(function (
+    this: IDBObjectStore,
+    value,
+  ) {
+    const added = IDBObjectStore.prototype.add.call(this, value);
+    added.addEventListener('success', () => this.transaction.abort());
+    return added;
+  });
+  doc.getMap('meta').set('title', 'Not stored');
+  await turn();
+  full.mockRestore();
+  expect(await rows(name)).toBe(before);
+  const other = new Y.Doc();
+  other.getMap('meta').set('author', 'Other tab');
+  await rows(name, Y.encodeStateAsUpdate(other));
+  copy.mark(false);
+  await turn();
+  expect(doc.getMap('meta').get('author')).toBe('Other tab');
+  await copy.close();
 });
 
 it('leaves an edit of another tab unsaved when it came in while the copy was made smaller', async () => {
@@ -393,6 +556,499 @@ it('keeps the copy, still unsaved, when its edits could not be set aside', async
   expect(await unsavedLocalBoards('person')).toContain('disk-full');
   // Not merged again in this tab, where the server would refuse it again.
   await expect(openLocalBoard(name, 'disk-full', new Y.Doc(), () => {})).rejects.toThrow();
+});
+
+/** A closed copy with an edit the server has not confirmed. */
+async function offlineCopy(name: string, title: string) {
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'board', doc, () => {}, typed);
+  doc.getMap('meta').set('title', title);
+  await vi.waitFor(async () => expect((await onDevice(name))?.unsaved).toBe(1), 10_000);
+  await copy.close();
+}
+const withTitle = (title: string) => {
+  const doc = new Y.Doc();
+  doc.getMap('meta').set('title', title);
+  return doc;
+};
+
+it('never brings back a copy deleted at any moment of an opening', async () => {
+  for (let ticks = 0; ticks < 40; ticks++) {
+    const name = localBoardName('person', `raced-${ticks}`);
+    await offlineCopy(name, 'Refused');
+    const doc = new Y.Doc();
+    doc.getMap('meta').set('author', 'Typed');
+    const edits = { ...typed, before: () => ticks % 2 === 0 };
+    const opening = openLocalBoard(name, 'board', doc, () => {}, edits).catch(() => null);
+    for (let i = 0; i < ticks; i++) await new Promise((resolve) => setImmediate(resolve));
+    await dropLocalBoard(name);
+    // It ends either way: one that had read nothing yet may go on, with what the board holds.
+    const copy = await opening;
+    await turn();
+    await copy?.close();
+    expect((await onDevice(name))?.meta ?? {}).not.toHaveProperty('title');
+    expect(await lockFree(name)).toBe(true);
+  }
+}, 20_000);
+
+it('stores nothing of a copy deleted while it was being flagged, here or in another tab', async () => {
+  for (const drop of [dropLocalBoard, (name: string) => indexedDB.deleteDatabase(name)]) {
+    const name = localBoardName('person', `raced-flag-${drop.name}`);
+    await offlineCopy(name, 'Refused');
+    const doc = withTitle('Typed while it opened');
+    doc.once('update', () => void drop(name));
+    const edits = { ...typed, before: () => true };
+    await expect(openLocalBoard(name, 'board', doc, () => {}, edits)).rejects.toThrow();
+    await turn();
+    expect(await onDevice(name)).toBeNull();
+    expect(await lockFree(name)).toBe(true);
+  }
+});
+
+it('opens a copy only once every deletion of it is done', async () => {
+  for (const queued of ['before', 'after']) {
+    const name = localBoardName('person', `twice-${queued}`);
+    let first = () => {};
+    let second = () => {};
+    const slow = new Promise<void>((resolve) => {
+      first = resolve;
+    });
+    const slower = new Promise<void>((resolve) => {
+      second = resolve;
+    });
+    void dropLocalBoard(name, queued === 'before' ? slower : slow);
+    if (queued === 'before') void dropLocalBoard(name, slow);
+    const lost = vi.fn();
+    const doc = new Y.Doc();
+    const opening = openLocalBoard(name, 'board', doc, lost, typed);
+    await turn();
+    if (queued === 'after') void dropLocalBoard(name, slower);
+    first();
+    await turn();
+    second();
+    const copy = await opening;
+    doc.getMap('meta').set('title', 'After both');
+    await turn();
+    expect(lost).not.toHaveBeenCalled();
+    await copy.close();
+    expect(await onDevice(name)).toEqual({ meta: { title: 'After both' }, unsaved: 1 });
+  }
+});
+
+it('signs out of a copy whose edits are still being set aside, without waiting for it', async () => {
+  const name = localBoardName('stuck', 'board');
+  await offlineCopy(name, 'Refused');
+  void dropLocalBoard(name, new Promise(() => {}));
+  await clearLocalBoards('stuck');
+  signedOut.clear();
+  expect(await onDevice(name)).toBeNull();
+});
+
+it('gives up on a copy the device never answers for', async () => {
+  const name = localBoardName('person', 'silent');
+  await offlineCopy(name, 'Refused');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const dropping = dropLocalBoard(name, new Promise(() => {}));
+    const opening = openLocalBoard(name, 'board', new Y.Doc(), () => {});
+    const ended = expect(opening).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await dropping;
+    await ended;
+  } finally {
+    vi.useRealTimers();
+  }
+  // Kept, still unsaved.
+  expect(await onDevice(name)).toEqual({ meta: { title: 'Refused' }, unsaved: 1 });
+});
+
+it('uses a copy again once the one it withheld was set aside and deleted', async () => {
+  const name = localBoardName('person', 'withheld-again');
+  await offlineCopy(name, 'Refused, the disk full');
+  await dropLocalBoard(name, Promise.reject(new Error('Quota')));
+  await expect(openLocalBoard(name, 'board', new Y.Doc(), () => {})).rejects.toThrow();
+  await dropLocalBoard(name);
+  await offlineCopy(name, 'Edited later');
+  expect((await onDevice(name))?.meta).toEqual({ title: 'Edited later' });
+});
+
+it('sets edits aside on disk before it says so', async () => {
+  const { add } = IDBObjectStore.prototype;
+  // As a full disk: the transaction only fails as it ends.
+  const full = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    const added = add.apply(this, args);
+    if ((args[0] as Uint8Array).length > 10)
+      added.addEventListener('success', () => this.transaction.abort());
+    return added;
+  });
+  try {
+    await expect(keepAside('full', 'board', withTitle('Does not fit'))).rejects.toBeInstanceOf(
+      Error,
+    );
+  } finally {
+    full.mockRestore();
+  }
+  expect(await hasKept('full', 'board')).toBe(false);
+});
+
+/** What a full disk leaves of a copy set aside: a database with these stores, and no edits. */
+const leftover = (name: string, stores: string[]) =>
+  new Promise<void>((resolve) => {
+    const open = indexedDB.open(name);
+    open.onupgradeneeded = () => {
+      for (const store of stores)
+        open.result.createObjectStore(store, { autoIncrement: store === 'updates' });
+    };
+    open.onsuccess = () => {
+      open.result.close();
+      resolve();
+    };
+  });
+
+it('never says edits are set aside in a copy without its stores', async () => {
+  await leftover('inkadra-kept:broken:board', []);
+  await expect(keepAside('broken', 'board', withTitle('Not stored'))).rejects.toThrow();
+});
+
+it('keeps edits set aside while a sweep or an earlier discard runs', async () => {
+  for (let ticks = 0; ticks < 30; ticks++) {
+    // A sweep deletes what holds no edits: not while they are being stored in it.
+    await sweepLocalBoards();
+    await leftover('inkadra-kept:swept:board', ['updates', 'custom']);
+    const sweeping = sweepLocalBoards();
+    for (let i = 0; i < ticks; i++) await new Promise((resolve) => setImmediate(resolve));
+    await keepAside('swept', 'board', withTitle('Kept'));
+    await sweeping;
+    expect(await hasKept('swept', 'board')).toBe(true);
+    await discardKept('swept', 'board');
+  }
+  await keepAside('swept', 'again', withTitle('Discarded'));
+  const discarding = discardKept('swept', 'again');
+  await keepAside('swept', 'again', withTitle('Kept after'));
+  await discarding;
+  expect((await onDevice('inkadra-kept:swept:again'))?.meta).toEqual({ title: 'Kept after' });
+}, 20_000);
+
+const ticks = async (count: number) => {
+  for (let i = 0; i < count; i++) await new Promise((resolve) => setImmediate(resolve));
+};
+/** Deletions of the device fail, all the same or only the next one. */
+const failingDelete = () =>
+  vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce(() => {
+    const failed = { error: new DOMException('Not deleted') } as unknown as IDBOpenDBRequest;
+    setTimeout(() => failed.onerror?.(new Event('error')));
+    return failed;
+  });
+
+it('discards only what was set aside when it was pressed', async () => {
+  let during = 0;
+  for (let count = 0; count < 25; count++) {
+    const board = `board-${count}`;
+    await keepAside('presser', board, withTitle('Seen'));
+    const edits = new Y.Doc();
+    edits.getMap('meta').set('author', 'Being set aside');
+    let done = false;
+    const keeping = keepAside('presser', board, edits).then(() => {
+      done = true;
+    });
+    await ticks(count);
+    if (!done) during++;
+    const both = done;
+    await Promise.all([discardKept('presser', board), keeping]);
+    const left = (await onDevice(`inkadra-kept:presser:${board}`))?.meta;
+    expect(left).toEqual(both ? undefined : { author: 'Being set aside' });
+  }
+  expect(during).toBeGreaterThan(3);
+}, 20_000);
+
+it('leaves nothing of who signs out, whatever was being written', async () => {
+  for (let count = 0; count < 25; count++) {
+    const user = `gone-${count}`;
+    if (count % 2) await keepAside(user, 'board', withTitle('Set aside earlier'));
+    const name = localBoardName(user, 'board');
+    const edits = { ...typed, before: () => true };
+    const work = Promise.allSettled([
+      keepAside(user, 'board', withTitle('Being set aside')),
+      openLocalBoard(name, 'board', withTitle('Being opened'), () => {}, edits),
+    ]);
+    await ticks(count);
+    await clearLocalBoards(user);
+    const atReload = (await indexedDB.databases()).filter((db) => db.name?.includes(`${user}:`));
+    // Not later either, nor for what starts while the page is still there.
+    await expect(keepAside(user, 'board', withTitle('Refused late'))).rejects.toThrow();
+    await expect(openLocalBoard(name, 'board', new Y.Doc(), () => {})).rejects.toThrow();
+    await work;
+    await turn();
+    const after = (await indexedDB.databases()).filter((db) => db.name?.includes(`${user}:`));
+    expect([atReload, after]).toEqual([[], []]);
+  }
+}, 20_000);
+
+it('clears what this page used when the copies cannot be listed', async () => {
+  const name = localBoardName('unlisted', 'board');
+  await offlineCopy(name, 'Private');
+  vi.spyOn(indexedDB, 'databases').mockRejectedValueOnce(new DOMException('List failed'));
+  await clearLocalBoards('unlisted');
+  expect(await onDevice(name)).toBeNull();
+});
+
+it('withholds a copy that could not be deleted', async () => {
+  const name = localBoardName('person', 'undeleted');
+  await offlineCopy(name, 'Refused');
+  const deleting = failingDelete();
+  await dropLocalBoard(name);
+  deleting.mockRestore();
+  const doc = new Y.Doc();
+  await expect(openLocalBoard(name, 'board', doc, () => {})).rejects.toThrow();
+  expect(titleOf(doc)).toBeUndefined();
+});
+
+it('leaves a copy opened since a later deletion to an older one that ends late', async () => {
+  for (const outcome of ['fails', 'ends'] as const) {
+    const name = localBoardName('person', `older-${outcome}`);
+    let end = () => {};
+    const slow = new Promise<void>((resolve, reject) => {
+      end = outcome === 'fails' ? () => reject(new Error('Quota')) : resolve;
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const older = dropLocalBoard(name, slow);
+      if (outcome === 'ends') {
+        await vi.advanceTimersByTimeAsync(60_000);
+        await older;
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    await dropLocalBoard(name);
+    if (outcome === 'fails') end();
+    await offlineCopy(name, 'Edited since');
+    if (outcome === 'ends') end();
+    await turn();
+    expect((await onDevice(name))?.meta).toEqual({ title: 'Edited since' });
+    await offlineCopy(name, 'Edited again');
+  }
+});
+
+it('deletes a copy whose edits were set aside only after the limit', async () => {
+  const name = localBoardName('person', 'late');
+  await offlineCopy(name, 'Refused');
+  let end = () => {};
+  const slow = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const dropping = dropLocalBoard(name, slow);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await dropping;
+  } finally {
+    vi.useRealTimers();
+  }
+  await expect(openLocalBoard(name, 'board', new Y.Doc(), () => {})).rejects.toThrow();
+  end();
+  await vi.waitFor(async () => expect(await onDevice(name)).toBeNull(), 10_000);
+  await offlineCopy(name, 'Edited since');
+});
+
+it('uses a copy again once a deletion that outlasted its wait finishes, without old openings bringing it back', async () => {
+  const realDelete = indexedDB.deleteDatabase.bind(indexedDB);
+  const deferDelete = () => {
+    let finish = () => {};
+    const spy = vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce((dbName) => {
+      const req = {} as IDBOpenDBRequest;
+      finish = () => {
+        const real = realDelete(dbName);
+        real.onsuccess = (ev) => req.onsuccess?.(ev);
+        real.onerror = (ev) => {
+          Object.defineProperty(req, 'error', { value: real.error, configurable: true });
+          req.onerror?.(ev);
+        };
+      };
+      return req;
+    });
+    return { finish: () => finish(), restore: () => spy.mockRestore() };
+  };
+
+  // 1. Late deletion (> 5 s) withholds the copy until it finishes, then clears withheld.
+  const name = localBoardName('person', 'late-delete');
+  await offlineCopy(name, 'Refused');
+  const first = deferDelete();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const dropping = dropLocalBoard(name);
+    await vi.advanceTimersByTimeAsync(6_000);
+    await dropping;
+  } finally {
+    vi.useRealTimers();
+    first.restore();
+  }
+  // Still being deleted: must stay withheld and refuse new openings.
+  await expect(openLocalBoard(name, 'board', new Y.Doc(), () => {})).rejects.toThrow();
+  // Now the late deletion actually finishes.
+  first.finish();
+  await vi.waitFor(async () => expect(await onDevice(name)).toBeNull(), 10_000);
+  // A fresh opening can now keep offline edits again.
+  await offlineCopy(name, 'Edited after late delete');
+  expect((await onDevice(name))?.meta).toEqual({ title: 'Edited after late delete' });
+
+  // 2. An old opening waiting for the lock before the deletion must not resurrect it once
+  // the late deletion finishes and clears withheld.
+  const oldName = localBoardName('person', 'late-delete-old');
+  await offlineCopy(oldName, 'Refused');
+  const letGo = holdLock(oldName);
+  const old = openLocalBoard(oldName, 'board', withTitle('Old mount'), () => {}, typed);
+  const oldOutcome = old.then(
+    (copy) => copy.close().then(() => 'opened'),
+    () => 'rejected',
+  );
+  const second = deferDelete();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const dropping = dropLocalBoard(oldName);
+    await vi.advanceTimersByTimeAsync(6_000);
+    await dropping;
+  } finally {
+    vi.useRealTimers();
+    second.restore();
+  }
+  second.finish();
+  await vi.waitFor(async () => expect(await onDevice(oldName)).toBeNull(), 10_000);
+  letGo();
+  expect(await oldOutcome).toBe('rejected');
+  expect(await onDevice(oldName)).toBeNull();
+  expect(await lockFree(oldName)).toBe(true);
+});
+
+it('keeps a copy withheld when a late deletion fails or a newer drop superseded it', async () => {
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  try {
+    // Late failure (> 5 s): stays withheld and emits no unhandled rejection.
+    const failed = localBoardName('person', 'late-delete-error');
+    await offlineCopy(failed, 'Refused');
+    let failDelete = () => {};
+    const errSpy = vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce(() => {
+      const req = { error: new DOMException('Disk error') } as unknown as IDBOpenDBRequest;
+      failDelete = () => req.onerror?.(new Event('error'));
+      return req;
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const dropping = dropLocalBoard(failed);
+      await vi.advanceTimersByTimeAsync(6_000);
+      await dropping;
+    } finally {
+      vi.useRealTimers();
+      errSpy.mockRestore();
+    }
+    failDelete();
+    await turn();
+    await expect(openLocalBoard(failed, 'board', new Y.Doc(), () => {})).rejects.toThrow();
+    expect(unhandled).not.toHaveBeenCalled();
+
+    // Superseded by a failed drop (disk full) before the late deletion finishes: stays withheld.
+    const superseded = localBoardName('person', 'late-delete-superseded');
+    await offlineCopy(superseded, 'Refused');
+    const realDelete = indexedDB.deleteDatabase.bind(indexedDB);
+    let finishFirst = () => {};
+    const supSpy = vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce((dbName) => {
+      const req = {} as IDBOpenDBRequest;
+      finishFirst = () => {
+        const real = realDelete(dbName);
+        real.onsuccess = (ev) => req.onsuccess?.(ev);
+      };
+      return req;
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const first = dropLocalBoard(superseded);
+      await vi.advanceTimersByTimeAsync(6_000);
+      await first;
+    } finally {
+      vi.useRealTimers();
+      supSpy.mockRestore();
+    }
+    await dropLocalBoard(superseded, Promise.reject(new Error('Quota')));
+    finishFirst();
+    await turn();
+    await expect(openLocalBoard(superseded, 'board', new Y.Doc(), () => {})).rejects.toThrow();
+  } finally {
+    process.off('unhandledRejection', unhandled);
+  }
+});
+
+it('lets the lock of a copy go once it is deleted, open or as it opens', async () => {
+  const name = localBoardName('person', 'lock-lost');
+  const lost = vi.fn();
+  await openLocalBoard(name, 'board', new Y.Doc(), lost, typed);
+  indexedDB.deleteDatabase(name);
+  await vi.waitFor(() => expect(lost).toHaveBeenCalled(), 10_000);
+  await turn();
+  expect(await lockFree(name)).toBe(true);
+
+  // Deleted as an edit typed meanwhile is flagged, the last thing an opening waits for.
+  const doc = new Y.Doc();
+  const on = doc.on.bind(doc) as (...args: unknown[]) => unknown;
+  (doc as { on: unknown }).on = (...args: unknown[]) => {
+    if (args[0] === 'destroy') queueMicrotask(() => doc.getMap('meta').set('title', 'Typed'));
+    return on(...args);
+  };
+  const { set } = IndexeddbPersistence.prototype;
+  const flagging = vi
+    .spyOn(IndexeddbPersistence.prototype, 'set')
+    .mockImplementation(async function (this: IndexeddbPersistence, ...args) {
+      indexedDB.deleteDatabase(name);
+      await turn();
+      return set.apply(this, args);
+    });
+  try {
+    await expect(openLocalBoard(name, 'board', doc, () => {}, typed)).rejects.toThrow();
+    expect(flagging).toHaveBeenCalled();
+  } finally {
+    flagging.mockRestore();
+  }
+  expect(await lockFree(name)).toBe(true);
+});
+
+it('reads edits set aside without writing to them', async () => {
+  await keepAside('reader', 'board', withTitle('Kept'));
+  const adds = vi.spyOn(IDBObjectStore.prototype, 'add');
+  expect(titleOf(await keptDoc('reader', 'board'))).toBe('Kept');
+  expect(adds).not.toHaveBeenCalled();
+  adds.mockRestore();
+});
+
+it('reads a copy as stored only when it holds unsaved edits', async () => {
+  const name = localBoardName('person', 'as-stored');
+  expect(await unsavedCopy(name)).toBeFalsy();
+  // Reading never creates it.
+  expect(await onDevice(name)).toBeNull();
+  await offlineCopy(name, 'Offline');
+  const held = new Y.Doc();
+  Y.applyUpdate(held, (await unsavedCopy(name))!);
+  expect(titleOf(held)).toBe('Offline');
+  for (const stores of [['updates'], ['custom'], [], ['other', 'another']]) {
+    const partial = localBoardName('person', `partial-${stores}`);
+    await leftover(partial, stores);
+    expect(await unsavedCopy(partial)).toBeFalsy();
+  }
+  // Flagged, without a row: nothing to set aside.
+  const empty = new IndexeddbPersistence(localBoardName('person', 'no-rows'), new Y.Doc());
+  await empty.whenSynced;
+  await empty.set('unsaved', 1);
+  empty.db!.transaction('updates', 'readwrite').objectStore('updates').clear();
+  await empty.destroy();
+  expect(await unsavedCopy(localBoardName('person', 'no-rows'))).toBeFalsy();
+  // Flagged, with only empty Yjs updates ([0, 0]): nothing to set aside either.
+  const blank = new IndexeddbPersistence(localBoardName('person', 'empty-update'), new Y.Doc());
+  await blank.whenSynced;
+  await blank.set('unsaved', 1);
+  await blank.destroy();
+  expect(await unsavedCopy(localBoardName('person', 'empty-update'))).toBeFalsy();
 });
 
 it('says a copy is unsaved no later than it stores the first edit (#791)', async () => {

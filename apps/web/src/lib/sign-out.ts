@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { clearLocalBoards } from '../board/local-boards.ts';
+import { clearLocalBoards } from '../board/local-copies.ts';
 import { authApi } from './api.ts';
 
 /**
@@ -14,6 +14,9 @@ export async function clearDeviceAndReload(userId: string | undefined): Promise<
   try {
     localStorage.removeItem('inkadra.preferences');
     if (userId) localStorage.removeItem(`inkadra.feedback.draft:${userId}`);
+    // The themes of the person's projects, kept for PDFs made offline (board/export/settings.ts).
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith('inkadra.export.theme:')) localStorage.removeItem(key);
   } catch {
     // Private mode or restricted storage: reloading still clears memory.
   }

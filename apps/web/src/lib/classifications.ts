@@ -6,6 +6,7 @@ import {
   DEFAULT_CLASSIFICATIONS,
   type ShotCatalogKey,
   type ShotCatalogs,
+  shotText,
   todoListLabel,
   todoListOrder,
 } from '@inkadra/shared';
@@ -91,11 +92,16 @@ const refreshOrRetry = () => {
   else refreshIfStale();
 };
 const subscribe = (listener: () => void) => {
-  if (listeners.size === 0) window.addEventListener('focus', refreshOrRetry);
+  if (listeners.size === 0) {
+    window.addEventListener('focus', refreshOrRetry);
+    window.addEventListener('online', refreshOrRetry);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener('focus', refreshOrRetry);
+    if (listeners.size > 0) return;
+    window.removeEventListener('focus', refreshOrRetry);
+    window.removeEventListener('online', refreshOrRetry);
   };
 };
 /**
@@ -151,4 +157,12 @@ export function useTodoLists() {
     }),
     [catalogs, t],
   );
+}
+
+/** Text of a preset field: the name of a catalog value, or the text as typed. */
+export function usePresetText() {
+  const { t } = useTranslation();
+  const catalogs = useShotCatalogs();
+  return (catalog: ShotCatalogKey, value: string | undefined) =>
+    shotText(catalogs, catalog, value, t);
 }

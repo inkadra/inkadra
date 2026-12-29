@@ -174,3 +174,5 @@ and accepted records are not renumbered.
 | [0152](0152-what-ci-skips.md) | What CI skips, and how the skip is checked |
 | [0153](0153-recover-lost-scenes.md) | Scenes that an update from a script without numbers took off the board (before #1132) are listed and recovered on request, each with its number from the newest saved version that has it, else a new one; only `number` is written |
 | [0154](0154-restore-deleted-boards.md) | Deleted boards are listed in the project's ⋯ menu and restored by its editors, with the sub-boards deleted together; under the root board when their container is gone |
+| [0155](0155-precache-only-the-essentials.md) | The service worker precaches what the app and a board need, and keeps the rest from its first use |
+| [0156](0156-project-expiry-ends-all-access.md) | When a project membership ends at its end date, all project board grants (trash included) and pending email invitations addressed to that person are removed with one project notification; amends 0041 |

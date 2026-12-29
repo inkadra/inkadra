@@ -1,8 +1,7 @@
 import { ASSET_LOOKUP_MAX, type Asset, type AssetLookup, Id } from '@inkadra/shared';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { retryAfterMs } from '../guest/model.ts';
 import { createPoller, type Poller, type PollOutcome } from '../guest/poller.ts';
-import { api, RequestError } from '../lib/api.ts';
+import { api, RequestError, retryAfterMs } from '../lib/api.ts';
 
 /**
  * Asset metadata shared by every card that shows the same file. Assets still being processed

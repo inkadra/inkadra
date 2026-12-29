@@ -15,25 +15,18 @@
   transform: scaleX(-1);
 }
 .schedule__range {
-  /* A zero basis keeps the bar from wrapping for it, and it grows back to its full text, before
-     the spacer, when there is room; it is cut only when even the folded buttons do not fit. */
-  flex: 1000 1 0;
-  min-width: 0;
-  max-width: max-content;
+  flex: none;
   margin: 0 6px 0 2px;
-  overflow: hidden;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .schedule__range::first-letter {
   text-transform: uppercase;
 }
 /* The bar also holds the density and, in the Day view, Block: the call sheet and Block buttons
-   fold to their icons before the date is cut, so "Domenica 22 novembre 2026" stays whole at
-   1280 px beside the sidebar. */
+   fold to their icons when it is narrow. */
 .schedule__bar {
   container: schedule-bar / inline-size;
 }
@@ -54,13 +47,10 @@
 .schedule__range-short {
   display: none;
 }
-/* Too narrow for the title in one row, as beside the comments: it takes its short form, whole,
-   and the controls wrap. */
-@container schedule-bar (width < 960px) {
-  .schedule__range {
-    flex: none;
-    overflow: visible;
-  }
+/* Too narrow for the full title, the controls and the time of the last save in one row, in the
+   longest language (schedule-title-fit.spec.ts): the title takes its short form, whether or not
+   the status shows, so the bar never changes when it appears. */
+@container schedule-bar (width < 1400px) {
   .schedule__range-long {
     position: absolute;
     width: 1px;
@@ -79,6 +69,24 @@
   color: var(--ink-text-secondary);
   font-size: 12px;
   white-space: nowrap;
+}
+/* Saved or saving, the status takes the room that is left: its text shows whole or, if it does not
+   fit beside the icon, wraps out of sight (it stays read and in the tooltip). Narrower, as beside
+   the comments, and for what needs attention (not saved, a conflict), the controls wrap instead. */
+@container schedule-bar (width >= 960px) {
+  .schedule__status:not(.is-alert, .is-warn) {
+    flex: 1000 1 14px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: max-content;
+    height: 18px;
+    overflow: hidden;
+    line-height: 18px;
+  }
+  /* As tall as the line, so it keeps its place alone. */
+  .schedule__status > svg {
+    min-height: 18px;
+  }
 }
 .schedule__status > svg {
   color: var(--ink-status-ok);
@@ -242,7 +250,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 100%;
+  max-width: calc(100% + 12px);
   padding: 2px 6px;
   margin: -2px -6px;
   border: 0;
@@ -634,6 +642,13 @@
   font-size: 11px;
   cursor: pointer;
   pointer-events: auto;
+  position: relative;
+}
+/* 24 px to press on a 20 px tag. */
+.schedule__conflict-tag::after {
+  content: "";
+  position: absolute;
+  inset: -2px 0;
 }
 .schedule__conflict-tag:hover,
 .schedule__conflict-tag[aria-expanded="true"] {
@@ -682,8 +697,9 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.schedule__head.is-free {
-  opacity: 0.75;
+.schedule__head.is-free,
+.schedule__head.is-free .schedule__head-weekday {
+  color: var(--ink-text-muted);
 }
 .schedule__head-number {
   min-width: 28px;
@@ -734,6 +750,10 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Its taller hit area is not cut with its text. */
+.schedule__head-top > .schedule__conflict-tag {
+  overflow: clip visible;
 }
 .schedule__tag.is-danger {
   background: var(--ink-danger-bg);
@@ -975,7 +995,7 @@
 /* A scene planned as a whole (decision 0123). */
 .schedule__block--scene {
   --block-bg: var(--ink-tag-teal-bg);
-  --block-fg: var(--ink-tag-teal);
+  --block-fg: var(--ink-text-primary);
 }
 .schedule__block-select {
   position: relative;
@@ -1130,6 +1150,10 @@
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Secondary text is under 4.5:1 on the dark teal of a scene (teal-text.test.ts). */
+.schedule__block--scene .schedule__block-meta {
+  color: color-mix(in srgb, var(--ink-text-secondary) 90%, var(--ink-text-primary));
 }
 .schedule__block-pic {
   flex: none;
@@ -1309,7 +1333,8 @@
 }
 .schedule__type--scene {
   --block-bg: var(--ink-tag-teal-bg);
-  --block-fg: var(--ink-tag-teal);
+  /* The plain tag is under 4.5:1 on its light background (teal-text.test.ts). */
+  --block-fg: color-mix(in srgb, var(--ink-tag-teal) 90%, var(--ink-text-primary));
 }
 .schedule__editor-shot {
   display: grid;
@@ -1743,7 +1768,7 @@ fieldset.schedule__field > legend {
     white-space: nowrap;
   }
   .schedule__summary-link {
-    color: var(--ink-accent-primary);
+    color: var(--ink-accent-soft-fg);
     font-size: 13px;
   }
   .schedule__phone-foot {

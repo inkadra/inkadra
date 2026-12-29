@@ -5,7 +5,8 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { holdsReleasedCounts, RELEASED_HOLD_MS } from '../routes/seed-queue.tsx';
 import type { BoardConnection } from './connection.ts';
-import { useBoardCounts, useLiveBoardCounts } from './live-counts.ts';
+import { useLiveBoardCounts } from './live-board-counts.ts';
+import { useBoardCounts } from './live-counts.ts';
 
 const counts = vi.hoisted(() => ({ items: [] as BoardCount[] }));
 const get = vi.hoisted(() => vi.fn(async () => ({ items: counts.items })));

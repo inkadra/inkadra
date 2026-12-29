@@ -20,6 +20,7 @@ import {
   atLeast,
   boardRolesForPeople,
   live,
+  liveGrant,
   projectRole,
   requireBoardRole,
 } from '../access.ts';
@@ -189,7 +190,7 @@ export function registerScheduleRoutes(
     // (board_id, date) index instead of being scanned across every project's history.
     const readable = sql`array(
       with recursive granted as (
-        select g.board_id as id from board_grant g where g.user_id = ${actor.id} and ${live('g')}
+        select g.board_id as id from board_grant g where g.user_id = ${actor.id} and ${liveGrant('g')}
         union
         select c.id from board c join granted on c.parent_board_id = granted.id
       )

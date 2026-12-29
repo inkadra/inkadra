@@ -168,6 +168,41 @@ describe('the card of a sub-board (decision 0121)', () => {
     expect(card.querySelector('.board-card__changes')?.textContent).toBe('board.board.changes:1');
   });
 
+  it('waits for the frames the count already has, and stops asking when they never come', async () => {
+    vi.useFakeTimers();
+    try {
+      const { frames: _, ...rest } = storyboard;
+      const empty: BoardPreview = { ...rest, review: { approved: 0, changes: 0, total: 0 } };
+      get.mockImplementation(async () => empty);
+      const film = board('storyboard', []);
+      const card = await show(film, { w: 320, h: 260 });
+      const note = () => card.querySelector('.board-card__note, .board-card__empty')?.textContent;
+      const asked = () => get.mock.calls.filter(([path]) => path.endsWith('/preview')).length;
+      expect(note()).toBe('board.board.loading');
+      expect(asked()).toBe(1);
+      // The server has stored the import: the next request, a few seconds later, shows it.
+      get.mockImplementation(async () => storyboard);
+      await act(async () => vi.advanceTimersByTimeAsync(3000));
+      expect(asked()).toBe(2);
+      expect(card.querySelectorAll('.board-card__frame')).toHaveLength(3);
+
+      // Every frame in an omitted scene: always empty. A few requests, then what the preview says.
+      await act(async () => root.unmount());
+      root = createRoot(host);
+      resetBoardPreviews();
+      get.mockClear();
+      get.mockImplementation(async () => empty);
+      await show(film, { w: 320, h: 260 });
+      await act(async () => vi.advanceTimersByTimeAsync(25_000));
+      expect(note()).toBe('board.board.empty.storyboard');
+      expect(asked()).toBe(4);
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(asked()).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says while the preview loads and when it cannot be shown', async () => {
     get.mockReturnValue(new Promise(() => {}));
     const loading = await show(board('board', []), { w: 320, h: 260 });

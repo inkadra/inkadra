@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import {
   catalogueKind,
   type FrameElement,
@@ -26,10 +27,10 @@ import {
 import { Button, DateField, Icon, Select, Slider } from '@inkadra/ui';
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePresetText } from '../../lib/classifications.ts';
 import { localDate } from '../../routes/home-data.ts';
 import { pickVariant, useAsset } from '../assets.ts';
 import { FramePicture } from '../film/FramePicture.tsx';
-import { usePresetText } from '../film/fields.tsx';
 import { LOCAL, REPAIR } from '../store.ts';
 import type { Ed } from './editing.ts';
 import { NumberField } from './NumberField.tsx';

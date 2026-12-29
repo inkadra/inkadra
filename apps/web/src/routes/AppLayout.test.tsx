@@ -11,7 +11,7 @@ import {
   useNavigate,
   useSearchParams,
 } from 'react-router';
-import { expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { insideDialog } from '../board/shortcuts.ts';
 import { AppLayout } from './AppLayout.tsx';
 
@@ -57,6 +57,9 @@ vi.mock('../notifications/Notifications.tsx', () => ({
     </button>
   ),
 }));
+
+// The settings pages bring it along (main.tsx): it is there when AppLayout asks for it.
+beforeAll(() => import('./SettingsWindow.tsx'));
 
 it.each(['/projects', '/'])(
   'preserves the outlet layout and restores sidebar Inbox focus at %s',
@@ -512,5 +515,73 @@ it('redirects signed-out deep links with search and hash without calling authent
   } finally {
     sessionState.user = prevUser;
     await act(async () => root.unmount());
+  }
+});
+
+it('stays when the file of the tours is missing', async () => {
+  vi.resetModules();
+  vi.doMock('../tutorial/TutorialHost.tsx', () => {
+    throw new TypeError('Failed to fetch dynamically imported module');
+  });
+  const { AppLayout: Layout } = await import('./AppLayout.tsx');
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route path="*" element={<div data-testid="outlet" />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(host.querySelector('[data-testid="outlet"]')).not.toBeNull();
+  await act(async () => root.unmount());
+  host.remove();
+  vi.doUnmock('../tutorial/TutorialHost.tsx');
+});
+
+it('keeps the page underneath in sight while Settings load for the first time', async () => {
+  let arrive = (_page: object) => {};
+  const router = createMemoryRouter(
+    [
+      {
+        element: <AppLayout />,
+        children: [
+          { path: 'projects', element: <DataPage /> },
+          { path: 'settings', lazy: () => new Promise<object>((resolve) => (arrive = resolve)) },
+          { path: 'slow', lazy: () => new Promise<object>(() => {}) },
+        ],
+      },
+    ],
+    { initialEntries: ['/projects'] },
+  );
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const stage = () => host.querySelector<HTMLElement>('.view-stage')?.style.visibility;
+  vi.useFakeTimers();
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />));
+    await act(async () => void router.navigate('/settings'));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(stage()).toBe('visible');
+    expect(host.querySelector('p[role="status"]')?.textContent).toBe('comments.loading');
+    await act(async () => arrive({ Component: Where }));
+    expect(host.querySelector('dialog.settings-window')).not.toBeNull();
+    // Another page still takes the place of this one.
+    await act(async () => void router.navigate('/projects'));
+    await act(async () => void router.navigate('/slow'));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(stage()).toBe('hidden');
+  } finally {
+    vi.useRealTimers();
+    await act(async () => root.unmount());
+    router.dispose();
+    host.remove();
   }
 });

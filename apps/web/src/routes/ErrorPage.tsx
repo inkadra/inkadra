@@ -2,12 +2,15 @@
 import { Button, Icon } from '@inkadra/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isRouteErrorResponse, useRouteError } from 'react-router';
-import { FeedbackLauncher } from '../feedback/Feedback.tsx';
+import { isRouteErrorResponse, useNavigation, useRouteError } from 'react-router';
+import { FeedbackLauncher } from '../feedback/LazyFeedback.tsx';
 import { openFeedback, useFeedbackStatus } from '../feedback/state.ts';
 import { isChunkError } from '../lib/chunks.ts';
+import { retryParts } from '../lib/lazy-part.tsx';
+import { useMissingPart, useRetryPage } from '../lib/missing-part.ts';
+import { Loading } from '../lib/Part.tsx';
 import { NoSessionProvider } from '../lib/session.tsx';
-import './error.css';
+import '../lib/part.css';
 
 /** Short reference for support: random per crash, not a hash of anything sensitive. */
 function newErrorId(): string {
@@ -48,9 +51,25 @@ function errorDetails(error: unknown, id: string): string {
 
 /**
  * Router-level error page (issue 109): every render error of the app lands here, calm message,
- * retry, copyable details and an error ID instead of the framework default page.
+ * retry, copyable details and an error ID instead of the framework default page. A part of the app
+ * that is missing is an update only when the server can be reached; otherwise that is what it says.
  */
-export function ErrorPage() {
+export function ErrorPage({ launcher = true }: { launcher?: boolean }) {
+  const error = useRouteError();
+  const part = isChunkError(error);
+  useEffect(() => {
+    if (error && part) retryParts();
+  }, [error, part]);
+  const retry = useRetryPage();
+  const why = useMissingPart(part ? error : null, retry);
+  // The page may be on its way again: what failed before says nothing about it.
+  const loading = useNavigation().state === 'loading';
+  if (why === 'unreachable') return <ServerUnreachable onRetry={retry} />;
+  if (part && (!why || loading)) return <Loading />;
+  return <Crash update={part} launcher={launcher} />;
+}
+
+function Crash({ update, launcher }: { update: boolean; launcher: boolean }) {
   const { t } = useTranslation();
   const error = useRouteError();
   const [copied, setCopied] = useState(false);
@@ -62,8 +81,6 @@ export function ErrorPage() {
   }, [error, id]);
   const details = useMemo(() => errorDetails(error, id), [error, id]);
   const reporting = !!useFeedbackStatus()?.enabled;
-  // A part of the app missing after a deploy is an update, not a bug (#832).
-  const update = isChunkError(error);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(details);
@@ -85,7 +102,7 @@ export function ErrorPage() {
         <p className="app-error__hint">{t('appError.hint')}</p>
         <div className="ink-empty__actions">
           <Button variant="primary" onClick={() => window.location.reload()}>
-            {t('appError.retry')}
+            {t(update ? 'catalogs.reload' : 'appError.retry')}
           </Button>
           <Button variant="secondary" onClick={() => void copy()}>
             {copied ? t('appError.copied') : t('appError.copy')}
@@ -108,16 +125,29 @@ export function ErrorPage() {
       </div>
       <code className="app-error__id">{t('appError.id', { id })}</code>
       {/* Nobody signed in: the status request is refused and the button above stays hidden. */}
-      <NoSessionProvider>
-        <FeedbackLauncher />
-      </NoSessionProvider>
+      {launcher && (
+        <NoSessionProvider>
+          <FeedbackLauncher />
+        </NoSessionProvider>
+      )}
     </div>
   );
 }
 
 /**
- * The first load could not reach the server (#821): a deploy, a restart, the network. The
- * session tries again by itself; Retry tries at once.
+ * A page loaded when it is first opened whose file is missing: said in its place, so what is around
+ * it stays (a board under Settings, with a comment being written). Other errors are the app's.
+ * `launcher`: false where the page around it already has the form to report a problem.
+ */
+export function PageError({ launcher }: { launcher?: boolean }) {
+  const error = useRouteError();
+  if (!isChunkError(error)) throw error;
+  return <ErrorPage launcher={launcher ?? true} />;
+}
+
+/**
+ * The first load, or a part of the app, could not reach the server (#821): a deploy, a restart,
+ * the network. Whoever shows it tries again by itself; Retry tries at once.
  */
 export function ServerUnreachable({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();

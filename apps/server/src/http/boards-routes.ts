@@ -49,6 +49,7 @@ import {
   effectiveRoles,
   leaveUploadBoard,
   live,
+  liveGrant,
   projectGrants,
   projectRole,
   requireBoardRole,
@@ -169,7 +170,7 @@ const visibleTo = (userId: string) =>
     or ${board.id} in (
       with recursive granted as (
         select g.board_id as id from board_grant g
-        where g.user_id = ${userId} and ${live('g')}
+        where g.user_id = ${userId} and ${liveGrant('g')}
         union
         select c.id from board c join granted on c.parent_board_id = granted.id
       )
@@ -241,7 +242,7 @@ async function keepInheritedGrants(
       from board_grant g
       join unnest(${`{${leaving.join(',')}}`}::uuid[]) with ordinality c(id, depth)
         on c.id = g.board_id
-      where ${live('g')}
+      where ${liveGrant('g')}
     )
     insert into board_grant (board_id, user_id, role, granted_by, expires_at, expiry_warned_at)
     select ${boardId}::uuid, user_id,
@@ -268,7 +269,7 @@ const underProduction = () =>
  * Creates the project's Production board (decision 0123): one per project, so a live one is a
  * 409 naming it, and a trashed one comes back under the chosen parent with its days instead of
  * a second one being made, with the grants it inherited where it was (decision 0154). Bringing
- * back a trashed one takes the `project` row `FOR UPDATE` (decision 0134) and requires the
+ * back a trashed one takes the `project` row `FOR NO KEY UPDATE` (decision 0134) and requires the
  * editor role on the trashed board itself, as `POST /boards/:id/restore` does. Either way the
  * days of the project's other live boards move to it. The caller holds `lockProduction`.
  */
@@ -285,13 +286,15 @@ async function createProduction(
       boardId: existing.id,
     });
   if (existing) {
-    // Same row lock as lockMembers (decision 0134), after lockProduction and before reading roles
-    // or grants, so concurrent member removals and grant changes serialize with the restore.
+    // After lockProduction and before reading roles or grants: FOR NO KEY UPDATE serializes with
+    // lockMembers (FOR UPDATE) and grant/invitation changes (FOR SHARE), while letting FK checks
+    // from concurrent shooting-day or crew inserts (FOR KEY SHARE) proceed without deadlocking
+    // against adoptDays (decision 0134).
     await tx
       .select({ id: project.id })
       .from(project)
       .where(eq(project.id, projectId))
-      .for('update');
+      .for('no key update');
     const { roles, projectRole: pRole } = await rolesOnProjectBoards(tx, createdBy, projectId);
     const role = roles.get(existing.id)?.role;
     if (!atLeast(pRole, 'editor') || !role || !atLeast(role, 'editor'))
@@ -326,7 +329,7 @@ async function createProduction(
  * Brings a board back from the trash with the boards below it that were deleted with it: one
  * delete writes one `deletedAt` on every board it takes (decision 0154). One deleted earlier on its
  * own stays in the trash. Answers a board that is already back as it is: someone else was first.
- * The caller holds `lockProduction` and the `project` row `FOR UPDATE`.
+ * The caller holds `lockProduction` and the `project` row `FOR NO KEY UPDATE`.
  */
 async function restoreBoard(
   tx: Parameters<Parameters<Database['transaction']>[0]>[0],
@@ -1090,14 +1093,16 @@ export function registerBoardRoutes(app: FastifyInstance, deps: Deps) {
     if (!role || !atLeast(role, 'editor'))
       throw new HttpError('forbidden', 'Needs the editor role.');
     return db.transaction(async (tx) => {
-      // The lock deletes take too, then the project row lock (decision 0134), so concurrent
-      // member removals, grant changes and board deletes serialize with the role check and restore.
+      // The lock deletes take too, then the project row FOR NO KEY UPDATE (decision 0134), so
+      // concurrent member removals (FOR UPDATE), grant/invitation changes (FOR SHARE) and board
+      // deletes serialize with the role check and restore without blocking FK checks from
+      // shooting-day or crew inserts (FOR KEY SHARE) ahead of adoptDays.
       await lockProduction(tx, found.projectId);
       await tx
         .select({ id: project.id })
         .from(project)
         .where(eq(project.id, found.projectId))
-        .for('update');
+        .for('no key update');
       const current = (await trashRoles(tx, actor, found.projectId, 'Board not found.')).get(
         boardId,
       )?.role;

@@ -27,6 +27,7 @@ import { type BoardConnection, createSaveStore } from '../board/connection.ts';
 import { CardExtrasContext, GuestModeContext } from '../board/context.ts';
 import { NO_PEERS } from '../board/presence.ts';
 import { BoardStore } from '../board/store.ts';
+import { retryAfterMs } from '../lib/api.ts';
 import { useIsPhone } from '../lib/phone.ts';
 import { NoSessionProvider } from '../lib/session.tsx';
 import { GuestTutorial } from '../tutorial/GuestTutorial.tsx';
@@ -44,7 +45,6 @@ import {
   isPicture,
   needsSession,
   type Rights,
-  retryAfterMs,
   rightsOf,
   type Stop,
   shotsToReview,

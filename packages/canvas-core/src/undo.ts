@@ -56,6 +56,7 @@ export class BoardUndo extends Y.UndoManager {
 
   private step(flag: 'undoing' | 'redoing', stack: Step[], pop: () => Step | null): Step | null {
     let done: Step | null = null;
+    let event: Parameters<Y.UndoManager['emit']> | null = null;
     try {
       this.doc.transact((tr) => {
         const before = [...stack];
@@ -76,11 +77,11 @@ export class BoardUndo extends Y.UndoManager {
           if (step) refill(tr, step);
         }
       }, this);
+      event = this.popped;
     } finally {
       this[flag] = false;
+      this.popped = null;
     }
-    const event = this.popped;
-    this.popped = null;
     if (event) super.emit(...event);
     return done;
   }
