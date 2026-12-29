@@ -1,11 +1,12 @@
 import type { Rect } from '@inkadra/canvas-core';
+import { memo } from 'react';
 import { type PeerSource, sameSelections, selections, usePeers } from './presence.ts';
 
 /**
  * Other people on the board, in board coordinates. What each one selected, outlined inside the
  * world layer. Each part reads the people itself, so a pointer moving redraws only the pointers.
  */
-export function PeerOutlines({
+export const PeerOutlines = memo(function PeerOutlines({
   peers,
   zoom,
   rectOf,
@@ -35,13 +36,19 @@ export function PeerOutlines({
       );
     }),
   );
-}
+});
 
 /**
  * Their pointers with a name tag, kept at screen size. In a layer of their own above the world
  * (`.canvas__peers`): one moving does not have the board's own layer drawn again.
  */
-export function PeerCursors({ peers, zoom }: { peers: PeerSource; zoom: number }) {
+export const PeerCursors = memo(function PeerCursors({
+  peers,
+  zoom,
+}: {
+  peers: PeerSource;
+  zoom: number;
+}) {
   return usePeers(peers).map((p) =>
     p.cursor ? (
       <span
@@ -66,4 +73,4 @@ export function PeerCursors({ peers, zoom }: { peers: PeerSource; zoom: number }
       </span>
     ) : null,
   );
-}
+});

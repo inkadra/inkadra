@@ -2,12 +2,12 @@
 
 import type { ReactionEmoji } from '@inkadra/shared';
 import { Button, Icon, IconButton } from '@inkadra/ui';
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api.ts';
 import { Thread, useCardLabel } from './CommentsPanel.tsx';
-import { followCards } from './follow-cards.ts';
+import { followCards, placeHoverReactions } from './follow-cards.ts';
 import { ReactionBar } from './ReactionBar.tsx';
 import {
   canComment,
@@ -42,15 +42,27 @@ export function CommentsOnBoard() {
   // A card under the pointer shows its reaction picker, and keeps it while the pointer moves
   // onto the chips (they sit below the card, outside it).
   const [hover, setHover] = useState<string | null>(null);
+  const hoverCard = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!onBoard || !writable) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const over = (e: PointerEvent) => {
-      const el = (e.target as Element).closest?.('.card[data-el], [data-reactions]');
-      const id = el?.getAttribute('data-el') ?? el?.getAttribute('data-reactions') ?? null;
+      const card = (e.target as Element).closest?.<HTMLElement>('.card[data-el]');
+      if (card) {
+        hoverCard.current = card;
+        clearTimeout(timer);
+        setHover(card.getAttribute('data-el'));
+        return;
+      }
+      const el = (e.target as Element).closest?.<HTMLElement>('[data-reactions]');
+      const id = el?.getAttribute('data-reactions') ?? null;
       clearTimeout(timer);
       if (id) setHover(id);
-      else timer = setTimeout(() => setHover(null), 250);
+      else
+        timer = setTimeout(() => {
+          hoverCard.current = null;
+          setHover(null);
+        }, 250);
     };
     document.addEventListener('pointerover', over);
     return () => {
@@ -62,7 +74,11 @@ export function CommentsOnBoard() {
     () => [...new Set([...reactions.keys(), ...(hover && writable ? [hover] : [])])],
     [reactions, hover, writable],
   );
-  const shown = onBoard && (ids.length > 0 || reacted.length > 0);
+  const hasPersisted = ids.length > 0 || reactions.size > 0;
+  const shown = onBoard && (hasPersisted || reacted.length > 0);
+  // Only run the canvas observer when persisted bubbles or reactions exist; plain card hover
+  // places its single reaction bar directly without observing the whole canvas.
+  const followActive = onBoard && hasPersisted;
 
   // The popover goes with its bubble: a card whose threads were all resolved has neither.
   useEffect(() => {
@@ -72,16 +88,37 @@ export function CommentsOnBoard() {
   // Everything follows the cards as drawn: no coordinates are stored.
   const follow = useRef<ReturnType<typeof followCards> | null>(null);
   useEffect(() => {
-    if (!shown || !layer.current) return;
-    const following = followCards(layer.current, () => getReviews().popover);
+    if (!followActive || !layer.current) return;
+    const canvas = document.querySelector<HTMLElement>('[data-testid="canvas"]');
+    const following = followCards(layer.current, () => getReviews().popover, canvas);
     follow.current = following;
     return () => {
       follow.current = null;
       following.stop();
     };
-  }, [shown]);
+  }, [followActive]);
   // A bubble, chips or a popover just drawn wait for their place.
   useEffect(() => follow.current?.schedule());
+
+  // Hover-only mode: place the single reaction picker at the hovered card and clear on pan/zoom.
+  useLayoutEffect(() => {
+    if (!shown || followActive || !hover || !layer.current) return;
+    placeHoverReactions(layer.current, hoverCard.current);
+  }, [shown, followActive, hover]);
+  useEffect(() => {
+    if (!shown || followActive) return;
+    const clear = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('[data-reactions]')) return;
+      hoverCard.current = null;
+      setHover(null);
+    };
+    window.addEventListener('wheel', clear, { capture: true, passive: true });
+    window.addEventListener('pointerdown', clear, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('wheel', clear, { capture: true });
+      window.removeEventListener('pointerdown', clear, { capture: true });
+    };
+  }, [shown, followActive]);
 
   // The CSS hides the count badge of the cards while the bubbles stand in for it, and every
   // marker (badges and pins) while "Show on board" is off (review.css).

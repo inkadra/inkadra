@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react';
 
 export interface PaletteAction {
   id: string;
@@ -57,7 +57,10 @@ export const useContextActions = () => useSyncExternalStore(subscribe, () => sna
 export function useRegisterActions(actions: PaletteAction[]) {
   const id = useId();
   const latest = useRef(actions);
-  const signature = JSON.stringify(actions.map(({ id, label, hint }) => [id, label, hint]));
+  const signature = useMemo(
+    () => JSON.stringify(actions.map(({ id, label, hint }) => [id, label, hint])),
+    [actions],
+  );
   useEffect(() => {
     latest.current = actions;
   });

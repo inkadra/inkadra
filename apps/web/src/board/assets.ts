@@ -1,5 +1,5 @@
 import { ASSET_LOOKUP_MAX, type Asset, type AssetLookup, Id } from '@inkadra/shared';
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { createPoller, type Poller, type PollOutcome } from '../guest/poller.ts';
 import { api, RequestError, retryAfterMs } from '../lib/api.ts';
 
@@ -354,18 +354,84 @@ function useSubscribeAll(key: string) {
   );
 }
 
-/** Which of these assets move (`Asset.animated`); an asset not loaded yet does not. */
+/** Whether this asset's `animated` flag is already settled in cache and needs no subscription. */
+function isAnimatedSettled(id: string): boolean {
+  const value = cache.get(id);
+  if (value === 'missing') return true;
+  if (!value) return false;
+  return !needsPolling(id);
+}
+
+/**
+ * Which of these assets move (`Asset.animated`); an asset not loaded yet does not.
+ * Maintains a differential subscription over unsettled IDs so panning images across the overscan
+ * boundary does not tear down and re-subscribe every visible asset.
+ */
 export function useAnimatedAssets(ids: readonly string[]): ReadonlySet<string> {
-  // Deduplicated and sorted: the same assets give the same key whatever their order on the board.
-  const key = [...new Set(ids)].sort().join(' ');
-  const joined = useSyncExternalStore(useSubscribeAll(key), () =>
-    (key ? key.split(' ') : [])
-      .filter((id) => {
-        const asset = cache.get(id);
-        return asset && asset !== 'missing' && asset.animated;
-      })
-      .join(' '),
+  const uniqueIds = useMemo(() => [...new Set(ids)], [ids]);
+  const subs = useRef(new Map<string, () => void>());
+  const notifyRef = useRef<(() => void) | null>(null);
+  const idsRef = useRef(uniqueIds);
+  idsRef.current = uniqueIds;
+
+  const syncSubscriptions = useCallback((wanted: readonly string[]) => {
+    const listener = notifyRef.current;
+    if (!listener) return;
+    const needed = new Set<string>();
+    for (const id of wanted) {
+      if (!isAnimatedSettled(id)) needed.add(id);
+    }
+    for (const [id, stop] of subs.current) {
+      if (!needed.has(id)) {
+        stop();
+        subs.current.delete(id);
+      }
+    }
+    for (const id of needed) {
+      if (!subs.current.has(id)) {
+        subs.current.set(
+          id,
+          subscribe(id, () => {
+            if (isAnimatedSettled(id)) {
+              const stop = subs.current.get(id);
+              if (stop) {
+                stop();
+                subs.current.delete(id);
+              }
+            }
+            notifyRef.current?.();
+          }),
+        );
+      }
+    }
+  }, []);
+
+  const subscribeStore = useCallback(
+    (listener: () => void) => {
+      notifyRef.current = listener;
+      syncSubscriptions(idsRef.current);
+      return () => {
+        notifyRef.current = null;
+        for (const stop of subs.current.values()) stop();
+        subs.current.clear();
+      };
+    },
+    [syncSubscriptions],
   );
+
+  useEffect(() => {
+    syncSubscriptions(uniqueIds);
+  }, [uniqueIds, syncSubscriptions]);
+
+  const joined = useSyncExternalStore(subscribeStore, () => {
+    const animated: string[] = [];
+    for (const id of idsRef.current) {
+      const asset = cache.get(id);
+      if (asset && asset !== 'missing' && asset.animated) animated.push(id);
+    }
+    animated.sort();
+    return animated.join(' ');
+  });
   return useMemo(() => new Set(joined ? joined.split(' ') : []), [joined]);
 }
 

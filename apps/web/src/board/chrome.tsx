@@ -754,17 +754,28 @@ export function ContextBar({
   else if (!editBox.current) editBox.current = box;
   const anchor = editBox.current ?? box;
   const left = Math.max(8, anchor.x);
+  const barVisible = elements.length > 0 && (!readOnly || !!onComments);
   // A selection near the right edge would push the bar off a narrow screen: keep it inside.
   // The bar is taller with touch targets, so it also clears the selection by its real height.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: bar dimensions depend on which tools are shown
   useLayoutEffect(() => {
+    if (!barVisible) return;
     const el = bar.current;
-    const room = (el?.offsetParent as HTMLElement | null)?.clientWidth;
-    if (!el || !room) return;
-    el.style.left = `${Math.max(8, Math.min(left, room - el.offsetWidth - 8))}px`;
-    const above = anchor.y - el.offsetHeight - 10;
+    const parent = el?.offsetParent as HTMLElement | null;
+    if (!el || !parent) return;
+    // Read all layout metrics before writing styles to avoid read-write-read-write thrashing.
+    const roomW = parent.clientWidth;
+    if (!roomW) return;
+    const roomH = parent.clientHeight;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    const nextLeft = Math.max(8, Math.min(left, roomW - width - 8));
+    const above = anchor.y - height - 10;
     const top = above < 8 ? anchor.y + anchor.h + 8 : above;
-    el.style.top = `${Math.max(8, Math.min(top, (el.offsetParent as HTMLElement).clientHeight - el.offsetHeight - 8))}px`;
-  });
+    const nextTop = Math.max(8, Math.min(top, roomH - height - 8));
+    el.style.left = `${nextLeft}px`;
+    el.style.top = `${nextTop}px`;
+  }, [barVisible, left, anchor.y, anchor.h, elements, editing, readOnly]);
   if (elements.length === 0 || (readOnly && !onComments)) return null;
   if (readOnly && onComments)
     return (

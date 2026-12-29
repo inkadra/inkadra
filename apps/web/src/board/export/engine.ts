@@ -2,7 +2,6 @@
 import {
   castAppearances,
   frameLabels,
-  listElements,
   type Rect,
   storyboardOf,
   withoutOmitted,
@@ -314,7 +313,7 @@ export async function buildPages(
     );
   };
   const snapshot = store.getSnapshot();
-  const all = listElements(store.doc);
+  const all = [...snapshot.byId.values()];
   const lookup = (id: string) => snapshot.byId.get(id);
   const filter = {
     audience: req.audience,
