@@ -13,6 +13,7 @@ export const GATES = [
   'server',
   'server-coverage',
   'web-time-zones',
+  'build-e2e',
   'e2e-shard',
   'e2e-browsers',
   'perf',
@@ -39,7 +40,7 @@ export function provenRun(runs, sha) {
 }
 
 const SERVER = ['server', 'server-coverage'];
-const E2E = ['e2e-shard', 'e2e-browsers', 'perf'];
+const E2E = ['build-e2e', 'e2e-shard', 'e2e-browsers', 'perf'];
 const IMAGE = ['image', 'proxy'];
 /** What a change of the server or the deployment files can break, and one of the web app cannot. */
 const INSTALL = ['data-dir', 'scan', 'postgres-upgrade', 'release-upgrade'];
@@ -54,7 +55,7 @@ const AFFECTS = [
   ['apps/web/src/board/export/golden/', GATES],
   ['apps/web/', ['web-time-zones', ...E2E, ...IMAGE]],
   ['apps/server/', [...SERVER, ...E2E, ...IMAGE, ...INSTALL]],
-  ['apps/clipper/', E2E], // The shards build and keep its package.
+  ['apps/clipper/', []], // Built and packaged in checks; merge_group and nightly run all gates.
   ['e2e/', E2E],
   ['relay/test/fixtures/', SERVER], // The report both sides agree on.
   ['relay/', []],

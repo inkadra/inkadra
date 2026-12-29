@@ -6,5 +6,7 @@ export default defineConfig({
   ...config,
   testMatch: ['map-arrows.spec.ts', 'story-cards.spec.ts'],
   use: { ...config.use, channel: 'chrome' },
-  webServer: Array.isArray(config.webServer) ? config.webServer.slice(1) : config.webServer,
+  webServer: Array.isArray(config.webServer)
+    ? config.webServer.filter((s) => !s.command.includes('vite'))
+    : config.webServer,
 });

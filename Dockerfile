@@ -27,16 +27,6 @@ RUN pnpm turbo run build --filter=@inkadra/server --filter=@inkadra/web
 RUN pnpm --filter @inkadra/server deploy --prod --legacy /out
 
 FROM node-base AS runtime
-ARG VERSION=0.0.0-dev
-ARG REVISION=unknown
-LABEL org.opencontainers.image.title="Inkadra" \
-      org.opencontainers.image.description="Self-hosted boards for film and photography" \
-      org.opencontainers.image.url="https://github.com/inkadra/inkadra" \
-      org.opencontainers.image.source="https://github.com/inkadra/inkadra" \
-      org.opencontainers.image.documentation="https://github.com/inkadra/inkadra/tree/main/docs/self-hosting" \
-      org.opencontainers.image.licenses="AGPL-3.0-only" \
-      org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.revision="${REVISION}"
 # Security updates published since the base image was built; tini reaps child processes (the
 # worker will run ffmpeg) and forwards signals. npm, corepack and yarn are not needed at
 # runtime: removing them shrinks the image and the list of packages a scanner reports.
@@ -65,6 +55,16 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+ARG VERSION=0.0.0-dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="Inkadra" \
+      org.opencontainers.image.description="Self-hosted boards for film and photography" \
+      org.opencontainers.image.url="https://github.com/inkadra/inkadra" \
+      org.opencontainers.image.source="https://github.com/inkadra/inkadra" \
+      org.opencontainers.image.documentation="https://github.com/inkadra/inkadra/tree/main/docs/self-hosting" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
 ENV NODE_ENV=production \
     INKADRA_VERSION=${VERSION} \
     INKADRA_REVISION=${REVISION} \

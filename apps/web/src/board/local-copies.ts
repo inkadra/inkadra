@@ -61,6 +61,15 @@ export const onlyInTab = (edits: Map<string, unknown>, userId: string): string[]
     key.startsWith(`${userId}:`) ? [key.slice(userId.length + 1)] : [],
   );
 
+/** Strictly blocked, even looking for it throws. */
+export const noIndexedDB = (): boolean => {
+  try {
+    return typeof indexedDB === 'undefined';
+  } catch {
+    return true;
+  }
+};
+
 export const lockName = (name: string) => `inkadra-copy:${name}`;
 export const lockManager = (): LockManager | undefined => globalThis.navigator?.locks;
 
@@ -136,7 +145,7 @@ const readUnsaved = (name: string): Promise<unknown> =>
 
 /** Rejects when they cannot be listed: that is not having none. */
 async function storedNames(prefix: string): Promise<string[]> {
-  if (typeof indexedDB === 'undefined') return [];
+  if (noIndexedDB()) return [];
   const stored = (await within(Promise.resolve(indexedDB.databases?.()))) ?? [];
   return stored.flatMap((db) => (db.name?.startsWith(prefix) ? [db.name] : []));
 }
@@ -193,7 +202,7 @@ export async function keptBoards(userId: string): Promise<string[]> {
 
 /** Whether edits of this board are set aside on this device, downloaded or not. */
 export async function hasKept(userId: string, boardId: string): Promise<boolean> {
-  if (typeof indexedDB === 'undefined') return false;
+  if (noIndexedDB()) return false;
   return isKept(await readUnsaved(keptName(userId, boardId)).catch(() => undefined));
 }
 

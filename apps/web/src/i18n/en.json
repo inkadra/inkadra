@@ -1969,6 +1969,8 @@
       "keptDownloadedReadOnly": "The file is too big to restore from, only for reading. The changes stay on this device.",
       "keptDownloadFailed": "Could not download the changes. Reload the page and try again.",
       "unstoredFull": "This device is out of space: your latest changes are not saved. Keep this tab open until you’re back online, or download them to keep a copy.",
+      "unstoredBlocked": "This browser does not allow saving on the device: your latest changes are not saved. Keep this tab open until you’re back online, or download them to keep a copy.",
+      "unstoredFailed": "Your latest changes are not saved on this device. Keep this tab open until you’re back online, or download them to keep a copy.",
       "unstoredDownloaded": "Check that the file was saved before you close this tab.",
       "unstoredDownloadedReadOnly": "The file is too big to restore from, only for reading. Keep this tab open.",
       "unstoredDownloadFailed": "Could not download the changes. Keep this tab open and try again.",

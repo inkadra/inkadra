@@ -18,6 +18,7 @@ import {
   keptName,
   lockManager,
   lockName,
+  noIndexedDB,
   withheld,
 } from './local-copies.ts';
 
@@ -74,6 +75,9 @@ export interface Edits {
 /** The device has no room left. y-indexeddb wraps the error, keeping its name in the message. */
 export const isFull = (err: unknown): boolean =>
   /QuotaExceededError/.test(err instanceof Error ? `${err.name} ${err.message}` : '');
+/** The browser has no IndexedDB, or refuses to open one: Chromium's words, then Firefox's. */
+export const isBlocked = (err: unknown): boolean =>
+  noIndexedDB() || /SecurityError|denied permission|did not allow mutations/.test(String(err));
 const noEdits: Edits = { before: () => false, is: () => false };
 
 /**
@@ -92,7 +96,7 @@ export async function openLocalBoard(
   onLost: () => void,
   edits: Edits = noEdits,
 ): Promise<LocalBoard & { tooNew: boolean }> {
-  if (typeof indexedDB === 'undefined') throw new Error('No IndexedDB here.');
+  if (noIndexedDB()) throw new Error('No IndexedDB here.');
   const started = deletions.get(name) ?? 0;
   const release = await holdShared(name);
   let stop: (() => Promise<void>) | undefined;
@@ -110,8 +114,17 @@ export async function openLocalBoard(
     // Read apart first: what it holds is checked before it reaches the board.
     const scratch = new Y.Doc();
     const reader = new IndexeddbPersistence(name, scratch);
-    const [, flag] = await Promise.all([reader.whenSynced, reader.get('unsaved')]);
-    await reader.destroy();
+    // Undone before it was read, it would never say so.
+    const failed = reader._db.then(
+      (db) =>
+        new Promise<never>((_, reject) => {
+          db.addEventListener('abort', ({ target }) => {
+            if (!reader.synced) reject((target as IDBTransaction).error ?? new Error('Not read.'));
+          });
+        }),
+    );
+    const reading = Promise.all([reader.whenSynced, reader.get('unsaved')]);
+    const [, flag] = await Promise.race([reading, failed]).finally(() => reader.destroy());
     goesOn();
     const version = getSchemaVersion(scratch);
     if (version > CURRENT_SCHEMA_VERSION) {
@@ -210,11 +223,19 @@ export async function openLocalBoard(
         missed ||= edit;
         return;
       }
-      if (edit && failure) edits.stored?.(failure);
+      // After a failure an edit brings the whole board, what was not stored included. Not on a full
+      // disk: the copy is opened again for that, less and less often.
+      const whole = edit && !!failure && !isFull(failure);
+      if (edit && failure && !whole) edits.stored?.(failure);
       try {
         const tx = db.transaction(['updates', 'custom'], 'readwrite');
         if (edit) tx.objectStore('custom').put(1, 'unsaved');
-        addRow(tx, update);
+        addRow(tx, whole ? Y.encodeStateAsUpdate(doc) : update);
+        if (whole)
+          tx.addEventListener('complete', () => {
+            failure = null;
+            edits.stored?.(null);
+          });
         if (++persistence._dbsize < PREFERRED_TRIM_SIZE) return;
         clearTimeout(persistence._storeTimeoutId);
         persistence._storeTimeoutId = setTimeout(trim, persistence._storeTimeout);
@@ -245,6 +266,8 @@ export async function openLocalBoard(
           db.addEventListener('abort', ({ target }) => {
             failure = (target as IDBTransaction).error ?? new Error('Not stored.');
             if (!held) edits.stored?.(failure);
+            // It will not say it is synced: the copy goes on, and the next edit stores the board.
+            if (!persistence.synced) resolve();
           });
           // Runs once the one that stores the board, opened just before, is over.
           db.transaction('updates').oncomplete = () => {
@@ -276,12 +299,15 @@ export async function openLocalBoard(
           const flag = tx.objectStore('custom');
           const was = brought;
           if (unsaved) flag.put(1, 'unsaved');
-          else
+          else {
+            // Not a loss: a copy still flagged has all it had.
+            tx.addEventListener('abort', (event) => event.stopPropagation());
             catchUp(tx, () => {
               // Not if the copy held something to send, or the board waits for what it lacks.
               if (brought === was && !doc.store.pendingStructs && !doc.store.pendingDs)
                 flag.put(0, 'unsaved');
             });
+          }
         } catch {
           // The database closed under it: `versionchange` lets the copy go.
         }
@@ -340,7 +366,7 @@ export async function keepAside(
   boardId: string,
   edits: Y.Doc | Uint8Array,
 ): Promise<void> {
-  if (typeof indexedDB === 'undefined') throw new Error('No IndexedDB here.');
+  if (noIndexedDB()) throw new Error('No IndexedDB here.');
   const update = edits instanceof Y.Doc ? Y.encodeStateAsUpdate(edits) : edits;
   const name = keptName(userId, boardId);
   // Not deleted by a sweep before it is flagged, nor by an earlier discard.
