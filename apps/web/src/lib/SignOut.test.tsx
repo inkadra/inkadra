@@ -256,3 +256,18 @@ it.each([true, false])(
     await act(async () => root.unmount());
   },
 );
+
+it('does not say opening saves refused edits whose board also has an unsaved copy', async () => {
+  await clearLocalBoards('leaver');
+  signedOut.clear();
+  await unsavedCopy('both');
+  unkept.set('leaver:both', Y.encodeStateAsUpdate(new Y.Doc()));
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  await act(async () => root.render(<Probe />));
+  await act(async () => start());
+  await settle();
+  expect(document.body.textContent).toContain('auth.signOutUnsaved.kept {"count":1}');
+  expect(document.body.textContent).not.toContain('auth.signOutUnsaved.body');
+  unkept.clear();
+  await act(async () => root.unmount());
+});

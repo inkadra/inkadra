@@ -1943,3 +1943,46 @@ it('counts edits only this tab has until they are somewhere else, the board open
   await clock.pass(STORE_RETRY_MS);
   await until(() => expect(unstoredHere.has('person-a:full-count')).toBe(false));
 });
+
+it.each(['the device', 'the server'])(
+  'counts edits of a board left on a full disk until %s has them, the board open again',
+  async (who) => {
+    const id = `full-again-${who.slice(4)}`;
+    const key = `person-a:${id}`;
+    const provider = await openedOffline(id);
+    const free = fillDisk();
+    await act(async () => typeIn(provider, 'title', 'Only here'));
+    await until(() => expect(unstoredHere.has(key)).toBe(true));
+    await act(async () => show('elsewhere'));
+    await settle();
+    free();
+    const letGo = holdLock(copyOf(id));
+    await act(async () => show(id));
+    await settle();
+    // Open again, but neither has them yet.
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, unstoredHere.get(key)?.() as Uint8Array);
+    expect(doc.getMap('meta').get('title')).toBe('Only here');
+    if (who === 'the server')
+      await act(async () => {
+        providers.at(-1)?.onAuthenticated({ scope: 'read-write' });
+        providers.at(-1)?.onSynced();
+        providers.at(-1)?.confirm();
+      });
+    else await act(async () => letGo());
+    await until(() => expect(unstoredHere.has(key)).toBe(false));
+    await act(async () => letGo());
+  },
+);
+
+it('leaves the edits of another view of the board counted when it lacks them', async () => {
+  const theirs = new Y.Doc();
+  theirs.getMap('meta').set('title', 'In the other view');
+  const entry = () => Y.encodeStateAsUpdate(theirs);
+  unstoredHere.set('person-a:two-views', entry);
+  const provider = await openedOffline('two-views');
+  await settle();
+  expect(provider.document.getMap('meta').get('title')).toBeUndefined();
+  expect(unstoredHere.get('person-a:two-views')).toBe(entry);
+  unstoredHere.delete('person-a:two-views');
+});

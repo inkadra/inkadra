@@ -431,6 +431,10 @@ export function useBoardConnection(
       return { full, download };
     };
     const onlyHere = () => Y.encodeStateAsUpdate(doc);
+    // Edits a closed view of the board left in this tab are here now: to be counted until stored.
+    const left = unstoredHere.get(cacheKey);
+    if (left && Y.snapshotContainsUpdate(Y.snapshot(doc), left()))
+      unstoredHere.set(cacheKey, onlyHere);
     const tellUnstored = () => {
       if (edited && unstored && !refused && !dropped) unstoredHere.set(cacheKey, onlyHere);
       // Not what another view of the board has.
@@ -572,6 +576,7 @@ export function useBoardConnection(
           local = null;
           // Deleted elsewhere, not to be written again: from here on only this tab has the edits.
           storing.stop();
+          unstored = 'other';
           onStored(new Error('Deleted while open.'));
         },
         // The same updates `onEdit` counts as edits made here.

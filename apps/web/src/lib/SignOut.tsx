@@ -45,7 +45,7 @@ export function useSignOut(
     const [boards, aside] = stored ?? [[], []];
     const here = onlyInTab(unstoredHere, id);
     const refusedHere = onlyInTab(unkept, id);
-    const others = boards.filter((board) => ![...aside, ...here].includes(board));
+    const others = boards.filter((board) => ![...aside, ...refusedHere, ...here].includes(board));
     setInTab(here);
     setKept(aside);
     setRefused(refusedHere);
