@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile } from 'node:fs/promises';
-import worker, { Meter, collectFiles, contentsBody, fenced, formatSize, ipPrefix, issueBody, issueTitle, powOk, leadingZeroBits, sanitizeReport, verify } from '../src/worker.js';
+import worker, { Meter, clearPrivateRepoCache, collectFiles, contentsBody, fenced, formatSize, ipPrefix, issueBody, issueTitle, powOk, leadingZeroBits, sanitizeReport, verify } from '../src/worker.js';
 
 /** A Durable Object's `ctx.storage.sql`, on Node's SQLite. */
 function sqlStorage() {
@@ -27,6 +27,7 @@ function meterNamespace() {
   const stub = {
     status: async (...a) => instance.status(...a),
     used: async (...a) => instance.used(...a),
+    check: async (...a) => instance.check(...a),
     claim: async (...a) => instance.claim(...a),
     lookup: async (...a) => instance.lookup(...a),
     begin: async (...a) => instance.begin(...a),
@@ -37,6 +38,7 @@ function meterNamespace() {
 }
 
 function env() {
+  clearPrivateRepoCache();
   return { METER: meterNamespace(), GITHUB_TOKEN: 'gh', TICKET_SECRET: 'secret', REPO: 'o/r', POW_BITS: '4', DAILY_LIMIT: '30', NETWORK_DAILY_LIMIT: '1000' };
 }
 
@@ -891,4 +893,243 @@ test('missing, null or non-object report field returns 400, not 502', async () =
     assert.equal(res.status, 400, `${label}: expected 400, got ${res.status}`);
     assert.deepEqual(await res.json(), { error: 'report' }, label);
   }
+});
+
+function unreadStreamRequest(ticket, nonce, { installId = INSTALL, ip = IP, contentLength } = {}) {
+  let pulls = 0;
+  const body = new ReadableStream({
+    pull(controller) {
+      pulls++;
+      controller.enqueue(new Uint8Array(1024));
+    },
+  }, { highWaterMark: 0 });
+  const headers = {
+    'cf-connecting-ip': ip,
+    'content-type': 'multipart/form-data; boundary=test',
+    ...ticketHeaders({ installId, ticket: ticket.ticket, powNonce: nonce }),
+  };
+  if (contentLength !== undefined) headers['content-length'] = String(contentLength);
+  return {
+    request: new Request('https://relay.test/report', { method: 'POST', body, headers, duplex: 'half' }),
+    pulls: () => pulls,
+  };
+}
+
+test('early, network limit and daily limit reject before reading body or calling GitHub', async () => {
+  // 1. Early backoff (two ready tickets taken before the first report is counted).
+  {
+    const e = env();
+    const calls = mockGitHub();
+    const [a, b] = [await ticketFor(e), await ticketFor(e, OTHER_INSTALL)];
+    await later(6_000, async () => {
+      assert.equal((await sendReport(e, reportForm(a, await solve(a.seed, a.bits)))).status, 201);
+      clearPrivateRepoCache();
+      const before = calls.length;
+      const { request, pulls } = unreadStreamRequest(b, await solve(b.seed, b.bits), { installId: OTHER_INSTALL });
+      const res = await worker.fetch(request, e);
+      assert.equal(res.status, 403);
+      assert.deepEqual(await res.json(), { error: 'early' });
+      assert.ok(Number(res.headers.get('retry-after')) > 0);
+      assert.equal(pulls(), 0);
+      assert.equal(calls.length, before);
+    });
+  }
+
+  // 2. Network daily report limit.
+  {
+    const e = { ...env(), NETWORK_DAILY_LIMIT: '1' };
+    const calls = mockGitHub();
+    const [a, b] = [await ticketFor(e), await ticketFor(e, OTHER_INSTALL)];
+    await later(6_000, async () => {
+      assert.equal((await sendReport(e, reportForm(a, await solve(a.seed, a.bits)))).status, 201);
+    });
+    await later(60_000, async () => {
+      clearPrivateRepoCache();
+      const before = calls.length;
+      const { request, pulls } = unreadStreamRequest(b, await solve(b.seed, b.bits), { installId: OTHER_INSTALL });
+      const res = await worker.fetch(request, e);
+      assert.equal(res.status, 429);
+      assert.deepEqual(await res.json(), { error: 'network limit' });
+      assert.ok(Number(res.headers.get('retry-after')) > 0);
+      assert.equal(pulls(), 0);
+      assert.equal(calls.length, before);
+    });
+  }
+
+  // 3. Global daily report limit.
+  {
+    const e = { ...env(), DAILY_LIMIT: '1' };
+    const calls = mockGitHub();
+    const [a, b] = [await ticketFor(e, INSTALL, '198.51.100.1'), await ticketFor(e, OTHER_INSTALL, '198.51.100.2')];
+    await later(6_000, async () => {
+      assert.equal((await sendReport(e, reportForm(a, await solve(a.seed, a.bits)), '198.51.100.1')).status, 201);
+      clearPrivateRepoCache();
+      const before = calls.length;
+      const { request, pulls } = unreadStreamRequest(b, await solve(b.seed, b.bits), { installId: OTHER_INSTALL, ip: '198.51.100.2' });
+      const res = await worker.fetch(request, e);
+      assert.equal(res.status, 503);
+      assert.deepEqual(await res.json(), { error: 'daily limit', uncertain: false });
+      assert.ok(Number(res.headers.get('retry-after')) > 0);
+      assert.equal(pulls(), 0);
+      assert.equal(calls.length, before);
+    });
+  }
+});
+
+test('Content-Length over remaining byte budget rejects before reading body or calling GitHub', async () => {
+  const MiB = 1024 * 1024;
+
+  // 1. Exceeds remaining daily bytes.
+  {
+    const e = { ...env(), DAILY_BYTES: String(2 * MiB) };
+    const calls = mockGitHub();
+    const t = await ticketFor(e);
+    await later(10_000, async () => {
+      const nonce = await solve(t.seed, t.bits);
+      const { request, pulls } = unreadStreamRequest(t, nonce, { contentLength: 4 * MiB });
+      const res = await worker.fetch(request, e);
+      assert.equal(res.status, 503);
+      assert.deepEqual(await res.json(), { error: 'daily bytes', uncertain: false });
+      assert.ok(Number(res.headers.get('retry-after')) > 0);
+      assert.equal(pulls(), 0);
+      assert.equal(calls.length, 0);
+    });
+  }
+
+  // 2. Exceeds remaining network daily bytes.
+  {
+    const e = { ...env(), NETWORK_DAILY_BYTES: String(2 * MiB) };
+    const calls = mockGitHub();
+    const t1 = await ticketFor(e);
+    await later(10_000, async () => {
+      assert.equal((await sendReport(e, reportForm(t1, await solve(t1.seed, t1.bits)))).status, 201);
+    });
+    const t2 = await later(60_000, () => ticketFor(e, OTHER_INSTALL));
+    await later(t2.nbf - Date.now() + 1_000, async () => {
+      clearPrivateRepoCache();
+      const before = calls.length;
+      const { request, pulls } = unreadStreamRequest(t2, await solve(t2.seed, t2.bits), {
+        installId: OTHER_INSTALL,
+        contentLength: 4 * MiB,
+      });
+      const res = await worker.fetch(request, e);
+      assert.equal(res.status, 429);
+      assert.deepEqual(await res.json(), { error: 'network limit' });
+      assert.ok(Number(res.headers.get('retry-after')) > 0);
+      assert.equal(pulls(), 0);
+      assert.equal(calls.length, before);
+    });
+  }
+
+  // 3. Over-budget attachments without Content-Length still avoid GitHub lookups on a cold cache.
+  {
+    const e = { ...env(), DAILY_BYTES: '3' };
+    const calls = mockGitHub();
+    const t = await ticketFor(e);
+    await later(10_000, async () => {
+      const nonce = await solve(t.seed, t.bits);
+      const res = await sendReport(e, reportForm(t, nonce));
+      assert.equal(res.status, 503);
+      assert.deepEqual(await res.json(), { error: 'daily bytes', uncertain: false });
+      assert.equal(calls.length, 0);
+
+      // A text-only report with Content-Length within the form overhead still goes through.
+      const bare = new FormData();
+      bare.set('report', reportForm(t, nonce).get('report'));
+      const encoded = new Response(bare);
+      const bytes = await encoded.arrayBuffer();
+      const bareReq = new Request('https://relay.test/report', {
+        method: 'POST',
+        body: bytes,
+        headers: {
+          'cf-connecting-ip': IP,
+          'content-type': encoded.headers.get('content-type'),
+          'content-length': String(bytes.byteLength),
+          ...ticketHeaders({ installId: INSTALL, ticket: t.ticket, powNonce: nonce }),
+        },
+      });
+      assert.equal((await worker.fetch(bareReq, e)).status, 201);
+    });
+  }
+});
+
+test('repository privacy verification is cached positively for 5 minutes and never caches failures', async () => {
+  const e = env();
+  const calls = mockGitHub();
+  const repoGets = () => calls.filter((c) => c.method === 'GET' && c.url === `https://api.github.com/repos/${e.REPO}`).length;
+
+  // 1. First verified report populates the cache; second within TTL skips GET /repos/:repo.
+  const t1 = await ticketFor(e, INSTALL, '198.51.100.1');
+  await later(10_000, async () => {
+    assert.equal((await sendReport(e, reportForm(t1, await solve(t1.seed, t1.bits)), '198.51.100.1')).status, 201);
+  });
+  assert.equal(repoGets(), 1);
+
+  const t2 = await later(60_000, () => ticketFor(e, OTHER_INSTALL, '198.51.100.2'));
+  await later(70_000, async () => {
+    assert.equal((await sendReport(e, reportForm(t2, await solve(t2.seed, t2.bits), {}, OTHER_INSTALL), '198.51.100.2')).status, 201);
+  });
+  assert.equal(repoGets(), 1);
+
+  // 2. After 5 minutes TTL expiry, GET /repos/:repo is called again.
+  const t3 = await later(320_000, () => ticketFor(e, INSTALL, '198.51.100.3'));
+  await later(330_000, async () => {
+    assert.equal((await sendReport(e, reportForm(t3, await solve(t3.seed, t3.bits)), '198.51.100.3')).status, 201);
+  });
+  assert.equal(repoGets(), 2);
+
+  // 3. Rotating GITHUB_TOKEN misses the cache immediately.
+  e.GITHUB_TOKEN = 'gh-rotated';
+  const t4 = await later(340_000, () => ticketFor(e, OTHER_INSTALL, '198.51.100.4'));
+  await later(350_000, async () => {
+    assert.equal((await sendReport(e, reportForm(t4, await solve(t4.seed, t4.bits), {}, OTHER_INSTALL), '198.51.100.4')).status, 201);
+  });
+  assert.equal(repoGets(), 3);
+
+  // 4. An auth failure on a subsequent GitHub call invalidates the cached repo check.
+  {
+    const baseFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (url.endsWith('/issues') && init.method === 'POST') return new Response('{}', { status: 401 });
+      return baseFetch(url, init);
+    };
+    const t5 = await later(360_000, () => ticketFor(e, INSTALL, '198.51.100.5'));
+    await later(370_000, async () => {
+      assert.equal((await sendReport(e, reportForm(t5, await solve(t5.seed, t5.bits)), '198.51.100.5')).status, 503);
+    });
+    assert.equal(repoGets(), 3);
+    globalThis.fetch = baseFetch;
+    const t6 = await later(380_000, () => ticketFor(e, OTHER_INSTALL, '198.51.100.6'));
+    await later(390_000, async () => {
+      assert.equal((await sendReport(e, reportForm(t6, await solve(t6.seed, t6.bits), {}, OTHER_INSTALL), '198.51.100.6')).status, 201);
+    });
+    assert.equal(repoGets(), 4);
+  }
+
+  // 5. A public repository or failed lookup is never cached positively.
+  const eFail = env();
+  let repoChecks = 0;
+  let isPrivate = false;
+  const fake = mockGitHub();
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (init.method === 'GET' && url === 'https://api.github.com/repos/o/r') {
+      repoChecks++;
+      return Response.json({ private: isPrivate, full_name: 'o/r' });
+    }
+    return baseFetch(url, init);
+  };
+  const tf = await ticketFor(eFail);
+  await later(10_000, async () => {
+    const nonce = await solve(tf.seed, tf.bits);
+    assert.equal((await sendReport(eFail, reportForm(tf, nonce))).status, 503);
+    assert.equal(repoChecks, 1);
+    assert.equal((await sendReport(eFail, reportForm(tf, nonce))).status, 503);
+    assert.equal(repoChecks, 2);
+    // Once private again, the next request re-checks and succeeds.
+    isPrivate = true;
+    assert.equal((await sendReport(eFail, reportForm(tf, nonce))).status, 201);
+    assert.equal(repoChecks, 3);
+    assert.ok(fake.some((c) => c.url.endsWith('/issues')));
+  });
 });
