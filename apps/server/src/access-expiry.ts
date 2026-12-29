@@ -187,8 +187,8 @@ export async function sweepEndedMembership(
     returning user_id, project_id, null::uuid as board_id, expires_at,
       expires_at::text as expires_at_text`);
   if (!ended) return false;
-  // Lock addressed invitations before deleting board grants to match Postgres's `DELETE FROM
-  // "user"` FK cascade order (`invitation.invited_by` before `board_grant.granted_by`).
+  // Lock addressed invitations before deleting board grants to match `clearUserGrantReferences`
+  // during account deletion (`invitation.invited_by` before `board_grant.granted_by`).
   await revokeAddressedInvitations(tx, userId, projectId, now, ended.expires_at_text);
   await removeBoardGrants(tx, userId, projectId, undefined, now);
   await notifyEnding(tx, 'access_expired', [ended]);

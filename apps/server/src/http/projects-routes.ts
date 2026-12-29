@@ -224,7 +224,13 @@ type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
  * leave it without an owner. Also re-reads the actor's role under the lock, so a change that
  * was allowed when the request arrived is refused if the actor lost the role meanwhile.
  */
-async function lockMembers(tx: Tx, projectId: string, actorId: string, needed: ProjectRole) {
+async function lockMembers(
+  tx: Tx,
+  projectId: string,
+  actorId: string,
+  needed: ProjectRole,
+  { allowEnded = false }: { allowEnded?: boolean } = {},
+) {
   await tx.select({ id: project.id }).from(project).where(eq(project.id, projectId)).for('update');
   const [me] = await tx
     .select({ role: projectMember.role })
@@ -233,7 +239,12 @@ async function lockMembers(tx: Tx, projectId: string, actorId: string, needed: P
       and(
         eq(projectMember.projectId, projectId),
         eq(projectMember.userId, actorId),
-        or(isNull(projectMember.expiresAt), gt(projectMember.expiresAt, sql`clock_timestamp()`)),
+        allowEnded
+          ? activeMember()
+          : or(
+              isNull(projectMember.expiresAt),
+              gt(projectMember.expiresAt, sql`clock_timestamp()`),
+            ),
       ),
     );
   if (!me) throw new HttpError('not_found', 'Project not found.');
@@ -800,7 +811,9 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
     await db.transaction(async (tx) => {
       // Both people first, before any row: either one's deletion comes first or waits (0134).
       await lockActiveAccount(tx, actor.id, userId);
-      await lockMembers(tx, projectId, actor.id, userId === actor.id ? 'viewer' : 'owner');
+      await lockMembers(tx, projectId, actor.id, userId === actor.id ? 'viewer' : 'owner', {
+        allowEnded: userId === actor.id,
+      });
       const [current] = await tx
         .select({ role: projectMember.role })
         .from(projectMember)

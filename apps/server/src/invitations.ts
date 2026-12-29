@@ -183,6 +183,17 @@ export async function revokeAddressedInvitations(
     );
 }
 
+/**
+ * Clears `invitation.invitedBy` and then `boardGrant.grantedBy` for an account before
+ * `DELETE FROM "user"` runs, matching the `revokeAddressedInvitations` → `removeBoardGrants` order
+ * explicitly so account deletion never depends on PostgreSQL's FK trigger creation order (which
+ * reverses after a `pg_dump` restore).
+ */
+export async function clearUserGrantReferences(tx: Pick<Database, 'update'>, userId: string) {
+  await tx.update(invitation).set({ invitedBy: null }).where(eq(invitation.invitedBy, userId));
+  await tx.update(boardGrant).set({ grantedBy: null }).where(eq(boardGrant.grantedBy, userId));
+}
+
 export async function findInvitation(db: Database, token: string): Promise<InvitationRow | null> {
   const [row] = await db
     .select()

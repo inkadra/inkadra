@@ -2047,6 +2047,136 @@ describe.skipIf(!url)('expiring access and project creation (needs DATABASE_URL)
       expect(gSweep.warned).toBe(1);
       // The locked ended grant skipped during DELETE /me is collected on the next run.
       expect((await sweepAccessExpiry(db)).expired).toBe(1);
+
+      // 4. Reversed FK creation order (as after a pg_dump restore, where alphabetical table order
+      // creates board_grant_granted_by_user_id_fk before invitation_invited_by_user_id_fk): pause
+      // cleanup after locking ed's invitation and before touching board_grant, while DELETE /me of
+      // ed runs. Without explicit invitation-then-board_grant clearing before DELETE FROM "user",
+      // this deadlocks with 503.
+      await db.execute(sql`
+        alter table invitation drop constraint invitation_invited_by_user_id_fk;
+        alter table board_grant drop constraint board_grant_granted_by_user_id_fk;
+        alter table board_grant add constraint board_grant_granted_by_user_id_fk
+          foreign key (granted_by) references "user"(id) on delete set null;
+        alter table invitation add constraint invitation_invited_by_user_id_fk
+          foreign key (invited_by) references "user"(id) on delete set null;
+      `);
+      try {
+        for (const mode of ['sweep', 'manual'] as const) {
+          const edName = `pgdump_ed_${mode}`;
+          const memName = `pgdump_mem_${mode}`;
+          await signUp(edName);
+          await signUp(memName);
+          await db
+            .update(user)
+            .set({ emailVerified: true })
+            .where(eq(user.id, id(edName)));
+          expect(
+            (
+              await call('owner', 'PUT', `/projects/${proj.id}/members/${id(edName)}`, {
+                role: 'editor',
+              })
+            ).statusCode,
+          ).toBe(200);
+          expect(
+            (
+              await call('owner', 'PUT', `/projects/${proj.id}/members/${id(memName)}`, {
+                role: 'viewer',
+                expiresAt: inDays(1),
+              })
+            ).statusCode,
+          ).toBe(200);
+          expect(
+            (
+              await call(edName, 'PUT', `/boards/${sub.id}/grants/${id(memName)}`, {
+                role: 'viewer',
+              })
+            ).statusCode,
+          ).toBe(200);
+          // Insert edName's invitation first, then owner's invitation (untouched by edName's
+          // DELETE /me) as the gate so cleanup locks edName's invitation and pauses before
+          // removeBoardGrants.
+          await db.insert(invitationTable).values({
+            kind: 'email',
+            tokenHash: `expiry-pgdump-ed-inv-${mode}`,
+            email: `${memName}@example.com`,
+            projectId: proj.id,
+            role: 'viewer',
+            invitedBy: id(edName),
+            maxUses: 1,
+            expiresAt: new Date(Date.now() + 7 * DAY),
+            createdAt: new Date(Date.now() - 10_000),
+          });
+          const [ownerInv] = await db
+            .insert(invitationTable)
+            .values({
+              kind: 'email',
+              tokenHash: `expiry-pgdump-owner-inv-${mode}`,
+              email: `${memName}@example.com`,
+              projectId: proj.id,
+              boardId: sub.id,
+              role: 'viewer',
+              invitedBy: id('owner'),
+              maxUses: 1,
+              expiresAt: new Date(Date.now() + 7 * DAY),
+              createdAt: new Date(Date.now() - 10_000),
+            })
+            .returning();
+          if (mode === 'sweep') await endMembership(proj.id, id(memName));
+
+          let revHeld!: () => void;
+          const isRevHeld = new Promise<void>((r) => {
+            revHeld = r;
+          });
+          let revRelease!: () => void;
+          const revHoldDone = new Promise<void>((r) => {
+            revRelease = r;
+          });
+          const revGate = db.transaction(async (tx) => {
+            await tx
+              .select({ id: invitationTable.id })
+              .from(invitationTable)
+              .where(eq(invitationTable.id, ownerInv!.id))
+              .for('share');
+            revHeld();
+            await revHoldDone;
+          });
+          await isRevHeld;
+          const revErrors: unknown[] = [];
+          let revActionP!: Promise<
+            { warned: number; expired: number } | Awaited<ReturnType<typeof call>>
+          >;
+          let revDelP!: ReturnType<typeof call>;
+          try {
+            revActionP =
+              mode === 'sweep'
+                ? sweepAccessExpiry(db, new Date(), {
+                    error: (obj: unknown) => revErrors.push(obj),
+                  })
+                : call('owner', 'DELETE', `/projects/${proj.id}/members/${id(memName)}`);
+            await waitLock(revActionP, 1);
+            revDelP = call(edName, 'DELETE', '/me', { password: 'correct-horse-battery' });
+            await waitLock(revDelP, 2);
+          } finally {
+            revRelease();
+            await revGate;
+          }
+          const [revActed, revDeleted] = await Promise.all([revActionP, revDelP]);
+          expect(revErrors).toEqual([]);
+          expect(revDeleted.statusCode).toBe(204);
+          if (mode === 'sweep') expect((revActed as { expired: number }).expired).toBe(1);
+          else expect((revActed as { statusCode: number }).statusCode).toBe(204);
+        }
+      } finally {
+        await db.execute(sql`
+          alter table invitation drop constraint invitation_invited_by_user_id_fk;
+          alter table board_grant drop constraint board_grant_granted_by_user_id_fk;
+          alter table invitation add constraint invitation_invited_by_user_id_fk
+            foreign key (invited_by) references "user"(id) on delete set null;
+          alter table board_grant add constraint board_grant_granted_by_user_id_fk
+            foreign key (granted_by) references "user"(id) on delete set null;
+        `);
+      }
     } finally {
       confirmSpy.mockRestore();
     }
@@ -2201,6 +2331,21 @@ describe.skipIf(!url)('expiring access and project creation (needs DATABASE_URL)
       }),
     );
     expect(editorRoleChange.statusCode).toBe(403);
+
+    // 5. Leaving a project across one's own end date still answers 204.
+    await sweepAccessExpiry(db);
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('datedEd')}`, {
+          role: 'viewer',
+          expiresAt: inDays(1),
+        })
+      ).statusCode,
+    ).toBe(200);
+    const leaveRes = await runAcrossEnd(id('datedEd'), id('datedEd'), () =>
+      call('datedEd', 'DELETE', `/projects/${proj.id}/members/${id('datedEd')}`),
+    );
+    expect(leaveRes.statusCode).toBe(204);
   });
 
   it('catches boundary comparisons, liveGrant raw queries, phase-2 guards, lock modes and invitation revocation edge cases', async () => {
