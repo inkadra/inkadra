@@ -20,7 +20,7 @@ function sameCountFields(a: Element, b: Element): boolean {
   if (a.type === 'frame' && b.type === 'frame')
     return (a.status === 'shot') === (b.status === 'shot');
   if (a.type === 'plan' && b.type === 'plan')
-    return (a.sceneIds?.length ?? 0) > 0 === (b.sceneIds?.length ?? 0) > 0;
+    return Boolean(a.sceneIds?.length) === Boolean(b.sceneIds?.length);
   if (a.type === 'todo' && b.type === 'todo')
     return Boolean(a.list) === Boolean(b.list) && a.sceneId === b.sceneId;
   return true;

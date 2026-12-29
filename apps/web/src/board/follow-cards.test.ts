@@ -105,3 +105,50 @@ it('observes only the canvas container without characterData and avoids full-DOM
   expect(queryAllSpy).not.toHaveBeenCalledWith('.card[data-el]');
   queryAllSpy.mockRestore();
 });
+
+it('attaches and positions bubbles when the canvas mounts after followCards starts', async () => {
+  const observed: Array<{ target: Node; options?: MutationObserverInit }> = [];
+  const NativeMutationObserver = globalThis.MutationObserver;
+  class SpyMutationObserver extends NativeMutationObserver {
+    override observe(target: Node, options?: MutationObserverInit) {
+      observed.push({ target, options });
+      return super.observe(target, options);
+    }
+  }
+  vi.stubGlobal('MutationObserver', SpyMutationObserver);
+
+  document.body.innerHTML =
+    '<div class="comments-on-board"><button data-bubble="a" hidden></button></div>';
+  const root = document.querySelector<HTMLElement>('.comments-on-board')!;
+  const bubble = document.querySelector<HTMLElement>('[data-bubble="a"]')!;
+
+  ({ stop } = followCards(root, () => null));
+  await run();
+  expect(bubble.hidden).toBe(true);
+  expect(frames).toHaveLength(0);
+  // Temporary body observer watches only childList (no attributes, no characterData).
+  expect(observed).toHaveLength(1);
+  expect(observed[0]?.target).toBe(document.body);
+  expect(observed[0]?.options).toEqual({ subtree: true, childList: true });
+
+  // Canvas mounts later: waiter hands off to the canvas observer and positions the bubble.
+  const canvas = document.createElement('div');
+  canvas.dataset.testid = 'canvas';
+  const card = document.createElement('div');
+  card.className = 'card card--free';
+  card.dataset.el = 'a';
+  canvas.append(card);
+  box(canvas, () => [0, 0, 800, 600]);
+  box(card, () => [100, 50, 200, 100]);
+  document.body.append(canvas);
+
+  await run();
+  expect(bubble.hidden).toBe(false);
+  expect(bubble.style.transform).toContain('translate(300px, 50px)');
+  expect(observed.at(-1)?.target).toBe(canvas);
+
+  // Temporary body observer was disconnected: outside DOM mutations schedule no frames.
+  const outside = document.createElement('div');
+  document.body.append(outside);
+  expect(await run()).toBe(0);
+});

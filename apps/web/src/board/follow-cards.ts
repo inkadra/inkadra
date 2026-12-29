@@ -68,6 +68,7 @@ export function followCards(
   /** The card node drawn for each active element id, looked up on demand instead of scanning the DOM. */
   const cards = new Map<string, HTMLElement>();
   let observed: HTMLElement | null = null;
+  let waiting = false;
   let seen = new Map<Element, DOMRect>();
   const written = new WeakMap<Element, string>();
 
@@ -90,8 +91,31 @@ export function followCards(
       return;
     }
   });
+  // Temporary childList-only observer used only while the canvas is not yet mounted (or was
+  // detached during a board switch); disconnects immediately once the canvas appears.
+  const waiter = new MutationObserver(() => {
+    const canvas = resolveCanvas(container);
+    if (!canvas) return;
+    observe(canvas);
+    schedule();
+  });
+  const stopWaiting = () => {
+    if (!waiting) return;
+    waiting = false;
+    waiter.disconnect();
+  };
+  const waitForCanvas = () => {
+    if (observed && !observed.isConnected) {
+      changes.disconnect();
+      observed = null;
+    }
+    if (waiting || !document.body) return;
+    waiting = true;
+    waiter.observe(document.body, { subtree: true, childList: true });
+  };
   const observe = (canvas: HTMLElement) => {
-    if (observed === canvas) return;
+    stopWaiting();
+    if (observed === canvas && observed.isConnected) return;
     changes.disconnect();
     observed = canvas;
     changes.observe(canvas, {
@@ -113,7 +137,10 @@ export function followCards(
   /** Reads everything, then writes: a read after a write would work the page out again. */
   function place(): boolean {
     const canvas = resolveCanvas(container);
-    if (!canvas) return false;
+    if (!canvas) {
+      waitForCanvas();
+      return false;
+    }
     observe(canvas);
     const activeIds = new Set<string>();
     const cardOf = (id: string) => {
@@ -198,6 +225,7 @@ export function followCards(
     schedule,
     stop: () => {
       cancelAnimationFrame(frame);
+      stopWaiting();
       changes.disconnect();
       sizes.disconnect();
       cards.clear();

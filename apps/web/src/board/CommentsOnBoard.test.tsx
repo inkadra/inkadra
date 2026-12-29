@@ -67,9 +67,18 @@ it('positions hover reaction picker without starting MutationObserver or rAF whe
   expect(observeSpy).not.toHaveBeenCalled();
   expect(rafSpy).not.toHaveBeenCalled();
 
-  // Panning/zooming clears the hover-only picker cleanly.
+  // Panning/zooming/scrolling/resizing clears the hover-only picker cleanly.
   act(() => {
     window.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+  });
+  expect(document.querySelector('[data-reactions="card-1"]')).toBeNull();
+
+  act(() => {
+    card.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+  });
+  expect(document.querySelector('[data-reactions="card-1"]')).not.toBeNull();
+  act(() => {
+    window.dispatchEvent(new Event('resize'));
   });
   expect(document.querySelector('[data-reactions="card-1"]')).toBeNull();
 });

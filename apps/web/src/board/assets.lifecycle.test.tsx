@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { Asset } from '@inkadra/shared';
-import { act, type ReactNode, useEffect } from 'react';
+import { act, type ReactNode, useEffect, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequestError } from '../lib/api.ts';
@@ -62,6 +62,13 @@ function VideoCard() {
 function AnimatedProbe({ ids }: { ids: string[] }) {
   const animated = useAnimatedAssets(ids);
   return <span>{[...animated].sort().join(',')}</span>;
+}
+
+function PrimeInLayout({ entry }: { entry: Asset }) {
+  useLayoutEffect(() => {
+    primeAsset(entry);
+  }, [entry]);
+  return null;
 }
 
 function GuestPage() {
@@ -374,5 +381,27 @@ describe('mounted asset polling', () => {
     await render(<AnimatedProbe ids={['settled-gif', 'new-gif']} />);
     expect(api.get).toHaveBeenCalledTimes(1);
     expect(container.textContent).toBe('new-gif,settled-gif');
+  });
+
+  it('detects a newly visible animated asset that settles between render and useEffect', async () => {
+    await render(<AnimatedProbe ids={[]} />);
+    expect(container.textContent).toBe('');
+
+    const raced: Asset = {
+      ...asset,
+      id: 'raced-gif',
+      kind: 'image',
+      status: 'ready',
+      animated: true,
+    };
+    // PrimeInLayout settles the asset in cache during layout phase (after render, before useEffect).
+    await render(
+      <>
+        <AnimatedProbe ids={['raced-gif']} />
+        <PrimeInLayout entry={raced} />
+      </>,
+    );
+    expect(container.textContent).toBe('raced-gif');
+    expect(api.get).not.toHaveBeenCalled();
   });
 });

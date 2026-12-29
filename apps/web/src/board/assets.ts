@@ -371,10 +371,10 @@ export function useAnimatedAssets(ids: readonly string[]): ReadonlySet<string> {
   const uniqueIds = useMemo(() => [...new Set(ids)], [ids]);
   const subs = useRef(new Map<string, () => void>());
   const notifyRef = useRef<(() => void) | null>(null);
-  const idsRef = useRef(uniqueIds);
-  idsRef.current = uniqueIds;
+  const wantedRef = useRef<readonly string[]>(uniqueIds);
 
   const syncSubscriptions = useCallback((wanted: readonly string[]) => {
+    wantedRef.current = wanted;
     const listener = notifyRef.current;
     if (!listener) return;
     const needed = new Set<string>();
@@ -404,12 +404,14 @@ export function useAnimatedAssets(ids: readonly string[]): ReadonlySet<string> {
         );
       }
     }
+    // Re-check snapshot in case any newly-wanted ID settled between render and effect.
+    listener();
   }, []);
 
   const subscribeStore = useCallback(
     (listener: () => void) => {
       notifyRef.current = listener;
-      syncSubscriptions(idsRef.current);
+      syncSubscriptions(wantedRef.current);
       return () => {
         notifyRef.current = null;
         for (const stop of subs.current.values()) stop();
@@ -423,15 +425,17 @@ export function useAnimatedAssets(ids: readonly string[]): ReadonlySet<string> {
     syncSubscriptions(uniqueIds);
   }, [uniqueIds, syncSubscriptions]);
 
-  const joined = useSyncExternalStore(subscribeStore, () => {
+  const getSnapshot = useCallback(() => {
     const animated: string[] = [];
-    for (const id of idsRef.current) {
+    for (const id of uniqueIds) {
       const asset = cache.get(id);
       if (asset && asset !== 'missing' && asset.animated) animated.push(id);
     }
     animated.sort();
     return animated.join(' ');
-  });
+  }, [uniqueIds]);
+
+  const joined = useSyncExternalStore(subscribeStore, getSnapshot);
   return useMemo(() => new Set(joined ? joined.split(' ') : []), [joined]);
 }
 

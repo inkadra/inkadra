@@ -28,6 +28,7 @@ import './review.css';
  * it follows pan and zoom without being part of any card. The panel stays the full list.
  */
 export function CommentsOnBoard() {
+  const boardId = useReviews((s) => s.boardId);
   const onBoard = useReviews((s) => s.onBoard);
   const counts = useReviews((s) => s.counts);
   const popover = useReviews((s) => s.popover);
@@ -87,6 +88,7 @@ export function CommentsOnBoard() {
 
   // Everything follows the cards as drawn: no coordinates are stored.
   const follow = useRef<ReturnType<typeof followCards> | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: boardId re-attaches when switching boards remounts the canvas
   useEffect(() => {
     if (!followActive || !layer.current) return;
     const canvas = document.querySelector<HTMLElement>('[data-testid="canvas"]');
@@ -96,7 +98,7 @@ export function CommentsOnBoard() {
       follow.current = null;
       following.stop();
     };
-  }, [followActive]);
+  }, [followActive, boardId]);
   // A bubble, chips or a popover just drawn wait for their place.
   useEffect(() => follow.current?.schedule());
 
@@ -114,9 +116,13 @@ export function CommentsOnBoard() {
     };
     window.addEventListener('wheel', clear, { capture: true, passive: true });
     window.addEventListener('pointerdown', clear, { capture: true, passive: true });
+    window.addEventListener('scroll', clear, { capture: true, passive: true });
+    window.addEventListener('resize', clear, { passive: true });
     return () => {
       window.removeEventListener('wheel', clear, { capture: true });
       window.removeEventListener('pointerdown', clear, { capture: true });
+      window.removeEventListener('scroll', clear, { capture: true });
+      window.removeEventListener('resize', clear);
     };
   }, [shown, followActive]);
 
