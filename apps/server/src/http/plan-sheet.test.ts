@@ -20,8 +20,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createAuth } from '../auth.ts';
 import { loadConfig } from '../config.ts';
-import { createDatabase, runMigrations } from '../db/client.ts';
-import { asset, assetVariant, boardDoc, shootingDay } from '../db/schema.ts';
+import { createDatabase, type Database, runMigrations } from '../db/client.ts';
+import {
+  asset,
+  assetVariant,
+  board,
+  boardDoc,
+  boardGrant,
+  projectMember,
+  shootingDay,
+  user,
+} from '../db/schema.ts';
 import {
   greyPicture,
   greyRaw,
@@ -38,10 +47,13 @@ import {
   sheetWords,
   storedPlanElements,
 } from '../plan-sheet.ts';
+import { RateLimiter } from '../rate-limits.ts';
 import { writeBoardIndex } from '../search/index-doc.ts';
 import { linkElements, viewOf } from '../share-links.ts';
 import { testDeps } from '../test-deps.ts';
 import { createApp } from './app.ts';
+import { HttpError } from './errors.ts';
+import { createPlanSheets } from './plan-sheet-routes.ts';
 
 /** The set plan's sheet from the server (decision 0122). */
 
@@ -426,6 +438,216 @@ describe('the pictures and the fonts of the PDF', () => {
 const url = process.env.DATABASE_URL;
 const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
+describe('sheet route limits (unit)', () => {
+  const boardId = '11111111-1111-4111-8111-111111111111';
+  const projectId = '22222222-2222-4222-8222-222222222222';
+
+  function makeReply() {
+    const headers: Record<string, string> = {};
+    let statusCode = 200;
+    let payload: unknown;
+    const reply = {
+      header(k: string, v: string) {
+        headers[k.toLowerCase()] = v;
+        return reply;
+      },
+      status(code: number) {
+        statusCode = code;
+        return reply;
+      },
+      send(body?: unknown) {
+        payload = body;
+        return reply;
+      },
+      get statusCode() {
+        return statusCode;
+      },
+      get headers() {
+        return headers;
+      },
+      get payload() {
+        return payload;
+      },
+    };
+    return reply;
+  }
+
+  function makeMemberHarness(options: {
+    docState?: Uint8Array | null;
+    onBoardDocRead?: () => Promise<void> | void;
+  }) {
+    let boardDocReads = 0;
+    let lastUserId = 'u';
+    const queryOf = (rows: unknown[] | (() => Promise<unknown[]>)) => {
+      const resolve = () => (typeof rows === 'function' ? rows() : Promise.resolve(rows));
+      const chain = {
+        where: () => chain,
+        orderBy: () => chain,
+        limit: () => chain,
+        // biome-ignore lint/suspicious/noThenProperty: minimal Drizzle query stub for unit test
+        then: <T>(onFulfilled?: (v: unknown[]) => T, onRejected?: (e: unknown) => T) =>
+          resolve().then(onFulfilled, onRejected),
+      };
+      return chain;
+    };
+    const db = {
+      select: () => ({
+        from: (table: unknown) => {
+          if (table === user)
+            return queryOf([
+              {
+                id: lastUserId,
+                role: 'member',
+                deactivatedAt: null,
+                twoFactorEnabled: false,
+                locale: 'en',
+              },
+            ]);
+          if (table === board) return queryOf([{ id: boardId, projectId }]);
+          if (table === projectMember) return queryOf([{ role: 'viewer' }]);
+          if (table === boardGrant) return queryOf([]);
+          if (table === shootingDay) return queryOf([]);
+          if (table === boardDoc) {
+            return queryOf(async () => {
+              boardDocReads += 1;
+              await options.onBoardDocRead?.();
+              return options.docState
+                ? [{ state: options.docState, updatedAt: new Date(1_700_000_000_000) }]
+                : [];
+            });
+          }
+          return queryOf([]);
+        },
+      }),
+      execute: async () => [{ id: boardId, title: 'Board', depth: 0 }],
+    } as unknown as Database;
+
+    const auth = {
+      api: {
+        getSession: async ({ headers }: { headers: Headers }) => {
+          const id = headers.get('x-test-user');
+          if (id) lastUserId = id;
+          return id ? { user: { id } } : null;
+        },
+      },
+    } as unknown as ReturnType<typeof createAuth>;
+
+    const storage = { read: vi.fn() } as unknown as ReturnType<typeof testDeps>['storage'];
+    const sheets = createPlanSheets({ db, auth, storage });
+
+    const callMember = (userId: string, planId: string) =>
+      sheets.member(
+        {
+          params: { boardId, planId },
+          query: { setups: 'this', audience: 'client' },
+          headers: { host: 'localhost:3000', 'x-test-user': userId },
+          ip: '127.0.0.1',
+          protocol: 'http',
+          hostname: 'localhost:3000',
+          raw: {
+            socket: { remoteAddress: '127.0.0.1' },
+            headers: { host: 'localhost:3000' },
+          },
+          log: pino({ level: 'silent' }),
+        } as never,
+        makeReply() as never,
+      );
+
+    return {
+      callMember,
+      get boardDocReads() {
+        return boardDocReads;
+      },
+      resetReads() {
+        boardDocReads = 0;
+      },
+    };
+  }
+
+  it('enforces MAX_RUNNING_SHEETS even when concurrent requests race across RateLimiter.take', async () => {
+    const fixture = planSheetFixture();
+    const state = Y.encodeStateAsUpdate(fixture.doc);
+    let enteredTake = 0;
+    let releaseTake = () => {};
+    const takeGate = new Promise<void>((resolve) => {
+      releaseTake = resolve;
+    });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let releaseDoc = () => {};
+    const docGate = new Promise<void>((resolve) => {
+      releaseDoc = resolve;
+    });
+
+    const takeSpy = vi.spyOn(RateLimiter.prototype, 'take').mockImplementation(async () => {
+      enteredTake += 1;
+      await takeGate;
+      return true;
+    });
+
+    const harness = makeMemberHarness({
+      docState: state,
+      async onBoardDocRead() {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          await docGate;
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    });
+
+    try {
+      const requests = ['u1', 'u2', 'u3', 'u4'].map((u) =>
+        harness.callMember(u, fixture.planIds[0]).then(
+          () => ({ ok: true as const }),
+          (err: unknown) => ({ ok: false as const, err }),
+        ),
+      );
+      await expect.poll(() => enteredTake).toBe(4);
+      releaseTake();
+      await expect.poll(() => inFlight).toBe(2);
+      // Give the remaining 2 requests a tick to settle as busy without touching boardDoc.
+      await new Promise((r) => setTimeout(r, 20));
+      expect(maxInFlight).toBe(2);
+      expect(harness.boardDocReads).toBe(2);
+      releaseDoc();
+      const results = await Promise.all(requests);
+      const ok = results.filter((r) => r.ok);
+      const failed = results.filter((r): r is { ok: false; err: unknown } => !r.ok);
+      expect(ok).toHaveLength(2);
+      expect(failed).toHaveLength(2);
+      for (const f of failed) {
+        expect(f.err).toBeInstanceOf(HttpError);
+        expect((f.err as HttpError).code).toBe('rate_limited');
+        expect((f.err as HttpError).details).toEqual({ reason: 'busy' });
+        expect((f.err as HttpError).retryAfter).toBe(5);
+      }
+      expect(maxInFlight).toBe(2);
+    } finally {
+      releaseTake();
+      releaseDoc();
+      takeSpy.mockRestore();
+    }
+  });
+
+  it('rejects rate-limited member requests before reading or decoding boardDoc.state', async () => {
+    const harness = makeMemberHarness({ docState: null });
+    for (let i = 0; i < 10; i++) {
+      await expect(harness.callMember('limited-user', 'noSuchPlan123')).rejects.toMatchObject({
+        code: 'not_found',
+      });
+    }
+    expect(harness.boardDocReads).toBe(10);
+    harness.resetReads();
+    await expect(harness.callMember('limited-user', 'noSuchPlan123')).rejects.toMatchObject({
+      code: 'rate_limited',
+    });
+    expect(harness.boardDocReads).toBe(0);
+  });
+});
+
 describe.skipIf(!url)('the sheet routes (needs DATABASE_URL)', () => {
   const env = {
     NODE_ENV: 'test',
@@ -556,12 +778,21 @@ describe.skipIf(!url)('the sheet routes (needs DATABASE_URL)', () => {
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     app = await createApp({ config, db, auth, log, ...deps });
-    for (const name of ['owner', 'viewer', 'stranger', 'limited', 'busy1', 'busy2', 'busy3'])
+    for (const name of [
+      'owner',
+      'viewer',
+      'viewer2',
+      'stranger',
+      'limited',
+      'busy1',
+      'busy2',
+      'busy3',
+    ])
       await signUp(name);
     const project = await request('POST', '/projects', 'owner', { name: 'Diner' });
     projectId = project.json().id;
     rootBoardId = project.json().rootBoardId;
-    for (const name of ['viewer', 'limited', 'busy1', 'busy2', 'busy3'])
+    for (const name of ['viewer', 'viewer2', 'limited', 'busy1', 'busy2', 'busy3'])
       await request('PUT', `/projects/${projectId}/members/${people[name]?.id}`, 'owner', {
         role: 'viewer',
       });
@@ -692,25 +923,26 @@ describe.skipIf(!url)('the sheet routes (needs DATABASE_URL)', () => {
 
   it('answers 400 to an unknown part or language and to more than 20 setups', async () => {
     const base = fixture.planIds[0];
-    const bad = await request('GET', sheetPath(base, '?include=legend,cats'), 'viewer');
+    const bad = await request('GET', sheetPath(base, '?include=legend,cats'), 'viewer2');
     expect(bad.statusCode).toBe(400);
     expect(bad.json().error.code).toBe('bad_request');
-    expect((await request('GET', sheetPath(base, '?lang=ja'), 'viewer')).statusCode).toBe(400);
-    expect((await request('GET', sheetPath(base, '?setups=some'), 'viewer')).statusCode).toBe(400);
+    expect((await request('GET', sheetPath(base, '?lang=ja'), 'viewer2')).statusCode).toBe(400);
+    expect((await request('GET', sheetPath(base, '?setups=some'), 'viewer2')).statusCode).toBe(400);
     // Unknown parameters are ignored.
     expect(
-      (await request('GET', sheetPath(base, '?setups=this&area=1,2,3,4'), 'viewer')).statusCode,
+      (await request('GET', sheetPath(base, '?setups=this&area=1,2,3,4'), 'viewer2')).statusCode,
     ).toBe(200);
     const big = planSheetFixture();
     const plan = listElements(big.doc).find((el) => el.id === big.planIds[0]) as PlanElement;
     for (let n = 0; n < 19; n++) addVariant(big.doc, plan, `Setup ${n}`, { userId: null });
     const board = await newBoard('Big family');
     await saveDoc(board, big.doc);
-    const many = await request('GET', sheetPath(big.planIds[0], '', board), 'viewer');
+    const many = await request('GET', sheetPath(big.planIds[0], '', board), 'viewer2');
     expect(many.statusCode).toBe(400);
     expect(many.json().error.message).toContain('setups=this');
     expect(
-      (await request('GET', sheetPath(big.planIds[0], '?setups=this', board), 'viewer')).statusCode,
+      (await request('GET', sheetPath(big.planIds[0], '?setups=this', board), 'viewer2'))
+        .statusCode,
     ).toBe(200);
   });
 

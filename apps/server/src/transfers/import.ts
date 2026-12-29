@@ -79,7 +79,7 @@ export interface ImportDeps {
   jobs: Pick<Jobs, 'processAsset'>;
   /** Largest file, as UPLOAD_MAX_SIZE; 0 = no limit. */
   uploadMaxSize: number;
-  /** Largest archive, uncompressed (IMPORT_MAX_SIZE). */
+  /** Largest archive, uncompressed (IMPORT_MAX_SIZE); 0 = no limit. */
   importMaxSize: number;
   /** Set: the files must fit in the importer's space and the instance's (decision 0081). */
   storageEnv?: StorageEnv;
@@ -189,7 +189,7 @@ export async function importProject(
   const { db, storage } = deps;
   const zip = await readZip(path, {
     entries: LIMITS.entries,
-    totalBytes: deps.importMaxSize,
+    totalBytes: deps.importMaxSize > 0 ? deps.importMaxSize : Number.MAX_SAFE_INTEGER,
     compressionRatio: LIMITS.compressionRatio,
   });
   const written: string[] = [];

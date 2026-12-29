@@ -4,7 +4,7 @@ import { mkdir, readdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { DEFAULT_VIDEO_SETTINGS } from '@inkadra/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { asset } from '../db/schema.ts';
 import type { Storage } from '../storage.ts';
 import { tempDir } from '../test-tmpdir.ts';
@@ -307,5 +307,56 @@ describe('live playback', () => {
     ]);
     expect((await stat(b.path)).isFile()).toBe(true);
     await Promise.all([large.release(), b.release()]);
+  });
+
+  it('handles spawn errors with undefined pid without throwing an uncaught exception', async () => {
+    const tmpDir = tempDir('inkadra-live-err-');
+    const warn = vi.fn();
+    const fake = (() => {
+      const child = Object.assign(new EventEmitter(), {
+        pid: undefined,
+        stderr: null,
+        kill: () => true,
+      });
+      setImmediate(() =>
+        child.emit('error', Object.assign(new Error('spawn EAGAIN'), { code: 'EAGAIN' })),
+      );
+      return child as unknown as ChildProcess;
+    }) as unknown as typeof spawn;
+    const storage = {
+      copiesToLocal: true,
+      async localCopy(_key: string, dir: string) {
+        const path = join(dir, 'source.mov');
+        await writeFile(path, 'x');
+        return { path, done: async () => {} };
+      },
+      async read() {
+        return Readable.from([Buffer.alloc(16)]);
+      },
+    } as unknown as Storage;
+    const sessions = new LiveSessions({
+      storage,
+      tmpDir,
+      encoder: qsv,
+      ffmpeg: 'ffmpeg',
+      spawn: fake,
+      folder: 'p-err',
+      log: { warn },
+    });
+    const who = { id: 'user:anna', group: 'user:anna' };
+    const limits = { maxSessions: 2, perViewer: 1 };
+    const video = row({ storageKey: 'originals/a1', size: 1000 });
+    const segment = await sessions.file(who, video, '720', 0, limits, DEFAULT_PROXY_SETTINGS);
+    expect(segment).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assetId: 'a1',
+        rung: '720',
+        encoder: 'qsv',
+        err: expect.stringContaining('EAGAIN'),
+      }),
+      'live encoding failed to start',
+    );
+    await sessions.close();
   });
 });

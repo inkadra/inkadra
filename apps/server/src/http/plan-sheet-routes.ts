@@ -148,20 +148,17 @@ export function createPlanSheets(deps: Deps) {
       /** Who is counted against the limit of 10 a minute. */
       who: string;
       boardId: string;
+      planId: string;
       projectId: string;
-      source: SheetSource;
-      ask: SheetAsk;
-      /** What the tag is made of besides the sheet: the document's and the link's versions. */
-      versions: unknown[];
+      /** Loads the sheet's cards, ask and version stamps once limits are passed. */
+      load: () => Promise<{ source: SheetSource; ask: SheetAsk; versions: unknown[] }>;
       /** For guests: the files the link shows. */
       allowed: ReadonlySet<string> | null;
       /** For members: checked against `assetRoles` (decisions 0148, 0150). */
       actor: Pick<Actor, 'id'> | null;
     },
   ) {
-    // No such plan, a card that is not one, or one this audience cannot see: 404, before limits.
-    if (sheet.source.cards.get(sheet.ask.planId)?.type !== 'plan')
-      throw new HttpError('not_found', 'Set plan not found.');
+    await sheets.require(sheet.who, 'Too many sheets: wait a minute.');
     if (running >= MAX_RUNNING_SHEETS)
       throw new HttpError(
         'rate_limited',
@@ -169,14 +166,16 @@ export function createPlanSheets(deps: Deps) {
         { reason: 'busy' },
         BUSY_RETRY_SECONDS,
       );
-    await sheets.require(sheet.who, 'Too many sheets: wait a minute.');
     running += 1;
     const signal = AbortSignal.timeout(RENDER_TIMEOUT_MS);
     try {
+      const { source, ask, versions } = await sheet.load();
+      // No such plan, a card that is not one, or one this audience cannot see: 404.
+      if (source.cards.get(ask.planId)?.type !== 'plan')
+        throw new HttpError('not_found', 'Set plan not found.');
       const { measure } = await sheetFonts();
-      const layout = planSheetLayout(sheet.source, sheet.ask, measure);
+      const layout = planSheetLayout(source, ask, measure);
       const chosen = await pictures(layout.pictures, sheet.projectId, sheet.allowed, sheet.actor);
-      const { ask } = sheet;
       const etag = createHash('sha256')
         .update(
           JSON.stringify([
@@ -188,9 +187,9 @@ export function createPlanSheets(deps: Deps) {
             ask.language,
             ask.audience,
             // "Day N" follows the schedule, which the document's version does not.
-            sheet.source.days,
+            source.days,
             chosen,
-            ...sheet.versions,
+            ...versions,
           ]),
         )
         .digest('hex');
@@ -218,10 +217,7 @@ export function createPlanSheets(deps: Deps) {
       return reply.send(Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength));
     } catch (err) {
       if (signal.aborted && !(err instanceof HttpError)) {
-        req.log.error(
-          { boardId: sheet.boardId, planId: sheet.ask.planId },
-          'set plan sheet timed out',
-        );
+        req.log.error({ boardId: sheet.boardId, planId: sheet.planId }, 'set plan sheet timed out');
         throw new HttpError('internal', 'The sheet took too long to make.');
       }
       throw err;
@@ -246,36 +242,41 @@ export function createPlanSheets(deps: Deps) {
       const { boardId, planId } = PlanParams.parse(req.params);
       const access = await requireBoardRole(db, actor, boardId, 'viewer');
       const query = PlanSheetQuery.parse(req.query ?? {});
-      const [account] = await db
-        .select({ locale: user.locale })
-        .from(user)
-        .where(eq(user.id, actor.id));
-      const [row] = await db
-        .select({ state: boardDoc.state, updatedAt: boardDoc.updatedAt })
-        .from(boardDoc)
-        .where(eq(boardDoc.boardId, boardId));
-      const elements: Element[] = row ? storedPlanElements(boardId, row.state) : [];
-      const team = query.audience === 'team';
-      // The schedule's days as it shows them to this member (decision 0092): dates and blocks,
-      // the Production board's when the project has one (decision 0123).
-      const days: ScheduledDay[] = team
-        ? await daysOfBoard(db, actor, access.board.projectId, boardId)
-        : [];
       return send(req, reply, {
         who: `user:${actor.id}`,
         boardId,
+        planId,
         projectId: access.board.projectId,
-        source: memberSheetSource(elements, query.audience, days),
-        ask: {
-          planId,
-          setups: query.setups,
-          include: query.include,
-          language: sheetLanguage(query.lang, account?.locale, req.headers['accept-language']),
-          audience: query.audience,
-        },
-        versions: [row?.updatedAt.getTime() ?? null],
         allowed: null,
         actor,
+        async load() {
+          const [account] = await db
+            .select({ locale: user.locale })
+            .from(user)
+            .where(eq(user.id, actor.id));
+          const [row] = await db
+            .select({ state: boardDoc.state, updatedAt: boardDoc.updatedAt })
+            .from(boardDoc)
+            .where(eq(boardDoc.boardId, boardId));
+          const elements: Element[] = row ? storedPlanElements(boardId, row.state) : [];
+          const team = query.audience === 'team';
+          // The schedule's days as it shows them to this member (decision 0092): dates and blocks,
+          // the Production board's when the project has one (decision 0123).
+          const days: ScheduledDay[] = team
+            ? await daysOfBoard(db, actor, access.board.projectId, boardId)
+            : [];
+          return {
+            source: memberSheetSource(elements, query.audience, days),
+            ask: {
+              planId,
+              setups: query.setups,
+              include: query.include,
+              language: sheetLanguage(query.lang, account?.locale, req.headers['accept-language']),
+              audience: query.audience,
+            },
+            versions: [row?.updatedAt.getTime() ?? null],
+          };
+        },
       });
     },
 
@@ -295,18 +296,23 @@ export function createPlanSheets(deps: Deps) {
       return send(req, reply, {
         who: `guest:${ctx.guest.id}`,
         boardId,
+        planId,
         projectId: ctx.link.projectId,
-        source: guestSheetSource(view, shown),
-        ask: {
-          planId,
-          setups: query.setups,
-          include: query.include,
-          language: sheetLanguage(query.lang, null, req.headers['accept-language']),
-          audience: 'client',
-        },
-        versions: [await docStamp(boardId), ctx.link.updatedAt.getTime()],
         allowed: ctx.assets.shown,
         actor: null,
+        async load() {
+          return {
+            source: guestSheetSource(view, shown),
+            ask: {
+              planId,
+              setups: query.setups,
+              include: query.include,
+              language: sheetLanguage(query.lang, null, req.headers['accept-language']),
+              audience: 'client',
+            },
+            versions: [await docStamp(boardId), ctx.link.updatedAt.getTime()],
+          };
+        },
       });
     },
   };

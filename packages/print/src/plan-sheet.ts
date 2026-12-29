@@ -95,6 +95,10 @@ export const PLAN_SHEET_FRAME = {
 
 const TEXT = 9.75;
 const ROW = 15;
+/** Smallest spacing (pt) between printed grid lines, matching PlanSurface's dot grid. */
+const MIN_PRINT_GRID_STEP = 8;
+/** Defensive upper bound on grid lines per axis. */
+const MAX_PRINT_GRID_LINES = 200;
 
 /**
  * The PDF sheet of a set plan (decision 0111, the mockup's Sheet): A4 landscape in the light
@@ -229,30 +233,45 @@ export function planSheetPages(input: PlanSheetInput, ctx: PlanDrawContext): Pag
       });
     }
     if (include.grid) {
-      const step = gridStep(plan) * k;
-      // The lines of the plan's grid over what is shown, beyond the old extent too (0118).
-      const first = (from: number, origin: number) =>
-        origin + Math.ceil((from - origin) / step - 1e-6) * step;
-      for (let x = first(view.x, whole.x); x <= view.x + view.w + 0.1; x += step)
-        inside.push({
-          kind: 'line',
-          x1: x,
-          y1: view.y,
-          x2: x,
-          y2: view.y + view.h,
-          color: c['border-default'],
-          width: 0.3,
-        });
-      for (let y = first(view.y, whole.y); y <= view.y + view.h + 0.1; y += step)
-        inside.push({
-          kind: 'line',
-          x1: view.x,
-          y1: y,
-          x2: view.x + view.w,
-          y2: y,
-          color: c['border-default'],
-          width: 0.3,
-        });
+      let step = gridStep(plan) * k;
+      if (Number.isFinite(step) && step > 0) {
+        while (step < MIN_PRINT_GRID_STEP) step *= 2;
+        // The lines of the plan's grid over what is shown, beyond the old extent too (0118).
+        const first = (from: number, origin: number) =>
+          origin + Math.ceil((from - origin) / step - 1e-6) * step;
+        const x0 = first(view.x, whole.x);
+        if (Number.isFinite(x0)) {
+          for (let i = 0; i < MAX_PRINT_GRID_LINES; i++) {
+            const x = x0 + i * step;
+            if (x > view.x + view.w + 0.1) break;
+            inside.push({
+              kind: 'line',
+              x1: x,
+              y1: view.y,
+              x2: x,
+              y2: view.y + view.h,
+              color: c['border-default'],
+              width: 0.3,
+            });
+          }
+        }
+        const y0 = first(view.y, whole.y);
+        if (Number.isFinite(y0)) {
+          for (let i = 0; i < MAX_PRINT_GRID_LINES; i++) {
+            const y = y0 + i * step;
+            if (y > view.y + view.h + 0.1) break;
+            inside.push({
+              kind: 'line',
+              x1: view.x,
+              y1: y,
+              x2: view.x + view.w,
+              y2: y,
+              color: c['border-default'],
+              width: 0.3,
+            });
+          }
+        }
+      }
     }
     inside.push(...planOps(plan, whole, ctx, true, true, view, include.scale));
     ops.push({ kind: 'clip', ...view, ops: inside });
