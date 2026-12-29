@@ -348,6 +348,7 @@ export function TimeField({
         const next = event.relatedTarget as Node | null;
         if (next && event.currentTarget.contains(next)) return;
         if (phase === 'open' && !next) return;
+        if (phase === 'open') close();
         leave();
       }}
     >

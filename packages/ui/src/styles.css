@@ -2978,10 +2978,12 @@ select {
   position: absolute;
   left: 50%;
   bottom: 70px;
+  z-index: 200;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 6px;
+  max-width: min(560px, calc(100vw - 32px));
   min-height: 38px;
   box-sizing: border-box;
   padding: 6px 6px 6px 12px;
@@ -2989,7 +2991,6 @@ select {
   background: var(--ink-surface-float);
   border: 1px solid var(--ink-border-default);
   font-size: 12.5px;
-  white-space: nowrap;
   overflow: hidden;
 }
 /* Without actions the text sits alone, padded evenly. */
@@ -3017,10 +3018,14 @@ select {
 }
 .ink-toast__text {
   margin-right: 6px;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .ink-toast__action {
   display: inline-flex;
   align-items: center;
+  flex: none;
+  white-space: nowrap;
   height: 26px;
   padding: 0 9px;
   border: 0;
@@ -3043,6 +3048,7 @@ select {
 .ink-toast__close {
   display: grid;
   place-items: center;
+  flex: none;
   width: 26px;
   height: 26px;
   padding: 0;
@@ -3084,14 +3090,19 @@ select {
   .ink-toast {
     left: 10px;
     right: 10px;
+    max-width: none;
     transform: none;
     white-space: normal;
   }
   .ink-toast__text {
     flex: 1;
   }
-  .ink-toast__divider,
+  .ink-toast__action {
+    height: auto;
+    min-height: 44px;
+  }
   .ink-toast__close {
-    display: none;
+    width: 44px;
+    height: 44px;
   }
 }

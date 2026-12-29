@@ -315,8 +315,10 @@ export function DateField({
         // It stays editable for the browser so that required and the bounds still block a form.
         type={coarse ? 'text' : 'date'}
         className="ink-date__input"
+        role="combobox"
         aria-label={label}
         aria-haspopup="dialog"
+        aria-expanded={phase === 'open'}
         aria-controls={mounted ? `${id}-calendar` : undefined}
         // shortcut: engines without date inputs use the calendar; typing needs a text parser.
         inputMode={pickerOnly ? 'none' : props.inputMode}

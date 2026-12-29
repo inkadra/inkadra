@@ -171,13 +171,16 @@ export function Select({
     <>
       {name && <input type="hidden" name={name} value={value} disabled={disabled} />}
       <button
-        aria-label={prefix}
         {...props}
         ref={trigger}
         id={props.id ?? `${id}-trigger`}
         type="button"
         role="combobox"
         data-value={value}
+        aria-labelledby={
+          props['aria-labelledby'] ??
+          (prefix && !props['aria-label'] ? `${id}-prefix ${id}-value` : undefined)
+        }
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={`${id}-list`}
@@ -204,11 +207,12 @@ export function Select({
         }}
       >
         {prefix && (
-          <span className="ink-select__prefix" aria-hidden="true">
+          <span id={`${id}-prefix`} className="ink-select__prefix">
             {prefix}
           </span>
         )}
         <span
+          id={`${id}-value`}
           className={
             selected < 0 || (items[selected]?.disabled && items[selected]?.value === '')
               ? 'ink-select__placeholder'
@@ -244,7 +248,10 @@ export function Select({
               role="listbox"
               id={`${id}-list`}
               tabIndex={-1}
-              aria-labelledby={props['aria-labelledby'] ?? props.id ?? `${id}-trigger`}
+              aria-labelledby={
+                props['aria-labelledby'] ??
+                (prefix ? `${id}-prefix` : (props.id ?? `${id}-trigger`))
+              }
               aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
               className="ink-select__list"
               onKeyDown={(event) => {
