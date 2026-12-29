@@ -1493,7 +1493,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 
 .shots__add-row-btn:hover:not(:disabled) {
   border-color: var(--ink-accent-primary);
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
   background: var(--ink-accent-soft-bg);
 }
 
@@ -1546,7 +1546,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 }
 
 .shots__bulk-btn--danger {
-  color: var(--ink-status-danger);
+  color: var(--ink-danger-fg);
   background: var(--ink-danger-bg);
   border-color: var(--ink-danger-border);
 }
@@ -2583,7 +2583,7 @@ button.moodboard__card:focus-visible {
 }
 .story-panel__map {
   font-size: 12px;
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
 }
 .story-panel__pictures {
   display: grid;
@@ -2895,7 +2895,7 @@ button.moodboard__card:focus-visible {
   padding: 0;
   font: inherit;
   font-size: 13px;
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
   background: none;
   border: 0;
   cursor: pointer;

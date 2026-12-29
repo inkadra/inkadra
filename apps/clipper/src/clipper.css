@@ -61,7 +61,7 @@ kbd {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--ink-radius-xs);
   background: var(--ink-surface-2);
   border: 1px solid var(--ink-border-default);
   word-break: break-all;
@@ -78,7 +78,7 @@ textarea,
 select {
   width: 100%;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: var(--ink-radius-sm);
   border: 1px solid var(--ink-border-default);
   background: var(--ink-surface-1);
 }
@@ -104,7 +104,7 @@ select:disabled {
   gap: 6px;
   height: 32px;
   padding: 0 14px;
-  border-radius: 8px;
+  border-radius: var(--ink-radius-sm);
   border: 1px solid var(--ink-border-strong);
   background: var(--ink-surface-2);
   font-weight: 500;
@@ -143,7 +143,7 @@ select:disabled {
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--ink-radius-sm);
   background: transparent;
   color: var(--ink-text-icon);
   cursor: pointer;
@@ -176,7 +176,7 @@ select:disabled {
 
 .notice {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--ink-radius-sm);
   background: var(--ink-surface-2);
 }
 
@@ -245,7 +245,7 @@ select:disabled {
   padding: 4px;
   max-height: 132px;
   overflow-y: auto;
-  border-radius: 8px;
+  border-radius: var(--ink-radius-sm);
   border: 1px solid var(--ink-border-default);
   background: var(--ink-surface-1);
 }
@@ -257,7 +257,7 @@ select:disabled {
 .board {
   display: flex;
   align-items: center;
-  border-radius: 6px;
+  border-radius: var(--ink-radius-xs);
   padding-left: calc(var(--depth, 0) * 14px);
 }
 
@@ -304,7 +304,7 @@ select:disabled {
   width: 24px;
   height: 24px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--ink-radius-xs);
   background: none;
   color: var(--ink-text-icon);
   cursor: pointer;
@@ -334,7 +334,7 @@ select:disabled {
   margin: 0 0 0 auto;
   padding: 2px;
   border: 1px solid var(--ink-border-default);
-  border-radius: 8px;
+  border-radius: var(--ink-radius-sm);
   background: var(--ink-surface-2);
   min-width: 0;
 }
@@ -350,7 +350,7 @@ select:disabled {
   justify-content: center;
   height: 24px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: calc(var(--ink-radius-sm) - 2px);
   color: var(--ink-text-secondary);
   font-size: 12px;
   font-weight: 500;
@@ -416,7 +416,7 @@ select:disabled {
   padding: 0;
   overflow: hidden;
   border: 2px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--ink-radius-sm);
   background: var(--ink-surface-2);
   cursor: pointer;
 }
@@ -473,7 +473,7 @@ select:disabled {
   left: 4px;
   bottom: 4px;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: var(--ink-radius-xs);
   background: rgb(0 0 0 / 0.55);
   color: #fff;
   font-size: 10px;
@@ -483,7 +483,7 @@ select:disabled {
 .images__empty {
   padding: 16px 8px;
   text-align: center;
-  border-radius: 8px;
+  border-radius: var(--ink-radius-sm);
   background: var(--ink-surface-1);
   border: 1px dashed var(--ink-border-default);
 }
@@ -505,7 +505,7 @@ select:disabled {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--ink-radius-md);
   background: var(--ink-surface-float);
   border: 1px solid var(--ink-border-strong);
 }
@@ -548,7 +548,7 @@ select:disabled {
   display: grid;
   gap: 20px;
   padding: 28px;
-  border-radius: 12px;
+  border-radius: var(--ink-radius-md);
   border: 1px solid var(--ink-border-default);
   background: var(--ink-bg-panel);
 }

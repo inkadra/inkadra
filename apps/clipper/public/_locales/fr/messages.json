@@ -99,6 +99,9 @@
   "board_none_selected": {
     "message": "Aucun tableau choisi"
   },
+  "boards_loading": {
+    "message": "Chargement des tableaux…"
+  },
   "boards_none": {
     "message": "Aucun tableau où ajouter des cartes."
   },

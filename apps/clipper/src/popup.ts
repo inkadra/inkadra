@@ -46,6 +46,7 @@ let pageTitle: string | undefined;
 let saving = false;
 let noteEdited = false;
 let selected: BoardRef | null = null;
+let boardsLoading = false;
 let starting: BoardOption[] = [];
 let found: BoardOption[] = [];
 const expanded = new Map<string, BoardOption[]>();
@@ -60,6 +61,13 @@ function updateSelection() {
   const count = picked.size;
   const ready = mode === 'page' ? !!pageUrl : count > 0;
   save.disabled = saving || columns.loading || !selected || !ready;
+  if (mode === 'page' && !pageUrl) {
+    save.title = t('page_not_web');
+    save.setAttribute('aria-describedby', 'page-url');
+  } else {
+    save.removeAttribute('title');
+    save.removeAttribute('aria-describedby');
+  }
   save.textContent = mode === 'page' ? t('action_save_page') : plural('action_save_images', count);
   $('selected-board').textContent = selected ? selected.title : t('board_none_selected');
 }
@@ -138,6 +146,19 @@ function visibleBoards(): BoardOption[] {
 }
 
 function renderBoards() {
+  const active = document.activeElement;
+  const focused =
+    active instanceof HTMLElement && list.contains(active)
+      ? {
+          key: active.dataset.boardKey,
+          id: active.dataset.boardId,
+          role: active.classList.contains('board__toggle') ? 'toggle' : 'pick',
+        }
+      : null;
+
+  if (boardsLoading) list.setAttribute('aria-busy', 'true');
+  else list.removeAttribute('aria-busy');
+
   const boards = visibleBoards();
   list.replaceChildren();
   let section: BoardOption['section'] | null = null;
@@ -154,9 +175,12 @@ function renderBoards() {
     item.className = selected?.id === board.id ? 'board is-selected' : 'board';
     item.style.setProperty('--depth', String(board.depth));
 
+    const key = `${board.section}:${board.id}`;
     const pick = document.createElement('button');
     pick.type = 'button';
     pick.className = 'board__pick';
+    pick.dataset.boardKey = key;
+    pick.dataset.boardId = board.id;
     pick.setAttribute('aria-pressed', String(selected?.id === board.id));
     const title = document.createElement('span');
     title.className = 'board__title';
@@ -181,6 +205,8 @@ function renderBoards() {
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'board__toggle';
+      toggle.dataset.boardKey = key;
+      toggle.dataset.boardId = board.id;
       toggle.textContent = open ? '−' : '+';
       toggle.setAttribute('aria-expanded', String(open));
       toggle.setAttribute('aria-label', t(open ? 'action_collapse' : 'action_expand'));
@@ -192,8 +218,18 @@ function renderBoards() {
   if (boards.length === 0) {
     const empty = document.createElement('li');
     empty.className = 'board-empty ink-muted';
-    empty.textContent = t(search.value.trim() ? 'boards_none_found' : 'boards_none');
+    empty.textContent = boardsLoading
+      ? t('boards_loading')
+      : t(search.value.trim() ? 'boards_none_found' : 'boards_none');
     list.append(empty);
+  }
+  if (focused) {
+    const selector = focused.role === 'toggle' ? '.board__toggle' : '.board__pick';
+    const buttons = [...list.querySelectorAll<HTMLButtonElement>(selector)];
+    const target =
+      (focused.key ? buttons.find((el) => el.dataset.boardKey === focused.key) : undefined) ??
+      (focused.id ? buttons.find((el) => el.dataset.boardId === focused.id) : undefined);
+    target?.focus();
   }
 }
 
@@ -408,13 +444,15 @@ async function start() {
   form.hidden = false;
   save.hidden = false;
   $('modes').hidden = false;
+  if (document.activeElement === document.body || document.activeElement === null) {
+    search.focus();
+  }
   renderImages();
 
   pageUrl = webUrl(tab?.url);
   pageTitle = tab?.title;
   $('page-title').textContent = tab?.title || tab?.url || '';
   $('page-url').textContent = pageUrl ? new URL(pageUrl).host : t('page_not_web');
-  if (!pageUrl) save.title = t('page_not_web');
   tabId = tab?.id;
   if (tab?.id !== undefined) {
     void readTabSelection(tab.id).then((text) => {
@@ -432,6 +470,8 @@ async function start() {
   selected = status.lastBoard;
   if (selected) void columns.select(selected.id).catch(showError);
   updateSelection();
+  boardsLoading = true;
+  renderBoards();
   try {
     const initialSelection = selected;
     starting = await send('boards', {});
@@ -449,9 +489,10 @@ async function start() {
     }
   } catch (err) {
     showError(err);
+  } finally {
+    boardsLoading = false;
   }
   renderBoards();
-  search.focus();
 }
 
 void start().catch(showError);

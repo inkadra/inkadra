@@ -106,7 +106,7 @@
 }
 .filter-bar__clear {
   margin-left: -8px;
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
 }
 .filter-bar__summary {
   color: var(--ink-text-secondary);
@@ -176,7 +176,7 @@
   padding: 0 4px;
   border: 0;
   background: transparent;
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
   font: inherit;
   font-size: 12px;
   cursor: pointer;

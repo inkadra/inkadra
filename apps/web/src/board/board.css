@@ -1244,14 +1244,6 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
   .colorpicker__square {
     height: 160px;
   }
-  .colorpicker__hue {
-    height: 20px;
-    margin: 14px 0;
-  }
-  .colorpicker__hue i {
-    width: 24px;
-    height: 24px;
-  }
   .colorpicker__fields input {
     height: 44px;
     font-size: 16px;
@@ -1266,6 +1258,29 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
   .colorpicker__used button {
     min-width: 44px;
     height: 44px;
+  }
+}
+@media (width < 768px), (pointer: coarse) {
+  .colorpicker__hue {
+    height: 44px;
+    margin: 2px 0;
+    background: none;
+  }
+  .colorpicker__hue::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 20px;
+    transform: translateY(-50%);
+    border-radius: var(--ink-radius-full);
+    background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+    pointer-events: none;
+  }
+  .colorpicker__hue i {
+    width: 24px;
+    height: 24px;
   }
 }
 
@@ -2999,7 +3014,7 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
   padding: 0 6px;
   box-sizing: border-box;
   border-radius: var(--ink-radius-full);
-  background: var(--ink-accent-primary);
+  background: var(--ink-accent-button);
   color: var(--ink-on-accent);
   font-size: 11px;
   font-weight: 600;
@@ -3316,7 +3331,7 @@ button.crumb--editable {
 }
 button.crumb--editable:hover,
 button.crumb--editable:focus-visible {
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
 }
 .crumb__input {
   font: inherit;
@@ -4172,7 +4187,7 @@ button.crumb--editable:focus-visible {
 .viewer__open-comments-btn {
   border: 0;
   background: transparent;
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
   font:
     500 11px Inter,
     sans-serif;
@@ -5686,14 +5701,15 @@ button.card__play {
 /*
  * A board of a module this person turned off (decision 0121): one thin line under the header's
  * title says they can read it, with Turn on. Their role still decides what they can edit. On a
- * view in its own surface the surface moves down to make room for it; over a canvas it floats.
+ * view in its own surface it stays in normal flex flow above the view; over a canvas it floats.
  */
 .board-module-off {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 0;
+  flex: none;
+  margin: 8px 12px;
   padding: 4px 4px 4px 10px;
   border: 1px solid var(--ink-border-default);
   border-radius: var(--ink-radius-md);
@@ -5710,34 +5726,42 @@ button.card__play {
   padding: 0 10px;
   font-size: 12px;
 }
+/* In normal flow on non-canvas views: a view that fills the page takes the room below the line,
+   so wrapped text never overlaps it and sidebar motion carries both together. */
+.view-stage:has(.board-module-off):not(:has(.moodboard, .canvas)) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.board-module-off ~ :is(.story, .shots, .client-review),
+.board-module-off ~ div > :is(.schedule, .troupe) {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+}
 @media (width >= 768px) {
-  .board-module-off {
+  .ink-main--canvas .board-module-off {
     position: fixed;
     z-index: 29;
     top: calc(var(--ink-float-gap) * 2 + var(--ink-header-height));
     left: var(--ink-shell-left, 12px);
+    margin: 0;
     max-width: calc(100vw - var(--ink-shell-left, 12px) - var(--ink-float-gap));
-  }
-  .ink-shell:has(.board-module-off) > .ink-main:not(.ink-main--canvas) {
-    top: calc(var(--ink-float-gap) * 3 + var(--ink-header-height) + 36px);
   }
 }
 @media (width < 768px) {
-  .board-module-off {
-    margin: 8px 12px;
-  }
-  /* In the flow here: a view that fills the page takes the room below the line, not over it. */
-  .view-stage:has(.board-module-off):not(:has(.moodboard, .canvas)) {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-  }
-  .board-module-off ~ :is(.story, .shots, .client-review),
-  .board-module-off ~ div > :is(.schedule, .troupe) {
+  .ink-main--canvas .board-module-off {
     position: relative;
-    inset: auto;
-    flex: 1;
-    min-height: 0;
+    z-index: 29;
+  }
+}
+@media (width < 768px), (pointer: coarse) {
+  .board-module-off .ink-btn {
+    height: auto;
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 14px;
   }
 }
 .board-update-notice {
@@ -5822,7 +5846,7 @@ button.card__play {
 }
 
 .ctxbar__btn.is-danger {
-  color: var(--ink-status-danger);
+  color: var(--ink-danger-fg);
 }
 
 /* Two columns of cards that scroll; pictures show whole. */

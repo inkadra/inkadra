@@ -99,6 +99,9 @@
   "board_none_selected": {
     "message": "Kein Board gewählt"
   },
+  "boards_loading": {
+    "message": "Boards werden geladen…"
+  },
   "boards_none": {
     "message": "Keine Boards, zu denen du Karten hinzufügen kannst."
   },

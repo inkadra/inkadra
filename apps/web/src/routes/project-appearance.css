@@ -264,7 +264,7 @@
   bottom: 0;
   margin: 0;
   line-height: 16px;
-  color: var(--ink-status-danger);
+  color: var(--ink-danger-fg);
 }
 .project-appearance__reset {
   margin-right: auto;

@@ -365,7 +365,7 @@
 }
 .script-rev__badge--check {
   background: var(--ink-tag-yellow-bg);
-  color: var(--ink-tag-yellow);
+  color: color-mix(in srgb, var(--ink-tag-yellow) 80%, var(--ink-text-primary));
 }
 .script-rev__badge--same {
   border: 1px dashed var(--ink-border-default);

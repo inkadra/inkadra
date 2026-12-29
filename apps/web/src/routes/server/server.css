@@ -651,7 +651,7 @@
 }
 .load-test__error {
   margin: 0;
-  color: var(--ink-status-danger);
+  color: var(--ink-danger-fg);
   font-size: 13px;
 }
 .load-test__history li {

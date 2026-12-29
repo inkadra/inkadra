@@ -371,7 +371,7 @@
 }
 .schedule__month-day.is-today:not([aria-pressed="true"]) {
   font-weight: 600;
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
 }
 .schedule__search {
   position: relative;
@@ -962,6 +962,11 @@
   white-space: normal;
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .schedule__more {
+    min-height: 44px;
+  }
+}
 
 /* Blocks: the kind is the tint, as on the to-do cards. */
 .schedule__block {
@@ -1368,7 +1373,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--ink-accent-primary);
+  color: var(--ink-accent-soft-fg);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -1646,7 +1651,7 @@ fieldset.schedule__field > legend {
     overflow-x: hidden;
   }
   .schedule__more {
-    min-height: 28px;
+    min-height: 44px;
     box-shadow: 0 0 0 6px var(--ink-bg-panel);
   }
   .schedule__block-select,
