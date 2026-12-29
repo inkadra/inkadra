@@ -4,10 +4,13 @@ import {
   boardLabel,
   clearConnection,
   forgetBoard,
+  forgetColumn,
   getLastBoard,
+  getLastColumn,
   getRecentBoards,
   refreshClipBoards,
   rememberBoard,
+  rememberColumn,
   setConnection,
 } from './storage.ts';
 
@@ -118,5 +121,62 @@ describe('server clip history with a local cache', () => {
   it('clears personal cache on disconnect', async () => {
     await clearConnection();
     expect(await getRecentBoards()).toEqual([]);
+  });
+});
+
+describe('last column of each board', () => {
+  const column = { id: 'col', title: 'References' };
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps one column per board, and Unsorted forgets it', async () => {
+    await rememberColumn('a', column);
+    await rememberColumn('b', { id: 'other', title: '' });
+    expect(await getLastColumn('a')).toMatchObject(column);
+    await rememberColumn('a', null);
+    expect(await getLastColumn('a')).toBeNull();
+    expect(await getLastColumn('b')).toMatchObject({ id: 'other' });
+  });
+
+  it('keeps the 20 boards saved to last, whatever order Chrome returns the keys in', async () => {
+    vi.useFakeTimers();
+    // Chrome gives the keys of a stored object back in alphabetical order.
+    const sortKeys = () => {
+      stored.lastColumns = Object.fromEntries(
+        Object.entries(stored.lastColumns as object).sort(([a], [b]) => (a < b ? -1 : 1)),
+      );
+    };
+    const save = async (id: string) => {
+      vi.advanceTimersByTime(1000);
+      await rememberColumn(id, column);
+      sortKeys();
+    };
+    // From z-ish to a-ish: the alphabetical order is the reverse of the order of the saves.
+    const ids = Array.from({ length: 21 }, (_, i) => `board-${String(50 - i)}`);
+    for (const id of ids.slice(0, 20)) await save(id);
+    await save(ids[0]!); // Used again: the second is now the oldest.
+    await save(ids[20]!);
+    expect(Object.keys(stored.lastColumns as object)).toHaveLength(20);
+    expect(await getLastColumn(ids[0]!)).not.toBeNull();
+    expect(await getLastColumn(ids[1]!)).toBeNull();
+    expect(await getLastColumn(ids[20]!)).not.toBeNull();
+  });
+
+  it('forgets a deleted column only while it is the remembered one', async () => {
+    await rememberColumn('a', column);
+    await forgetColumn('a', 'older');
+    expect(await getLastColumn('a')).toMatchObject(column);
+    await forgetColumn('a', column.id);
+    expect(await getLastColumn('a')).toBeNull();
+  });
+
+  it('goes with its board and with the connection', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await rememberColumn(board.id, column);
+    await rememberColumn('b', column);
+    await forgetBoard(board.id);
+    expect(await getLastColumn(board.id)).toBeNull();
+    expect(await getLastColumn('b')).toMatchObject(column);
+    await clearConnection();
+    expect(stored).not.toHaveProperty('lastColumns');
   });
 });

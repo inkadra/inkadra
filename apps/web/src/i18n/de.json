@@ -5928,7 +5928,7 @@
           },
           "2": {
             "title": "Wähle wohin",
-            "text": "Eine Spalte des Boards oder Unsortiert."
+            "text": "Eine Spalte des Boards oder Unsortiert. Der Clipper merkt sich für jedes Board die zuletzt verwendete Spalte."
           }
         }
       },

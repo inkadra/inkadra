@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
-import { parseTags, readTabImages, readTabSelection, webUrl } from './clip.ts';
+import { boardUrl, parseTags, readTabImages, readTabSelection, webUrl } from './clip.ts';
 import { ColumnPicker } from './columns.ts';
-import { type ErrorKind, serializeError } from './errors.ts';
+import { ClipperError, type ErrorKind, type SerializedError, serializeError } from './errors.ts';
 import { errorText, localize, plural, t } from './i18n.ts';
 import { type BoardOption, type SavedImages, send } from './messages.ts';
 import { imageLabel, type PageImageOption } from './page-images.ts';
 import { imagesSummary } from './saved-images.ts';
-import { type BoardRef, boardLabel } from './storage.ts';
+import {
+  type BoardRef,
+  boardLabel,
+  type ColumnRef,
+  forgetColumn,
+  getLastColumn,
+} from './storage.ts';
 import { applyTokens } from './theme.ts';
 
 applyTokens();
@@ -22,14 +28,20 @@ const save = $<HTMLButtonElement>('save');
 const column = $<HTMLSelectElement>('column');
 const columns = new ColumnPicker(
   (state) => {
+    const option = (item: ColumnRef) => new Option(columnTitle(item), item.id);
     column.replaceChildren(
-      new Option(t('column_unsorted'), ''),
-      ...state.items.map((item) => new Option(item.title || t('column_untitled'), item.id)),
+      // Without the server the last column is shown, not Unsorted: nothing can be saved anyway.
+      ...(state.error && state.last
+        ? [option(state.last)]
+        : [new Option(t('column_unsorted'), ''), ...state.items.map(option)]),
     );
+    if (state.picked) column.value = state.picked;
     column.disabled = state.loading || state.items.length === 0;
-    updateSelection();
+    updateColumnNotes();
+    syncLoadError();
   },
   (boardId) => send('columns', { boardId }),
+  getLastColumn,
 );
 const result = $<HTMLElement>('result');
 const grid = $<HTMLElement>('images-grid');
@@ -46,6 +58,12 @@ let pageTitle: string | undefined;
 let saving = false;
 let noteEdited = false;
 let selected: BoardRef | null = null;
+let serverUrl = '';
+/** The person chose the board: a refreshed server default must not replace it. */
+let boardPicked = false;
+/** Why the board list could not be read from the server. */
+let boardsError: unknown;
+let loadErrorShown = false;
 let boardsLoading = false;
 let starting: BoardOption[] = [];
 let found: BoardOption[] = [];
@@ -57,10 +75,36 @@ let tabId: number | undefined;
 let images: PageImageOption[] | null = null;
 const picked = new Set<string>();
 
+function columnTitle(item: ColumnRef): string {
+  return item.title || t('column_untitled');
+}
+
+/** "Last used" beside the label, or the notice that the column is gone under the list. */
+function updateColumnNotes() {
+  const last = !!column.value && column.value === columns.last?.id;
+  $('column-last').hidden = !last;
+  const gone = $('column-gone');
+  gone.hidden = !columns.gone;
+  gone.textContent = columns.gone ? t('column_gone', columnTitle(columns.gone)) : '';
+  if (columns.gone) column.setAttribute('aria-describedby', 'column-gone');
+  else if (last) column.setAttribute('aria-describedby', 'column-last');
+  else column.removeAttribute('aria-describedby');
+}
+
+async function loadColumns(boardId: string, keep?: ColumnRef) {
+  await columns.select(boardId, keep);
+  if (columns.gone) await forgetColumn(boardId, columns.gone.id).catch(console.warn);
+}
+
+/** Boards or columns that could not be read: a save now could land in the wrong column. */
+function loadError(): unknown {
+  return boardsError ?? columns.error;
+}
+
 function updateSelection() {
   const count = picked.size;
   const ready = mode === 'page' ? !!pageUrl : count > 0;
-  save.disabled = saving || columns.loading || !selected || !ready;
+  save.disabled = saving || columns.loading || !!loadError() || !selected || !ready;
   if (mode === 'page' && !pageUrl) {
     save.title = t('page_not_web');
     save.setAttribute('aria-describedby', 'page-url');
@@ -83,6 +127,7 @@ function showResult(
   action?: { label: string; run: () => void },
   warning?: string,
 ) {
+  loadErrorShown = false;
   result.replaceChildren();
   result.dataset.tone = tone;
   const message = document.createElement('span');
@@ -111,8 +156,56 @@ function reconnectAction(kind: ErrorKind | undefined) {
     : undefined;
 }
 
+function openBoardAction(url: string) {
+  return {
+    label: t('toast_open_board'),
+    run: () => {
+      void chrome.tabs.create({ url });
+      window.close();
+    },
+  };
+}
+
+/** What helps after a failed save. Never a retry when the card may already be on the board. */
+function saveAction(kind: ErrorKind | undefined, board: BoardRef) {
+  if (kind === 'clip_unconfirmed') return openBoardAction(boardUrl(serverUrl, board));
+  if (kind === 'offline')
+    return {
+      label: t('action_retry'),
+      run: () => (loadError() ? void reload() : form.requestSubmit()),
+    };
+  return reconnectAction(kind);
+}
+
+function showLoadError() {
+  const err = loadError();
+  showResult(
+    'error',
+    errorText(err),
+    reconnectAction(serializeError(err).kind) ?? {
+      label: t('action_retry'),
+      run: () => void reload(),
+    },
+  );
+  loadErrorShown = true;
+}
+
+/** Shows or clears the banner of loadError(), without covering the outcome of a save. */
+function syncLoadError() {
+  if (loadErrorShown || result.hidden) {
+    if (loadError()) showLoadError();
+    else {
+      result.hidden = true;
+      loadErrorShown = false;
+    }
+  }
+  updateSelection();
+}
+
 function showError(err: unknown) {
-  showResult('error', errorText(err), reconnectAction(serializeError(err).kind));
+  // While nothing can be saved, the way out stays in view.
+  if (loadError()) showLoadError();
+  else showResult('error', errorText(err), reconnectAction(serializeError(err).kind));
 }
 
 function matches(board: BoardOption, query: string): boolean {
@@ -194,8 +287,9 @@ function renderBoards() {
     }
     pick.addEventListener('click', () => {
       selected = board;
-      void columns.select(board.id).catch(showError);
-      updateSelection();
+      boardPicked = true;
+      result.hidden = true;
+      void loadColumns(board.id);
       renderBoards();
     });
     item.append(pick);
@@ -215,6 +309,8 @@ function renderBoards() {
     }
     list.append(item);
   }
+  // The banner says the server does not answer: "no boards" would be wrong.
+  list.hidden = boards.length === 0 && !boardsLoading && !!boardsError;
   if (boards.length === 0) {
     const empty = document.createElement('li');
     empty.className = 'board-empty ink-muted';
@@ -237,7 +333,7 @@ async function toggleBoard(board: BoardOption) {
   if (expanded.has(board.id)) expanded.delete(board.id);
   else {
     try {
-      expanded.set(board.id, await send('boards', { parent: board }));
+      expanded.set(board.id, (await send('boards', { parent: board })).items);
     } catch (err) {
       showError(err);
       return;
@@ -258,9 +354,9 @@ search.addEventListener('input', () => {
   renderBoards();
   searchTimer = setTimeout(async () => {
     try {
-      const boards = await send('boards', { query });
+      const { items } = await send('boards', { query });
       if (run !== searchRun) return;
-      found = boards;
+      found = items;
       renderBoards();
     } catch (err) {
       if (run !== searchRun) return;
@@ -276,7 +372,7 @@ function setMode(next: typeof mode) {
   $('note-field').hidden = next !== 'page';
   $('images').hidden = next !== 'images';
   result.hidden = true;
-  updateSelection();
+  syncLoadError();
 }
 
 function renderImages() {
@@ -328,89 +424,140 @@ function renderImages() {
   updateSelection();
 }
 
-function showSavedImages(outcome: SavedImages, total: number) {
+/**
+ * The server refuses a clip whose column was deleted meanwhile: read the columns again before
+ * blaming the content. True when the popup now says what happened.
+ */
+async function columnRefused(
+  board: BoardRef,
+  sent: ColumnRef | undefined,
+  errors: SerializedError[],
+): Promise<boolean> {
+  if (!sent || selected?.id !== board.id || !errors.some(isRefusal)) return false;
+  await loadColumns(board.id, sent);
+  if (columns.gone?.id !== sent.id) return !!columns.error;
+  $('column-gone').scrollIntoView({ block: 'center' });
+  return true;
+}
+
+/** A refusal by the server; without a status the content could not be read in the browser. */
+function isRefusal(error: SerializedError): boolean {
+  return error.kind === 'bad_request' && error.status === 400;
+}
+
+/** The service worker has just remembered it: the popup shows it as the last used. */
+function columnSaved(board: BoardRef, sent: ColumnRef | undefined) {
+  if (selected?.id !== board.id) return;
+  columns.last = sent ?? null;
+  columns.gone = null;
+  updateColumnNotes();
+}
+
+async function showSavedImages(outcome: SavedImages, total: number, sent: ColumnRef | undefined) {
   const summary = imagesSummary(outcome, total);
+  if (summary.saved) columnSaved(outcome.board, sent);
+  let { failed } = outcome;
+  if (
+    await columnRefused(
+      outcome.board,
+      sent,
+      failed.map((f) => f.error),
+    )
+  ) {
+    // The notice under the column explains these; they stay selected.
+    failed = failed.filter((f) => !isRefusal(f.error));
+    summary.problem = imagesSummary({ ...outcome, failed }, total).problem;
+  }
   for (const url of summary.deselect) picked.delete(url);
   renderImages();
   if (!summary.saved) {
-    showResult('error', summary.problem ?? '', reconnectAction(outcome.failed[0]?.error.kind));
+    const main = failed.find((f) => f.error.kind === 'clip_unconfirmed') ?? failed[0];
+    if (summary.problem)
+      showResult('error', summary.problem, saveAction(main?.error.kind, outcome.board));
     return;
   }
-  if (!summary.problem) tags.value = '';
-  showResult(
-    'ok',
-    summary.saved,
-    {
-      label: t('toast_open_board'),
-      run: () => {
-        void chrome.tabs.create({ url: outcome.boardUrl });
-        window.close();
-      },
-    },
-    summary.problem,
-  );
+  if (outcome.failed.length === 0) tags.value = '';
+  showResult('ok', summary.saved, openBoardAction(outcome.boardUrl), summary.problem);
 }
 
 async function saveImages() {
   if (!selected || tabId === undefined || picked.size === 0) return;
   const srcUrls = (images ?? []).filter((i) => picked.has(i.url)).map((i) => i.url);
+  const sent = columns.items.find((c) => c.id === column.value);
   const outcome = await send('save-images', {
     board: selected,
     tabId,
     sourceUrl: pageUrl,
     srcUrls,
-    columnId: column.value || undefined,
+    columnId: sent?.id,
+    columnTitle: sent?.title,
     tags: parseTags(tags.value),
   });
-  showSavedImages(outcome, srcUrls.length);
+  await showSavedImages(outcome, srcUrls.length, sent);
 }
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (save.disabled || !selected) return;
+  const board = selected;
   if (mode === 'images') {
-    if (saving || columns.loading) return;
     saving = true;
     updateSelection();
     result.hidden = true;
     try {
       await saveImages();
     } catch (err) {
-      showError(err);
+      showResult('error', errorText(err), saveAction(serializeError(err).kind, board));
     } finally {
-      saving = false;
-      updateSelection();
+      endSave();
     }
     return;
   }
-  if (!selected || !pageUrl || saving || columns.loading) return;
+  if (!pageUrl) return;
+  const sent = columns.items.find((c) => c.id === column.value);
   saving = true;
   noteEdited = true; // A selection read late must not refill the note after this save.
   updateSelection();
   result.hidden = true;
   try {
     const saved = await send('save-page', {
-      board: selected,
+      board,
       url: pageUrl,
       title: pageTitle,
-      columnId: column.value || undefined,
+      columnId: sent?.id,
+      columnTitle: sent?.title,
       note: note.value.trim() || undefined,
       tags: parseTags(tags.value),
     });
     note.value = '';
     tags.value = '';
-    showResult('ok', t('toast_saved', boardLabel(saved.board)), {
-      label: t('toast_open_board'),
-      run: () => {
-        void chrome.tabs.create({ url: saved.boardUrl });
-        window.close();
-      },
-    });
+    columnSaved(board, sent);
+    showResult('ok', t('toast_saved', boardLabel(saved.board)), openBoardAction(saved.boardUrl));
   } catch (err) {
-    showError(err);
+    const error = serializeError(err);
+    if (!(await columnRefused(board, sent, [error])))
+      showResult('error', errorText(err), saveAction(error.kind, board));
   } finally {
-    saving = false;
-    updateSelection();
+    endSave();
   }
+});
+
+function endSave() {
+  saving = false;
+  updateSelection();
+  if (focusLost()) save.focus();
+}
+
+/** The button pressed was disabled (Save) or went away with its message (Retry). */
+function focusLost(): boolean {
+  const active = document.activeElement;
+  return active === document.body || (result.hidden && result.contains(active));
+}
+
+column.addEventListener('change', () => {
+  columns.last = null;
+  columns.gone = null;
+  updateColumnNotes();
 });
 
 note.addEventListener('input', () => {
@@ -429,6 +576,42 @@ $('images-none').addEventListener('click', () => {
 $('open-options').addEventListener('click', openOptions);
 $('connect').addEventListener('click', openOptions);
 
+async function loadBoards() {
+  boardsLoading = true;
+  boardsError = undefined;
+  renderBoards();
+  try {
+    const { items, cached } = await send('boards', {});
+    starting = items;
+    if (cached) boardsError = new ClipperError('offline');
+    // Show the cached destination immediately, then adopt the refreshed server default.
+    const fresh = await send('status', {});
+    if (!boardPicked) {
+      const before = selected;
+      selected = fresh.lastBoard;
+      // The same board keeps the column the person may have chosen meanwhile.
+      if (!selected) {
+        if (before) columns.reset();
+      } else if (selected.id !== before?.id) void loadColumns(selected.id);
+    }
+  } catch (err) {
+    boardsError = err;
+  } finally {
+    boardsLoading = false;
+  }
+  renderBoards();
+  syncLoadError();
+}
+
+/** Retry after loadError(): the boards and the columns of the chosen one. */
+async function reload() {
+  result.hidden = true;
+  await Promise.all([loadBoards(), selected ? loadColumns(selected.id) : undefined]);
+  if (!focusLost()) return;
+  if (loadError()) result.querySelector('button')?.focus();
+  else (column.disabled ? search : column).focus();
+}
+
 async function start() {
   const [status, [tab]] = await Promise.all([
     send('status', {}),
@@ -441,6 +624,7 @@ async function start() {
     );
     return;
   }
+  serverUrl = status.serverUrl ?? '';
   form.hidden = false;
   save.hidden = false;
   $('modes').hidden = false;
@@ -468,31 +652,9 @@ async function start() {
   }
 
   selected = status.lastBoard;
-  if (selected) void columns.select(selected.id).catch(showError);
+  if (selected) void loadColumns(selected.id);
   updateSelection();
-  boardsLoading = true;
-  renderBoards();
-  try {
-    const initialSelection = selected;
-    starting = await send('boards', {});
-    // Show the cached destination immediately, then adopt the refreshed server default.
-    const fresh = await send('status', {});
-    if (selected === initialSelection) {
-      selected = fresh.lastBoard;
-      // The same board keeps the column the person may have chosen meanwhile.
-      if (!selected) {
-        if (initialSelection) columns.reset();
-      } else if (selected.id !== initialSelection?.id) {
-        void columns.select(selected.id).catch(showError);
-      }
-      updateSelection();
-    }
-  } catch (err) {
-    showError(err);
-  } finally {
-    boardsLoading = false;
-  }
-  renderBoards();
+  await loadBoards();
 }
 
 void start().catch(showError);

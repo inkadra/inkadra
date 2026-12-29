@@ -25,6 +25,7 @@ import {
   markRevoked,
   refreshClipBoards,
   rememberBoard,
+  rememberColumn,
   toBoardRef,
 } from './storage.ts';
 
@@ -291,6 +292,12 @@ const STOP_ALL = new Set<ErrorKind>([
   'clip_unconfirmed',
 ]);
 
+/** Not in clipTo: the menus and the shortcut save to Unsorted and must not erase the choice. */
+async function rememberPopupColumn(boardId: string, id?: string, title = ''): Promise<void> {
+  // The card is on the board: a full browser storage must not turn it into a failure.
+  await rememberColumn(boardId, id ? { id, title } : null).catch(console.warn);
+}
+
 const handlers: Handlers = {
   async status() {
     const [connection, lastBoard] = await Promise.all([getConnection(), getLastBoard()]);
@@ -304,25 +311,34 @@ const handlers: Handlers = {
   },
   async boards({ query, parent }) {
     const { api } = await connected();
-    if (parent) return childBoards(api, parent);
+    if (parent) return { items: await childBoards(api, parent), cached: false };
     const q = query?.trim();
-    if (q) return searchBoards(api, q);
+    if (q) return { items: await searchBoards(api, q), cached: false };
     const recent = await refreshClipBoards();
     try {
-      return await startingBoards(api, recent);
+      return { items: await startingBoards(api, recent), cached: false };
     } catch (err) {
       if (!(err instanceof ClipperError) || err.kind !== 'offline') throw err;
-      return recent.map((b) => ({ ...b, section: 'recent' as const, depth: 0, expandable: false }));
+      return {
+        items: recent.map((b) => ({ ...b, section: 'recent', depth: 0, expandable: false })),
+        cached: true,
+      };
     }
   },
   async columns({ boardId }) {
     const { api } = await connected();
     return api.columns(boardId);
   },
-  async 'save-page'({ board, url, title, columnId, note, tags }) {
-    return clipTo(toBoardRef(board), { kind: 'link', url, title }, { columnId, note, tags });
+  async 'save-page'({ board, url, title, columnId, columnTitle, note, tags }) {
+    const saved = await clipTo(
+      toBoardRef(board),
+      { kind: 'link', url, title },
+      { columnId, note, tags },
+    );
+    await rememberPopupColumn(board.id, columnId, columnTitle);
+    return saved;
   },
-  async 'save-images'({ board, tabId, sourceUrl, srcUrls, columnId, tags }) {
+  async 'save-images'({ board, tabId, sourceUrl, srcUrls, columnId, columnTitle, tags }) {
     const ref = toBoardRef(board);
     const out: SavedImages = { board: ref, boardUrl: '', saved: [], failed: [] };
     // One at a time: each is a separate upload, kept alive by clipTo like any other save.
@@ -352,6 +368,7 @@ const handlers: Handlers = {
         }
       }
     }
+    if (out.saved.length > 0) await rememberPopupColumn(ref.id, columnId, columnTitle);
     return out;
   },
 };

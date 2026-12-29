@@ -66,6 +66,9 @@
   "action_reconnect": {
     "message": "Neu verbinden"
   },
+  "action_retry": {
+    "message": "Erneut versuchen"
+  },
   "action_disconnect": {
     "message": "Trennen"
   },
@@ -122,6 +125,19 @@
   },
   "column_unsorted": {
     "message": "Unsortiert"
+  },
+  "column_last_used": {
+    "message": "Zuletzt verwendet",
+    "description": "Beside the Column label: the column of the last save on this board."
+  },
+  "column_gone": {
+    "message": "Die Spalte „$COLUMN$“ gibt es nicht mehr. Gespeichert wird in Unsortiert.",
+    "placeholders": {
+      "column": {
+        "content": "$1",
+        "example": "References"
+      }
+    }
   },
   "tags_placeholder": {
     "message": "durch Kommas getrennt"

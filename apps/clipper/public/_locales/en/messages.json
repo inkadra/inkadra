@@ -70,6 +70,9 @@
   "action_reconnect": {
     "message": "Reconnect"
   },
+  "action_retry": {
+    "message": "Retry"
+  },
   "action_disconnect": {
     "message": "Disconnect"
   },
@@ -126,6 +129,19 @@
   },
   "column_unsorted": {
     "message": "Unsorted"
+  },
+  "column_last_used": {
+    "message": "Last used",
+    "description": "Beside the Column label: the column of the last save on this board."
+  },
+  "column_gone": {
+    "message": "The column “$COLUMN$” is gone. Saves go to Unsorted.",
+    "placeholders": {
+      "column": {
+        "content": "$1",
+        "example": "References"
+      }
+    }
   },
   "tags_placeholder": {
     "message": "separated by commas"

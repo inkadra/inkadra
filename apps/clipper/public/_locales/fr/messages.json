@@ -66,6 +66,9 @@
   "action_reconnect": {
     "message": "Reconnecter"
   },
+  "action_retry": {
+    "message": "Réessayer"
+  },
   "action_disconnect": {
     "message": "Déconnecter"
   },
@@ -122,6 +125,19 @@
   },
   "column_unsorted": {
     "message": "Non triés"
+  },
+  "column_last_used": {
+    "message": "Dernière utilisée",
+    "description": "Beside the Column label: the column of the last save on this board."
+  },
+  "column_gone": {
+    "message": "La colonne « $COLUMN$ » n’existe plus. L’enregistrement se fait dans Non triés.",
+    "placeholders": {
+      "column": {
+        "content": "$1",
+        "example": "References"
+      }
+    }
   },
   "tags_placeholder": {
     "message": "séparés par des virgules"

@@ -55,6 +55,7 @@ function setupPopup(options?: {
         { id: 1, url: options?.tabUrl ?? 'https://example.com', title: 'Example' },
       ]),
     },
+    storage: { local: { get: vi.fn(async () => ({})) } },
     scripting: {
       executeScript: vi.fn(async () => [{ result: '' }]),
     },
@@ -72,7 +73,7 @@ function setupPopup(options?: {
           return { ok: true, data: { connected: true, revoked: false, lastBoard } };
         }
         if (msg.type === 'boards' && msg.parent) {
-          return { ok: true, data: options?.subBoards ?? [] };
+          return { ok: true, data: { items: options?.subBoards ?? [], cached: false } };
         }
         if (msg.type === 'boards' && !msg.query) {
           if (options?.deferBoards) {
@@ -80,7 +81,7 @@ function setupPopup(options?: {
               resolveBoards = resolve;
             });
           }
-          return { ok: true, data: options?.startingBoards ?? [board] };
+          return { ok: true, data: { items: options?.startingBoards ?? [board], cached: false } };
         }
         if (msg.type === 'boards' && msg.query) {
           return new Promise((resolve) => {
@@ -119,7 +120,7 @@ it('shows the normal board list at once when clearing search and ignores superse
   search.value = 'sec';
   search.dispatchEvent(new Event('input'));
   await vi.advanceTimersByTimeAsync(300);
-  pendingSearches[0]?.resolve({ ok: true, data: [hit] });
+  pendingSearches[0]?.resolve({ ok: true, data: { items: [hit], cached: false } });
   await vi.advanceTimersByTimeAsync(10);
   expect(list.textContent).toContain('Secret hit');
 
@@ -135,7 +136,7 @@ it('shows the normal board list at once when clearing search and ignores superse
   await vi.advanceTimersByTimeAsync(300);
   search.value = '';
   search.dispatchEvent(new Event('input'));
-  pendingSearches[1]?.resolve({ ok: true, data: [hit] });
+  pendingSearches[1]?.resolve({ ok: true, data: { items: [hit], cached: false } });
   await vi.advanceTimersByTimeAsync(10);
   expect(list.textContent).not.toContain('Secret hit');
 
@@ -146,7 +147,7 @@ it('shows the normal board list at once when clearing search and ignores superse
   search.value = 'new';
   search.dispatchEvent(new Event('input'));
   await vi.advanceTimersByTimeAsync(300);
-  pendingSearches[3]?.resolve({ ok: true, data: [hit] });
+  pendingSearches[3]?.resolve({ ok: true, data: { items: [hit], cached: false } });
   await vi.advanceTimersByTimeAsync(10);
   pendingSearches[2]?.resolve({ ok: false, error: { kind: 'network', message: 'stale error' } });
   await vi.advanceTimersByTimeAsync(10);
@@ -186,7 +187,7 @@ it('focuses search before boards load, shows loading with aria-busy, and does no
   note.focus();
   expect(document.activeElement).toBe(note);
 
-  resolveBoards({ ok: true, data: [board] });
+  resolveBoards({ ok: true, data: { items: [board], cached: false } });
   await vi.advanceTimersByTimeAsync(10);
 
   expect(list.hasAttribute('aria-busy')).toBe(false);
@@ -207,7 +208,7 @@ it('clears aria-busy and loading text when initial board fetch fails', async () 
   await vi.advanceTimersByTimeAsync(10);
 
   expect(list.hasAttribute('aria-busy')).toBe(false);
-  expect(list.textContent).toContain('boards_none');
+  expect(list.textContent).not.toContain('boards_loading');
 });
 
 it('preserves keyboard focus when picking a board or toggling sub-boards', async () => {

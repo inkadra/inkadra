@@ -5928,7 +5928,7 @@
           },
           "2": {
             "title": "Choose where",
-            "text": "A column of the board, or Unsorted."
+            "text": "A column of the board, or Unsorted. The clipper remembers the last column used on each board."
           }
         }
       },

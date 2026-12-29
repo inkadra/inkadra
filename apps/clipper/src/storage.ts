@@ -39,10 +39,17 @@ export function boardLabel(board: BoardRef): string {
     : board.title;
 }
 
+export interface ColumnRef {
+  id: string;
+  title: string;
+}
+
 interface Stored {
   connection?: Connection;
   lastBoard?: BoardRef;
   recentBoards?: BoardRef[];
+  /** By board id. `savedAt` orders them: Chrome does not keep the order of an object's keys. */
+  lastColumns?: Record<string, ColumnRef & { savedAt: number }>;
 }
 
 let cacheRevision = 0;
@@ -64,7 +71,7 @@ export async function setConnection(connection: Connection): Promise<void> {
 /** Forgets the server and the boards picked on it. */
 export async function clearConnection(): Promise<void> {
   cacheRevision++;
-  await chrome.storage.local.remove(['connection', 'lastBoard', 'recentBoards']);
+  await chrome.storage.local.remove(['connection', 'lastBoard', 'recentBoards', 'lastColumns']);
 }
 
 export async function markRevoked(): Promise<void> {
@@ -90,6 +97,27 @@ export async function rememberBoard(board: BoardRef): Promise<void> {
     CLIP_BOARD_HISTORY_LIMIT,
   );
   await chrome.storage.local.set({ recentBoards });
+}
+
+/** The column of the last save made from the popup on this board. */
+export async function getLastColumn(boardId: string): Promise<ColumnRef | null> {
+  return (await read('lastColumns'))?.[boardId] ?? null;
+}
+
+/** After a confirmed save from the popup; null (Unsorted) forgets the board's column. */
+export async function rememberColumn(boardId: string, column: ColumnRef | null): Promise<void> {
+  const { [boardId]: _, ...others } = (await read('lastColumns')) ?? {};
+  const kept = Object.entries(others)
+    .sort(([, a], [, b]) => b.savedAt - a.savedAt)
+    .slice(0, CLIP_BOARD_HISTORY_LIMIT - 1);
+  const lastColumns = Object.fromEntries(kept);
+  if (column) lastColumns[boardId] = { id: column.id, title: column.title, savedAt: Date.now() };
+  await chrome.storage.local.set({ lastColumns });
+}
+
+/** Forgets a column that is no longer on the board, unless another was remembered meanwhile. */
+export async function forgetColumn(boardId: string, columnId: string): Promise<void> {
+  if ((await getLastColumn(boardId))?.id === columnId) await rememberColumn(boardId, null);
 }
 
 /** Refresh only on user events: no timers that depend on a persistent MV3 worker. */
@@ -131,6 +159,7 @@ export async function forgetBoard(boardId: string): Promise<void> {
   const recent = await getRecentBoards();
   await chrome.storage.local.set({ recentBoards: recent.filter((b) => b.id !== boardId) });
   await chrome.storage.local.remove('lastBoard');
+  await rememberColumn(boardId, null);
   const connection = await getConnection();
   if (!connection?.token) return;
   const api = new InkadraApi({ baseUrl: connection.serverUrl, token: connection.token });

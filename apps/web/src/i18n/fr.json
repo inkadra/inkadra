@@ -5928,7 +5928,7 @@
           },
           "2": {
             "title": "Choisir où",
-            "text": "Une colonne du tableau, ou Non triés."
+            "text": "Une colonne du tableau, ou Non triés. Le clipper retient la dernière colonne utilisée sur chaque tableau."
           }
         }
       },

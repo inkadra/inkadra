@@ -5928,7 +5928,7 @@
           },
           "2": {
             "title": "Scegli dove",
-            "text": "Una colonna della board, o Non ordinati."
+            "text": "Una colonna della board, o Non ordinati. Il clipper ricorda l’ultima colonna usata in ogni board."
           }
         }
       },
