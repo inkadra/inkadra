@@ -1660,5 +1660,35 @@ describe.skipIf(!url)('processAsset (needs DATABASE_URL)', () => {
       expect(early).toBeNull();
       expect(files).toContain(key);
     });
+
+    it('hashes an image during localCopy without a second full storage.read', async () => {
+      const png = await stillPng(160, 100);
+      const expectedHash = (await import('node:crypto'))
+        .createHash('sha256')
+        .update(png)
+        .digest('hex');
+      const id = await upload(png, 'image/png', 'single-pass.png');
+      const fullReads: string[] = [];
+      let localCopies = 0;
+      const singlePassStorage = {
+        ...storage,
+        copiesToLocal: true,
+        async read(key: string, range?: { start: number; end: number }) {
+          if (!range) fullReads.push(key);
+          return storage.read(key, range);
+        },
+        async localCopy(key: string, dir: string, signal?: AbortSignal) {
+          localCopies += 1;
+          const copy = await storage.localCopy(key, dir, signal);
+          return { ...copy, sha256: expectedHash };
+        },
+      };
+      const result = await processAsset({ ...deps, storage: singlePassStorage }, id);
+      expect(result.variants).toBeGreaterThan(0);
+      expect(fullReads).toEqual([]);
+      expect(localCopies).toBe(1);
+      const [row] = await db.select({ sha256: asset.sha256 }).from(asset).where(eq(asset.id, id));
+      expect(row?.sha256).toBe(expectedHash);
+    });
   });
 });

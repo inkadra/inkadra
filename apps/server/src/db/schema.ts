@@ -192,7 +192,10 @@ export const revokedToken = pgTable(
     reason: text('reason', { enum: ['token_revoked', 'account_deactivated'] }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('revoked_token_revoked_at_idx').on(t.revokedAt)],
+  (t) => [
+    index('revoked_token_revoked_at_idx').on(t.revokedAt),
+    index('revoked_token_user_idx').on(t.userId),
+  ],
 );
 
 /**
@@ -541,6 +544,8 @@ export const boardElementIndex = pgTable(
     text: text('text').notNull().default(''),
     /** Lower case. */
     tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    /** Lower case tags prefixed with U+0001 for GIN trigram prefix search; empty when no tags. */
+    tagsText: text('tags_text').notNull().default(''),
     assetId: uuid('asset_id'),
     /** A few plain fields for views across boards (frames: label, scene, status). */
     data: jsonb('data').$type<Record<string, unknown>>(),
@@ -551,6 +556,9 @@ export const boardElementIndex = pgTable(
     index('board_element_index_project_idx').on(t.projectId),
     index('board_element_index_text_idx').using('gin', t.text.op('gin_trgm_ops')),
     index('board_element_index_tags_idx').using('gin', t.tags),
+    index('board_element_index_tags_text_idx')
+      .using('gin', t.tagsText.op('gin_trgm_ops'))
+      .where(sql`${t.tagsText} <> ''`),
     // Largest files and the Server page find the cards of a file (#814).
     index('board_element_index_asset_idx').on(t.assetId).where(sql`${t.assetId} is not null`),
   ],
@@ -590,7 +598,12 @@ export const boardAssetApproval = pgTable(
     approvedBy: uuid('approved_by').references(() => user.id, { onDelete: 'set null' }),
     approvedAt: timestamp('approved_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.boardId, t.assetId] })],
+  (t) => [
+    primaryKey({ columns: [t.boardId, t.assetId] }),
+    index('board_asset_approval_approved_by_idx')
+      .on(t.approvedBy)
+      .where(sql`${t.approvedBy} is not null`),
+  ],
 );
 
 // Files ----------------------------------------------------------------------
@@ -1305,6 +1318,7 @@ export const sharePick = pgTable(
     }).onDelete('cascade'),
     index('share_pick_link_idx').on(t.shareLinkId),
     index('share_pick_board_idx').on(t.boardId),
+    index('share_pick_asset_idx').on(t.assetId).where(sql`${t.assetId} is not null`),
     check('share_pick_stars_ck', sql`${t.stars} between 1 and 5`),
     check('share_pick_value_ck', sql`${t.pick} is not null or ${t.stars} is not null`),
   ],
@@ -1756,7 +1770,10 @@ export const creationRequest = pgTable(
     resourceId: uuid('resource_id').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   },
-  (t) => [index('creation_request_expiry_idx').on(t.expiresAt)],
+  (t) => [
+    index('creation_request_expiry_idx').on(t.expiresAt),
+    index('creation_request_user_idx').on(t.userId),
+  ],
 );
 
 /**

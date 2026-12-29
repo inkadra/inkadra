@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, mkdirSync } from 'node:fs';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
-import type { Readable } from 'node:stream';
+import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
   AbortMultipartUploadCommand,
@@ -52,7 +52,7 @@ export interface Storage {
     key: string,
     tmpDir: string,
     signal?: AbortSignal,
-  ): Promise<{ path: string; done: () => Promise<void> }>;
+  ): Promise<{ path: string; sha256?: string; done: () => Promise<void> }>;
   remove(keys: string[]): Promise<void>;
   /** Keys under `prefix` with their size; only the S3 driver (archives in a bucket, #899). */
   list?(prefix: string): Promise<Array<{ key: string; size: number }>>;
@@ -371,12 +371,20 @@ function s3Storage(config: Config): Storage {
     async localCopy(key, tmpDir, signal) {
       const target = join(tmpDir, key.replaceAll('/', '_'));
       await mkdir(tmpDir, { recursive: true });
+      const hash = createHash('sha256');
+      const tap = new Transform({
+        transform(chunk, _encoding, cb) {
+          hash.update(chunk);
+          cb(null, chunk);
+        },
+      });
       await pipeline(
         await read(key, undefined, signal),
+        tap,
         createWriteStream(target),
         signal ? { signal } : {},
       );
-      return { path: target, done: () => rm(target, { force: true }) };
+      return { path: target, sha256: hash.digest('hex'), done: () => rm(target, { force: true }) };
     },
     async remove(keys) {
       for (const key of keys) checkKey(key);

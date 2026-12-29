@@ -334,9 +334,15 @@ export async function requireWriteAccess(
   return access.role;
 }
 
+/** Minimal columns of `asset` needed to compute effective roles without loading JSONB payloads. */
+export type LightAssetRow = Pick<
+  typeof asset.$inferSelect,
+  'id' | 'projectId' | 'boardId' | 'createdBy' | 'status'
+>;
+
 /** What decides who opens a file: its role for the person and the boards it was read from. */
-interface AssetAccessRow {
-  asset: typeof asset.$inferSelect;
+interface AssetAccessRow<A extends LightAssetRow = typeof asset.$inferSelect> {
+  asset: A;
   role: ProjectRole | null;
   shownOn: string[];
   uploadedTo: string | null;
@@ -361,10 +367,38 @@ async function loadAssetRoles(
   actor: Pick<Actor, 'id'>,
   ids: readonly string[],
 ): Promise<Map<string, AssetAccessRow>> {
-  const out = new Map<string, AssetAccessRow>();
   const uniqueIds = [...new Set(ids)];
-  if (uniqueIds.length === 0) return out;
+  if (uniqueIds.length === 0) return new Map();
   const assets = await db.select().from(asset).where(anyUuid(asset.id, uniqueIds));
+  return resolveAssetRoles(db, actor, assets);
+}
+
+async function loadAssetRolesLight(
+  db: Pick<Database, 'select' | 'execute'>,
+  actor: Pick<Actor, 'id'>,
+  ids: readonly string[],
+): Promise<Map<string, AssetAccessRow<LightAssetRow>>> {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return new Map();
+  const assets = await db
+    .select({
+      id: asset.id,
+      projectId: asset.projectId,
+      boardId: asset.boardId,
+      createdBy: asset.createdBy,
+      status: asset.status,
+    })
+    .from(asset)
+    .where(anyUuid(asset.id, uniqueIds));
+  return resolveAssetRoles(db, actor, assets);
+}
+
+async function resolveAssetRoles<A extends LightAssetRow>(
+  db: Pick<Database, 'select' | 'execute'>,
+  actor: Pick<Actor, 'id'>,
+  assets: A[],
+): Promise<Map<string, AssetAccessRow<A>>> {
+  const out = new Map<string, AssetAccessRow<A>>();
   if (assets.length === 0) return out;
   const assetIds = assets.map((a) => a.id);
   const projectIds = [...new Set(assets.map((a) => a.projectId))];
@@ -562,6 +596,22 @@ export async function assetRoles(
 }
 
 /**
+ * Like `assetRoles`, but selects only the five columns needed to compute access (`id`,
+ * `projectId`, `boardId`, `createdBy`, `status`), avoiding loading large JSONB columns (`exif`,
+ * `track`, `mediaInfo`, `palette`) for bulk checks such as `largestFiles`.
+ */
+export async function assetRolesLight(
+  db: Pick<Database, 'select' | 'execute'>,
+  actor: Pick<Actor, 'id'>,
+  ids: readonly string[],
+): Promise<Map<string, { asset: LightAssetRow; role: ProjectRole | null }>> {
+  const loaded = await loadAssetRolesLight(db, actor, ids);
+  const out = new Map<string, { asset: LightAssetRow; role: ProjectRole | null }>();
+  for (const [id, r] of loaded) out.set(id, { asset: r.asset, role: r.role });
+  return out;
+}
+
+/**
  * For each file guests of a link see (`placed`: the link's boards that show it to them), the
  * boards among those that open it (decisions 0013, 0148, 0150). The link's creator must be able
  * to download it under `assetRoles`; then a board opens it when `board_asset` or its cover holds
@@ -576,7 +626,7 @@ export async function linkFileBoards(
   placed: ReadonlyMap<string, ReadonlySet<string>>,
 ): Promise<{ opened: Map<string, Set<string>>; missing: string[] }> {
   const ids = [...placed.keys()].filter((id) => Id.safeParse(id).success);
-  const loaded = await loadAssetRoles(db, { id: creatorId }, ids);
+  const loaded = await loadAssetRolesLight(db, { id: creatorId }, ids);
   const opened = new Map<string, Set<string>>();
   const waiting: string[] = [];
   for (const [id, r] of loaded) {
@@ -619,7 +669,7 @@ export async function versionAssetIds(
   boardId: string,
   ids: readonly string[],
 ): Promise<Set<string>> {
-  const loaded = await loadAssetRoles(
+  const loaded = await loadAssetRolesLight(
     db,
     { id: creatorId },
     ids.filter((id) => Id.safeParse(id).success),
@@ -876,13 +926,17 @@ export async function linkIncludesBoard(
   if (!(await activeAccount(db, link.createdBy))) return false;
   const stop = access.chain.findIndex((b) => b.id === link.boardId);
   if (stop < 0 || (stop > 0 && !link.includeSubBoards)) return false;
-  for (let i = 0; i <= stop; i++) {
-    const id = access.chain[i]?.id;
-    if (!id || !atLeast((await boardRole(db, { id: link.createdBy }, id))?.role ?? null, 'editor'))
-      return false;
-    const child = access.chain[i - 1]?.id;
+  const chainIds = access.chain.slice(0, stop + 1).map((b) => b.id);
+  const roles = await boardRoles(db, { id: link.createdBy }, chainIds);
+  for (const id of chainIds) {
+    if (!atLeast(roles.get(id) ?? null, 'editor')) return false;
+  }
+  for (let i = 1; i <= stop; i++) {
+    const id = chainIds[i];
+    const child = chainIds[i - 1];
+    if (!id || !child) return false;
     const assumed = assume?.parent === id && assume.child === child;
-    if (child && !assumed && !(await visibleBoardCard(db, id, child))) return false;
+    if (!assumed && !(await visibleBoardCard(db, id, child))) return false;
   }
   return true;
 }

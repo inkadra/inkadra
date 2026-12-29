@@ -568,8 +568,7 @@ export function registerAssetRoutes(app: FastifyInstance, deps: Deps) {
     const [variant] = await db
       .select()
       .from(assetVariant)
-      .where(eq(assetVariant.assetId, assetId))
-      .then((rows) => rows.filter((r) => r.size === size));
+      .where(and(eq(assetVariant.assetId, assetId), eq(assetVariant.size, size)));
     if (!variant) return sendError(reply, 'not_found', 'No such variant.');
     const etag = `${assetId}-${size}`;
     fileHeaders(reply, etag);

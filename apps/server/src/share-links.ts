@@ -15,7 +15,15 @@ import { and, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
 import { atLeast, linkFileBoards, rolesOnProjectBoards } from './access.ts';
 import type { Database } from './db/client.ts';
-import { asset, type board, boardDoc, shareGuest, shareLink } from './db/schema.ts';
+import {
+  asset,
+  type board,
+  boardAssetApproval,
+  boardDoc,
+  projectExportSettings,
+  shareGuest,
+  shareLink,
+} from './db/schema.ts';
 
 /**
  * Share links for guests without an account (decision 0013): what a link may show, decided at
@@ -87,11 +95,28 @@ export async function resolveLink(
   const stored = storedStatus(link, now);
   if (stored !== 'active') return { status: stored };
   if (!link.createdBy) return { status: 'suspended' };
-  const { boards, roles, projectRole } = await rolesOnProjectBoards(
-    db,
+  const flightKey = [
+    link.id,
     link.createdBy,
-    link.projectId,
-  );
+    link.boardId,
+    link.includeSubBoards,
+    link.role,
+    link.allowDownload,
+    link.proofing,
+    link.updatedAt.getTime(),
+    link.sessionsValidAfter.getTime(),
+  ].join(':');
+  return docs.coalesceResolve(flightKey, () => resolveActiveLink(db, docs, link));
+}
+
+async function resolveActiveLink(
+  db: Database,
+  docs: DocViews,
+  link: ShareLinkRow,
+): Promise<ResolvedLink> {
+  const creatorId = link.createdBy;
+  if (!creatorId) return { status: 'suspended' };
+  const { boards, roles, projectRole } = await rolesOnProjectBoards(db, creatorId, link.projectId);
   const byId = new Map(boards.map((b) => [b.id, b]));
   const editable = (id: string) => atLeast(roles.get(id)?.role ?? null, 'editor');
   const top = byId.get(link.boardId);
@@ -109,30 +134,36 @@ export async function resolveLink(
     return false;
   };
 
-  // One metadata query for the project, rather than one per board per thumbnail. Roles
-  // and board metadata remain fresh on every request, including trash, covers and grants, and
-  // so does what decides who opens a file (`linkFileBoards`): the files each board has recorded
-  // (`indexed_at`, the trash included) or approved, and the export logo.
+  // One metadata query for the project (aggregated approvals LEFT JOIN + project logo LEFT JOIN,
+  // no per-row correlated subqueries). Roles and board metadata remain fresh on every request,
+  // including trash, covers and grants, and so does what decides who opens a file
+  // (`linkFileBoards`): the files each board has recorded (`indexed_at`, the trash included) or
+  // approved, and the export logo.
+  const roleBoardIds = [...roles.keys()];
+  const roleBoardArr = `{${roleBoardIds.join(',')}}`;
   const stamps = await db
     .select({
       id: boardDoc.boardId,
       at: boardDoc.updatedAt,
       indexedAt: boardDoc.indexedAt,
       filesIndexed: boardDoc.filesIndexed,
-      approvals: sql<number>`(select count(*)::int from board_asset_approval a
-        where a.board_id = "board_doc"."board_id")`,
-      logo: sql<string | null>`(select s.logo_asset_id from project_export_settings s
-        where s.project_id = ${link.projectId})`,
+      approvals: sql<number>`coalesce(approvals.n, 0)`,
+      logo: projectExportSettings.logoAssetId,
     })
     .from(boardDoc)
-    .where(inArray(boardDoc.boardId, [...roles.keys()]));
+    .leftJoin(
+      sql`(select board_id, count(*)::int as n from ${boardAssetApproval} where board_id = any(${roleBoardArr}::uuid[]) group by board_id) approvals`,
+      sql`approvals.board_id = ${boardDoc.boardId}`,
+    )
+    .leftJoin(projectExportSettings, eq(projectExportSettings.projectId, link.projectId))
+    .where(inArray(boardDoc.boardId, roleBoardIds));
   const stampById = new Map(stamps.map((r) => [r.id, r.at.getTime()]));
   const key = createHash('sha256')
     .update(
       JSON.stringify({
         link: [
           link.id,
-          link.createdBy,
+          creatorId,
           link.boardId,
           link.includeSubBoards,
           link.role,
@@ -152,7 +183,6 @@ export async function resolveLink(
       }),
     )
     .digest('hex');
-  const creatorId = link.createdBy;
   const load = async (): Promise<LoadedLink> => {
     const views = new Map<string, BoardView>();
     const viewFor = async (id: string) => {
@@ -283,8 +313,24 @@ export function viewOf(doc: Y.Doc): BoardView {
 export class DocViews {
   private cache = new Map<string, { stamp: number; view: BoardView }>();
   private links = new Map<string, Promise<LoadedLink>>();
+  private resolving = new Map<string, Promise<ResolvedLink>>();
   private versions = new Map<string, BoardView>();
   constructor(private readonly max = 200) {}
+
+  /**
+   * Coalesces concurrent `resolveLink` calls for the same link while one is already in flight
+   * (e.g., a burst of guest thumbnail/tile requests). Cleared as soon as the promise settles so
+   * subsequent requests always read fresh permissions and metadata with zero TTL staleness.
+   */
+  coalesceResolve(key: string, load: () => Promise<ResolvedLink>): Promise<ResolvedLink> {
+    const inflight = this.resolving.get(key);
+    if (inflight) return inflight;
+    const run = load().finally(() => {
+      if (this.resolving.get(key) === run) this.resolving.delete(key);
+    });
+    this.resolving.set(key, run);
+    return run;
+  }
 
   /** The guest view of a saved version; its state never changes, so it is decoded once. */
   versionView(versionId: string, state: Uint8Array): BoardView {

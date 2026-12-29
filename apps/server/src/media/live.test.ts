@@ -174,6 +174,7 @@ describe('live playback', () => {
       }, 30);
       return child as unknown as ChildProcess;
     }) as unknown as typeof spawn;
+    let storageReads = 0;
     const storage = {
       copiesToLocal: true,
       async localCopy(_key: string, dir: string) {
@@ -182,6 +183,7 @@ describe('live playback', () => {
         return { path, done: async () => {} };
       },
       async read() {
+        storageReads += 1;
         return Readable.from([Buffer.alloc(16)]);
       },
     } as unknown as Storage;
@@ -204,6 +206,7 @@ describe('live playback', () => {
     expect(init).toMatch(/init\.mp4$/);
     expect(first).toMatch(/seg-0\.m4s$/);
     expect(spawned).toHaveLength(1);
+    expect(storageReads).toBe(0);
     const args = spawned[0] ?? [];
     expect(args[args.indexOf('-maxrate') + 1]).toBe('5000000');
     expect(sessions.sources.users('a1')).toBe(1);

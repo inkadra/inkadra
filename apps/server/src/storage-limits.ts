@@ -1,6 +1,6 @@
 import type { MyStorage, StorageFiles, StorageFull, UpdateStorageLimits } from '@inkadra/shared';
 import { eq, type SQL, sql } from 'drizzle-orm';
-import { assetRoles, atLeast, boardRoles } from './access.ts';
+import { assetRolesLight, atLeast, boardRoles } from './access.ts';
 import type { Config } from './config.ts';
 import type { Database } from './db/client.ts';
 import { instanceSetting, user } from './db/schema.ts';
@@ -327,7 +327,7 @@ export async function largestFiles(
   // Every file is checked, not only the 50 largest: the hidden ones are counted and added up.
   const visible = new Set<string>();
   for (let i = 0; i < all.length; i += 10_000)
-    for (const [id, { role }] of await assetRoles(
+    for (const [id, { role }] of await assetRolesLight(
       db,
       { id: viewerId },
       all.slice(i, i + 10_000).map((f) => f.id),

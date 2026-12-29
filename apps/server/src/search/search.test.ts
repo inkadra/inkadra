@@ -1430,6 +1430,17 @@ describe.skipIf(!url)('search (needs DATABASE_URL)', () => {
     }
   });
 
+  it('populates tags_text for GIN trigram prefix matching on board_element_index', async () => {
+    const tagged = await db
+      .select({ tags: boardElementIndex.tags, tagsText: boardElementIndex.tagsText })
+      .from(boardElementIndex)
+      .where(eq(boardElementIndex.boardId, boardId));
+    const withTags = tagged.filter((r) => r.tags.length > 0);
+    expect(withTags.length).toBeGreaterThan(0);
+    for (const row of withTags) expect(row.tagsText).toBe(`\x01${row.tags.join('\x01')}`);
+    for (const row of tagged.filter((r) => r.tags.length === 0)) expect(row.tagsText).toBe('');
+  });
+
   it('hides boards in the trash', async () => {
     await app.inject({
       method: 'DELETE',

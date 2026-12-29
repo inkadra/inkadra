@@ -1395,7 +1395,11 @@ registry.registerPath({
   tags: ['Users'],
   security: secured,
   summary: 'The 50 largest files the signed-in person uploaded.',
-  responses: { 200: { description: 'Files', ...json(StorageFiles) }, ...errors },
+  responses: {
+    200: { description: 'Files', ...json(StorageFiles) },
+    ...errors,
+    429: { description: 'Too many requests', ...json(ApiError) },
+  },
 });
 registry.registerPath({
   method: 'post',

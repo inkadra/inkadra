@@ -111,17 +111,8 @@ async function load(db: Database, projectId: string, canEdit: boolean): Promise<
 }
 
 /** Anyone who can open a board of the project reads; project editors and owners write. */
-/**
- * A logo must be a finished PNG or JPEG of the project: the declared type is checked, and so
- * are the first bytes of the stored file, which the worker has read by the time it is ready.
- */
-async function checkLogo(tx: Tx, storage: Storage, projectId: string, assetId: string) {
-  // Only a file of this project, which the caller has locked already: another project's file
-  // is never locked from here, so this never waits on a deletion that holds it.
-  const [file] = await tx
-    .select()
-    .from(asset)
-    .where(and(eq(asset.id, assetId), eq(asset.projectId, projectId)));
+/** Validates the database metadata of a candidate project export logo. */
+function checkLogoMeta(file: typeof asset.$inferSelect | undefined) {
   if (!file) throw new HttpError('bad_request', 'The logo is not an asset of this project.');
   if (file.status !== 'ready')
     throw new HttpError('bad_request', 'The logo upload is not finished.');
@@ -129,10 +120,19 @@ async function checkLogo(tx: Tx, storage: Storage, projectId: string, assetId: s
     throw new HttpError('bad_request', 'The logo must be a PNG or JPEG image.');
   if (file.size > EXPORT_LOGO_MAX_BYTES)
     throw new HttpError('bad_request', 'The logo must be at most 512 KiB.');
+  return file;
+}
+
+/**
+ * Reads and sniffs the first bytes of a ready logo outside any database transaction: a ready
+ * original's bytes at `storageKey` are immutable, so doing S3 I/O beforehand avoids holding
+ * project/asset locks across object-storage latency.
+ */
+async function sniffLogoHeader(storage: Storage, storageKey: string) {
   let head: Uint8Array;
   try {
     const chunks: Buffer[] = [];
-    for await (const chunk of await storage.read(file.storageKey, { start: 0, end: 15 }))
+    for await (const chunk of await storage.read(storageKey, { start: 0, end: 15 }))
       chunks.push(Buffer.from(chunk as Uint8Array));
     head = Buffer.concat(chunks);
   } catch {
@@ -141,6 +141,21 @@ async function checkLogo(tx: Tx, storage: Storage, projectId: string, assetId: s
   const sniffed = sniffImage(head);
   if (!sniffed || !LOGO_TYPES.has(sniffed))
     throw new HttpError('bad_request', 'The logo must be a PNG or JPEG image.');
+}
+
+/**
+ * Revalidates the logo row inside the transaction after locking the project and asset rows.
+ */
+async function checkLogoInTx(tx: Tx, projectId: string, assetId: string, storageKey: string) {
+  // Only a file of this project, which the caller has locked already: another project's file
+  // is never locked from here, so this never waits on a deletion that holds it.
+  const [file] = await tx
+    .select()
+    .from(asset)
+    .where(and(eq(asset.id, assetId), eq(asset.projectId, projectId)));
+  const valid = checkLogoMeta(file);
+  if (valid.storageKey !== storageKey)
+    throw new HttpError('bad_request', 'The logo file cannot be read.');
 }
 
 /**
@@ -222,7 +237,14 @@ export function registerExportSettingsRoutes(app: FastifyInstance, deps: Deps) {
     if (!atLeast(role, 'editor')) throw new HttpError('forbidden', 'Needs the editor role.');
     const { logoAssetId, theme = {}, ...preferences } = patch;
     // Everyone in the project reads the logo: a file the editor may download (decision 0148).
-    if (logoAssetId) await requireFileToShow(db, actor, projectId, logoAssetId);
+    // Check metadata and sniff the header bytes before entering the transaction so S3 I/O never
+    // holds row locks on `project` or `asset`.
+    let logoStorageKey: string | null = null;
+    if (logoAssetId) {
+      const logoFile = checkLogoMeta(await requireFileToShow(db, actor, projectId, logoAssetId));
+      await sniffLogoHeader(deps.storage, logoFile.storageKey);
+      logoStorageKey = logoFile.storageKey;
+    }
     const dropped = await db.transaction(async (tx) => {
       // The project row serialises concurrent changes, so two editors' fields merge.
       const [locked] = await tx
@@ -246,8 +268,8 @@ export function registerExportSettingsRoutes(app: FastifyInstance, deps: Deps) {
           .where(and(eq(asset.projectId, projectId), inArray(asset.id, logos)))
           .orderBy(asset.id)
           .for('share');
-      if (logoAssetId) {
-        await checkLogo(tx, deps.storage, projectId, logoAssetId);
+      if (logoAssetId && logoStorageKey) {
+        await checkLogoInTx(tx, projectId, logoAssetId, logoStorageKey);
         // The project's now: its upload board no longer decides, even once replaced (0148).
         await leaveUploadBoard(tx, projectId, [logoAssetId]);
       }

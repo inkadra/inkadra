@@ -299,4 +299,13 @@ describe.skipIf(!url)('storage limits on uploads (needs DATABASE_URL)', () => {
     const saved = await saveLimits(db, { ...env, STORAGE_LIMIT: undefined }, { perUser: 7e9 });
     expect(saved).toMatchObject({ perUser: 7e9, locked: { total: false, perUser: false } });
   });
+
+  it('rate-limits GET /api/v1/me/storage/files per user', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      statuses.push((await call('admin', 'GET', '/api/v1/me/storage/files')).status);
+    }
+    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(200));
+    expect(statuses[20]).toBe(429);
+  });
 });

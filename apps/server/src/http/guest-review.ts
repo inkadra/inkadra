@@ -75,7 +75,7 @@ export function registerGuestReviewRoutes(app: FastifyInstance, deps: Deps) {
       ? versionAssetIds(db, ctx.link.createdBy, ctx.link.projectId, boardId, ids)
       : new Set<string>();
 
-  async function namedVersions(boardId: string, versionId?: string) {
+  async function namedVersions(boardId: string) {
     return db
       .select({
         id: boardVersion.id,
@@ -84,15 +84,31 @@ export function registerGuestReviewRoutes(app: FastifyInstance, deps: Deps) {
         state: boardVersion.state,
       })
       .from(boardVersion)
-      .where(
-        and(
-          eq(boardVersion.boardId, boardId),
-          eq(boardVersion.kind, 'named'),
-          versionId ? eq(boardVersion.id, versionId) : undefined,
-        ),
-      )
+      .where(and(eq(boardVersion.boardId, boardId), eq(boardVersion.kind, 'named')))
       .orderBy(desc(boardVersion.createdAt), desc(boardVersion.id))
       .limit(GUEST_VERSIONS_LIMIT);
+  }
+
+  /**
+   * Fetches only the requested version's binary state when it belongs to the board's latest
+   * `GUEST_VERSIONS_LIMIT` named versions, avoiding transferring all 5 state blobs per thumbnail.
+   */
+  async function recentNamedVersion(boardId: string, versionId: string) {
+    const recent = db.$with('recent').as(
+      db
+        .select({ id: boardVersion.id })
+        .from(boardVersion)
+        .where(and(eq(boardVersion.boardId, boardId), eq(boardVersion.kind, 'named')))
+        .orderBy(desc(boardVersion.createdAt), desc(boardVersion.id))
+        .limit(GUEST_VERSIONS_LIMIT),
+    );
+    const [row] = await db
+      .with(recent)
+      .select({ id: boardVersion.id, state: boardVersion.state })
+      .from(boardVersion)
+      .innerJoin(recent, eq(boardVersion.id, recent.id))
+      .where(eq(boardVersion.id, versionId));
+    return row;
   }
 
   app.get(v1('/guest/links/:linkId/boards/:boardId/versions'), async (req, reply) => {
@@ -144,7 +160,7 @@ export function registerGuestReviewRoutes(app: FastifyInstance, deps: Deps) {
       guests.requireBoard(ctx, boardId);
       // Only a recent named version of this board, and only a picture of one of its frames
       // that the link shows: a version of another board, or an older one, is a 404.
-      const [row] = (await namedVersions(boardId)).filter((v) => v.id === versionId);
+      const row = await recentNamedVersion(boardId, versionId);
       if (!row) throw new HttpError('not_found', 'Version not found.');
       const shown = versionFrames(ctx, boardId, row).some((frame) => frame.assetId === assetId);
       if (!shown) throw new HttpError('not_found', 'Asset not found.');
