@@ -103,7 +103,7 @@ describe('background clip entry points', () => {
     fetchMock.mockRejectedValue(new TypeError('offline'));
     expect(await send({ type: 'boards' })).toMatchObject({
       ok: true,
-      data: [{ ...board, section: 'recent' }],
+      data: { items: [{ ...board, section: 'recent' }], cached: true },
     });
   });
 
@@ -126,6 +126,55 @@ describe('background clip entry points', () => {
       columnId: 'col',
     });
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('says whether the board list comes from the server, for every kind of request', async () => {
+    fetchMock.mockImplementation(async () => response(200, { items: [] }));
+    for (const request of [{}, { query: 'mood' }, { parent: board }])
+      expect(await send({ type: 'boards', ...request })).toEqual({
+        ok: true,
+        data: { items: [], cached: false },
+      });
+  });
+
+  it('remembers the column of a confirmed popup save, and Unsorted forgets it', async () => {
+    const written = () =>
+      chromeMock.storage.local.set.mock.calls
+        .map(([items]: unknown[]) => items as { lastColumns?: object })
+        .filter((items) => items.lastColumns);
+    const page = { type: 'save-page', board, url: 'https://a.example' };
+    await send({ ...page, columnId: 'col', columnTitle: 'References' });
+    expect(written()).toEqual([
+      { lastColumns: { b: { id: 'col', title: 'References', savedAt: Date.now() } } },
+    ]);
+    const read = chromeMock.storage.local.get.getMockImplementation()!;
+    chromeMock.storage.local.get.mockImplementation((async (key: string) =>
+      key === 'lastColumns' ? written().at(-1) : read(key)) as never);
+    await send(page);
+    expect(written().at(-1)).toEqual({ lastColumns: {} });
+
+    const images = { type: 'save-images', board, tabId: 7, columnId: 'img', columnTitle: 'Set' };
+    await send({ ...images, srcUrls: ['blob:https://a.example/x'] });
+    expect(written()).toHaveLength(2); // Nothing was saved, nothing is remembered.
+    await send({ ...images, srcUrls: ['https://a.example/1.jpg'] });
+    expect(written().at(-1)).toMatchObject({ lastColumns: { b: { id: 'img', title: 'Set' } } });
+
+    fetchMock.mockImplementation(async () => response(500, {}));
+    await send({ ...page, columnId: 'other' });
+    expect(written()).toHaveLength(3);
+  });
+
+  it('leaves the remembered column alone when saving from a menu or the shortcut', async () => {
+    const tab = { id: 1, url: 'https://a.example', title: 'Tab title' };
+    chromeMock.commands.onCommand.addListener.mock.calls[0]![0]('save-page', tab);
+    await flush();
+    chromeMock.contextMenus.onClicked.addListener.mock.calls[0]![0](
+      { menuItemId: 'save-to-page:b' },
+      tab,
+    );
+    await flush();
+    expect(fetchMock.mock.calls.filter((c) => c[1]?.method === 'POST')).toHaveLength(2);
+    expect(JSON.stringify(chromeMock.storage.local.set.mock.calls)).not.toContain('lastColumns');
   });
 
   it.each(['shortcut', 'page-menu'])('includes the tab title via %s', async (entry) => {

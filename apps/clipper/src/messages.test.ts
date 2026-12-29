@@ -16,7 +16,7 @@ function handlers(overrides: Partial<Handlers> = {}): Handlers {
       lastBoard: board,
     })),
     columns: vi.fn(async () => []),
-    boards: vi.fn(async () => []),
+    boards: vi.fn(async () => ({ items: [], cached: false })),
     'save-page': vi.fn(async () => ({
       board,
       boardUrl: 'https://ink.example/p/p1/b/b1',
@@ -56,7 +56,7 @@ describe('message router', () => {
     const listener = createRouter(h, { extensionId: EXT });
     const { async, reply } = await dispatch(listener, { type: 'boards', query: 'mood' });
     expect(async).toBe(true);
-    expect(reply).toEqual({ ok: true, data: [] });
+    expect(reply).toEqual({ ok: true, data: { items: [], cached: false } });
     expect(h.boards).toHaveBeenCalledWith({ type: 'boards', query: 'mood' });
     expect(h.status).not.toHaveBeenCalled();
   });

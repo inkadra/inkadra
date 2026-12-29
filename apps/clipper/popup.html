@@ -52,10 +52,14 @@
       </div>
 
       <div class="field">
-        <label class="ink-label" for="column" data-i18n="field_column">Colonna</label>
+        <div class="field__row">
+          <label class="ink-label" for="column" data-i18n="field_column">Colonna</label>
+          <span id="column-last" class="selected" data-i18n="column_last_used" hidden>Ultima usata</span>
+        </div>
         <select id="column" disabled>
           <option value="" data-i18n="column_unsorted">Non ordinati</option>
         </select>
+        <p id="column-gone" class="column-gone" role="status" hidden></p>
       </div>
 
       <div id="note-field" class="field">
@@ -72,6 +76,7 @@
 
     <div class="actions">
       <button id="save" type="submit" form="clip-form" class="btn btn--primary btn--block" data-i18n="action_save_page" disabled hidden>Salva pagina</button>
+      <div id="load-error" class="result" data-tone="error" role="status" hidden></div>
       <div id="result" class="result" role="status" hidden></div>
     </div>
     <script type="module" src="./src/popup.ts"></script>

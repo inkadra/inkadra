@@ -66,6 +66,9 @@
   "action_reconnect": {
     "message": "Reconectar"
   },
+  "action_retry": {
+    "message": "Reintentar"
+  },
   "action_disconnect": {
     "message": "Desconectar"
   },
@@ -122,6 +125,19 @@
   },
   "column_unsorted": {
     "message": "Sin ordenar"
+  },
+  "column_last_used": {
+    "message": "Última usada",
+    "description": "Beside the Column label: the column of the last save on this board."
+  },
+  "column_gone": {
+    "message": "La columna «$COLUMN$» ya no existe. Se guarda en Sin ordenar.",
+    "placeholders": {
+      "column": {
+        "content": "$1",
+        "example": "References"
+      }
+    }
   },
   "tags_placeholder": {
     "message": "separadas por comas"

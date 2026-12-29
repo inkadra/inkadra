@@ -5928,7 +5928,7 @@
           },
           "2": {
             "title": "Elige dónde",
-            "text": "Una columna del tablero, o Sin ordenar."
+            "text": "Una columna del tablero, o Sin ordenar. El clipper recuerda la última columna usada en cada tablero."
           }
         }
       },

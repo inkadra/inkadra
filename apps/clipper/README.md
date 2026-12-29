@@ -12,7 +12,7 @@ What it does:
 - The toolbar button saves the current page as a link card, with a board (recent boards
   first, then projects and their sub-boards, or search), a column, a note and tags. Text selected in the page's main frame fills the empty note (up to the API's
   2,000 characters); pages that refuse scripts leave it empty. The tab title is kept on link cards.
-  The board is remembered for next time.
+  The board is remembered for next time, and so is the column last used on each board.
 - The **Images** tab of the popup lists the pictures of the page (its `<img>` elements, with
   the image the browser picked from `srcset`, or the largest candidate when it has not loaded yet;
   without duplicates, SVG icons and pictures under 100 px on a side) so you can save several at
@@ -92,7 +92,7 @@ Until then, the `/authorize` page answers that the app is not one of the officia
 
 | Permission                                    | Why                                                                                                                                   |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `storage`                                     | Server address, token, last and recent boards                                                                                         |
+| `storage`                                     | Server address, token, recent boards, last columns                                                                                    |
 | `identity`                                    | The sign-in window (`launchWebAuthFlow`)                                                                                              |
 | `contextMenus`                                | The right-click menus                                                                                                                 |
 | `activeTab`, `scripting`                      | Read an image with the page's cookies, read the selected text for the note and show a confirmation, only on the tab where you clicked |
@@ -109,9 +109,19 @@ The popup lists `GET /api/v1/boards/{id}/columns` after selecting a board (inclu
 remembered board), in the order returned by the server. An empty title is shown as
 "Untitled column". "Unsorted" always omits `columnId`; an empty list or an unsupported
 endpoint (404, 405, 501) leaves only that option. Changing boards resets the column and
-ignores late responses for the previous board. Other errors remain visible. Menus and the
-shortcut still use Unsorted, on the last board or the one chosen in the menu; the column choice
-is not persisted.
+ignores late responses for the previous board. Menus and the shortcut still use Unsorted, on the
+last board or the one chosen in the menu.
+
+A confirmed save from the popup (Page or Images) remembers its column for that board, in this
+browser only (`lastColumns`, up to 20 boards), and the popup selects it next time, marked "Last
+used". Saving to Unsorted forgets it; choosing a column without saving, the menus and the shortcut
+change nothing. When the column was deleted, on opening or while the popup is open, the popup goes
+back to Unsorted and says so.
+
+While the boards or the columns cannot be read, saving is off and **Retry** reads them again, so
+that a card cannot land in Unsorted by mistake. A save that failed with no network was never sent:
+**Retry** sends it again with the same note, tags and column. A save without a confirmation offers
+**Open board** instead, because a second one could duplicate the card.
 
 Search hides board and card hits whose `myRole` is below editor, while missing roles from
 servers before API 0.5.0 remain visible. Page saves send the tab title (up to 500 characters);

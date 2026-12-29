@@ -11,6 +11,12 @@ export interface BoardOption extends BoardRef {
   expandable: boolean;
 }
 
+export interface BoardList {
+  items: BoardOption[];
+  /** The server did not answer: these are the recent boards kept in this browser. */
+  cached: boolean;
+}
+
 export interface Status {
   connected: boolean;
   /** The server answered 401: the token was revoked or has expired. */
@@ -31,6 +37,8 @@ export interface SavePageInput {
   url: string;
   title?: string;
   columnId?: string;
+  /** Remembered with the id, to name the column if it is deleted later. */
+  columnTitle?: string;
   note?: string;
   tags?: string[];
 }
@@ -42,6 +50,8 @@ export interface SaveImagesInput {
   sourceUrl?: string;
   srcUrls: string[];
   columnId?: string;
+  /** Remembered with the id, to name the column if it is deleted later. */
+  columnTitle?: string;
   tags?: string[];
 }
 
@@ -57,7 +67,7 @@ export interface MessageMap {
   status: { request: Record<string, never>; response: Status };
   boards: {
     request: { query?: string; parent?: BoardRef };
-    response: BoardOption[];
+    response: BoardList;
   };
   columns: { request: { boardId: string }; response: BoardColumn[] };
   'save-page': { request: SavePageInput; response: SavedClip };

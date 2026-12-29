@@ -5928,7 +5928,7 @@
           },
           "2": {
             "title": "Escolha onde",
-            "text": "Uma coluna do quadro ou Não organizados."
+            "text": "Uma coluna do quadro ou Não organizados. O clipper lembra a última coluna usada em cada quadro."
           }
         }
       },
