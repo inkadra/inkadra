@@ -4,7 +4,7 @@ import { createElement } from '@inkadra/canvas-core';
 import { createBoardDoc, roots } from '@inkadra/doc-schema';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import i18n from '../i18n/index.ts';
 import { api } from '../lib/api.ts';
@@ -12,7 +12,14 @@ import { BoardStore } from './store.ts';
 import { TrashPanel, type TrashScan } from './TrashPanel.tsx';
 
 const boardId = '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10';
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 it('reads all history pages, lets viewers inspect, and restores only when editable', async () => {
   await i18n.changeLanguage('en');

@@ -367,13 +367,16 @@ test('the base release', () => {
 test('reads exported names through re-exports, types and lists', () => {
   const files = {
     'p/index.ts':
-      "export * from './a.ts';\nexport * as tokens from './t.ts';\n// export const commented = 1;",
+      "export * from './a.ts';\nexport type * from './types.ts';\nexport * as tokens from './t.ts';\n// export const commented = 1;",
     'p/a.ts':
       'export const one = 1;\nexport type Two = 2;\nexport interface Three {}\nexport {\n  four,\n  five as six,\n  type Seven,\n} from "./b.ts";\nexport async function eight() {}',
+    'p/types.ts': 'export type Nine = 9;\nexport interface Ten {}',
   };
   const read = (file) => files[file];
   assert.deepEqual([...exportedNames(read, 'p/index.ts')].sort(), [
+    'Nine',
     'Seven',
+    'Ten',
     'Three',
     'Two',
     'eight',

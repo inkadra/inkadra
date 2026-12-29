@@ -125,7 +125,7 @@ export function CommentsButton() {
           open > 0 && <span className="review-count">{open}</span>
         )}
       </Button>
-      {canvas && <CommentsOnBoard />}
+      {canvas && <CommentsOnBoard Thread={Thread} useCardLabel={useCardLabel} />}
       {isOpen && createPortal(<CommentsPanel key={boardId} />, document.body)}
     </>
   );

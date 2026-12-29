@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CommentsOnBoard } from './CommentsOnBoard.tsx';
+import { Thread, useCardLabel } from './CommentsPanel.tsx';
 import { resetReviews, setReviews } from './review-store.ts';
 
 vi.mock('react-i18next', async (actual) => ({
@@ -53,7 +54,7 @@ it('positions hover reaction picker without starting MutationObserver or rAF whe
   vi.stubGlobal('requestAnimationFrame', rafSpy);
 
   setReviews({ onBoard: true, role: 'editor', boardId: 'b1' });
-  act(() => root.render(<CommentsOnBoard />));
+  act(() => root.render(<CommentsOnBoard Thread={Thread} useCardLabel={useCardLabel} />));
 
   const card = document.querySelector<HTMLElement>('[data-el="card-1"]')!;
   act(() => {

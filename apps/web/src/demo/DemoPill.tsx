@@ -7,9 +7,9 @@ import { useMatch } from 'react-router';
 import { api } from '../lib/api.ts';
 import { formatDateTime } from '../lib/datetime.ts';
 import { useSession } from '../lib/session.tsx';
-import { useProjects } from '../routes/AppLayout.tsx';
-import { useMenu } from '../routes/ProjectAppearance.tsx';
 import { ExportProjectDialog } from '../routes/ProjectTransfer.tsx';
+import { useMenu } from '../routes/project-menu.tsx';
+import { useProjects } from '../routes/projects-context.ts';
 import { SpaceMeter, spaceTone } from '../routes/StorageSpace.tsx';
 import {
   forgetSandbox,

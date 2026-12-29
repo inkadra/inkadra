@@ -4,16 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addTodoItem, createElement, updateTodoItem } from '@inkadra/canvas-core';
 import { createBoardDoc } from '@inkadra/doc-schema';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { perfUser, pushBoardDoc, signIn } from './perf/seed.ts';
 import { signUpViaInvite } from './support/accounts.ts';
 
 const out = process.env.TODO_SHOTS ?? join(tmpdir(), 'inkadra-todo304');
-const date = (offset: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+const browserDate = (page: Page, offset: number) =>
+  page.evaluate((days) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }, offset);
 for (const theme of ['light', 'dark'] as const)
   for (const phone of [false, true]) {
     test(`assigned to-dos and My tasks (${theme}, ${phone ? 'phone' : 'desktop'})`, async ({
@@ -68,7 +69,10 @@ for (const theme of ['light', 'dark'] as const)
         ['Batterie camere', 3],
       ] as const) {
         const item = addTodoItem(doc, todo.id, text)!;
-        updateTodoItem(doc, todo.id, item, { assigneeId: me.id, dueDate: date(offset) });
+        updateTodoItem(doc, todo.id, item, {
+          assigneeId: me.id,
+          dueDate: await browserDate(page, offset),
+        });
       }
       await pushBoardDoc(baseURL!, admin, project.rootBoardId, doc);
       doc.destroy();
@@ -107,7 +111,7 @@ for (const theme of ['light', 'dark'] as const)
       await expect(field).toBeVisible();
       await field.focus();
       await page.screenshot({ path: join(out, `${prefix}-date.png`) });
-      await field.fill(date(2));
+      await field.fill(await browserDate(page, 2));
       await expect
         .poll(
           async () =>

@@ -46,6 +46,7 @@ import { clearUserGrantReferences } from '../invitations.ts';
 import type { Jobs } from '../jobs.ts';
 import { lockActiveAccount, lockDeletions, lockRoles } from '../locks.ts';
 import { type Mailer, securityNotification } from '../mailer.ts';
+import { projectFiles } from '../project-files.ts';
 import { removeFilesLater } from '../queues.ts';
 import { addressBucket, RateLimiter } from '../rate-limits.ts';
 import { allowedOrigin, requestOrigin } from '../request-origin.ts';
@@ -63,7 +64,6 @@ import {
 import { toUser } from './api-routes.ts';
 import { requireActor, requireSession, toHeaders } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
-import { projectFiles } from './projects-routes.ts';
 
 interface Deps {
   config: Config;

@@ -5,12 +5,20 @@ import { createBoardDoc, roots } from '@inkadra/doc-schema';
 import type { Asset, BoardVersion } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import i18n from '../i18n/index.ts';
 import { primeAsset, resetAssetCache } from './assets.ts';
 import { TrashList, trashWords } from './TrashList.tsx';
 import { collectTrash, type TrashItem } from './trash.ts';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const boardId = '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10';
 const picture = '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a11';
