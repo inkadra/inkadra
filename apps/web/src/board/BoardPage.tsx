@@ -208,7 +208,7 @@ export function BoardPage() {
   const root = openRoot.current;
   const goneRoot =
     !project && !param && root && root.projectId === projectId ? root.boardId : undefined;
-  if (!projectId || !projects) return null;
+  if (!projectId || (!param && !projects)) return null;
   const landing = param || goneRoot ? null : projectLanding(projectId, projects, shared);
   if (landing?.kind === 'loading') return null;
   if (landing?.kind === 'notFound') return <NotFound />;

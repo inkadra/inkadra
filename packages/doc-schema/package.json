@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./constants": "./src/constants.ts",
     "./reference-board": "./src/reference-board.ts"
   },
   "scripts": {

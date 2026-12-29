@@ -37,7 +37,7 @@ export interface FarLookContext {
   /**
    * True for a link the card plays itself: a YouTube or Vimeo video or an Instagram post. A
    * playable link shows its picture while `showPreview` allows, others while `showInfo` does.
-   * shortcut: the web asks its `videoEmbedUrl`; pass the same rule until it moves to a package.
+   * Pass `(url) => videoEmbedUrl(url) !== null` from `@inkadra/shared`.
    */
   playable?: ((url: string) => boolean) | undefined;
   /**

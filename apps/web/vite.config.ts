@@ -1,6 +1,6 @@
 /// <reference types="vitest/config" />
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip } from 'node:zlib';
 import react from '@vitejs/plugin-react';
@@ -40,6 +40,13 @@ const api = process.env.INKADRA_DEV_API ?? 'http://localhost:3000';
 
 export default defineConfig({
   plugins: [react(), pwa(), precompress()],
+  resolve: {
+    alias: {
+      // The web app never generates OpenAPI documents; a pass-through `.openapi()` keeps
+      // `@asteasolutions/zod-to-openapi` out of the browser bundle.
+      '@asteasolutions/zod-to-openapi': resolve(import.meta.dirname, 'src/zod-openapi-stub.ts'),
+    },
+  },
   server: {
     port: 5173,
     proxy: {
@@ -65,6 +72,9 @@ export default defineConfig({
       treeshake: {
         moduleSideEffects: [
           { test: /[\\/]packages[\\/](canvas-core|doc-schema)[\\/]/, sideEffects: false },
+          // `common.ts` runs `extendZodWithOpenApi(z)` on import so `.openapi()` exists on Zod
+          // schemas; every other module in `@inkadra/shared` only declares schemas and helpers.
+          { test: /[\\/]packages[\\/]shared[\\/]src[\\/](?!common\.ts$)/, sideEffects: false },
         ],
       },
       output: {
