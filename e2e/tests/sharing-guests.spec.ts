@@ -262,7 +262,7 @@ test('an editor creates a password link with comments and proofing', async ({ pa
   await dialog.getByLabel('Password del link').fill(linkPassword);
   await expect(dialog.getByText(/potrà guardare e commentare, scegliere le foto/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Crea link', exact: true }).click();
-  const url = dialog.getByRole('textbox', { name: 'Link per ospiti “Cliente”' });
+  const url = dialog.getByRole('textbox', { name: 'Link per ospiti «Cliente»' });
   await expect(url).toHaveValue(/\/s\/[\w-]{16,}$/);
   guestUrl = await url.inputValue();
   const row = dialog.getByRole('listitem').filter({ hasText: 'Cliente' });
@@ -376,7 +376,7 @@ test('the team sees the comment and the picks', async ({ page, baseURL }) => {
   const dialog = await openGuestLinks(page);
   const row = dialog.getByRole('listitem').filter({ hasText: 'Cliente' });
   await expect(row.getByText(/Aperto · .+ · \d+ visit[ae] · ospiti: 1/)).toBeVisible();
-  await row.getByRole('button', { name: 'Azioni per il link “Cliente”' }).click();
+  await row.getByRole('button', { name: 'Azioni per il link «Cliente»' }).click();
   await page.getByRole('menuitem', { name: 'Risultati' }).click();
   await expect(dialog.getByRole('heading', { name: 'Selezione · Cliente' })).toBeVisible();
   const item = dialog.getByRole('listitem').filter({ hasText: 'scatto-alba.png' });
@@ -403,7 +403,7 @@ test('the team sees the comment and the picks', async ({ page, baseURL }) => {
     .filter({ hasText: 'Bellissima la luce della prima.' })
     .locator('.comment-author');
   await expect(author).toContainText('Marta Rossi');
-  await expect(author.getByText('Ospite del link “Cliente”', { exact: true })).toBeVisible();
+  await expect(author.getByText('Ospite del link «Cliente»', { exact: true })).toBeVisible();
   await expect(comments.getByText('Solo per il team: rifare il tramonto')).toBeVisible();
 });
 
@@ -421,7 +421,7 @@ test('revoking the link shows the guest that it was turned off', async ({
   await login(page, baseURL as string);
   const dialog = await openGuestLinks(page);
   const row = dialog.getByRole('listitem').filter({ hasText: 'Cliente' });
-  await row.getByRole('button', { name: 'Azioni per il link “Cliente”' }).click();
+  await row.getByRole('button', { name: 'Azioni per il link «Cliente»' }).click();
   await page.getByRole('menuitem', { name: 'Revoca' }).click();
   await row.getByRole('button', { name: 'Revoca il link' }).click();
   await expect(row.getByText('Revocato', { exact: true })).toBeVisible();

@@ -116,7 +116,7 @@ test("a scene's To bring makes, ticks and deletes typed lists on the storyboard"
   await popup.getByRole('button', { name: 'Opzioni della lista, Pontile' }).click();
   await shoot(page, 'list-menu');
   await page.getByRole('menuitem', { name: 'Elimina lista…' }).click();
-  const ask = page.getByRole('dialog', { name: 'Eliminare la lista “Pontile”?' });
+  const ask = page.getByRole('dialog', { name: 'Eliminare la lista «Pontile»?' });
   await expect(ask).toBeVisible();
   await shoot(page, 'delete');
   await ask.getByRole('button', { name: 'Elimina lista' }).click();

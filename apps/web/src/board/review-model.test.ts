@@ -119,7 +119,7 @@ it('keeps “only this link” in the tag that names the link, in both languages
     interpolation: { escapeValue: false },
   });
   const label = shareLinkTag({ shareLinkLabel: ' Cliente ' });
-  expect(i18n.getFixedT('it')('comments.oneLinkNamed', { label })).toBe('Solo il link “Cliente”');
+  expect(i18n.getFixedT('it')('comments.oneLinkNamed', { label })).toBe('Solo il link «Cliente»');
   expect(i18n.getFixedT('en')('comments.oneLinkNamed', { label })).toBe('Only the “Cliente” link');
 });
 
@@ -133,7 +133,7 @@ it('names the link of a guest author when the server sends it, in both languages
   const it_ = i18n.getFixedT('it');
   const en_ = i18n.getFixedT('en');
   expect(guestTag({ ...guest, shareLinkLabel: ' Cliente ' }, it_)).toBe(
-    'Ospite del link “Cliente”',
+    'Ospite del link «Cliente»',
   );
   expect(guestTag({ ...guest, shareLinkLabel: 'Cliente' }, en_)).toBe(
     'Guest of the “Cliente” link',
