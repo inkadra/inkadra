@@ -800,6 +800,7 @@
       "title": "Session terminée",
       "body": "Vous vous êtes déconnecté ou votre connexion a expiré. Reconnectez-vous pour continuer."
     },
+    "showPath": "Afficher le chemin",
     "peers": {
       "label_one": "{{count}} personne sur le tableau",
       "label_other": "{{count}} personnes sur le tableau",
@@ -5882,7 +5883,7 @@
             "text": "Un tableau supprimé revient depuis le menu ⋯ du projet, « Tableaux dans la corbeille », avec ses sous-tableaux."
           }
         },
-        "where": "Ouvrez les versions (l’horloge en haut à droite du tableau) et relancez la visite de là."
+        "where": "Ouvrez les versions (l’horloge en haut à droite du tableau, ou le menu ⋯) et relancez la visite de là."
       },
       "present": {
         "name": "Présentation",
@@ -5926,7 +5927,7 @@
             "text": "Exportez-le en zip et importez-le sur un autre serveur."
           }
         },
-        "where": "Ouvrez Exporter… en haut à droite du tableau et relancez la visite de là."
+        "where": "Ouvrez Exporter… en haut à droite du tableau ou dans le menu ⋯ et relancez la visite de là."
       },
       "clipper": {
         "name": "Clipper pour le navigateur",

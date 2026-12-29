@@ -800,6 +800,7 @@
       "title": "Sessão encerrada",
       "body": "Você saiu ou seu acesso expirou. Entre novamente para continuar."
     },
+    "showPath": "Mostrar o caminho",
     "peers": {
       "label_one": "{{count}} pessoa no quadro",
       "label_other": "{{count}} pessoas no quadro",
@@ -5882,7 +5883,7 @@
             "text": "Um quadro excluído volta pelo menu ⋯ do projeto, “Quadros na lixeira”, com seus subquadros."
           }
         },
-        "where": "Abra as versões (o relógio no canto superior direito do quadro) e inicie o tour de novo a partir de lá."
+        "where": "Abra as versões (o relógio no canto superior direito do quadro, ou o menu ⋯) e inicie o tour de novo a partir de lá."
       },
       "present": {
         "name": "Apresentação",
@@ -5926,7 +5927,7 @@
             "text": "Exporte-o em zip e importe-o em outro servidor."
           }
         },
-        "where": "Abra Exportar… no canto superior direito do quadro e inicie o tour de novo a partir de lá."
+        "where": "Abra Exportar… no canto superior direito do quadro ou no menu ⋯ e inicie o tour de novo a partir de lá."
       },
       "clipper": {
         "name": "Clipper para o navegador",

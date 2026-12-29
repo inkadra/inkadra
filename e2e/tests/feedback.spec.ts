@@ -1180,7 +1180,7 @@ test('without ffmpeg a video from the device stays here, and says why', async ({
   await relayShots(page, 'relay-no-device-video');
 });
 
-// On by default, so the report button is in every header: the view tabs must still work.
+// On by default, so the report button is in every header or its menu: the view tabs must still work.
 test('beside the report button the view tabs stay whole and every click lands', async ({
   page,
 }) => {
@@ -1206,10 +1206,16 @@ test('beside the report button the view tabs stay whole and every click lands', 
   // Every view a storyboard can turn on (decision 0121).
   await setViews(page.request, headers.origin, board.id, ['shotlist', 'review']);
   await page.goto(`/p/${project.id}/b/${board.id}`);
-  await ready(page);
+  await expect(page.locator('.sync')).toHaveAttribute('data-status', 'synced');
   const strip = page.getByRole('tablist', { name: 'Vista' });
   const tabs = strip.getByRole('tab');
   await expect(tabs).toHaveCount(3);
+  // With names this long the report button folds into the board's menu, where it still opens.
+  await page.locator('#board-header-menu').click();
+  await page.getByRole('menuitem', { name: FORM.name }).click();
+  await expect(page.getByRole('dialog', FORM)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', FORM)).toHaveCount(0);
   // At 1440 nothing is cut off.
   const box = await strip.boundingBox();
   const last = await tabs.last().boundingBox();

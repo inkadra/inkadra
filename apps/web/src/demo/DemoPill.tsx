@@ -83,6 +83,8 @@ export function DemoBar({ demo }: { demo: DemoInfo }) {
     await refresh();
   };
   const menu = useMenu(t('demo.more'), [
+    // The narrowest headers have no room for its button (header-fold.ts).
+    { label: t('demo.install'), action: () => window.open(INSTALL_URL, '_blank', 'noopener') },
     // It deletes the sandbox for good: asked first.
     { label: t('demo.restart'), action: () => setRestarting(true), danger: true },
     { label: t('demo.rules'), action: () => window.open(RULES_URL, '_blank', 'noopener') },
@@ -115,8 +117,14 @@ export function DemoBar({ demo }: { demo: DemoInfo }) {
       {label}
     </Button>
   );
-  const install = (label: string) => (
-    <Button variant="primary" href={INSTALL_URL} target="_blank" rel="noopener">
+  const install = (label: string, className?: string) => (
+    <Button
+      className={className}
+      variant="primary"
+      href={INSTALL_URL}
+      target="_blank"
+      rel="noopener"
+    >
       {label}
     </Button>
   );
@@ -166,7 +174,7 @@ export function DemoBar({ demo }: { demo: DemoInfo }) {
             <span className="demo-pill__wide">{t('demo.download')}</span>
           </Button>
         )}
-        {install(t('demo.install'))}
+        {install(t('demo.install'), 'demo-pill__install')}
         <IconButton
           icon="more"
           label={t('demo.more')}

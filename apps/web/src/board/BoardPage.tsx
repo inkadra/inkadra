@@ -96,6 +96,7 @@ import {
   ScreenplayImportDialog,
 } from './film/screenplay/ScreenplayImportDialog.tsx';
 import { shootingZone } from './film/sun.ts';
+import { HeaderPath, MorePeople } from './HeaderFolded.tsx';
 import {
   boardPeople,
   EditingLine,
@@ -260,7 +261,7 @@ function CurrentCrumb({
   // On a phone the name is only read (a tap there opens the views): ⋯ → Rename opens the field.
   if (!canRename || (isPhone && !editing)) {
     return (
-      <span className="crumb crumb--current" aria-current="page">
+      <span className="crumb crumb--current" aria-current="page" title={title}>
         {title}
       </span>
     );
@@ -310,6 +311,7 @@ function CurrentCrumb({
       type="button"
       className="crumb crumb--current crumb--editable"
       aria-current="page"
+      title={title}
       onClick={() => setEditing(true)}
     >
       {title}
@@ -1043,56 +1045,69 @@ function BoardScreen({
       () => setScriptToast(t('board.errors.boardCreate')),
     );
   }, [projectId, rootBoardId, t, navigate]);
-  const header = useMemo(
-    () => ({
+  const header = useMemo(() => {
+    const ancestors = crumbs.slice(0, -1);
+    const current = crumbs.at(-1);
+    return {
       start: (
         <>
-          <nav aria-label={t('nav.breadcrumb')} className="ink-header__crumbs" data-feedback-secret>
-            {/* The project's glyph before its name; phones show the last crumb only. */}
-            {projectIcon && crumbs[0]?.id === rootBoardId && <ProjectGlyph {...projectIcon} />}
-
-            {crumbs.map((c, i) => (
-              <Fragment key={c.id}>
-                {i > 0 && (
-                  <span className="crumb__sep" aria-hidden="true">
-                    /
-                  </span>
-                )}
-                {/* A sub-board shows its kind before its name, with the icon of the sidebar. */}
-                {i === crumbs.length - 1 && c.id !== rootBoardId && kind && (
-                  <Icon name={kindIcon(kind)} contentKind={kind} size={14} />
-                )}
-                {i === crumbs.length - 1 ? (
-                  <CurrentCrumb
-                    title={c.title}
-                    ariaLabel={c.id === rootBoardId ? t('project.name') : t('board.board.title')}
-                    // The limits of UpdateProject.name and UpdateBoard.title.
-                    maxLength={c.id === rootBoardId ? 120 : 200}
-                    canRename={canRenameCurrent}
-                    editing={renaming}
-                    setEditing={setRenaming}
-                    onRename={handleRenameCurrentBoard}
-                  />
-                ) : (
-                  <a
-                    className="crumb"
-                    href={boardPath(projectId, c.id, rootBoardId)}
-                    onClick={(e: MouseEvent) => {
-                      e.preventDefault();
-                      openBoard(c.id);
-                    }}
-                  >
-                    {c.title}
-                  </a>
-                )}
-              </Fragment>
-            ))}
-          </nav>
+          <HeaderPath
+            ancestors={ancestors.map((c) => ({
+              label: c.title,
+              icon: c.id === rootBoardId ? 'film' : 'board',
+              action: () => openBoard(c.id),
+            }))}
+            above={
+              <>
+                {/* The project's glyph before its name; phones show the last crumb only. */}
+                {projectIcon && crumbs[0]?.id === rootBoardId && <ProjectGlyph {...projectIcon} />}
+                {ancestors.map((c) => (
+                  <Fragment key={c.id}>
+                    <a
+                      className="crumb"
+                      href={boardPath(projectId, c.id, rootBoardId)}
+                      onClick={(e: MouseEvent) => {
+                        e.preventDefault();
+                        openBoard(c.id);
+                      }}
+                    >
+                      {c.title}
+                    </a>
+                    <span className="crumb__sep" aria-hidden="true">
+                      /
+                    </span>
+                  </Fragment>
+                ))}
+              </>
+            }
+          >
+            {/* A sub-board shows its kind before its name, with the icon of the sidebar. */}
+            {current && current.id !== rootBoardId && kind && (
+              <Icon name={kindIcon(kind)} contentKind={kind} size={14} />
+            )}
+            {current && (
+              <CurrentCrumb
+                title={current.title}
+                ariaLabel={current.id === rootBoardId ? t('project.name') : t('board.board.title')}
+                // The limits of UpdateProject.name and UpdateBoard.title.
+                maxLength={current.id === rootBoardId ? 120 : 200}
+                canRename={canRenameCurrent}
+                editing={renaming}
+                setEditing={setRenaming}
+                onRename={handleRenameCurrentBoard}
+              />
+            )}
+          </HeaderPath>
           {!gone && tabs.length > 1 && (
             <ViewTabs id={tabsId} kind={kind} tabs={tabs} view={view} onChoose={chooseView} />
           )}
           {!gone && (mayEdit || outside > 0 || productionLink || productionMissing) && (
-            <div className="board-header-menu" ref={headerMenuAnchor}>
+            <div
+              className="board-header-menu"
+              ref={headerMenuAnchor}
+              // Readers have no "Report a problem" in the menu: theirs stays in the header.
+              data-reports={mayEdit || undefined}
+            >
               <IconButton
                 id="board-header-menu"
                 data-tour="board-menu"
@@ -1291,6 +1306,7 @@ function BoardScreen({
               {versionable && (
                 <IconButton
                   icon="clock"
+                  className="board-header-versions"
                   label={t('versions.title')}
                   onClick={() => setVersionsOpen(true)}
                 />
@@ -1332,63 +1348,62 @@ function BoardScreen({
           )}
         </>
       ),
-    }),
-    [
-      crumbs,
-      missing,
-      gone,
-      t,
-      projectId,
-      rootBoardId,
-      openBoard,
-      conn,
-      tabs,
-      view,
-      chooseView,
-      detail,
-      editable,
-      preview,
-      mayEdit,
-      headerMenu,
-      reportingOn,
-      isPhone,
-      closeHeaderMenu,
-      openExport,
-      handleRenameCurrentBoard,
-      canRenameCurrent,
-      renaming,
-      iconTarget,
-      deleteTarget,
-      importable,
-      openScriptImport,
-      restoreFromFile,
-      canPresent,
-      startPresentation,
-      selfId,
-      projectIcon,
-      tabsId,
-      board,
-      counts,
-      kind,
-      toggleView,
-      modulesOff,
-      outside,
-      openOutside,
-      looseScenes,
-      lostCount,
-      sceneMoveBusy,
-      moveScenesItem,
-      versionable,
-      productionLink,
-      production,
-      pointing,
-      productionMissing,
-      addsProduction,
-      isOn,
-      addProduction,
-      navigate,
-    ],
-  );
+    };
+  }, [
+    crumbs,
+    missing,
+    gone,
+    t,
+    projectId,
+    rootBoardId,
+    openBoard,
+    conn,
+    tabs,
+    view,
+    chooseView,
+    detail,
+    editable,
+    preview,
+    mayEdit,
+    headerMenu,
+    reportingOn,
+    isPhone,
+    closeHeaderMenu,
+    openExport,
+    handleRenameCurrentBoard,
+    canRenameCurrent,
+    renaming,
+    iconTarget,
+    deleteTarget,
+    importable,
+    openScriptImport,
+    restoreFromFile,
+    canPresent,
+    startPresentation,
+    selfId,
+    projectIcon,
+    tabsId,
+    board,
+    counts,
+    kind,
+    toggleView,
+    modulesOff,
+    outside,
+    openOutside,
+    looseScenes,
+    lostCount,
+    sceneMoveBusy,
+    moveScenesItem,
+    versionable,
+    productionLink,
+    production,
+    pointing,
+    productionMissing,
+    addsProduction,
+    isOn,
+    addProduction,
+    navigate,
+  ]);
   useHeaderContent(header);
 
   const unstoredNotice = useUnstoredNotice(
@@ -1904,6 +1919,8 @@ function BoardCanvas(props: Omit<Parameters<typeof Canvas>[0], 'peers'>) {
 }
 
 const MAX_AVATARS = 5;
+/** The avatars left when the header is short of room. */
+const FEW_AVATARS = 3;
 
 /**
  * The connection and the people on the board: how many are online and when our last change
@@ -1922,7 +1939,10 @@ export function BoardPresence({ conn, selfId }: { conn: BoardConnection; selfId:
   return (
     <>
       {people.length > 0 && (
-        <ul className="peers" aria-label={t('board.peers.label', { count: people.length })}>
+        <ul
+          className={`peers${people.length > MAX_AVATARS ? ' peers--many' : ''}${people.length > FEW_AVATARS ? ' peers--some' : ''}`}
+          aria-label={t('board.peers.label', { count: people.length })}
+        >
           {shown.map((p) => (
             <li
               key={p.user.id}
@@ -1933,8 +1953,16 @@ export function BoardPresence({ conn, selfId }: { conn: BoardConnection; selfId:
               <Avatar name={p.user.name} image={p.user.image} size={24} />
             </li>
           ))}
-          {people.length > shown.length && (
-            <li className="peers__more">+{people.length - shown.length}</li>
+          {people.length > 1 && (
+            <li className="peers__more">
+              <MorePeople
+                people={people}
+                writing={writing}
+                store={conn.store}
+                shown={MAX_AVATARS}
+                few={FEW_AVATARS}
+              />
+            </li>
           )}
         </ul>
       )}

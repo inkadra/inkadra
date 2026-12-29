@@ -3832,8 +3832,29 @@ button.crumb--editable:focus-visible {
 }
 .peers__more {
   margin-left: 6px;
+}
+.peers__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-width: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ink-radius-full);
+  background: var(--ink-surface-3);
+  color: var(--ink-text-primary);
   font-size: 12px;
-  color: var(--ink-text-secondary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.peers__button:is(:hover, [aria-expanded="true"]) {
+  background: var(--ink-border-strong);
+}
+.peers__rest {
+  align-items: center;
+  gap: 4px;
 }
 
 /* Image Viewer Enhancements (#107, V2-Moodboard.html) */
@@ -4229,14 +4250,137 @@ button.crumb--editable:focus-visible {
     display: none;
   }
 }
-@media (width < 1400px) {
-  /* Narrow desktops: the avatars already say who is here. */
-  .board-header-editing {
+/* The header folds one step at a time while the board's title is short of room: header-fold.ts
+   measures it and names the steps taken in `data-fold`. The phone's header has no steps. */
+/* The boards above shrink before the title does: a cut name there is what folds them. */
+.crumbs__above {
+  display: contents;
+}
+.crumbs__above > .crumb {
+  flex: 0 100 auto;
+  min-width: 0;
+}
+.crumbs__more,
+.peers__more,
+.peers__rest--few,
+.peers__rest--all {
+  display: none;
+}
+.crumbs__more {
+  flex: none;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ink-radius-xs);
+  background: none;
+  color: var(--ink-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.crumbs__more:is(:hover, [aria-expanded="true"]) {
+  background: var(--ink-surface-2);
+  color: var(--ink-text-primary);
+}
+/* The path clips what does not fit, the outer ring too. */
+.crumbs__more:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ink-accent-primary);
+}
+.peers--many .peers__more {
+  display: block;
+}
+.header-layer {
+  position: fixed;
+  inset: auto;
+  left: var(--ink-layer-left);
+  top: var(--ink-layer-top, auto);
+  bottom: var(--ink-layer-bottom, auto);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.header-layer > .menu {
+  position: static;
+  max-width: min(320px, calc(100vw - 16px));
+}
+.header-people {
+  width: 240px;
+  max-height: calc(100vh - 80px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  outline: none;
+}
+.header-people > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.header-people li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 8px;
+  box-sizing: border-box;
+  font-size: 12px;
+}
+.header-people__avatar {
+  display: inline-flex;
+  flex: none;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--ink-surface-float),
+    0 0 0 3.5px var(--peer);
+}
+.header-people__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.header-people__name small {
+  display: block;
+  color: var(--ink-text-muted);
+  font-size: 11px;
+}
+@media (width >= 768px) {
+  .ink-header[data-fold~="words"] .board-header-editing,
+  .ink-header[data-fold~="report"]:has(.board-header-menu[data-reports])
+    .ink-header__group:not(.inbox-header)
+    > .feedback-entry,
+  .ink-header[data-fold~="present"] .board-header-present,
+  .ink-header[data-fold~="path"] .crumbs__more ~ .crumbs__above,
+  .ink-header[data-fold~="versions"] .board-header-versions,
+  .ink-header[data-fold~="export"] .board-header-export,
+  .ink-header[data-fold~="comments"] .comments-button__label,
+  .ink-header[data-fold~="people"] .peers__one:nth-child(n + 4),
+  .ink-header[data-fold~="people"] .peers__rest:not(.peers__rest--few, .peers__rest--all),
+  .ink-header[data-fold~="count"] .peers__one:not(:only-child),
+  .ink-header[data-fold~="count"] .peers__rest:not(.peers__rest--all),
+  .ink-header[data-fold~="share"] .board-share__label,
+  .ink-header[data-fold~="demo"] .demo-pill__install,
+  .ink-header[data-fold~="tab"] .view-tabs .ink-tabs__label,
+  .ink-header[data-fold~="tab"] .ink-header__crumbs > svg,
+  .ink-header[data-fold~="time"] .demo-pill > svg,
+  .ink-header[data-fold~="time"] .demo-pill__time,
+  .ink-header[data-fold~="time"] .ink-header__divider {
     display: none;
   }
-  /* The connection keeps its dot; the words move to the tooltip. */
-  /* Hidden from sight only: screen readers still get the status. */
-  .sync__text {
+  .ink-header[data-fold~="path"] .crumbs__more,
+  .ink-header[data-fold~="people"] .peers--some .peers__more,
+  .ink-header[data-fold~="count"] .peers__more {
+    display: block;
+  }
+  .ink-header[data-fold~="people"]:not([data-fold~="count"]) .peers__rest--few,
+  .ink-header[data-fold~="count"] .peers__rest--all {
+    display: inline-flex;
+  }
+  .ink-header[data-fold~="count"] .peers__more {
+    margin-left: 0;
+  }
+  /* The connection keeps its dot, with the words in the tooltip: hidden from sight only, screen
+     readers still get the status. A board that went (#951) has nothing else here: they stay. */
+  .ink-header[data-fold~="words"] .sync:not(.sync--gone) .sync__text {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -4244,12 +4388,15 @@ button.crumb--editable:focus-visible {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  /* A board that went (#951) has nothing else in its header: the words stay. */
-  .sync--gone .sync__text {
-    position: static;
-    width: auto;
-    height: auto;
-    clip-path: none;
+  .ink-header[data-fold~="comments"] .comments-button,
+  .ink-header[data-fold~="share"] .board-share {
+    padding-inline: 8px;
+  }
+  .ink-header[data-fold~="tab"] .view-tabs .ink-tabs__tab {
+    padding: 0 7px;
+  }
+  .ink-shell > .ink-header[data-fold~="time"] .demo-pill {
+    padding: 0 6px;
   }
 }
 
@@ -5174,21 +5321,6 @@ button.card__play {
   .ink-shell > .ink-header .comments-button:not(:hover, [aria-expanded="true"]) {
     border-color: transparent;
     background: transparent;
-  }
-}
-/* Narrow desktops and tablets: the top-right panel gives room to where am I. Export and Present
-   stay in the board menu (⋯); Comments keeps its icon and count. */
-@media (768px <= width < 1100px) {
-  .ink-shell > .ink-header .comments-button {
-    padding-inline: 8px;
-  }
-  .ink-shell > .ink-header .comments-button__label {
-    display: none;
-  }
-}
-@media (768px <= width < 1000px) {
-  .ink-shell > .ink-header :is(.board-header-export, .board-header-present) {
-    display: none;
   }
 }
 /* A version preview on the full-bleed board: its banner floats under the header panels, beside
