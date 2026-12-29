@@ -15,6 +15,17 @@ function Snapshot() {
   return JSON.stringify(useUploads());
 }
 
+async function readUploads(): Promise<Array<Record<string, unknown>>> {
+  const { createRoot } = await import('react-dom/client');
+  const { act, createElement } = await import('react');
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  await act(async () => root.render(createElement(Snapshot)));
+  const parsed = JSON.parse(host.textContent ?? '[]') as Array<Record<string, unknown>>;
+  await act(async () => root.unmount());
+  return parsed;
+}
+
 /**
  * A scripted double for `tus-js-client`'s Upload: each `start()` runs the next behaviour in
  * `script`, so the tests decide whether the request fails or succeeds.
@@ -27,6 +38,8 @@ const { FakeUpload } = vi.hoisted(() => {
     script: Array<() => void> = [];
     starts = 0;
     aborted = false;
+    url: string | null = null;
+    abortResult: Promise<void> = Promise.resolve();
     constructor(_file: File, options: Record<string, (...args: unknown[]) => unknown>) {
       this.options = options;
       FakeUpload.all.push(this);
@@ -40,7 +53,7 @@ const { FakeUpload } = vi.hoisted(() => {
     };
     abort = () => {
       this.aborted = true;
-      return Promise.resolve();
+      return this.abortResult;
     };
   }
   return { FakeUpload };
@@ -331,11 +344,132 @@ it('tells the caller which asset a cancelled upload had, once', async () => {
     onCancelled,
   });
   await flush();
-  FakeUpload.all.at(-1)!.options.onAfterResponse!(null, { getHeader: () => 'asset-1' });
+  const upload = FakeUpload.all.at(-1)!;
+  upload.url = '/api/v1/uploads/asset-1';
+  upload.options.onAfterResponse!(null, { getHeader: () => 'asset-1' });
   cancelUpload(key);
   cancelUpload(key);
+  await flush();
   expect(onCancelled).toHaveBeenCalledTimes(1);
   expect(onCancelled).toHaveBeenCalledWith('asset-1');
+});
+
+it('keeps the card and finishes when cancel loses the race to completion (DELETE 400)', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:raced');
+  const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const onCancelled = vi.fn();
+  const onComplete = vi.fn();
+  const followerComplete = vi.fn();
+  const file = new File(['hello'], 'raced.png', { type: 'image/png' });
+  const key = startUpload({
+    file,
+    projectId: 'p1',
+    boardId: 'b1',
+    onAsset: vi.fn(),
+    onComplete,
+    onCancelled,
+  });
+  startUpload({
+    file,
+    projectId: 'p1',
+    boardId: 'b1',
+    onAsset: vi.fn(),
+    onComplete: followerComplete,
+  });
+  await flush();
+  const upload = FakeUpload.all.at(-1)!;
+  upload.url = '/api/v1/uploads/asset-raced';
+  const removeUpload = vi.fn(() => Promise.resolve());
+  upload.options.urlStorage = {
+    findUploadsByFingerprint: () =>
+      Promise.resolve([{ uploadUrl: '/api/v1/uploads/asset-raced', urlStorageKey: 'k1' }]),
+    removeUpload,
+  } as never;
+  upload.options.onAfterResponse!(null, { getHeader: () => 'asset-raced' });
+  expect(localPreview('asset-raced')).toBe('blob:raced');
+
+  let rejectDelete!: (err: unknown) => void;
+  upload.abortResult = new Promise<void>((_, reject) => {
+    rejectDelete = reject;
+  });
+  cancelUpload(key);
+  // While DELETE is in flight, the card has not been removed yet and the stored URL is forgotten.
+  expect(onCancelled).not.toHaveBeenCalled();
+  expect(isBusy()).toBe(true);
+  await flush();
+  expect(removeUpload).toHaveBeenCalledExactlyOnceWith('k1');
+
+  rejectDelete({
+    originalResponse: {
+      getStatus: () => 400,
+      getBody: () => 'Cannot terminate an already completed upload',
+    },
+  });
+  await flush();
+
+  expect(onCancelled).not.toHaveBeenCalled();
+  // Explicit cancel never applies onComplete or followers even when DELETE returned 400.
+  expect(onComplete).not.toHaveBeenCalled();
+  expect(followerComplete).not.toHaveBeenCalled();
+  expect(isBusy()).toBe(false);
+  expect((await readUploads()).find((i) => i.key === key)).toMatchObject({
+    state: 'done',
+    sent: file.size,
+  });
+  // Preview is kept past the cancel dismiss window because the upload completed.
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(revoked).not.toHaveBeenCalled();
+  expect(localPreview('asset-raced')).toBe('blob:raced');
+  vi.restoreAllMocks();
+});
+
+it('retries transient DELETE failures after cancel without marking the item reconnecting', async () => {
+  const key = startUpload({
+    file: pdf('retry-delete.pdf'),
+    projectId: 'p1',
+    boardId: 'b1',
+    onAsset: vi.fn(),
+  });
+  await flush();
+  const upload = FakeUpload.all.at(-1)!;
+  upload.url = '/api/v1/uploads/asset-del';
+  upload.options.onAfterResponse!(null, { getHeader: () => 'asset-del' });
+  cancelUpload(key);
+
+  const req = (method: string) => ({ getMethod: () => method });
+  const res = (status: number) => ({ getStatus: () => status });
+  const shouldRetry = upload.options.onShouldRetry!;
+
+  // PATCH must never retry once cancelled.
+  expect(shouldRetry({ originalRequest: req('PATCH'), originalResponse: res(503) })).toBe(false);
+  // DELETE retries transient errors (423, 500, 503, network), never 400 or 404.
+  expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(400) })).toBe(false);
+  expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(404) })).toBe(false);
+  expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(423) })).toBe(true);
+  expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(500) })).toBe(true);
+  expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: res(503) })).toBe(true);
+  expect(shouldRetry({ originalRequest: req('DELETE'), originalResponse: null })).toBe(true);
+  expect((await readUploads()).find((i) => i.key === key)?.reconnecting).toBe(false);
+});
+
+it('finishes cancel synchronously when offline', async () => {
+  const onCancelled = vi.fn();
+  const key = startUpload({
+    file: pdf('offline-cancel.pdf'),
+    projectId: 'p1',
+    boardId: 'b1',
+    onAsset: vi.fn(),
+    onCancelled,
+  });
+  await flush();
+  const upload = FakeUpload.all.at(-1)!;
+  upload.url = '/api/v1/uploads/asset-off';
+  upload.options.onAfterResponse!(null, { getHeader: () => 'asset-off' });
+  const onlineSpy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  cancelUpload(key);
+  expect(onCancelled).toHaveBeenCalledExactlyOnceWith('asset-off');
+  expect(isBusy()).toBe(false);
+  onlineSpy.mockRestore();
 });
 
 it('says there is no asset when an upload is cancelled before the server made one', async () => {

@@ -297,6 +297,7 @@ function PhoneNote({
       {editable && (
         <NotePhoneTools
           editor={editor}
+          fragment={fragment}
           store={store}
           projectId={live?.projectId}
           boardId={live?.boardId}
