@@ -62,6 +62,25 @@ export function storageRefusal(err: unknown): StorageFull | null {
   }
 }
 
+function responseStatus(err: unknown): number {
+  return (
+    (
+      err as { originalResponse?: { getStatus(): number } | null } | null
+    )?.originalResponse?.getStatus() ?? 0
+  );
+}
+
+/** True when the server refused DELETE because the upload had already completed. */
+function alreadyCompleted(err: unknown): boolean {
+  const res = (
+    err as { originalResponse?: { getStatus(): number; getBody(): string } | null } | null
+  )?.originalResponse;
+  return res?.getStatus() === 400 && /already completed/i.test(res.getBody());
+}
+
+/** Retries for a cancel DELETE on transient errors (423 lock drain, 5xx, network blip). */
+const MAX_DELETE_RETRIES = 4;
+
 const BUSY = 'uploads';
 
 function changed() {
@@ -109,7 +128,7 @@ const followers = new Map<
   Array<{ onComplete: StartUpload['onComplete']; onFailed: StartUpload['onFailed'] }>
 >();
 
-const cancelHooks = new Map<string, NonNullable<StartUpload['onCancelled']>>();
+const cancellers = new Map<string, () => void>();
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine !== false;
 
@@ -194,11 +213,44 @@ export function startUpload({
   let sampledAt = performance.now();
   let sampledBytes = 0;
   let announced = false;
+  let deleteRetries = 0;
   const announce = (assetId: string | null) => {
     if (!uploads.has(key) || !assetId || announced) return;
     announced = true;
     patch(key, { assetId });
     onAsset(assetId);
+  };
+  const terminateUrl = (url: string) =>
+    typeof Upload.terminate === 'function'
+      ? Upload.terminate(url, upload.options)
+      : Promise.resolve();
+  const forgetStoredUrl = () => {
+    const storedUrl = upload.url;
+    const storage = upload.options?.urlStorage;
+    if (!storedUrl || !storage) return;
+    void upload
+      .findPreviousUploads()
+      .then((previous) =>
+        Promise.all(
+          previous
+            .filter((p) => p.uploadUrl === storedUrl && p.urlStorageKey)
+            .map((p) => storage.removeUpload(p.urlStorageKey as string)),
+        ),
+      )
+      .catch(() => {});
+  };
+  const finishDone = (
+    assetId: string | null,
+    waiting: Array<{ onComplete: StartUpload['onComplete']; onFailed: StartUpload['onFailed'] }>,
+  ) => {
+    patch(key, { state: 'done', sent: file.size, reconnecting: false });
+    const counts = batchCount(myBatch);
+    batchCounts.set(myBatch, { ...counts, done: counts.done + 1 });
+    if (assetId) {
+      onComplete?.(assetId);
+      for (const follower of waiting) follower.onComplete?.(assetId);
+    }
+    setTimeout(() => dismiss(key), 4000);
   };
   const upload = new Upload(file, {
     endpoint: `${API_PREFIX}/uploads`,
@@ -206,9 +258,17 @@ export function startUpload({
     retryDelays: [0, 1000, 3000, 5000, 10000, 20000, 30000, 60000],
     // Offline, retrying only burns attempts: the upload pauses and resumes on "online".
     onShouldRetry: (err) => {
-      if (!uploads.has(key) || !online()) return false;
-      const status = err.originalResponse?.getStatus() ?? 0;
+      if (!online()) return false;
+      const status = responseStatus(err);
       const retry = status < 400 || status >= 500 || status === 409 || status === 423;
+      // DELETE runs after cancelUpload removes `key` from `uploads`: still retry transient
+      // errors (such as 423 while PATCH drains its lock), capped so cancel does not stall.
+      if (err.originalRequest?.getMethod?.() === 'DELETE') {
+        if (!retry || deleteRetries >= MAX_DELETE_RETRIES) return false;
+        deleteRetries += 1;
+        return true;
+      }
+      if (!uploads.has(key)) return false;
       if (retry) patch(key, { reconnecting: true });
       return retry;
     },
@@ -228,7 +288,21 @@ export function startUpload({
     onBeforeRequest: (req) => {
       if (!uploads.has(key) && req.getMethod() !== 'DELETE') throw new Error('Upload cancelled');
     },
-    onAfterResponse: (_req, res) => announce(res.getHeader('Inkadra-Asset-Id') ?? null),
+    onAfterResponse: (req, res) => {
+      const id = res.getHeader('Inkadra-Asset-Id') ?? null;
+      if (!uploads.has(key)) {
+        // Cancelled while POST was in flight and the server still created the upload: drop it.
+        if (req?.getMethod?.() === 'POST' && res?.getStatus?.() === 201 && id) {
+          const location = res.getHeader('Location') ?? `${API_PREFIX}/uploads/${id}`;
+          void terminateUrl(location).then(
+            () => forgetStoredUrl(),
+            () => forgetStoredUrl(),
+          );
+        }
+        return;
+      }
+      announce(id);
+    },
     onProgress: (sent) => {
       if (!uploads.has(key)) return;
       const now = performance.now();
@@ -254,18 +328,11 @@ export function startUpload({
     },
     onSuccess: () => {
       if (!uploads.has(key)) return;
-      patch(key, { state: 'done', sent: file.size, reconnecting: false });
-      const counts = batchCount(myBatch);
-      batchCounts.set(myBatch, { ...counts, done: counts.done + 1 });
       uploads.delete(key);
-      cancelHooks.delete(key);
-      const assetId = items.find((i) => i.key === key)?.assetId;
-      if (assetId) {
-        onComplete?.(assetId);
-        for (const follower of followers.get(key) ?? []) follower.onComplete?.(assetId);
-      }
+      cancellers.delete(key);
+      const waiting = followers.get(key) ?? [];
       followers.delete(key);
-      setTimeout(() => dismiss(key), 4000);
+      finishDone(items.find((i) => i.key === key)?.assetId ?? null, waiting);
     },
     onError: (err) => {
       if (!uploads.has(key)) return;
@@ -280,11 +347,10 @@ export function startUpload({
         const assetId = items.find((i) => i.key === key)?.assetId ?? null;
         const waiting = followers.get(key) ?? [];
         uploads.delete(key);
+        cancellers.delete(key);
         followers.delete(key);
         patch(key, { state: 'full', refused, reconnecting: false });
-        const hook = cancelHooks.get(key);
-        cancelHooks.delete(key);
-        if (assetId) hook?.(assetId);
+        if (assetId) onCancelled?.(assetId);
         onFailed?.(assetId, refused);
         for (const follower of waiting) follower.onFailed?.(assetId, refused);
         return;
@@ -296,7 +362,44 @@ export function startUpload({
     },
   });
   uploads.set(key, upload);
-  if (onCancelled) cancelHooks.set(key, onCancelled);
+  cancellers.set(key, () => {
+    uploads.delete(key);
+    cancellers.delete(key);
+    const waiting = followers.get(key) ?? [];
+    followers.delete(key);
+    const assetId = items.find((i) => i.key === key)?.assetId ?? null;
+    patch(key, { state: 'cancelled', reconnecting: false });
+    const finishCancel = () => {
+      onCancelled?.(assetId);
+      setTimeout(() => dismiss(key), 1500);
+    };
+    if (!assetId || !online()) {
+      void upload.abort(false).catch(() => {});
+      forgetStoredUrl();
+      finishCancel();
+      return;
+    }
+    // Wait for DELETE to settle before removing the card: if the server already received the
+    // last byte, it refuses termination with 400 and keeps the asset, so the card must stay too.
+    const usedFallback = upload.url == null && typeof Upload.terminate === 'function';
+    const terminate = usedFallback
+      ? upload.abort(false).then(() => terminateUrl(`${API_PREFIX}/uploads/${assetId}`))
+      : upload.abort(true);
+    void terminate.then(
+      () => {
+        if (usedFallback) forgetStoredUrl();
+        finishCancel();
+      },
+      (err) => {
+        forgetStoredUrl();
+        if (alreadyCompleted(err)) {
+          finishDone(assetId, waiting);
+          return;
+        }
+        finishCancel();
+      },
+    );
+  });
   void upload
     .findPreviousUploads()
     .then((previous) => {
@@ -320,16 +423,7 @@ export function retryUpload(key: string) {
 }
 
 export function cancelUpload(key: string) {
-  const upload = uploads.get(key);
-  if (!upload) return;
-  uploads.delete(key);
-  followers.delete(key);
-  void upload.abort(true).catch(() => {});
-  patch(key, { state: 'cancelled' });
-  const hook = cancelHooks.get(key);
-  cancelHooks.delete(key);
-  hook?.(items.find((i) => i.key === key)?.assetId ?? null);
-  setTimeout(() => dismiss(key), 1500);
+  cancellers.get(key)?.();
 }
 
 /** Takes refused uploads out of the panel once their notice is closed. */
