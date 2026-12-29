@@ -5,7 +5,7 @@ import { CURRENT_SCHEMA_VERSION, createBoardDoc } from '@inkadra/doc-schema';
 import { expect, it, vi } from 'vitest';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
-import { holdLock, lockFree, onDevice } from '../test/local-copy.ts';
+import { fillDisk, holdLock, lockFree, onDevice } from '../test/local-copy.ts';
 import { installWebLocks } from '../test/web-locks.ts';
 import {
   clearLocalBoards,
@@ -1536,4 +1536,193 @@ it('does not throw InvalidStateError when addRow transaction aborts before added
   await turn();
   await copy.close();
   expect(titleOf(await stored(name))).toBe('Recovered');
+});
+
+it('never lets a stale mark(false) clear unsaved after a newer edit or mark(true)', async () => {
+  // Race A: `mark(false)` starts an async `openExistingCopyDb` probe, then a newer edit creates
+  // the DB with `unsaved = 1` before the probe settles.
+  const nameA = localBoardName('person', 'stale-mark-probe');
+  const docA = new Y.Doc();
+  const copyA = await openLocalBoard(nameA, 'stale-mark-probe', docA, () => {}, typed);
+
+  const realOpen = indexedDB.open.bind(indexedDB);
+  let releaseProbe: (() => void) | undefined;
+  let probeIntercepted = false;
+  const deferProbe = vi.spyOn(indexedDB, 'open').mockImplementation((dbName, version) => {
+    if (dbName === nameA && !probeIntercepted) {
+      probeIntercepted = true;
+      const fake = {} as IDBOpenDBRequest;
+      releaseProbe = () => {
+        const real = realOpen(dbName, version);
+        real.onupgradeneeded = (ev) => fake.onupgradeneeded?.(ev);
+        real.onerror = (ev) => {
+          Object.defineProperty(fake, 'error', { value: real.error, configurable: true });
+          fake.onerror?.(ev);
+        };
+        real.onsuccess = (ev) => {
+          Object.defineProperty(fake, 'result', { value: real.result, configurable: true });
+          fake.onsuccess?.(ev);
+        };
+      };
+      return fake;
+    }
+    return realOpen(dbName, version);
+  });
+
+  copyA.mark(false);
+  expect(probeIntercepted).toBe(true);
+  // Newer offline edit arrives and creates the copy with unsaved = 1.
+  docA.getMap('meta').set('title', 'Newer edit');
+  await vi.waitFor(async () => expect((await onDevice(nameA))?.unsaved).toBe(1));
+  // Now the earlier `openExistingCopyDb` probe resolves against the newly created DB.
+  releaseProbe?.();
+  await turn();
+  deferProbe.mockRestore();
+
+  expect(await onDevice(nameA)).toEqual({ meta: { title: 'Newer edit' }, unsaved: 1 });
+  await copyA.close();
+
+  // Race B: Edit 1 starts lazy `ensureDb()`, `mark(false)` sets `pendingMark = false`, then
+  // Edit 2 arrives before `openCopyDb` resolves. Edit 2 must supersede the stale `pendingMark`.
+  const nameB = localBoardName('person', 'stale-pending-mark');
+  const docB = new Y.Doc();
+  const copyB = await openLocalBoard(nameB, 'stale-pending-mark', docB, () => {}, typed);
+
+  docB.getMap('meta').set('title', 'First');
+  copyB.mark(false);
+  docB.getMap('meta').set('author', 'Second');
+  await turn();
+
+  expect(await onDevice(nameB)).toEqual({
+    meta: { title: 'First', author: 'Second' },
+    unsaved: 1,
+  });
+  await copyB.close();
+});
+
+it('treats identical boards with prior overwrites/deletions as unchanged and keeps edits arriving during early flagging', async () => {
+  // Bug 2A: Overwrites and deletions create a non-empty DeleteSet; reopening a cached doc with
+  // the exact same state on a full disk must not rewrite IDB or report an unstored error.
+  const nameA = localBoardName('person', 'delete-set-equal');
+  const orig = new Y.Doc();
+  const writer = await openLocalBoard(nameA, 'delete-set-equal', orig, () => {}, typed);
+  orig.getMap('meta').set('title', 'First');
+  orig.getMap('meta').set('title', 'Second');
+  orig.getMap('meta').set('temp', 'gone');
+  orig.getMap('meta').delete('temp');
+  await turn();
+  await writer.close();
+
+  const cachedState = Y.encodeStateAsUpdate(orig);
+  const reopenedDoc = new Y.Doc();
+  Y.applyUpdate(reopenedDoc, cachedState);
+  const addSpy = vi.spyOn(IDBObjectStore.prototype, 'add');
+  const storedCalls: unknown[] = [];
+  const free = fillDisk();
+  try {
+    // Also test with `early: false` (normal reopen of cached board with DeleteSet).
+    const copyA = await openLocalBoard(nameA, 'delete-set-equal', reopenedDoc, () => {}, {
+      ...typed,
+      stored: (err) => storedCalls.push(err),
+    });
+    expect(addSpy).not.toHaveBeenCalled();
+    expect(storedCalls).toEqual([null]);
+    await copyA.close();
+  } finally {
+    free();
+    addSpy.mockRestore();
+  }
+
+  // Bug 2B: An edit arriving on `doc` during `await inCopy(...)` (early flag write) must still
+  // be persisted on open rather than silently dropped.
+  const nameB = localBoardName('person', 'edit-during-early-flag');
+  await offlineCopy(nameB, 'On disk');
+  const docB = new Y.Doc();
+  const { put } = IDBObjectStore.prototype;
+  const injectDuringFlag = vi
+    .spyOn(IDBObjectStore.prototype, 'put')
+    .mockImplementationOnce(function (this: IDBObjectStore, ...args) {
+      const req = put.apply(this, args);
+      this.transaction.addEventListener('complete', () => {
+        docB.getMap('meta').set('duringFlag', 'Kept');
+      });
+      return req;
+    });
+  try {
+    const copyB = await openLocalBoard(nameB, 'edit-during-early-flag', docB, () => {}, {
+      ...typed,
+      before: () => true,
+    });
+    await copyB.close();
+  } finally {
+    injectDuringFlag.mockRestore();
+  }
+  expect(await onDevice(nameB)).toEqual({
+    meta: { title: 'On disk', duringFlag: 'Kept' },
+    unsaved: 1,
+  });
+});
+
+it('closes freshly opened handles synchronously on versionchange without blocking deleteDatabase', async () => {
+  const name = localBoardName('person', 'sync-versionchange');
+  const doc = new Y.Doc();
+  const copy = await openLocalBoard(name, 'sync-versionchange', doc, () => {}, typed);
+
+  const realOpen = indexedDB.open.bind(indexedDB);
+  let deletePromise: Promise<void> | undefined;
+  const spy = vi.spyOn(indexedDB, 'open').mockImplementationOnce((dbName, version) => {
+    const req = realOpen(dbName, version);
+    req.addEventListener('success', () => {
+      // Trigger deleteDatabase right after `onsuccess` fires (before `.then()` attaches).
+      deletePromise = new Promise<void>((resolve, reject) => {
+        const del = indexedDB.deleteDatabase(name);
+        del.onsuccess = () => resolve();
+        del.onerror = () => reject(del.error);
+      });
+    });
+    return req;
+  });
+
+  try {
+    doc.getMap('meta').set('title', 'Raced with delete');
+    await vi.waitFor(() => expect(deletePromise).toBeDefined());
+    // Must complete promptly (no 5s block waiting for an unclosed handle).
+    await Promise.race([
+      deletePromise,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('deleteDatabase blocked on versionchange')), 1000),
+      ),
+    ]);
+  } finally {
+    spy.mockRestore();
+  }
+  await copy.close();
+  expect(await onDevice(name)).toBeNull();
+});
+
+it('never resurrects a dropped or refused fresh board on subsequent edits', async () => {
+  // Case A: `dropLocalBoard` called on a fresh board before any edit.
+  const nameA = localBoardName('person', 'fresh-dropped');
+  const docA = new Y.Doc();
+  const copyA = await openLocalBoard(nameA, 'fresh-dropped', docA, () => {}, typed);
+  await dropLocalBoard(nameA);
+  docA.getMap('meta').set('title', 'After drop');
+  await turn();
+  expect(await onDevice(nameA)).toBeNull();
+  await copyA.close();
+
+  // Case B: `edits.refused()` flips to true while `ensureDb()` is opening the DB.
+  const nameB = localBoardName('person', 'fresh-refused-inflight');
+  let refused = false;
+  const docB = new Y.Doc();
+  const copyB = await openLocalBoard(nameB, 'fresh-refused-inflight', docB, () => {}, {
+    ...typed,
+    refused: () => refused,
+  });
+  docB.getMap('meta').set('title', 'Refused while opening');
+  refused = true;
+  await turn();
+  expect((await onDevice(nameB))?.meta ?? {}).toEqual({});
+  expect((await onDevice(nameB))?.unsaved).not.toBe(1);
+  await copyB.close();
 });

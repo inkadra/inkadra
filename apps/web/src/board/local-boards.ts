@@ -6,7 +6,6 @@ import {
   migrateBoardDoc,
   roots,
 } from '@inkadra/doc-schema';
-import { PREFERRED_TRIM_SIZE } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { downloadBlob } from './export/download.ts';
 import {
@@ -72,7 +71,7 @@ export interface Edits {
    */
   stored?: (err: unknown) => void;
 }
-/** The device has no room left. y-indexeddb wraps the error, keeping its name in the message. */
+/** The device has no room left. Checks both `name` and `message` for wrapped DOMExceptions. */
 export const isFull = (err: unknown): boolean =>
   /QuotaExceededError/.test(err instanceof Error ? `${err.name} ${err.message}` : '');
 /** The browser has no IndexedDB, or refuses to open one: Chromium's words, then Firefox's. */
@@ -80,6 +79,8 @@ export const isBlocked = (err: unknown): boolean =>
   noIndexedDB() || /SecurityError|denied permission|did not allow mutations/.test(String(err));
 const noEdits: Edits = { before: () => false, is: () => false };
 
+/** Number of accumulated update rows before scheduling compaction, matching y-indexeddb. */
+const PREFERRED_TRIM_SIZE = 500;
 /** Delay before compacting accumulated update rows, matching y-indexeddb. */
 const STORE_TIMEOUT_MS = 1000;
 
@@ -144,8 +145,14 @@ function inspectCopy(name: string): Promise<InspectedCopy | undefined> {
   });
 }
 
+interface OpenedCopy {
+  db: IDBDatabase;
+  created: boolean;
+  lost: () => boolean;
+}
+
 /** Opens a local copy database, creating its object stores when it does not exist yet. */
-function openCopyDb(name: string): Promise<{ db: IDBDatabase; created: boolean }> {
+function openCopyDb(name: string): Promise<OpenedCopy> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(name);
     let created = false;
@@ -157,12 +164,22 @@ function openCopyDb(name: string): Promise<{ db: IDBDatabase; created: boolean }
       if (!db.objectStoreNames.contains('custom')) db.createObjectStore('custom');
     };
     open.onerror = () => reject(open.error ?? new Error('Not opened.'));
-    open.onsuccess = () => resolve({ db: open.result, created });
+    open.onsuccess = () => {
+      const db = open.result;
+      let versionChanged = false;
+      db.addEventListener('versionchange', () => {
+        versionChanged = true;
+        db.close();
+      });
+      resolve({ db, created, lost: () => versionChanged });
+    };
   });
 }
 
 /** Opens an existing local copy database without creating one; resolves to `undefined` if absent. */
-function openExistingCopyDb(name: string): Promise<IDBDatabase | undefined> {
+function openExistingCopyDb(
+  name: string,
+): Promise<{ db: IDBDatabase; lost: () => boolean } | undefined> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(name);
     let none = false;
@@ -178,7 +195,12 @@ function openExistingCopyDb(name: string): Promise<IDBDatabase | undefined> {
         db.close();
         return resolve(undefined);
       }
-      resolve(db);
+      let versionChanged = false;
+      db.addEventListener('versionchange', () => {
+        versionChanged = true;
+        db.close();
+      });
+      resolve({ db, lost: () => versionChanged });
     };
   });
 }
@@ -227,8 +249,6 @@ export async function openLocalBoard(
     let migrated = false;
     let read: Y.Snapshot | null = null;
     let diskStateVector: Uint8Array | null = null;
-    const docHadState = doc.store.clients.size > 0;
-    let docMutatedDuringApply = false;
 
     if (inspected && inspected.rows.length > 0) {
       const scratch = new Y.Doc();
@@ -253,17 +273,7 @@ export async function openLocalBoard(
           : inspected.rows.length === 1 && onlyRow
             ? onlyRow
             : Y.mergeUpdates(inspected.rows);
-        if (hasContent(merged)) {
-          const watchMutated = (_u: Uint8Array, origin: unknown) => {
-            if (origin !== LOCAL_ORIGIN) docMutatedDuringApply = true;
-          };
-          doc.on('update', watchMutated);
-          try {
-            Y.applyUpdate(doc, merged, LOCAL_ORIGIN);
-          } finally {
-            doc.off('update', watchMutated);
-          }
-        }
+        if (hasContent(merged)) Y.applyUpdate(doc, merged, LOCAL_ORIGIN);
       } finally {
         scratch.destroy();
       }
@@ -272,7 +282,8 @@ export async function openLocalBoard(
     goesOn();
 
     // Edits made before it opened are in the state stored below: the flag goes first, also when it
-    // was read as set: another tab may have cleared it since.
+    // was read as set: another tab may have cleared it since. Uses `inCopy` so the open request
+    // serializes behind any concurrent `deleteDatabase` queued while the copy was applied.
     const early = edits.before();
     // Nothing written: another tab deleted it.
     if (early && !(await inCopy(name, 'readwrite', (custom) => custom.put(1, 'unsaved'), !existed)))
@@ -281,17 +292,19 @@ export async function openLocalBoard(
     goesOn();
 
     // Compute what (if anything) is in `doc` that the copy on disk does not already hold.
+    // Checked after `await inCopy(...)` via `equalSnapshots` (which compares both state vectors
+    // and DeleteSets without encoding) so overwrites/deletions already on disk never look dirty
+    // and edits arriving during the flag write are not missed.
+    const sameAsRead = read !== null && Y.equalSnapshots(read, Y.snapshot(doc));
     let initialUpdate: Uint8Array | null = null;
     if (existed) {
       if (migrated) initialUpdate = Y.encodeStateAsUpdate(doc);
-      else if (diskStateVector !== null) {
-        if (docHadState || docMutatedDuringApply) {
-          const diff = Y.encodeStateAsUpdate(doc, diskStateVector);
-          if (hasContent(diff)) initialUpdate = diff;
-        }
-      } else if (doc.store.clients.size > 0) {
-        const state = Y.encodeStateAsUpdate(doc);
-        if (hasContent(state)) initialUpdate = state;
+      else if (!sameAsRead) {
+        const bytes =
+          diskStateVector !== null
+            ? Y.encodeStateAsUpdate(doc, diskStateVector)
+            : Y.encodeStateAsUpdate(doc);
+        if (hasContent(bytes)) initialUpdate = bytes;
       }
     } else if (doc.store.clients.size > 0) {
       const state = Y.encodeStateAsUpdate(doc);
@@ -299,12 +312,7 @@ export async function openLocalBoard(
     }
 
     // The copy has every edit made here so far: failing to store the board again loses none.
-    let held =
-      !early ||
-      (read !== null &&
-        (diskStateVector !== null
-          ? initialUpdate === null
-          : Y.snapshotContainsUpdate(read, Y.encodeStateAsUpdate(doc))));
+    let held = !early || sameAsRead;
 
     const copyOrigin = {};
     let db: IDBDatabase | null = null;
@@ -315,16 +323,22 @@ export async function openLocalBoard(
     let closed: Promise<void> | null = null;
     let openingPhase = true;
     let hasUnsaved = flag === 1 || early;
+    /** Monotonic counter for `mark` and local edits so a stale async `mark(false)` never wins. */
+    let markGen = 0;
     /** Why the copy lacks something of the board: what is stored after it may not be readable. */
     let failure: unknown = null;
     /** The rows of `updates` written here since the copy was last read: the board has them. */
     const own = new Set<IDBValidKey>();
     /** Pending lazy DB creation when the board opened with no existing copy. */
     let openingDb: Promise<IDBDatabase | null> | null = null;
+    /** In-flight non-creating probes started by `mark(false)` on a fresh board. */
+    const pendingProbes = new Set<Promise<void>>();
     let pendingWrite = false;
     let pendingEdit = false;
     let pendingMark: boolean | undefined;
     let closeSnapshot: Uint8Array | null = null;
+    /** True when `close()` started before any drop/refusal, so pending pre-close edits flush. */
+    let flushOnClose = false;
 
     /** Adds a row. Undone with its transaction (a full disk): another tab may get its key then. */
     const addRow = (tx: IDBTransaction, update: Uint8Array) => {
@@ -370,7 +384,10 @@ export async function openLocalBoard(
         }
         const last = keys.result.at(-1);
         const nextRef = last !== undefined ? Number(last) + 1 : dbref;
+        const fromStart = dbref === 0;
+        const seenRows = keys.result.length;
         tx.addEventListener('complete', () => {
+          if (fromStart && seenRows > dbsize) dbsize = seenRows;
           if (nextRef > dbref) dbref = nextRef;
           for (const key of own) if (Number(key) < nextRef) own.delete(key);
         });
@@ -438,6 +455,7 @@ export async function openLocalBoard(
       doc.off('update', store);
       doc.off('destroy', onDestroy);
       if (openingDb) await openingDb.catch(() => {});
+      if (pendingProbes.size > 0) await Promise.all([...pendingProbes]);
       db?.close();
       db = null;
       inspectedDb?.close();
@@ -448,8 +466,10 @@ export async function openLocalBoard(
       db = opened;
       inspectedDb = null;
       opened.addEventListener('versionchange', () => {
-        // Deleted elsewhere: writing to the closed database would break the document's updates.
+        // Deleted elsewhere: close synchronously so deleteDatabase never waits on pending work.
         lost = true;
+        opened.close();
+        db = null;
         void letGo().finally(release);
         onLost();
       });
@@ -462,10 +482,23 @@ export async function openLocalBoard(
 
     /** Lazily opens/creates the DB when a fresh board receives its first update or `mark(true)`. */
     const ensureDb = () => {
-      if (db || openingDb || lost || isSignedOut(name)) return;
+      if (
+        db ||
+        openingDb ||
+        lost ||
+        isSignedOut(name) ||
+        edits.refused?.() ||
+        deletions.get(name) !== deleted
+      )
+        return;
       openingDb = openCopyDb(name)
-        .then(async ({ db: opened, created }) => {
-          if (lost || isSignedOut(name)) {
+        .then(async ({ db: opened, created, lost: dbLost }) => {
+          if (
+            dbLost() ||
+            lost ||
+            isSignedOut(name) ||
+            (!flushOnClose && (edits.refused?.() || deletions.get(name) !== deleted))
+          ) {
             opened.close();
             return null;
           }
@@ -503,7 +536,8 @@ export async function openLocalBoard(
                 }),
               );
             } catch (err) {
-              if (wantEdit) edits.stored?.(err);
+              failure = err;
+              if (wantEdit || !held) edits.stored?.(err);
             }
           }
           if (wantMark !== undefined) {
@@ -541,6 +575,8 @@ export async function openLocalBoard(
       if (edit) {
         held = false;
         hasUnsaved = true;
+        markGen++;
+        if (pendingMark === false) pendingMark = undefined;
       }
       if (!db) {
         pendingWrite = true;
@@ -583,8 +619,14 @@ export async function openLocalBoard(
       attachDb(inspected.db);
       initialDb = inspected.db;
     } else if (early || initialUpdate !== null) {
-      const { db: opened } = await openCopyDb(name);
-      if (lost || edits.refused?.() || isSignedOut(name) || deletions.get(name) !== deleted) {
+      const { db: opened, lost: dbLost } = await openCopyDb(name);
+      if (
+        dbLost() ||
+        lost ||
+        edits.refused?.() ||
+        isSignedOut(name) ||
+        deletions.get(name) !== deleted
+      ) {
         opened.close();
         throw new Error('Deleted while it opened.');
       }
@@ -592,45 +634,52 @@ export async function openLocalBoard(
       initialDb = opened;
     }
 
-    const toWrite =
-      pendingWrite && doc.store.clients.size > 0 ? Y.encodeStateAsUpdate(doc) : initialUpdate;
-    const missedEdit = pendingEdit;
-    pendingWrite = false;
-    pendingEdit = false;
-
-    if (initialDb && (toWrite !== null || missedEdit)) {
-      await new Promise<void>((resolve) => {
-        try {
-          const tx = initialDb.transaction(
-            missedEdit ? ['updates', 'custom'] : 'updates',
-            'readwrite',
-          );
-          if (missedEdit) tx.objectStore('custom').put(1, 'unsaved');
-          if (toWrite !== null && hasContent(toWrite)) {
-            addRow(tx, toWrite);
-            ++dbsize;
-            tx.addEventListener('abort', () => {
-              dbsize = Math.max(0, dbsize - 1);
+    if (initialDb) {
+      const toWrite =
+        pendingWrite && doc.store.clients.size > 0 ? Y.encodeStateAsUpdate(doc) : initialUpdate;
+      const missedEdit = pendingEdit;
+      pendingWrite = false;
+      pendingEdit = false;
+      if (toWrite !== null || missedEdit) {
+        await new Promise<void>((resolve) => {
+          try {
+            const tx = initialDb.transaction(
+              missedEdit ? ['updates', 'custom'] : 'updates',
+              'readwrite',
+            );
+            if (missedEdit) tx.objectStore('custom').put(1, 'unsaved');
+            if (toWrite !== null && hasContent(toWrite)) {
+              addRow(tx, toWrite);
+              ++dbsize;
+              tx.addEventListener('abort', () => {
+                dbsize = Math.max(0, dbsize - 1);
+              });
+            }
+            tx.addEventListener('complete', () => {
+              if (!failure || held) edits.stored?.(null);
+              resolve();
             });
-          }
-          tx.addEventListener('complete', () => {
-            if (!failure || held) edits.stored?.(null);
+            tx.addEventListener('abort', () => {
+              if (held) edits.stored?.(null);
+              resolve();
+            });
+          } catch (err) {
+            failure = err;
+            edits.stored?.(held ? null : err);
             resolve();
-          });
-          tx.addEventListener('abort', () => resolve());
-        } catch (err) {
-          failure = err;
-          if (!held) edits.stored?.(err);
-          resolve();
-        }
-      });
-    } else {
-      if (!failure || held) edits.stored?.(null);
+          }
+        });
+      } else if (!failure || held) {
+        edits.stored?.(null);
+      }
+    } else if (!failure || held) {
+      edits.stored?.(null);
     }
 
     if (lost) throw new Error('Deleted while it opened.');
     goesOn();
     openingPhase = false;
+    if (!db && (pendingWrite || pendingEdit)) ensureDb();
 
     // Compact only when actually needed: a migration ran or multiple rows accumulated.
     if (db && (migrated || dbsize > 2)) scheduleTrim();
@@ -644,6 +693,7 @@ export async function openLocalBoard(
       },
       mark: (unsaved) => {
         if (lost || closed) return;
+        const gen = ++markGen;
         // Opened at once, both ways: the last call is the last written.
         if (db) {
           runMark(db, unsaved);
@@ -656,21 +706,45 @@ export async function openLocalBoard(
         }
         // No local copy opened here yet, and clearing `unsaved`: check without creating a DB
         // whether another tab created one since we probed.
-        void openExistingCopyDb(name)
+        const probe = openExistingCopyDb(name)
           .then((existing) => {
             if (!existing) return;
-            if (lost || closed || db || openingDb) {
-              existing.close();
-              if (db && !lost && !closed) runMark(db, false);
+            if (
+              existing.lost() ||
+              gen !== markGen ||
+              lost ||
+              closed ||
+              db ||
+              openingDb ||
+              isSignedOut(name) ||
+              edits.refused?.() ||
+              deletions.get(name) !== deleted
+            ) {
+              existing.db.close();
               return;
             }
-            attachDb(existing);
-            runMark(existing, false);
+            attachDb(existing.db);
+            const markTx = runMark(existing.db, false);
+            markTx?.addEventListener('complete', () => {
+              if (dbsize > 2 && !lost && !closed) scheduleTrim();
+            });
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            pendingProbes.delete(probe);
+          });
+        pendingProbes.add(probe);
       },
       close: () => {
         if (!closed) {
+          if (
+            openingDb &&
+            !lost &&
+            !isSignedOut(name) &&
+            !edits.refused?.() &&
+            deletions.get(name) === deleted
+          )
+            flushOnClose = true;
           if (pendingWrite && doc.store.clients.size > 0)
             closeSnapshot = Y.encodeStateAsUpdate(doc);
           closed = letGo()

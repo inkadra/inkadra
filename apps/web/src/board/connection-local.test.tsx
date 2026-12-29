@@ -2258,3 +2258,27 @@ it('says so when the session ends online with an edit neither has', async () => 
   expect(await downloaded('expired')).toEqual({ title: 'Not sent' });
   restore();
 });
+
+it('does not get stuck in opening when migrating an older unsaved copy fails on a full disk', async () => {
+  const id = 'migrated-full-disk';
+  const old = new Y.Doc();
+  old.getMap('meta').set('schemaVersion', 25);
+  old.getMap('meta').set('title', 'Older unsaved');
+  const writer = await openLocalBoard(copyOf(id), id, old, () => {});
+  writer.mark(true);
+  await settle();
+  await writer.close();
+
+  const free = fillDisk();
+  try {
+    const provider = await open(id);
+    await act(async () => provider.onDisconnect());
+    await settle();
+    expect(title()).toBe('Older unsaved');
+    // The disk copy already holds all edits (only writing the deterministic migration failed),
+    // so `unstored` must resolve to null instead of staying stuck at `{ why: null }` ('opening').
+    expect(connection?.unstored).toBeNull();
+  } finally {
+    free();
+  }
+});
