@@ -166,7 +166,6 @@
       "fewerDays": "Mostrar menos"
     },
     "recentBoards": "Retomar",
-    "continue": "Continuar",
     "recentBoardsHint": "por última edición",
     "noRecentBoards": "Aún no hay tableros. Crea uno.",
     "noBoardsYet": "Aquí aparecerán tus tableros.",
@@ -666,7 +665,7 @@
       "removeCover": "Quitar de la portada",
       "coverSet": "Portada del tablero actualizada",
       "coverRemoved": "Portada quitada: se usa la primera imagen",
-      "coverFailed": "No se pudo cambiar la portada",
+      "coverFailed": "No se pudo cambiar la portada. Inténtalo de nuevo.",
       "openDoc": "Abrir documento",
       "open": "Abrir",
       "duplicate": "Duplicar",
@@ -989,7 +988,7 @@
         "jib": "Jib",
         "techno": "Grúa telescópica",
         "drone": "Dron",
-        "carrig": "Car mount",
+        "carrig": "Soporte coche",
         "trackingcar": "Coche de cámara",
         "village": "Video village",
         "monitor": "Monitor",
@@ -2225,7 +2224,6 @@
       "angle": "Angulación",
       "movement": "Movimiento",
       "status": "Estado",
-      "picture": "Imagen",
       "upload": "Subir una imagen",
       "removePicture": "Quitar la imagen",
       "draw": "Dibujar",
@@ -2526,7 +2524,8 @@
       "save": "Definir",
       "clear": "Quitar la caducidad",
       "of": "Fin del acceso de {{name}}",
-      "invite": "Fin del acceso de quien invites"
+      "invite": "Fin del acceso de quien invites",
+      "helpProject": "Después de ese día se retira el rol, junto con cualquier acceso a tableros individuales del proyecto. La persona y los propietarios del proyecto reciben un aviso tres días antes."
     },
     "accountLead": "Para quien trabaja en el proyecto, <b>con cuenta</b>.",
     "inviteField": "Invitar por correo o nombre",
@@ -2813,7 +2812,7 @@
       "onBoard": "Comentarios del tablero",
       "new": "Escribe un comentario",
       "send": "Comentar",
-      "loadFailed": "No se pudieron cargar los comentarios.",
+      "loadFailed": "No se pudieron cargar los comentarios. Inténtalo de nuevo.",
       "none": "Aún no hay comentarios.",
       "resolved": "Resuelto",
       "moreReplies_one": "{{count}} respuesta más sin mostrar.",
@@ -2830,7 +2829,7 @@
       "removed": "Comentario eliminado.",
       "edited": "(editado)",
       "deleteConfirm": "¿Eliminar el comentario?",
-      "delete": "Eliminar",
+      "delete": "Eliminar comentario",
       "reply": "Responder",
       "replyLabel": "Escribe una respuesta"
     },
@@ -2898,15 +2897,12 @@
     "moreThreads_one": "Mostrar un hilo más",
     "moreThreads_other": "Mostrar {{count}} hilos más",
     "readOnly": "Puedes leer los comentarios. Para escribir necesitas el rol de comentarista.",
-    "newOnCard": "Nuevo hilo en la tarjeta",
-    "newOnBoard": "Nuevo hilo en el tablero",
     "pinAdd": "Comentar un punto de la tarjeta",
     "pinRemove": "Quitar el punto",
     "pinAttached": "En un punto de la tarjeta",
     "pinPlace": "Elige el punto que quieres comentar (Intro: centro, Esc: cancelar)",
     "pinOpen": "Abrir el comentario del punto {{number}}",
     "pinNumber": "Punto {{number}}",
-    "pinsOnCanvas": "Los puntos solo se ven en la vista Lienzo, que se abre para elegir uno.",
     "cardCount_one": "{{count}} hilo abierto: abrir comentarios",
     "cardCount_other": "{{count}} hilos abiertos: abrir comentarios",
     "resolvedCount_one": "Resueltos · {{count}}",
@@ -2924,8 +2920,6 @@
       "team": "Equipo",
       "everyone": "También invitados"
     },
-    "teamHint": "Solo las personas con un rol en el tablero.",
-    "everyoneHint": "También los invitados de enlaces compartidos que pueden leer comentarios.",
     "oneLink": "Un solo enlace",
     "oneLinkNamed": "Solo el enlace “{{label}}”",
     "threadLabel": "Hilo sobre {{card}}",
@@ -2940,7 +2934,7 @@
     "resolve": "Resolver",
     "reopen": "Reabrir",
     "edit": "Editar",
-    "delete": "Eliminar",
+    "delete": "Eliminar comentario",
     "deleteOf": "Eliminar el comentario de {{name}}",
     "deleteConfirm": "¿Eliminar el comentario? Las respuestas se conservan.",
     "deleteYes": "Sí, eliminar",
@@ -2962,7 +2956,6 @@
     "arrived_one": "Llegó un comentario nuevo.",
     "arrived_other": "Llegaron {{count}} comentarios nuevos.",
     "showOnBoard": "Mostrar en el tablero",
-    "showOnBoardHint": "Burbujas junto a las tarjetas con hilos abiertos",
     "popoverLabel": "Hilos sobre {{card}}",
     "popoverTitle_one": "{{count}} hilo abierto",
     "popoverTitle_other": "{{count}} hilos abiertos",
@@ -3046,19 +3039,11 @@
       "server_alert_storage_limit": "Espacio de la instancia: {{percent}} % usado ({{used}} de {{limit}})",
       "server_alert_storage_request": "pide más espacio"
     },
-    "emailHint": "Menciones, respuestas y revisiones también por correo, si el servidor puede enviarlo.",
-    "emailLabel": "Enviar correo",
-    "frequency": {
-      "immediate": "Enseguida (las notificaciones seguidas llegan en un solo correo)",
-      "daily": "Un resumen al día",
-      "off": "Nunca"
-    },
     "preferencesError": "No se pudo leer o guardar la preferencia.",
     "tabs": {
       "all": "Todo",
       "mentions": "Menciones",
       "approvals": "Aprobaciones",
-      "assigned": "Asignados a mí",
       "tasks": "Tareas"
     },
     "reviewStatus": "Revisión",
@@ -3099,15 +3084,7 @@
     "frameTitle": "Plano {{label}}"
   },
   "settings": {
-    "sectionLead": {
-      "preferences": "Elige el aspecto y el comportamiento de Inkadra.",
-      "notifications": "Elige qué notificaciones recibes por correo.",
-      "workspace": "Gestiona el espacio de trabajo y los límites de subida.",
-      "instance": "Gestiona la marca de la instancia y los registros.",
-      "providers": "Configura los proveedores disponibles para iniciar sesión."
-    },
     "title": "Cuenta",
-    "lead": "Tu perfil, cómo inicias sesión y las apps conectadas.",
     "save": "Guardar",
     "saved": "Guardado.",
     "profile": {
@@ -3122,14 +3099,12 @@
         "pt": "Português (Brasil)"
       },
       "avatarUpload": "Subir o sustituir avatar",
-      "avatarRemove": "Quitar avatar",
-      "avatarHelp": "JPEG, PNG o WebP, máximo 1 MiB.",
-      "avatarInvalid": "Elige una imagen JPEG, PNG o WebP de 1 MiB como máximo.",
+      "avatarHelp": "JPEG, PNG o WebP, máximo 1 MB.",
+      "avatarInvalid": "Elige una imagen JPEG, PNG o WebP de 1 MB como máximo.",
       "avatarError": "No se pudo actualizar el avatar. Revisa la imagen e inténtalo de nuevo."
     },
     "methods": {
       "title": "Métodos de acceso",
-      "body": "Conecta Google o el proveedor de tu estudio para iniciar sesión sin contraseña.",
       "linked": "Conectado",
       "notLinked": "No conectado",
       "link": "Conectar",
@@ -3137,7 +3112,6 @@
       "last": "Es tu único método de acceso: añade otro primero."
     },
     "password": {
-      "title": "Contraseña",
       "body": "Al cambiarla se cierran tus otras sesiones.",
       "current": "Contraseña actual",
       "new": "Contraseña nueva",
@@ -3150,23 +3124,18 @@
       "title": "Verificación en dos pasos",
       "on": "Activada: al iniciar sesión también pedimos un código de tu app.",
       "off": "Añade un código de una app de autenticación (1Password, Google Authenticator, Aegis…).",
-      "needsPassword": "Tu cuenta necesita una contraseña para esto. Si inicias sesión con Google o con el proveedor de tu estudio, la verificación en dos pasos se gestiona allí.",
       "enable": "Activar",
       "disable": "Desactivar",
       "scan": "Escanea el código con tu app de autenticación y escribe el código de 6 dígitos.",
       "manual": "O introduce esta clave:",
       "backup": "Guarda estos códigos de respaldo en un lugar seguro: cada uno te permite entrar una vez si pierdes el teléfono.",
-      "confirm": "Confirmar y activar",
-      "enabled": "Verificación en dos pasos activada.",
-      "disabled": "Verificación en dos pasos desactivada."
+      "confirm": "Confirmar y activar"
     },
     "sessions": {
       "title": "Sesiones",
       "body": "Los dispositivos en los que iniciaste sesión.",
-      "this": "Este dispositivo",
       "since": "Última actividad {{when}}",
       "end": "Cerrar sesión",
-      "endOthers": "Cerrar sesión en todos los demás dispositivos",
       "unknown": "Dispositivo desconocido",
       "browser": "Navegador"
     },
@@ -3241,7 +3210,7 @@
     "empty": "Aún no hay versiones guardadas.",
     "preview": "Vista previa",
     "restore": "Restaurar",
-    "delete": "Eliminar",
+    "delete": "Eliminar versión",
     "close": "Cerrar",
     "more": "Cargar más versiones",
     "kept": "Conservada",
@@ -3318,13 +3287,12 @@
     "castConflict": "El reparto coincide con otro bloque.",
     "removeBlock": "Quitar bloque",
     "removeBlockTitle": "¿Quitar este bloque?",
-    "removeBlockBody": "El bloque, con su título y sus planos, se quitará de esta jornada. No se puede deshacer.",
+    "removeBlockBody": "El bloque, con su título y sus planos, se quitará de esta jornada. Puedes recuperarlo con Deshacer.",
     "addBlock": "Añadir bloque",
     "deleteDay": "Eliminar jornada",
     "deleteDayTitle": "¿Eliminar esta jornada de rodaje?",
     "deleteDayBody": "La jornada de rodaje {{date}} y todos sus bloques se eliminarán. No se puede deshacer.",
     "cancel": "Cancelar",
-    "delete": "Eliminar",
     "types": {
       "setup": "Preparación",
       "shot": "Toma",
@@ -3364,8 +3332,6 @@
     "addBlockShort": "Bloque",
     "after": "después de {{block}}",
     "afterCall": "en la citación",
-    "allCast": "Todo el reparto",
-    "allScenes": "Todas las escenas",
     "allDetails": "Todos los detalles",
     "announce": "{{block}}, {{start}}–{{end}}, {{day}} (jornada {{n}})",
     "autosaveHint": "Cada cambio se guarda solo. Ctrl+Z lo deshace incluso después de guardar.",
@@ -3385,7 +3351,6 @@
     "filterScene": "Filtrar por escena",
     "fixed": "Hora fija",
     "fixedHint": "No se mueve cuando cambian los bloques anteriores.",
-    "fixedLabel": "{{time}} fija",
     "free": "{{time}} libre",
     "freeDay": "Día libre",
     "invalid": "Revisa la fecha y la citación: la jornada no se guarda hasta que sean válidas.",
@@ -3607,7 +3572,7 @@
     },
     "ready": "Listos para rodar",
     "pause": "Pausa",
-    "cameraWrap": "Camera wrap",
+    "cameraWrap": "Fin de cámara",
     "crewWrap": "Fin del equipo",
     "times": "Horarios clave",
     "place": "Lugar",
@@ -4193,7 +4158,6 @@
     "instance": "Instancia",
     "members": "Miembros",
     "storage": "Almacenamiento",
-    "branding": "Marca y registro",
     "providers": "Métodos de acceso",
     "instanceName": "Nombre de la instancia",
     "registration": "Registro",
@@ -4202,10 +4166,7 @@
       "invite": "Solo con invitación",
       "closed": "Cerrado"
     },
-    "enabled": "Activado",
-    "disabled": "Desactivado",
     "loading": "Cargando…",
-    "storageBytes": "{{bytes}} bytes de archivos originales",
     "storageHelp": "Archivos originales de toda la instancia. No incluye vistas previas derivadas ni la capacidad física de almacenamiento.",
     "storageEmpty": "Sin archivos subidos.",
     "password": "Correo y contraseña",
@@ -4238,7 +4199,6 @@
     "inviteSent": "Invitación enviada por correo.",
     "shareInvite": "No se envió el correo. Comparte esta invitación en privado.",
     "inviteUrl": "URL de la invitación",
-    "pending": "Invitaciones a la instancia pendientes",
     "noInvitations": "Sin invitaciones a la instancia pendientes.",
     "linkInvite": "Enlace de invitación",
     "linkHelp": "¿No tienes el correo? Crea un enlace: sirve una sola vez, para una persona.",
@@ -4473,7 +4433,6 @@
     "busy": "Ya hay una copia en curso.",
     "startError": "No se pudo iniciar la copia. Inténtalo de nuevo.",
     "loadError": "No se pudieron cargar las copias.",
-    "last": "Última copia",
     "none": "Aún no hay copias",
     "filesListed_one": "enumera {{count}} archivo ({{size}})",
     "filesListed_other": "enumera {{count}} archivos ({{size}})",
@@ -4538,7 +4497,6 @@
     "submit": "Exportar",
     "busy": "Exportando…",
     "failed": "La exportación falló. Inténtalo de nuevo.",
-    "openBoard": "Exportar…",
     "openSelection": "Exportar selección…",
     "openPdf": "Exportar PDF",
     "format": "Formato",
@@ -4578,7 +4536,7 @@
     "preview": "Vista previa de la primera página de contenido",
     "pages_one": "{{count}} página",
     "pages_other": "{{count}} páginas",
-    "previewFailed": "No se pudo dibujar la vista previa.",
+    "previewFailed": "No se pudo dibujar la vista previa. Inténtalo de nuevo.",
     "previewLoading": "Dibujando la vista previa…",
     "pngPages": "Cada página se convierte en una imagen: las imágenes se descargan en un solo archivo ZIP.",
     "pngReduced": "Con tantas páginas las imágenes se reducen para caber en la memoria del navegador: para la máxima calidad usa el PDF.",
@@ -5137,7 +5095,7 @@
     "sheets": "Hojas",
     "pages": "Páginas",
     "page": "Página {{page}} de {{count}}",
-    "error": "No se pudo cargar la página.",
+    "error": "No se pudo cargar la página. Inténtalo de nuevo.",
     "previous": "Página anterior",
     "next": "Página siguiente",
     "zoomOut": "Alejar",
@@ -5742,7 +5700,7 @@
           },
           "2": {
             "title": "Mueve y alarga",
-            "text": "Arrastra para reordenar, con Alt para fijar la hora, desde el borde inferior para la duración. Suelta en una fecha libre para crear una jornada de rodaje; Ctrl+Z deshace todo el gesto. Arrastra sobre tiempo libre para dibujar un bloque en pasos de 5 minutos y elige su tipo (teclas 1–5). La vista Día también tiene «Bloque» en la barra. Con el teclado, N añade un bloque tras el seleccionado, o al final del día."
+            "text": "Arrastra para reordenar, con Alt para fijar la hora, desde el borde inferior para la duración. Suelta en una fecha libre para crear una jornada de rodaje; ⌘/Ctrl+Z deshace todo el gesto. Arrastra sobre tiempo libre para dibujar un bloque en pasos de 5 minutos y elige su tipo (teclas 1–5). La vista Día también tiene «Bloque» en la barra. Con el teclado, N añade un bloque tras el seleccionado, o al final del día."
           },
           "3": {
             "title": "Mueve un día entero",
@@ -5750,7 +5708,7 @@
           },
           "4": {
             "title": "Se guarda solo",
-            "text": "Cada cambio se guarda; Ctrl+Z lo deshace, incluso entre dos días."
+            "text": "Cada cambio se guarda; ⌘/Ctrl+Z lo deshace, incluso entre dos días."
           },
           "5": {
             "title": "Citaciones",
@@ -5792,7 +5750,7 @@
           },
           "6": {
             "title": "Moverse por la planta",
-            "text": "Espacio y arrastrar, la rueda o dos dedos mueven la planta; Ctrl y la rueda o un pellizco hacen zoom. Sin selección, las flechas la mueven, 0 la ajusta, + y − cambian el zoom."
+            "text": "Espacio y arrastrar, la rueda o dos dedos mueven la planta; ⌘/Ctrl y la rueda o un pellizco hacen zoom. Sin selección, las flechas la mueven, 0 la ajusta, + y − cambian el zoom."
           }
         },
         "where": "Abre una planta del set (doble clic en su tarjeta) y vuelve a iniciar el recorrido desde ahí."
@@ -6185,7 +6143,7 @@
           },
           "2": {
             "title": "Quien no puede editar",
-            "text": "Invitados y lectores abren la planta en una vista con desplazamiento y zoom, los setups, la leyenda y el PDF."
+            "text": "Los lectores — y los invitados en tableros compartidos, salvo las plantas de escena en storyboards — abren la planta en solo lectura con desplazamiento y zoom, los setups, la leyenda y el PDF."
           }
         },
         "where": "Abre una planta del set (doble clic en su tarjeta) y vuelve a iniciar el recorrido desde ahí."
@@ -6953,7 +6911,7 @@
     "paste": "Pegar desde lista",
     "add": "Añadir persona",
     "loading": "Cargando equipo…",
-    "error": "No se pudo cargar ni guardar el equipo.",
+    "error": "No se pudo cargar ni guardar el equipo. Inténtalo de nuevo.",
     "retry": "Reintentar",
     "empty": "Aún no hay nadie en el equipo.",
     "emptyHint": "Usa «Pegar desde lista» para importar personas de una orden de rodaje anterior.",

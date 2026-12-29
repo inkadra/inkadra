@@ -166,7 +166,6 @@
       "fewerDays": "Mostrar menos"
     },
     "recentBoards": "Retomar",
-    "continue": "Continuar",
     "recentBoardsHint": "pela última edição",
     "noRecentBoards": "Nenhum quadro ainda. Crie um.",
     "noBoardsYet": "Seus quadros aparecerão aqui.",
@@ -666,7 +665,7 @@
       "removeCover": "Remover da capa",
       "coverSet": "Capa do quadro atualizada",
       "coverRemoved": "Capa removida: será usada a primeira imagem",
-      "coverFailed": "Não foi possível alterar a capa",
+      "coverFailed": "Não foi possível alterar a capa. Tente novamente.",
       "openDoc": "Abrir documento",
       "open": "Abrir",
       "duplicate": "Duplicar",
@@ -989,7 +988,7 @@
         "jib": "Jib",
         "techno": "Grua telescópica",
         "drone": "Drone",
-        "carrig": "Car mount",
+        "carrig": "Suporte de carro",
         "trackingcar": "Carro de câmera",
         "village": "Video village",
         "monitor": "Monitor",
@@ -2225,7 +2224,6 @@
       "angle": "Ângulo",
       "movement": "Movimento",
       "status": "Status",
-      "picture": "Imagem",
       "upload": "Enviar uma imagem",
       "removePicture": "Remover a imagem",
       "draw": "Desenhar",
@@ -2280,7 +2278,7 @@
       "fs": "Plano inteiro",
       "ms": "Plano médio",
       "mcu": "Plano médio curto",
-      "cu": "Close-up",
+      "cu": "Primeiro plano",
       "ecu": "Superclose",
       "insert": "Plano detalhe"
     },
@@ -2526,7 +2524,8 @@
       "save": "Definir",
       "clear": "Remover a data final",
       "of": "Fim do acesso de {{name}}",
-      "invite": "Fim do acesso de quem você convidar"
+      "invite": "Fim do acesso de quem você convidar",
+      "helpProject": "Depois desse dia a função é removida, junto com qualquer acesso a quadros individuais do projeto. A pessoa e os proprietários do projeto recebem um aviso três dias antes."
     },
     "accountLead": "Para quem trabalha no projeto, <b>com conta</b>.",
     "inviteField": "Convidar por e-mail ou nome",
@@ -2813,7 +2812,7 @@
       "onBoard": "Comentários no quadro",
       "new": "Escreva um comentário",
       "send": "Comentar",
-      "loadFailed": "Não foi possível carregar os comentários.",
+      "loadFailed": "Não foi possível carregar os comentários. Tente novamente.",
       "none": "Nenhum comentário ainda.",
       "resolved": "Resolvido",
       "moreReplies_one": "Mais {{count}} resposta não exibida.",
@@ -2830,7 +2829,7 @@
       "removed": "Comentário excluído.",
       "edited": "(editado)",
       "deleteConfirm": "Excluir o comentário?",
-      "delete": "Excluir",
+      "delete": "Excluir comentário",
       "reply": "Responder",
       "replyLabel": "Escreva uma resposta"
     },
@@ -2898,15 +2897,12 @@
     "moreThreads_one": "Mostrar mais uma conversa",
     "moreThreads_other": "Mostrar mais {{count}} conversas",
     "readOnly": "Você pode ler os comentários. Para escrever, é preciso ter a função de comentarista.",
-    "newOnCard": "Nova conversa no card",
-    "newOnBoard": "Nova conversa no quadro",
     "pinAdd": "Comentar um ponto do card",
     "pinRemove": "Remover o ponto",
     "pinAttached": "Em um ponto do card",
     "pinPlace": "Escolha o ponto a comentar (Enter: centro, Esc: cancelar)",
     "pinOpen": "Abrir o comentário do ponto {{number}}",
     "pinNumber": "Ponto {{number}}",
-    "pinsOnCanvas": "Os pontos só aparecem na visualização Canvas, que se abre para você escolher um.",
     "cardCount_one": "{{count}} conversa aberta: abrir os comentários",
     "cardCount_other": "{{count}} conversas abertas: abrir os comentários",
     "resolvedCount_one": "Resolvidas · {{count}}",
@@ -2924,8 +2920,6 @@
       "team": "Equipe",
       "everyone": "Também convidados"
     },
-    "teamHint": "Só as pessoas com uma função no quadro.",
-    "everyoneHint": "Também os convidados de links de compartilhamento que podem ler comentários.",
     "oneLink": "Só um link",
     "oneLinkNamed": "Só o link “{{label}}”",
     "threadLabel": "Conversa em {{card}}",
@@ -2940,7 +2934,7 @@
     "resolve": "Resolver",
     "reopen": "Reabrir",
     "edit": "Editar",
-    "delete": "Excluir",
+    "delete": "Excluir comentário",
     "deleteOf": "Excluir o comentário de {{name}}",
     "deleteConfirm": "Excluir o comentário? As respostas são mantidas.",
     "deleteYes": "Sim, excluir",
@@ -2962,7 +2956,6 @@
     "arrived_one": "Chegou um novo comentário.",
     "arrived_other": "Chegaram {{count}} novos comentários.",
     "showOnBoard": "Mostrar no quadro",
-    "showOnBoardHint": "Balões ao lado dos cards com conversas abertas",
     "popoverLabel": "Conversas em {{card}}",
     "popoverTitle_one": "{{count}} conversa aberta",
     "popoverTitle_other": "{{count}} conversas abertas",
@@ -3046,19 +3039,11 @@
       "server_alert_storage_limit": "Espaço da instância: {{percent}}% usado ({{used}} de {{limit}})",
       "server_alert_storage_request": "pede mais espaço"
     },
-    "emailHint": "Menções, respostas e revisões também por e-mail, quando o servidor puder enviar.",
-    "emailLabel": "Enviar e-mail",
-    "frequency": {
-      "immediate": "Na hora (notificações próximas chegam em um único e-mail)",
-      "daily": "Um resumo por dia",
-      "off": "Nunca"
-    },
     "preferencesError": "Não foi possível ler ou salvar a preferência.",
     "tabs": {
       "all": "Tudo",
       "mentions": "Menções",
       "approvals": "Aprovações",
-      "assigned": "Atribuídos a mim",
       "tasks": "Tarefas"
     },
     "reviewStatus": "Revisão",
@@ -3099,15 +3084,7 @@
     "frameTitle": "Frame {{label}}"
   },
   "settings": {
-    "sectionLead": {
-      "preferences": "Escolha a aparência e o comportamento do Inkadra.",
-      "notifications": "Escolha quais notificações receber por e-mail.",
-      "workspace": "Gerencie o armazenamento do espaço de trabalho e os limites de envio.",
-      "instance": "Gerencie a marca da instância e os cadastros.",
-      "providers": "Configure os provedores disponíveis para entrar."
-    },
     "title": "Conta",
-    "lead": "Seu perfil, como você entra e os apps conectados.",
     "save": "Salvar",
     "saved": "Salvo.",
     "profile": {
@@ -3122,14 +3099,12 @@
         "pt": "Português (Brasil)"
       },
       "avatarUpload": "Enviar ou substituir avatar",
-      "avatarRemove": "Remover avatar",
-      "avatarHelp": "JPEG, PNG ou WebP, até 1 MiB.",
-      "avatarInvalid": "Escolha uma imagem JPEG, PNG ou WebP de até 1 MiB.",
+      "avatarHelp": "JPEG, PNG ou WebP, até 1 MB.",
+      "avatarInvalid": "Escolha uma imagem JPEG, PNG ou WebP de até 1 MB.",
       "avatarError": "Não foi possível atualizar o avatar. Verifique a imagem e tente novamente."
     },
     "methods": {
       "title": "Métodos de acesso",
-      "body": "Conecte o Google ou o provedor do estúdio para entrar sem senha.",
       "linked": "Conectado",
       "notLinked": "Não conectado",
       "link": "Conectar",
@@ -3137,7 +3112,6 @@
       "last": "É a única forma de você entrar: adicione outra antes."
     },
     "password": {
-      "title": "Senha",
       "body": "Ao alterá-la, suas outras sessões são encerradas.",
       "current": "Senha atual",
       "new": "Nova senha",
@@ -3150,23 +3124,18 @@
       "title": "Verificação em duas etapas",
       "on": "Ativada: ao entrar, também pedimos um código do app.",
       "off": "Adicione um código de um app autenticador (1Password, Google Authenticator, Aegis…).",
-      "needsPassword": "Sua conta precisa de uma senha para isso. Se você entra com o Google ou com o provedor do estúdio, a verificação em duas etapas é gerenciada lá.",
       "enable": "Ativar",
       "disable": "Desativar",
       "scan": "Escaneie o código com o app autenticador e digite o código de 6 dígitos.",
       "manual": "Ou digite esta chave:",
       "backup": "Guarde estes códigos de recuperação em um lugar seguro: cada um permite entrar uma vez se você perder o celular.",
-      "confirm": "Confirmar e ativar",
-      "enabled": "Verificação em duas etapas ativada.",
-      "disabled": "Verificação em duas etapas desativada."
+      "confirm": "Confirmar e ativar"
     },
     "sessions": {
       "title": "Sessões",
       "body": "Os dispositivos em que você entrou.",
-      "this": "Este dispositivo",
       "since": "Última atividade {{when}}",
       "end": "Sair",
-      "endOthers": "Sair de todos os outros dispositivos",
       "unknown": "Dispositivo desconhecido",
       "browser": "Navegador"
     },
@@ -3241,7 +3210,7 @@
     "empty": "Ainda não há versões salvas.",
     "preview": "Prévia",
     "restore": "Restaurar",
-    "delete": "Excluir",
+    "delete": "Excluir versão",
     "close": "Fechar",
     "more": "Carregar mais versões",
     "kept": "Mantida",
@@ -3318,13 +3287,12 @@
     "castConflict": "O elenco está em outro bloco no mesmo horário.",
     "removeBlock": "Remover bloco",
     "removeBlockTitle": "Remover este bloco?",
-    "removeBlockBody": "O bloco, com título e planos, será removido desta diária. Não é possível desfazer.",
+    "removeBlockBody": "O bloco, com título e planos, será removido desta diária. Você pode trazê-lo de volta com Desfazer.",
     "addBlock": "Adicionar bloco",
     "deleteDay": "Excluir diária",
     "deleteDayTitle": "Excluir esta diária?",
     "deleteDayBody": "A diária {{date}} e todos os seus blocos serão removidos. Não é possível desfazer.",
     "cancel": "Cancelar",
-    "delete": "Excluir",
     "types": {
       "setup": "Preparação",
       "shot": "Filmagem",
@@ -3364,8 +3332,6 @@
     "addBlockShort": "Bloco",
     "after": "depois de {{block}}",
     "afterCall": "na chamada",
-    "allCast": "Todo o elenco",
-    "allScenes": "Todas as cenas",
     "allDetails": "Todos os detalhes",
     "announce": "{{block}}, {{start}}–{{end}}, {{day}} (diária {{n}})",
     "autosaveHint": "Cada alteração é salva automaticamente. Ctrl+Z a desfaz mesmo depois de salva.",
@@ -3385,7 +3351,6 @@
     "filterScene": "Filtrar por cena",
     "fixed": "Horário fixo",
     "fixedHint": "Fica no lugar quando os blocos anteriores mudam.",
-    "fixedLabel": "{{time}} fixo",
     "free": "{{time}} livre",
     "freeDay": "Dia livre",
     "invalid": "Confira a data e a chamada: a diária não é salva até que sejam válidas.",
@@ -3607,7 +3572,7 @@
     },
     "ready": "Prontos para filmar",
     "pause": "Pausa",
-    "cameraWrap": "Camera wrap",
+    "cameraWrap": "Fim de câmera",
     "crewWrap": "Fim da equipe",
     "times": "Horários-chave",
     "place": "Local",
@@ -4193,7 +4158,6 @@
     "instance": "Instância",
     "members": "Membros",
     "storage": "Armazenamento",
-    "branding": "Marca e cadastros",
     "providers": "Métodos de acesso",
     "instanceName": "Nome da instância",
     "registration": "Cadastros",
@@ -4202,10 +4166,7 @@
       "invite": "Só por convite",
       "closed": "Fechados"
     },
-    "enabled": "Ativado",
-    "disabled": "Desativado",
     "loading": "Carregando…",
-    "storageBytes": "{{bytes}} bytes de arquivos originais",
     "storageHelp": "Envios originais de toda a instância. Prévias derivadas e capacidade física não estão incluídas.",
     "storageEmpty": "Nenhum arquivo enviado ainda.",
     "password": "E-mail e senha",
@@ -4238,7 +4199,6 @@
     "inviteSent": "Convite enviado por e-mail.",
     "shareInvite": "O e-mail não foi enviado. Compartilhe este convite em particular.",
     "inviteUrl": "URL do convite",
-    "pending": "Convites pendentes para a instância",
     "noInvitations": "Nenhum convite pendente para a instância.",
     "linkInvite": "Link de convite",
     "linkHelp": "Não tem o e-mail? Crie um link: vale uma só vez, para uma pessoa.",
@@ -4473,7 +4433,6 @@
     "busy": "Já há um backup em andamento.",
     "startError": "Não foi possível iniciar o backup. Tente novamente.",
     "loadError": "Não foi possível carregar os backups.",
-    "last": "Último backup",
     "none": "Nenhum backup ainda",
     "filesListed_one": "lista {{count}} arquivo ({{size}})",
     "filesListed_other": "lista {{count}} arquivos ({{size}})",
@@ -4538,7 +4497,6 @@
     "submit": "Exportar",
     "busy": "Exportando…",
     "failed": "Falha na exportação. Tente novamente.",
-    "openBoard": "Exportar…",
     "openSelection": "Exportar seleção…",
     "openPdf": "Exportar PDF",
     "format": "Formato",
@@ -4578,7 +4536,7 @@
     "preview": "Prévia da primeira página de conteúdo",
     "pages_one": "{{count}} página",
     "pages_other": "{{count}} páginas",
-    "previewFailed": "Não foi possível desenhar a prévia.",
+    "previewFailed": "Não foi possível desenhar a prévia. Tente novamente.",
     "previewLoading": "Desenhando a prévia…",
     "pngPages": "Cada página vira uma imagem: as imagens são baixadas em um único arquivo ZIP.",
     "pngReduced": "Com tantas páginas, as imagens são reduzidas para caber na memória do navegador: para a qualidade máxima, use o PDF.",
@@ -5137,7 +5095,7 @@
     "sheets": "Planilhas",
     "pages": "Páginas",
     "page": "Página {{page}} de {{count}}",
-    "error": "Não foi possível carregar a página.",
+    "error": "Não foi possível carregar a página. Tente novamente.",
     "previous": "Página anterior",
     "next": "Próxima página",
     "zoomOut": "Afastar",
@@ -5742,7 +5700,7 @@
           },
           "2": {
             "title": "Mova e estique",
-            "text": "Arraste para reordenar, Alt para fixar o horário, a borda inferior para a duração. Em um dia livre, você cria a diária; Ctrl+Z desfaz o gesto inteiro. Arraste no vazio para desenhar um bloco em passos de 5 minutos e escolha o tipo (teclas 1–5). Na visualização Dia, a barra também tem «Bloco». Pelo teclado, N adiciona um bloco depois do selecionado ou no fim do dia."
+            "text": "Arraste para reordenar, Alt para fixar o horário, a borda inferior para a duração. Em um dia livre, você cria a diária; ⌘/Ctrl+Z desfaz o gesto inteiro. Arraste no vazio para desenhar um bloco em passos de 5 minutos e escolha o tipo (teclas 1–5). Na visualização Dia, a barra também tem «Bloco». Pelo teclado, N adiciona um bloco depois do selecionado ou no fim do dia."
           },
           "3": {
             "title": "Mova um dia inteiro",
@@ -5750,7 +5708,7 @@
           },
           "4": {
             "title": "Salva sozinho",
-            "text": "Cada alteração é salva; Ctrl+Z desfaz, mesmo entre dois dias."
+            "text": "Cada alteração é salva; ⌘/Ctrl+Z desfaz, mesmo entre dois dias."
           },
           "5": {
             "title": "Chamadas",
@@ -5792,7 +5750,7 @@
           },
           "6": {
             "title": "Navegar pela planta",
-            "text": "Espaço e arrastar, a roda do mouse ou dois dedos movem a planta; Ctrl e a roda ou um gesto de pinça dão zoom. Sem seleção, as setas a movem, 0 a ajusta, + e − mudam o zoom."
+            "text": "Espaço e arrastar, a roda do mouse ou dois dedos movem a planta; ⌘/Ctrl e a roda ou um gesto de pinça dão zoom. Sem seleção, as setas a movem, 0 a ajusta, + e − mudam o zoom."
           }
         },
         "where": "Abra uma planta do set (clique duas vezes no card) e inicie o tour de novo a partir de lá."
@@ -6185,7 +6143,7 @@
           },
           "2": {
             "title": "Quem não pode editar",
-            "text": "Convidados e visualizadores abrem a planta em uma visualização com deslocamento e zoom, os setups, a legenda e o PDF."
+            "text": "Visualizadores — e convidados em quadros compartilhados, exceto plantas de cena em storyboards — abrem a planta em somente leitura com deslocamento e zoom, os setups, a legenda e o PDF."
           }
         },
         "where": "Abra uma planta do set (clique duas vezes no card) e inicie o tour de novo a partir de lá."
@@ -6953,7 +6911,7 @@
     "paste": "Colar de uma lista",
     "add": "Adicionar pessoa",
     "loading": "Carregando a equipe…",
-    "error": "Não foi possível carregar ou salvar a equipe.",
+    "error": "Não foi possível carregar ou salvar a equipe. Tente novamente.",
     "retry": "Tentar novamente",
     "empty": "Ainda não há ninguém na equipe.",
     "emptyHint": "Use «Colar de uma lista» para importar pessoas de uma ordem do dia anterior.",

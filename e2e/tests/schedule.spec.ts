@@ -173,7 +173,10 @@ test('a shooting day saves itself, takes a dropped shot at a time and undoes', a
   // Returning the shot to the queue also exercises dropping a queued shot on a free date.
   await schedule.locator('.schedule__block-select').focus();
   await page.keyboard.press('Delete');
-  await page.getByRole('dialog').getByRole('button', { name: 'Elimina', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Rimuovi blocco', exact: true })
+    .click();
   await expect(
     schedule.locator('.schedule__queue .schedule__shot:not(.schedule__shot--scene)'),
   ).toHaveCount(1);

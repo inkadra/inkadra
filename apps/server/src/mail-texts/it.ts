@@ -173,6 +173,8 @@ export const it = {
     weeks: (n: number) => plural(n, 'una settimana', 'settimane'),
     storage: (used: string, total: string, weeks: string | null) =>
       `Lo spazio dell’istanza è usato per ${used} su ${total}.${weeks ? ` Al ritmo attuale basta per circa ${weeks}.` : ''} Alza il limite o libera spazio prima che i caricamenti si fermino.`,
+    storageRequest:
+      'Una persona sull’istanza ha chiesto di aumentare il proprio limite di spazio. Controlla le richieste e i limiti in Archiviazione.',
     storageAction: 'Apri Archiviazione',
     down: (service: string) =>
       `${service} non risponde. Il resto di Inkadra funziona, ma questa parte è ferma finché il servizio non riparte.`,
@@ -187,9 +189,9 @@ export const it = {
       queue: 'La coda dei lavori',
       configuration: 'La configurazione',
     } as Record<string, string>,
-    action: 'Apri Server',
+    action: 'Apri Stato del server',
     footer: (instance: string) =>
-      `Avvisi del server di ${instance} per gli amministratori. Si cambiano in Impostazioni › Server.`,
+      `Avvisi del server di ${instance} per gli amministratori. Si cambiano in Impostazioni › Stato del server.`,
   },
   update: {
     subject: (version: string, instance: string) =>

@@ -201,9 +201,6 @@ export function entryFor(el: Element, body: string, autoLabel?: string): IndexEn
         text: join(
           el.label ?? autoLabel,
           el.action,
-          el.shot,
-          el.angle,
-          el.movement,
           el.lens,
           el.audio,
           el.dialogue,

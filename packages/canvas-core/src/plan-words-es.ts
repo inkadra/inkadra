@@ -130,7 +130,7 @@ export const PLAN_WORDS_ES: PlanWords = {
         jib: 'Jib',
         techno: 'Grúa telescópica',
         drone: 'Dron',
-        carrig: 'Car mount',
+        carrig: 'Soporte coche',
         trackingcar: 'Coche de cámara',
         village: 'Video village',
         monitor: 'Monitor',

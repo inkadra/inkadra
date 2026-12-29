@@ -173,6 +173,7 @@ export function ShareDialog({
               {canManage && (
                 <InviteForm
                   boardId={board.id}
+                  isRoot={isRoot}
                   choices={choices}
                   canEmail={instance?.auth.email ?? false}
                   onDone={async (text) => {
@@ -244,6 +245,7 @@ export function ShareDialog({
                           label={t('share.expiry.of', { name: e.user.name })}
                           // Removing or extending an end date is for owners (decision 0041).
                           canExtend={myRole === 'owner'}
+                          scope={isRoot ? 'project' : 'board'}
                           onChange={(at) => run(() => setExpiry(e, at))()}
                         />
                       ) : (
@@ -422,6 +424,7 @@ function RoleLegend() {
 /** Invite by email, or add someone who already has an account by name. */
 function InviteForm({
   boardId,
+  isRoot,
   choices,
   canEmail,
   onDone,
@@ -429,6 +432,7 @@ function InviteForm({
   onTyping,
 }: {
   boardId: string;
+  isRoot: boolean;
   choices: ProjectRole[];
   canEmail: boolean;
   onDone: (text: string) => Promise<string>;
@@ -528,7 +532,12 @@ function InviteForm({
         {role !== 'owner' && (
           <>
             {until && <ExpiryLabel at={until} />}
-            <ExpiryPicker value={until} label={t('share.expiry.invite')} onChange={setUntil} />
+            <ExpiryPicker
+              value={until}
+              label={t('share.expiry.invite')}
+              scope={isRoot ? 'project' : 'board'}
+              onChange={setUntil}
+            />
           </>
         )}
       </div>

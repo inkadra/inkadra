@@ -93,6 +93,7 @@ describe('index entries', () => {
     const frame = entries.find((e) => e.type === 'frame')!;
     expect(frame.title).toBe('4C');
     expect(frame.text).toContain('85mm');
+    expect(frame.text).not.toMatch(/\bcu\b/);
     expect(frame.tags).toEqual(['notte', 'neon']);
     expect(frame.data).toMatchObject({ label: '4C', status: 'retake' });
     expect(entries.find((e) => e.type === 'note')!.text).toBe(
