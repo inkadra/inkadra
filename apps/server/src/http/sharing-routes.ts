@@ -36,6 +36,7 @@ import {
   requireProjectRole,
 } from '../access.ts';
 import {
+  hasDatedMember,
   hasExpiredMember,
   mergeInvitedRole,
   readExpiry,
@@ -474,6 +475,19 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
               isNull(invitation.accessExpiresAt),
               gt(invitation.accessExpiresAt, sql`clock_timestamp()`),
             ),
+            // Refuse to activate a new token for a pre-end invitation whose addressee's project
+            // membership ended before or during the send (decision 0156).
+            row.projectId && row.email
+              ? sql`not exists (
+                  select 1 from ${projectMember} _m
+                  join ${user} _u on _u.id = _m.user_id
+                  where _m.project_id = ${invitation.projectId}
+                    and lower(_u.email) = lower(${invitation.email})
+                    and _m.expires_at is not null
+                    and _m.expires_at <= clock_timestamp()
+                    and ${invitation.createdAt} <= _m.expires_at
+                )`
+              : undefined,
           ),
         )
         .returning();
@@ -534,14 +548,14 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
     { sweepExpired = false }: { sweepExpired?: boolean } = {},
   ) {
     await lockActiveAccount(tx, actorId, userId);
-    const expired = sweepExpired && (await hasExpiredMember(tx, userId, projectId));
+    const dated = sweepExpired && (await hasDatedMember(tx, userId, projectId));
     const [live] = await tx
       .select({ id: project.id })
       .from(project)
       .where(eq(project.id, projectId))
-      .for(expired ? 'no key update' : 'share');
+      .for(dated ? 'no key update' : 'share');
     if (!live) throw new HttpError('not_found', 'Project not found.');
-    if (expired) await sweepEndedMembership(tx, userId, projectId);
+    if (dated) await sweepEndedMembership(tx, userId, projectId);
   }
 
   /**
@@ -831,8 +845,10 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       );
 
     const email = input.kind === 'email' ? (input.email?.toLowerCase() ?? null) : null;
+    const [existing] = email
+      ? await db.select().from(user).where(sql`lower(${user.email}) = ${email}`)
+      : [];
     if (email) {
-      const [existing] = await db.select().from(user).where(eq(user.email, email));
       if (existing && !projectId)
         throw new HttpError('conflict', 'This person already has an account.');
       // Only an account whose address is verified gets the role at once. Any other gets an
@@ -848,14 +864,14 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
             .from(user)
             .where(eq(user.id, existing.id));
           if (!still) throw new HttpError('not_found', 'User not found.');
-          const expired = await hasExpiredMember(tx, existing.id, projectId);
+          const dated = await hasDatedMember(tx, existing.id, projectId);
           const [live] = await tx
             .select({ id: project.id })
             .from(project)
             .where(eq(project.id, projectId))
-            .for(expired ? 'no key update' : 'share');
+            .for(dated ? 'no key update' : 'share');
           if (!live) throw new HttpError('not_found', 'Project not found.');
-          if (expired) await sweepEndedMembership(tx, existing.id, projectId);
+          if (dated) await sweepEndedMembership(tx, existing.id, projectId);
           const mine = await checkManager(tx, { ...actor, role: self.role });
           // The answer is read before the commit: their deletion may come right after it.
           const entry = () => entryFor(tx as unknown as Database, target, existing.id);
@@ -926,6 +942,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
           });
           return entry();
         });
+        notices.recheckAccess();
         const body: InvitationResult = { status: 'added', entry };
         return reply.status(200).send(body);
       }
@@ -937,10 +954,17 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
         ? INSTANCE_LINK_DAYS
         : input.expiresInDays;
     const token = newSecret('', 24);
+    let sweptExpired = false;
     const [created] = await db.transaction(async (tx) => {
       // The actor's account first, so a removal or demotion of theirs either comes first and is
       // seen below, or comes after and revokes this row with their others (decision 0134).
-      const self = await lockActiveAccount(tx, actor.id);
+      // Also lock an existing unverified addressee when inviting to a project so any expired,
+      // unswept membership (and its pre-end pending invitations) is cleaned up first (0156).
+      const self = await lockActiveAccount(
+        tx,
+        actor.id,
+        ...(existing && projectId ? [existing.id] : []),
+      );
       if (email) {
         // Serialize the check and insert across requests and server processes without a schema change.
         await tx.execute(
@@ -948,12 +972,15 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
         );
       }
       if (projectId) {
+        const dated = existing ? await hasDatedMember(tx, existing.id, projectId) : false;
         const [live] = await tx
           .select({ id: project.id })
           .from(project)
           .where(eq(project.id, projectId))
-          .for('share');
+          .for(dated ? 'no key update' : 'share');
         if (!live) throw new HttpError('not_found', 'Project not found.');
+        if (dated && existing)
+          sweptExpired = await sweepEndedMembership(tx, existing.id, projectId);
       }
       await checkManager(tx, { ...actor, role: self.role });
       if (email) {
@@ -1027,6 +1054,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
         });
       return rows;
     });
+    if (sweptExpired) notices.recheckAccess();
     if (!created) throw new Error('Invitation insert returned nothing');
     let row = created;
     try {
@@ -1051,7 +1079,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
   app.post(v1('/invitations/:invitationId/resend'), async (req) => {
     const actor = await requireActor(auth, req, db);
     const { invitationId } = InvitationParams.parse(req.params);
-    const row = await managedInvitation(actor, invitationId);
+    let row = await managedInvitation(actor, invitationId);
     if (
       row.kind !== 'email' ||
       invitationStatus(row) === 'revoked' ||
@@ -1066,6 +1094,39 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
         'conflict',
         'Whoever sent this invitation can no longer give this access: send a new one instead.',
       );
+    // If the addressee's project membership has already ended before the sweep ran, sweep it now
+    // so an invitation created at or before the end date is revoked and refused (409) instead of
+    // mailing a dead link, while one sent after the end stays usable (decision 0156).
+    if (row.projectId && row.email) {
+      const projectId = row.projectId;
+      const [addressee] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(sql`lower(${user.email}) = ${row.email.toLowerCase()}`);
+      if (addressee && (await hasExpiredMember(db, addressee.id, projectId))) {
+        const { fresh, swept } = await db.transaction(async (tx) => {
+          await lockActiveAccount(tx, actor.id, addressee.id);
+          const dated = await hasDatedMember(tx, addressee.id, projectId);
+          let swept = false;
+          if (dated) {
+            const [live] = await tx
+              .select({ id: project.id })
+              .from(project)
+              .where(eq(project.id, projectId))
+              .for('no key update');
+            if (!live) throw new HttpError('not_found', 'Invitation not found.');
+            swept = await sweepEndedMembership(tx, addressee.id, projectId);
+          }
+          const [fresh] = await tx.select().from(invitation).where(eq(invitation.id, row.id));
+          if (!fresh) throw new HttpError('not_found', 'Invitation not found.');
+          return { fresh, swept };
+        });
+        if (swept) notices.recheckAccess();
+        row = fresh;
+        if (invitationStatus(row) === 'revoked' || invitationStatus(row) === 'used')
+          throw new HttpError('conflict', 'Only unused email invitations can be sent again.');
+      }
+    }
     if (!mailer.enabled) throw new HttpError('conflict', 'This instance cannot send email.');
     if (row.lastSentAt && Date.now() - row.lastSentAt.getTime() < 60_000)
       throw new HttpError(
@@ -1154,6 +1215,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
     const row = await findInvitation(db, token);
     if (!row) throw new HttpError('not_found', 'Invitation not found.');
     const accepted = await acceptInvitation(db, row.id, actor.id);
+    notices.recheckAccess();
     setInvitationCookie(reply, null);
     return accepted;
   });

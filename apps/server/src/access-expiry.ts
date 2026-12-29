@@ -140,7 +140,21 @@ export async function hasExpiredMember(
   const rows = await tx.execute<{ ok: number }>(sql`
     select 1 as ok from project_member
     where project_id = ${projectId} and user_id = ${userId}
-      and expires_at is not null and expires_at <= now()
+      and expires_at is not null and expires_at <= clock_timestamp()
+    limit 1`);
+  return rows.length > 0;
+}
+
+/** Whether `(projectId, userId)` holds a `project_member` row with an end date. */
+export async function hasDatedMember(
+  tx: Pick<Database, 'execute'>,
+  userId: string,
+  projectId: string,
+): Promise<boolean> {
+  const rows = await tx.execute<{ ok: number }>(sql`
+    select 1 as ok from project_member
+    where project_id = ${projectId} and user_id = ${userId}
+      and expires_at is not null
     limit 1`);
   return rows.length > 0;
 }
@@ -153,8 +167,9 @@ export async function hasExpiredMember(
  * notification to them and to each project owner (decision 0156).
  *
  * Caller must already hold `account:<userId>` (level 4) and the `project` row `FOR NO KEY UPDATE`
- * or `FOR UPDATE` (level 8, decision 0134). Uses SQL `now()` when `now` is omitted so pre-sweeps
- * match `activeGrant` and `hasExpiredMember`. Returns true when an expired membership was removed.
+ * or `FOR UPDATE` (level 8, decision 0134). Uses SQL `clock_timestamp()` when `now` is omitted so
+ * a transaction that waited for locks across the end date still sweeps the ended membership before
+ * granting new access. Returns true when an expired membership was removed.
  */
 export async function sweepEndedMembership(
   tx: Pick<Database, 'execute' | 'delete' | 'select' | 'update' | 'insert'>,
@@ -162,7 +177,7 @@ export async function sweepEndedMembership(
   projectId: string,
   now?: Date,
 ): Promise<boolean> {
-  const at = now ? sql`${now.toISOString()}::timestamptz` : sql`now()`;
+  const at = now ? sql`${now.toISOString()}::timestamptz` : sql`clock_timestamp()`;
   const [ended] = await tx.execute<Ending & { expires_at_text: string }>(sql`
     delete from project_member
     where project_id = ${projectId}
@@ -172,20 +187,21 @@ export async function sweepEndedMembership(
     returning user_id, project_id, null::uuid as board_id, expires_at,
       expires_at::text as expires_at_text`);
   if (!ended) return false;
-  await removeBoardGrants(tx, userId, projectId, undefined, now);
+  // Lock addressed invitations before deleting board grants to match Postgres's `DELETE FROM
+  // "user"` FK cascade order (`invitation.invited_by` before `board_grant.granted_by`).
   await revokeAddressedInvitations(tx, userId, projectId, now, ended.expires_at_text);
+  await removeBoardGrants(tx, userId, projectId, undefined, now);
   await notifyEnding(tx, 'access_expired', [ended]);
   return true;
 }
 
 /**
  * Warns about access ending within three days and removes access that has ended (decisions 0041,
- * 0156). Ended project memberships run first, each in its own transaction in the lock order of
- * decision 0134 (`account:<user>` non-blocking, then `project FOR NO KEY UPDATE SKIP LOCKED`), so
- * that phase avoids deadlocks with manual removal, role/date changes, invitations, board moves or
- * restores and account deletions, one locked or failing row never blocks the rest, and each person
- * and owner is notified once. The dated-grants phase may still be a deadlock victim, as before,
- * and the next run retries; `onExpired` still fires if memberships were already removed.
+ * 0156). Ended project memberships run first, then warnings and dated board grants — each in its
+ * own transaction per `(project_id, user_id)` in the lock order of decision 0134 (`account:<user>`
+ * non-blocking, then `project FOR NO KEY UPDATE SKIP LOCKED`), so neither phase deadlocks with
+ * account deletion, manual removal, role/date changes, invitations, board moves or restores, one
+ * locked or failing row never blocks the rest, and each person and owner is notified once.
  */
 export async function sweepAccessExpiry(
   db: Database,
@@ -195,83 +211,99 @@ export async function sweepAccessExpiry(
 ) {
   const at = sql`${now.toISOString()}::timestamptz`;
   const warnBefore = sql`${new Date(now.getTime() + EXPIRY_WARNING_MS).toISOString()}::timestamptz`;
-  const candidates = await db.execute<{ project_id: string; user_id: string }>(sql`
-    select project_id, user_id from project_member
-    where expires_at is not null and expires_at <= ${at}
-    order by project_id, user_id`);
-  let endedMembers = 0;
-  for (const { project_id: projectId, user_id: userId } of candidates) {
-    try {
-      const swept = await db.transaction(async (tx) => {
-        if (!(await tryLockAccount(tx, userId))) return false;
-        const [locked] = await tx.execute<{ id: string }>(sql`
-          select id from project where id = ${projectId} for no key update skip locked`);
-        if (!locked) return false;
-        return sweepEndedMembership(tx, userId, projectId, now);
-      });
-      if (swept) endedMembers += 1;
-    } catch (err) {
-      log?.error({ err, projectId, userId }, 'failed to sweep ended project membership');
-    }
-  }
-  let totalExpired = endedMembers;
+  let totalWarned = 0;
+  let totalExpired = 0;
   try {
-    const rest = await db.transaction(async (tx) => {
-      const warnedMembers = await tx.execute<Ending>(sql`
-        update project_member m set expiry_warned_at = ${at}
-        where (m.project_id, m.user_id) in (
-          select project_id, user_id from project_member
-          where expires_at is not null and expires_at > ${at} and expires_at <= ${warnBefore}
-            and expiry_warned_at is null
-          for update skip locked)
-        returning m.user_id, m.project_id, null::uuid as board_id, m.expires_at`);
-      const warnedGrants = await tx.execute<Ending>(sql`
-        update board_grant g set expiry_warned_at = ${at}
-        from board b
-        where b.id = g.board_id and b.deleted_at is null and (g.board_id, g.user_id) in (
-          select g2.board_id, g2.user_id from board_grant g2
-          join board b2 on b2.id = g2.board_id
-          where g2.expires_at is not null and g2.expires_at > ${at} and g2.expires_at <= ${warnBefore}
-            and g2.expiry_warned_at is null
-            and not exists (
-              select 1 from project_member m
-              where m.project_id = b2.project_id and m.user_id = g2.user_id
-                and m.expires_at is not null and m.expires_at <= ${at}
-            )
-          for update of g2 skip locked)
-        returning g.user_id, b.project_id, g.board_id, g.expires_at`);
-      const endedGrants = await tx.execute<Ending & { deleted_at: Date | null }>(sql`
-        with gone as (
-          delete from board_grant g
-          where (g.board_id, g.user_id) in (
-            select g2.board_id, g2.user_id from board_grant g2
-            join board b2 on b2.id = g2.board_id
-            where g2.expires_at is not null and g2.expires_at <= ${at}
-              and not exists (
-                select 1 from project_member m
-                where m.project_id = b2.project_id and m.user_id = g2.user_id
-                  and m.expires_at is not null and m.expires_at <= ${at}
-              )
-            for update of g2 skip locked)
-          returning g.user_id, g.board_id, g.expires_at
+    const candidates = await db.execute<{ project_id: string; user_id: string }>(sql`
+      select project_id, user_id from project_member
+      where expires_at is not null and expires_at <= ${at}
+      order by project_id, user_id`);
+    for (const { project_id: projectId, user_id: userId } of candidates) {
+      try {
+        const swept = await db.transaction(async (tx) => {
+          if (!(await tryLockAccount(tx, userId))) return false;
+          const [locked] = await tx.execute<{ id: string }>(sql`
+            select id from project where id = ${projectId} for no key update skip locked`);
+          if (!locked) return false;
+          return sweepEndedMembership(tx, userId, projectId, now);
+        });
+        if (swept) totalExpired += 1;
+      } catch (err) {
+        log?.error({ err, projectId, userId }, 'failed to sweep ended project membership');
+      }
+    }
+
+    const restCandidates = await db.execute<{ project_id: string; user_id: string }>(sql`
+      select project_id, user_id from (
+        select project_id, user_id from project_member
+        where expires_at is not null and expires_at > ${at} and expires_at <= ${warnBefore}
+          and expiry_warned_at is null
+        union
+        select b.project_id, g.user_id from board_grant g
+        join board b on b.id = g.board_id
+        where g.expires_at is not null and (
+          g.expires_at <= ${at}
+          or (b.deleted_at is null and g.expires_at > ${at} and g.expires_at <= ${warnBefore}
+              and g.expiry_warned_at is null)
         )
-        select gone.user_id, b.project_id, gone.board_id, gone.expires_at, b.deleted_at
-        from gone join board b on b.id = gone.board_id`);
-      await notifyEnding(tx, 'access_expiring', [...warnedMembers, ...warnedGrants]);
-      await notifyEnding(
-        tx,
-        'access_expired',
-        // A grant on a board in the trash ends silently.
-        endedGrants.filter((g) => !g.deleted_at),
-      );
-      return {
-        warned: warnedMembers.length + warnedGrants.length,
-        expired: endedGrants.length,
-      };
-    });
-    totalExpired += rest.expired;
+      ) c
+      order by project_id, user_id`);
+    for (const { project_id: projectId, user_id: userId } of restCandidates) {
+      try {
+        const rest = await db.transaction(async (tx) => {
+          if (!(await tryLockAccount(tx, userId))) return { warned: 0, expired: 0 };
+          const [locked] = await tx.execute<{ id: string }>(sql`
+            select id from project where id = ${projectId} for no key update skip locked`);
+          if (!locked) return { warned: 0, expired: 0 };
+          // Skip board-level warnings and expiries while an expired project membership on the same
+          // project is still unswept (e.g. skipped while locked in phase 1).
+          const [endedMember] = await tx.execute<{ ok: number }>(sql`
+            select 1 as ok from project_member
+            where project_id = ${projectId} and user_id = ${userId}
+              and expires_at is not null and expires_at <= ${at}
+            limit 1`);
+          if (endedMember) return { warned: 0, expired: 0 };
+          const warnedMembers = await tx.execute<Ending>(sql`
+            update project_member set expiry_warned_at = ${at}
+            where project_id = ${projectId} and user_id = ${userId}
+              and expires_at is not null and expires_at > ${at} and expires_at <= ${warnBefore}
+              and expiry_warned_at is null
+            returning user_id, project_id, null::uuid as board_id, expires_at`);
+          const warnedGrants = await tx.execute<Ending>(sql`
+            update board_grant g set expiry_warned_at = ${at}
+            from board b
+            where b.id = g.board_id and b.project_id = ${projectId} and b.deleted_at is null
+              and g.user_id = ${userId}
+              and g.expires_at is not null and g.expires_at > ${at} and g.expires_at <= ${warnBefore}
+              and g.expiry_warned_at is null
+            returning g.user_id, b.project_id, g.board_id, g.expires_at`);
+          const endedGrants = await tx.execute<Ending & { deleted_at: Date | null }>(sql`
+            delete from board_grant g
+            using board b
+            where b.id = g.board_id and b.project_id = ${projectId}
+              and g.user_id = ${userId}
+              and g.expires_at is not null and g.expires_at <= ${at}
+            returning g.user_id, b.project_id, g.board_id, g.expires_at, b.deleted_at`);
+          await notifyEnding(tx, 'access_expiring', [...warnedMembers, ...warnedGrants]);
+          await notifyEnding(
+            tx,
+            'access_expired',
+            // A grant on a board in the trash ends silently.
+            endedGrants.filter((g) => !g.deleted_at),
+          );
+          return {
+            warned: warnedMembers.length + warnedGrants.length,
+            expired: endedGrants.length,
+          };
+        });
+        totalWarned += rest.warned;
+        totalExpired += rest.expired;
+      } catch (err) {
+        log?.error({ err, projectId, userId }, 'failed to sweep access expiry for member');
+      }
+    }
     return {
-      warned: rest.warned,
+      warned: totalWarned,
       expired: totalExpired,
     };
   } finally {

@@ -718,6 +718,10 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
       const [still] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId));
       if (!still) throw new HttpError('not_found', 'User not found.');
       const mine = await lockMembers(tx, projectId, actor.id, 'editor');
+      // Once the end date has passed (even while waiting for the locks above), sweep the ended
+      // membership before reading `current` so old hidden board grants and pre-end email
+      // invitations do not return and an omitted `expiresAt` does not keep the ended date (0156).
+      await sweepEndedMembership(tx, userId, projectId);
       const [current] = await tx
         .select({ role: projectMember.role, expiresAt: projectMember.expiresAt })
         .from(projectMember)
@@ -742,9 +746,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
             : expiresAt;
       const changed = end?.getTime() !== current?.expiresAt?.getTime();
       // A new member, or one whose access had ended, goes last in their list; a change keeps
-      // the place (decision 0134). Once the end date has passed, sweep the ended membership first
-      // so old hidden board grants and pre-end email invitations do not return (decision 0156).
-      if (!current) await sweepEndedMembership(tx, userId, projectId);
+      // the place (decision 0134).
       const position = current ? undefined : await nextOwnPosition(tx, userId);
       await tx
         .insert(projectMember)
@@ -798,8 +800,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
       await tx
         .delete(projectMember)
         .where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, userId)));
-      const removedGrants = await removeBoardGrants(tx, userId, projectId);
       await revokeAddressedInvitations(tx, userId, projectId);
+      const removedGrants = await removeBoardGrants(tx, userId, projectId);
       await recordAudit(tx, {
         action: 'project.member_removed',
         actorId: actor.id,
