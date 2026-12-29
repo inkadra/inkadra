@@ -1720,9 +1720,11 @@ function BoardScreen({
         </div>
       )}
       <CrewEditorContext.Provider value={!!projectRole && atLeast(projectRole, 'editor')}>
-        <PartBoundary key={view} fallback={(retry) => <PartError onRetry={retry} />}>
-          <Suspense fallback={null}>{content}</Suspense>
-        </PartBoundary>
+        <Suspense fallback={null}>
+          <PartBoundary key={view} fallback={(retry) => <PartError onRetry={retry} />}>
+            {content}
+          </PartBoundary>
+        </Suspense>
       </CrewEditorContext.Provider>
       {/* A scene's set plan opens on its own wherever there is no canvas around it. */}
       {view !== 'canvas' && !preview && scenePlanOpened && (
