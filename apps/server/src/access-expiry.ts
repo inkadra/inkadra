@@ -264,26 +264,41 @@ export async function sweepAccessExpiry(
             limit 1`);
           if (endedMember) return { warned: 0, expired: 0 };
           const warnedMembers = await tx.execute<Ending>(sql`
-            update project_member set expiry_warned_at = ${at}
-            where project_id = ${projectId} and user_id = ${userId}
-              and expires_at is not null and expires_at > ${at} and expires_at <= ${warnBefore}
-              and expiry_warned_at is null
-            returning user_id, project_id, null::uuid as board_id, expires_at`);
+            update project_member m set expiry_warned_at = ${at}
+            where (m.project_id, m.user_id) in (
+              select project_id, user_id from project_member
+              where project_id = ${projectId} and user_id = ${userId}
+                and expires_at is not null and expires_at > ${at} and expires_at <= ${warnBefore}
+                and expiry_warned_at is null
+              for update skip locked)
+            returning m.user_id, m.project_id, null::uuid as board_id, m.expires_at`);
           const warnedGrants = await tx.execute<Ending>(sql`
             update board_grant g set expiry_warned_at = ${at}
             from board b
-            where b.id = g.board_id and b.project_id = ${projectId} and b.deleted_at is null
-              and g.user_id = ${userId}
-              and g.expires_at is not null and g.expires_at > ${at} and g.expires_at <= ${warnBefore}
-              and g.expiry_warned_at is null
+            where b.id = g.board_id and b.deleted_at is null and (g.board_id, g.user_id) in (
+              select g2.board_id, g2.user_id from board_grant g2
+              join board b2 on b2.id = g2.board_id
+              where b2.project_id = ${projectId} and b2.deleted_at is null
+                and g2.user_id = ${userId}
+                and g2.expires_at is not null and g2.expires_at > ${at}
+                and g2.expires_at <= ${warnBefore}
+                and g2.expiry_warned_at is null
+              for update of g2 skip locked)
             returning g.user_id, b.project_id, g.board_id, g.expires_at`);
           const endedGrants = await tx.execute<Ending & { deleted_at: Date | null }>(sql`
-            delete from board_grant g
-            using board b
-            where b.id = g.board_id and b.project_id = ${projectId}
-              and g.user_id = ${userId}
-              and g.expires_at is not null and g.expires_at <= ${at}
-            returning g.user_id, b.project_id, g.board_id, g.expires_at, b.deleted_at`);
+            with gone as (
+              delete from board_grant g
+              where (g.board_id, g.user_id) in (
+                select g2.board_id, g2.user_id from board_grant g2
+                join board b2 on b2.id = g2.board_id
+                where b2.project_id = ${projectId}
+                  and g2.user_id = ${userId}
+                  and g2.expires_at is not null and g2.expires_at <= ${at}
+                for update of g2 skip locked)
+              returning g.user_id, g.board_id, g.expires_at
+            )
+            select gone.user_id, b.project_id, gone.board_id, gone.expires_at, b.deleted_at
+            from gone join board b on b.id = gone.board_id`);
           await notifyEnding(tx, 'access_expiring', [...warnedMembers, ...warnedGrants]);
           await notifyEnding(
             tx,

@@ -1849,52 +1849,233 @@ describe.skipIf(!url)('expiring access and project creation (needs DATABASE_URL)
 
       // 2. Phase 1 (sweepEndedMembership) vs DELETE /me of a non-owner editor who both granted a
       // board and sent an email invitation to the expired member (invitation before board_grant).
-      await signUp('eddel');
-      await signUp('memdel');
+      // Also covers manual removal (DELETE /projects/:id/members/:userId) with the same lock order.
+      for (const mode of ['sweep', 'manual'] as const) {
+        const edName = `eddel_${mode}`;
+        const memName = `memdel_${mode}`;
+        await signUp(edName);
+        await signUp(memName);
+        await db
+          .update(user)
+          .set({ emailVerified: true })
+          .where(eq(user.id, id(edName)));
+        expect(
+          (
+            await call('owner', 'PUT', `/projects/${proj.id}/members/${id(edName)}`, {
+              role: 'editor',
+            })
+          ).statusCode,
+        ).toBe(200);
+        expect(
+          (
+            await call('owner', 'PUT', `/projects/${proj.id}/members/${id(memName)}`, {
+              role: 'editor',
+              expiresAt: inDays(1),
+            })
+          ).statusCode,
+        ).toBe(200);
+        expect(
+          (
+            await call(edName, 'PUT', `/boards/${sub.id}/grants/${id(memName)}`, {
+              role: 'viewer',
+            })
+          ).statusCode,
+        ).toBe(200);
+        // Addressed email invitation from edName -> memName (cascade touches this before board_grant).
+        await db.insert(invitationTable).values({
+          kind: 'email',
+          tokenHash: `expiry-deadlock-editor-inv-${mode}`,
+          email: `${memName}@example.com`,
+          projectId: proj.id,
+          role: 'viewer',
+          invitedBy: id(edName),
+          maxUses: 1,
+          expiresAt: new Date(Date.now() + 7 * DAY),
+          createdAt: new Date(Date.now() - 10_000),
+        });
+        // Outgrown link sent by memName (edName's DELETE /me never touches it; lets us pause
+        // removeBoardGrants after it deleted board_grant and before revokeAddressedInvitations in
+        // the old order, forcing a deterministic deadlock with DELETE /me if orders diverge).
+        const [outgrown] = await db
+          .insert(invitationTable)
+          .values({
+            kind: 'link',
+            tokenHash: `expiry-deadlock-outgrown-${mode}`,
+            projectId: proj.id,
+            boardId: sub.id,
+            role: 'viewer',
+            invitedBy: id(memName),
+            expiresAt: new Date(Date.now() + 7 * DAY),
+          })
+          .returning();
+        if (mode === 'sweep') await endMembership(proj.id, id(memName));
+
+        let held!: () => void;
+        const isHeld = new Promise<void>((r) => {
+          held = r;
+        });
+        let release!: () => void;
+        const holdDone = new Promise<void>((r) => {
+          release = r;
+        });
+        const gate = db.transaction(async (tx) => {
+          await tx
+            .select({ id: invitationTable.id })
+            .from(invitationTable)
+            .where(eq(invitationTable.id, outgrown!.id))
+            .for('share');
+          held();
+          await holdDone;
+        });
+        await isHeld;
+        const errors: unknown[] = [];
+        let actionP!: Promise<
+          { warned: number; expired: number } | Awaited<ReturnType<typeof call>>
+        >;
+        let delP!: ReturnType<typeof call>;
+        try {
+          actionP =
+            mode === 'sweep'
+              ? sweepAccessExpiry(db, new Date(), { error: (obj: unknown) => errors.push(obj) })
+              : call('owner', 'DELETE', `/projects/${proj.id}/members/${id(memName)}`);
+          await waitLock(actionP, 1);
+          delP = call(edName, 'DELETE', '/me', { password: 'correct-horse-battery' });
+          await waitLock(delP, 2);
+        } finally {
+          release();
+          await gate;
+        }
+        const [acted, deleted] = await Promise.all([actionP, delP]);
+        expect(errors).toEqual([]);
+        expect(deleted.statusCode).toBe(204);
+        if (mode === 'sweep') expect((acted as { expired: number }).expired).toBe(1);
+        else expect((acted as { statusCode: number }).statusCode).toBe(204);
+      }
+
+      // 3. Phase 2 (warnedGrants + endedGrants) vs DELETE /me of a non-owner granter who granted
+      // two dated grants (one ended, one in the warning window) to the same person: SKIP LOCKED on
+      // board_grant avoids deadlocking with the granter's `granted_by` cascade.
+      await signUp('granterdel');
+      await signUp('granteedel');
       await db
         .update(user)
         .set({ emailVerified: true })
-        .where(eq(user.id, id('eddel')));
+        .where(sql`${user.id} in (${id('granterdel')}, ${id('granteedel')})`);
       expect(
         (
-          await call('owner', 'PUT', `/projects/${proj.id}/members/${id('eddel')}`, {
+          await call('owner', 'PUT', `/projects/${proj.id}/members/${id('granterdel')}`, {
             role: 'editor',
           })
         ).statusCode,
       ).toBe(200);
-      expect(
-        (
-          await call('owner', 'PUT', `/projects/${proj.id}/members/${id('memdel')}`, {
-            role: 'viewer',
-            expiresAt: inDays(1),
-          })
-        ).statusCode,
-      ).toBe(200);
-      expect(
-        (
-          await call('eddel', 'PUT', `/boards/${sub.id}/grants/${id('memdel')}`, {
-            role: 'viewer',
-          })
-        ).statusCode,
-      ).toBe(200);
-      const [inv] = await db
-        .insert(invitationTable)
-        .values({
-          kind: 'email',
-          tokenHash: 'expiry-deadlock-editor-inv',
-          email: 'memdel@example.com',
-          projectId: proj.id,
-          role: 'viewer',
-          invitedBy: id('eddel'),
-          maxUses: 1,
-          expiresAt: new Date(Date.now() + 7 * DAY),
-          createdAt: new Date(Date.now() - 10_000),
+      const subEnd = (
+        await call('owner', 'POST', `/projects/${proj.id}/boards`, {
+          title: 'Phase2 Ended Grant',
+          parentBoardId: proj.rootBoardId,
         })
-        .returning();
-      await endMembership(proj.id, id('memdel'));
+      ).json() as { id: string };
+      const subGate = (
+        await call('owner', 'POST', `/projects/${proj.id}/boards`, {
+          title: 'Phase2 Gate Grant',
+          parentBoardId: proj.rootBoardId,
+        })
+      ).json() as { id: string };
+      const subWarn = (
+        await call('owner', 'POST', `/projects/${proj.id}/boards`, {
+          title: 'Phase2 Warn Grant',
+          parentBoardId: proj.rootBoardId,
+        })
+      ).json() as { id: string };
+      // Insert in heap order: subEnd (ended) -> subGate (undated) -> subWarn (warning window).
+      // Holding subGate FOR SHARE pauses DELETE /me of granterdel after it locks subEnd and before
+      // it reaches subWarn, while sweepAccessExpiry never touches undated subGate.
+      await db.insert(boardGrant).values({
+        boardId: subEnd.id,
+        userId: id('granteedel'),
+        role: 'viewer',
+        grantedBy: id('granterdel'),
+        expiresAt: new Date(Date.now() - 2000),
+      });
+      await db.insert(boardGrant).values({
+        boardId: subGate.id,
+        userId: id('granteedel'),
+        role: 'viewer',
+        grantedBy: id('granterdel'),
+        expiresAt: null,
+      });
+      await db.insert(boardGrant).values({
+        boardId: subWarn.id,
+        userId: id('granteedel'),
+        role: 'viewer',
+        grantedBy: id('granterdel'),
+        expiresAt: new Date(Date.now() + DAY),
+      });
 
-      // Hold the invitation row FOR SHARE so both sweepEndedMembership (locks invitation first)
-      // and DELETE /me (cascades invitation_invited_by_user_id_fk first) meet in the same order.
+      let gHeld!: () => void;
+      const isGHeld = new Promise<void>((r) => {
+        gHeld = r;
+      });
+      let gRelease!: () => void;
+      const gHoldDone = new Promise<void>((r) => {
+        gRelease = r;
+      });
+      const gGate = db.transaction(async (tx) => {
+        await tx
+          .select({ boardId: boardGrant.boardId })
+          .from(boardGrant)
+          .where(and(eq(boardGrant.boardId, subGate.id), eq(boardGrant.userId, id('granteedel'))))
+          .for('share');
+        gHeld();
+        await gHoldDone;
+      });
+      await isGHeld;
+      const gErrors: unknown[] = [];
+      let gDelP!: ReturnType<typeof call>;
+      let gSweepP!: Promise<{ warned: number; expired: number }>;
+      try {
+        gDelP = call('granterdel', 'DELETE', '/me', { password: 'correct-horse-battery' });
+        await waitLock(gDelP, 1);
+        gSweepP = sweepAccessExpiry(db, new Date(), { error: (obj: unknown) => gErrors.push(obj) });
+        await waitLock(gSweepP, 2);
+      } finally {
+        gRelease();
+        await gGate;
+      }
+      const [gDel, gSweep] = await Promise.all([gDelP, gSweepP]);
+      expect(gErrors).toEqual([]);
+      expect(gDel.statusCode).toBe(204);
+      expect(gSweep.warned).toBe(1);
+      // The locked ended grant skipped during DELETE /me is collected on the next run.
+      expect((await sweepAccessExpiry(db)).expired).toBe(1);
+    } finally {
+      confirmSpy.mockRestore();
+    }
+  });
+
+  it('refuses PUT /members when the actor or target membership ends while waiting for locks', async () => {
+    await sweepAccessExpiry(db);
+    await signUp('datedEd');
+    await signUp('otherMem');
+    await signUp('datedTarget');
+    await db
+      .update(user)
+      .set({ emailVerified: true })
+      .where(sql`${user.id} in (${id('datedEd')}, ${id('otherMem')}, ${id('datedTarget')})`);
+    const proj = (await call('owner', 'POST', '/projects', { name: 'Put Lock Wait' })).json() as {
+      id: string;
+    };
+
+    const runAcrossEnd = async (
+      holdUserId: string,
+      memberUserId: string,
+      send: () => ReturnType<typeof call>,
+    ) => {
+      const expiresAt = new Date(Date.now() + 600);
+      await db
+        .update(projectMember)
+        .set({ expiresAt })
+        .where(and(eq(projectMember.projectId, proj.id), eq(projectMember.userId, memberUserId)));
+
       let held!: () => void;
       const isHeld = new Promise<void>((r) => {
         held = r;
@@ -1903,35 +2084,123 @@ describe.skipIf(!url)('expiring access and project creation (needs DATABASE_URL)
       const holdDone = new Promise<void>((r) => {
         release = r;
       });
-      const gate = db.transaction(async (tx) => {
-        await tx
-          .select({ id: invitationTable.id })
-          .from(invitationTable)
-          .where(eq(invitationTable.id, inv!.id))
-          .for('share');
+      const blocker = db.transaction(async (tx) => {
+        await lockAccount(tx, holdUserId);
         held();
         await holdDone;
       });
       await isHeld;
-      const errors: unknown[] = [];
-      let sweepP!: Promise<{ warned: number; expired: number }>;
-      let delP!: ReturnType<typeof call>;
-      try {
-        sweepP = sweepAccessExpiry(db, new Date(), { error: (obj: unknown) => errors.push(obj) });
-        await waitLock(sweepP, 1);
-        delP = call('eddel', 'DELETE', '/me', { password: 'correct-horse-battery' });
-        await waitLock(delP, 2);
-      } finally {
-        release();
-        await gate;
-      }
-      const [swept, deleted] = await Promise.all([sweepP, delP]);
-      expect(errors).toEqual([]);
-      expect(deleted.statusCode).toBe(204);
-      expect(swept.expired).toBe(1);
-    } finally {
-      confirmSpy.mockRestore();
-    }
+
+      const reqP = send();
+      await vi.waitFor(
+        async () => {
+          const [w] = await db.execute<{ n: number }>(sql`
+            select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'`);
+          expect(w?.n).toBeGreaterThan(0);
+        },
+        { timeout: 5000 },
+      );
+      const remaining = expiresAt.getTime() - Date.now();
+      if (remaining > 0) await new Promise((r) => setTimeout(r, remaining + 150));
+      release();
+      await blocker;
+      return reqP;
+    };
+
+    // 1. Dated editor PUTting their own role across their end date must be refused (404), never
+    // turning their temporary membership into a permanent one.
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('datedEd')}`, {
+          role: 'editor',
+          expiresAt: inDays(1),
+        })
+      ).statusCode,
+    ).toBe(200);
+    const selfRes = await runAcrossEnd(id('datedEd'), id('datedEd'), () =>
+      call('datedEd', 'PUT', `/projects/${proj.id}/members/${id('datedEd')}`, {
+        role: 'editor',
+      }),
+    );
+    expect(selfRes.statusCode).toBe(404);
+    const [selfRow] = await db
+      .select()
+      .from(projectMember)
+      .where(and(eq(projectMember.projectId, proj.id), eq(projectMember.userId, id('datedEd'))));
+    expect(selfRow?.expiresAt).not.toBeNull();
+
+    // 2. Dated editor whose own membership ends while waiting cannot add another person.
+    await sweepAccessExpiry(db);
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('datedEd')}`, {
+          role: 'editor',
+          expiresAt: inDays(1),
+        })
+      ).statusCode,
+    ).toBe(200);
+    const addOtherRes = await runAcrossEnd(id('datedEd'), id('datedEd'), () =>
+      call('datedEd', 'PUT', `/projects/${proj.id}/members/${id('otherMem')}`, {
+        role: 'viewer',
+      }),
+    );
+    expect(addOtherRes.statusCode).toBe(404);
+    const otherRows = await db
+      .select()
+      .from(projectMember)
+      .where(and(eq(projectMember.projectId, proj.id), eq(projectMember.userId, id('otherMem'))));
+    expect(otherRows).toHaveLength(0);
+
+    // 3. Owner changing another person's role without `expiresAt` across the target's end date is
+    // refused (409) instead of turning temporary access into a permanent membership.
+    await sweepAccessExpiry(db);
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('datedTarget')}`, {
+          role: 'viewer',
+          expiresAt: inDays(1),
+        })
+      ).statusCode,
+    ).toBe(200);
+    const ownerRoleChange = await runAcrossEnd(id('datedTarget'), id('datedTarget'), () =>
+      call('owner', 'PUT', `/projects/${proj.id}/members/${id('datedTarget')}`, {
+        role: 'commenter',
+      }),
+    );
+    expect(ownerRoleChange.statusCode).toBe(409);
+    const [targetRow] = await db
+      .select()
+      .from(projectMember)
+      .where(
+        and(eq(projectMember.projectId, proj.id), eq(projectMember.userId, id('datedTarget'))),
+      );
+    expect(targetRow?.expiresAt).not.toBeNull();
+
+    // 4. Permanent editor changing another person's role across the target's end date is still
+    // refused (403), never more permissive than a moment earlier.
+    await sweepAccessExpiry(db);
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('otherMem')}`, {
+          role: 'editor',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('datedTarget')}`, {
+          role: 'viewer',
+          expiresAt: inDays(1),
+        })
+      ).statusCode,
+    ).toBe(200);
+    const editorRoleChange = await runAcrossEnd(id('datedTarget'), id('datedTarget'), () =>
+      call('otherMem', 'PUT', `/projects/${proj.id}/members/${id('datedTarget')}`, {
+        role: 'viewer',
+      }),
+    );
+    expect(editorRoleChange.statusCode).toBe(403);
   });
 
   it('catches boundary comparisons, liveGrant raw queries, phase-2 guards, lock modes and invitation revocation edge cases', async () => {

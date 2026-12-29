@@ -482,7 +482,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
                   select 1 from ${projectMember} _m
                   join ${user} _u on _u.id = _m.user_id
                   where _m.project_id = ${invitation.projectId}
-                    and lower(_u.email) = lower(${invitation.email})
+                    and _u.email = lower(${invitation.email})
                     and _m.expires_at is not null
                     and _m.expires_at <= clock_timestamp()
                     and ${invitation.createdAt} <= _m.expires_at
@@ -845,9 +845,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       );
 
     const email = input.kind === 'email' ? (input.email?.toLowerCase() ?? null) : null;
-    const [existing] = email
-      ? await db.select().from(user).where(sql`lower(${user.email}) = ${email}`)
-      : [];
+    const [existing] = email ? await db.select().from(user).where(eq(user.email, email)) : [];
     if (email) {
       if (existing && !projectId)
         throw new HttpError('conflict', 'This person already has an account.');
@@ -1102,7 +1100,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       const [addressee] = await db
         .select({ id: user.id })
         .from(user)
-        .where(sql`lower(${user.email}) = ${row.email.toLowerCase()}`);
+        .where(eq(user.email, row.email.toLowerCase()));
       if (addressee && (await hasExpiredMember(db, addressee.id, projectId))) {
         const { fresh, swept } = await db.transaction(async (tx) => {
           await lockActiveAccount(tx, actor.id, addressee.id);
