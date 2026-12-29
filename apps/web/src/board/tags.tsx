@@ -1,7 +1,7 @@
 import { normaliseTag } from '@inkadra/canvas-core';
 import { MAX_TAGS } from '@inkadra/doc-schema';
 import { anchorLayer, Button, Icon, Input } from '@inkadra/ui';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addClassification, useClassifications } from '../lib/classifications.ts';
 import { useIsAdmin } from '../lib/session-context.ts';
@@ -189,16 +189,55 @@ export function TagPopover({
   const coords = useRef({ x, y });
   coords.current = { x, y };
   const [opener] = useState(() => document.activeElement);
-  useEffect(() => {
+  const boxRef = useRef({
+    getBoundingClientRect: (): DOMRect => {
+      const card = anchorRef.current();
+      if (card) return card.getBoundingClientRect();
+      const host = popup.current?.parentElement?.getBoundingClientRect();
+      return new DOMRect(
+        (host?.left ?? 0) + coords.current.x,
+        (host?.top ?? 0) + coords.current.y,
+        0,
+        0,
+      );
+    },
+    contains: (target: Node | null) => anchorRef.current()?.contains(target) ?? false,
+  });
+  const place = useRef(() => {});
+  place.current = () => {
     const node = popup.current;
     if (!node) return;
-    const box = {
-      getBoundingClientRect: () =>
-        anchorRef.current()?.getBoundingClientRect() ??
-        new DOMRect(coords.current.x, coords.current.y, 0, 0),
-      contains: (target: Node | null) => anchorRef.current()?.contains(target) ?? false,
-    };
-    const cleanup = anchorLayer(node, box, () => onCloseRef.current(), 8);
+    const rect = boxRef.current.getBoundingClientRect();
+    const width = node.offsetWidth;
+    const height = node.offsetHeight;
+    const gap = 8;
+    const fits = (side: 'below' | 'above', margin: number) =>
+      side === 'below'
+        ? rect.bottom + gap + height <= window.innerHeight - margin
+        : rect.top - gap - height >= margin;
+    const side = (['below', 'above', 'below', 'above'] as const).find((s, i) =>
+      fits(s, i < 2 ? 8 : 0),
+    );
+    const fitsBelow = side === 'below';
+    const below = side !== 'above';
+    node.dataset.side = below ? 'below' : 'above';
+    node.style.setProperty(
+      '--ink-layer-left',
+      `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`,
+    );
+    node.style.setProperty(
+      '--ink-layer-top',
+      below ? `${fitsBelow ? Math.max(8, rect.bottom + gap) : 8}px` : 'auto',
+    );
+    node.style.setProperty(
+      '--ink-layer-bottom',
+      below ? 'auto' : `${Math.max(8, window.innerHeight - rect.top + gap)}px`,
+    );
+  };
+  useLayoutEffect(() => {
+    const node = popup.current;
+    if (!node) return;
+    const cleanup = anchorLayer(node, boxRef.current, () => onCloseRef.current(), 8);
     node
       .querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')
       ?.focus({ preventScroll: true });
@@ -208,6 +247,16 @@ export function TagPopover({
         opener.focus({ preventScroll: true });
     };
   }, [opener]);
+  // The canvas renders this again on every pan, zoom, drag and resize of a card: follow it live.
+  useLayoutEffect(() => place.current());
+  // And when content or anchor size changes without a canvas render (e.g. tag suggestions).
+  useEffect(() => {
+    const node = popup.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const resize = new ResizeObserver(() => place.current());
+    for (const el of [node, node.parentElement, anchorRef.current()]) if (el) resize.observe(el);
+    return () => resize.disconnect();
+  }, []);
   const { t } = useTranslation();
   const { tagOption } = useClassifications();
   const canonical = (values: readonly string[]) => [

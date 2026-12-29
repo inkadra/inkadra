@@ -195,3 +195,66 @@ it('lifts TagPopover into a manual popover, focuses its input on open, and resto
     host.remove();
   }
 });
+
+it('repositions TagPopover using viewport-offset fallback coords and ResizeObserver updates', async () => {
+  setClassifications(catalog);
+  document.body.append(host);
+  vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 800, 600));
+  let observerCb: ResizeObserverCallback | null = null;
+  const origRO = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(cb: ResizeObserverCallback) {
+      observerCb = cb;
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <TagPopover
+          x={40}
+          y={60}
+          anchor={() => null}
+          elements={[{ id: 'a', tags: [] }]}
+          projectId="p"
+          onChange={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    const popover = host.querySelector<HTMLElement>('.tag-popover')!;
+    // Fallback canvas coords (40, 60) + host offset (100, 50) -> left 140px, top 118px (+8px gap).
+    expect(popover.style.getPropertyValue('--ink-layer-left')).toBe('140px');
+    expect(popover.style.getPropertyValue('--ink-layer-top')).toBe('118px');
+
+    // Re-rendering with updated coordinates (pan/zoom/drag) repositions live.
+    await act(async () =>
+      root.render(
+        <TagPopover
+          x={90}
+          y={120}
+          anchor={() => null}
+          elements={[{ id: 'a', tags: [] }]}
+          projectId="p"
+          onChange={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    expect(popover.style.getPropertyValue('--ink-layer-left')).toBe('190px');
+    expect(popover.style.getPropertyValue('--ink-layer-top')).toBe('178px');
+
+    // ResizeObserver callback recomputes placement when popover grows past the bottom edge.
+    Object.defineProperty(popover, 'offsetHeight', { configurable: true, value: 900 });
+    await act(async () => {
+      observerCb?.([], {} as ResizeObserver);
+    });
+    expect(popover.dataset.side).toBe('below');
+    expect(popover.style.getPropertyValue('--ink-layer-top')).toBe('8px');
+  } finally {
+    globalThis.ResizeObserver = origRO;
+    host.remove();
+  }
+});

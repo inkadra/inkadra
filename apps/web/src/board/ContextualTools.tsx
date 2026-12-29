@@ -112,8 +112,12 @@ export function ToolPopover({
         onPointerDown={() => {
           pointerOpening.current = true;
         }}
+        onPointerCancel={() => {
+          pointerOpening.current = false;
+        }}
         onMouseDown={(e) => e.preventDefault()}
         onKeyDown={(e) => {
+          pointerOpening.current = false;
           if (e.key !== 'ArrowDown') return;
           e.preventDefault();
           if (open) {

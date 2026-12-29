@@ -936,7 +936,7 @@ export const Thread = memo(function Thread({
 });
 
 /** The ⋯ menu of a thread: mark it unread, or read again. */
-function ThreadMenu({
+export function ThreadMenu({
   thread,
   items = [],
 }: {
@@ -947,7 +947,8 @@ function ThreadMenu({
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const layer = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // Layout effect: showPopover() must run before <Menu>'s child useEffect focuses the first item.
+  useLayoutEffect(() => {
     if (!open) return;
     const el = layer.current;
     const anchor = button.current;

@@ -2145,7 +2145,11 @@ function BlockPopover({
   }, [rect, below, focusTitle]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !document.querySelector('dialog[open]')
+      ) {
         event.preventDefault();
         event.stopPropagation();
         if (opener instanceof HTMLElement && opener.isConnected) {

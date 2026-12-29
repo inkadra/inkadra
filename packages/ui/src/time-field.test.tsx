@@ -160,3 +160,36 @@ it('supports 12-hour mode with AM/PM segment and required validation on blur', a
   });
   expect(onChange).toHaveBeenLastCalledWith('01:05');
 });
+
+it('keeps the popover closed when clicking the clock button inside a dialog in WebKit', async () => {
+  vi.useFakeTimers();
+  const onChange = vi.fn();
+  await render(
+    <dialog open>
+      <TimeField label="Call time" value="09:00" onChange={onChange} />
+    </dialog>,
+  );
+  const dialog = host.querySelector<HTMLDialogElement>('dialog')!;
+  const trigger = host.querySelector<HTMLButtonElement>('.ink-time__btn')!;
+  await act(async () => trigger.click());
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+  // Pointerdown prevents default so WebKit does not blur to the enclosing <dialog>.
+  const down = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+  await act(async () => {
+    trigger.dispatchEvent(down);
+  });
+  expect(down.defaultPrevented).toBe(true);
+
+  // Even if focusout moves to the surrounding <dialog> right before click, toggling keeps it closed.
+  const nowBtn = host.querySelector<HTMLButtonElement>('.ink-date__today')!;
+  await act(async () => {
+    nowBtn.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: dialog }));
+    trigger.click();
+  });
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  await act(async () => {
+    vi.advanceTimersByTime(150);
+  });
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+});

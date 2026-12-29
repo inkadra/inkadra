@@ -63,12 +63,15 @@ export function GuestViewer({ element, onClose }: { element: GuestElement; onClo
     element.type === 'image' && typeof element.rotation === 'number' ? element.rotation : undefined;
 
   const backdrop = useBackdropClick((el) => el.close());
+  const cleaningUp = useRef(false);
 
   useEffect(() => {
+    cleaningUp.current = false;
     const el = ref.current;
     if (!el) return;
     if (!el.open) el.showModal();
     return () => {
+      cleaningUp.current = true;
       if (el.open) el.close();
     };
   }, []);
@@ -84,7 +87,11 @@ export function GuestViewer({ element, onClose }: { element: GuestElement; onClo
       ref={ref}
       className="guest-viewer ink-motion-dialog"
       aria-label={title}
-      onClose={onClose}
+      onClose={(e) => {
+        // Cleanup/StrictMode closes (and may reopen) on mount: neither sync nor queued close events close the viewer.
+        if (cleaningUp.current) return;
+        if (e.target === e.currentTarget && !e.currentTarget.open) onClose();
+      }}
       {...backdrop}
     >
       <div className="guest-viewer__stage">
