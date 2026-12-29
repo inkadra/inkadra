@@ -23,7 +23,7 @@ export function wrapText(
   measure: Measure,
   maxLines = Number.POSITIVE_INFINITY,
 ): string[] {
-  const limit = Number.isFinite(maxLines) ? Math.floor(maxLines) : Number.POSITIVE_INFINITY;
+  const limit = maxLines === Number.POSITIVE_INFINITY ? maxLines : Math.floor(maxLines);
   if (!(limit > 0)) return [];
   const fits = (s: string) => measure(s, size, weight) <= width;
   const lines: string[] = [];

@@ -72,6 +72,10 @@ describe('wrapText', () => {
   it('handles maxLines edge cases and stops measuring once maxLines is exceeded', () => {
     expect(wrapText('uno\ndue\ntre', 50, 10, 400, measure, 0)).toEqual([]);
     expect(wrapText('', 50, 10, 400, measure, 0)).toEqual([]);
+    expect(wrapText('uno\ndue', 50, 10, 400, measure, -1)).toEqual([]);
+    expect(wrapText('uno\ndue', 50, 10, 400, measure, Number.NEGATIVE_INFINITY)).toEqual([]);
+    expect(wrapText('uno\ndue', 50, 10, 400, measure, Number.NaN)).toEqual([]);
+    expect(wrapText('uno\ndue\ntre', 50, 10, 400, measure, 1.9)).toEqual(['uno…']);
     // Exact fit with trailing blank lines does not add an ellipsis.
     expect(wrapText('uno\ndue\n\n\n', 50, 10, 400, measure, 2)).toEqual(['uno', 'due']);
     expect(wrapText('uno\n', 50, 10, 400, measure, 1)).toEqual(['uno']);
