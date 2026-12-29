@@ -63,7 +63,7 @@ export const NOTIFICATION_WORDS_EN = {
     helpPhone: 'Add this link as a calendar from URL. It updates by itself.',
     privacyPhone: 'Anyone with this link can see these events. Do not share it.',
     confirmBody:
-      'Apps using the current link will stop updating. Afterwards, copy the new link and replace it in each app.',
+      'Apps using the current link will stop updating. Afterward, copy the new link and replace it in each app.',
     rotated: 'The installation secret changed: regenerate the link to use the calendar again.',
     disabled: 'The administrator has disabled calendar feeds.',
   },

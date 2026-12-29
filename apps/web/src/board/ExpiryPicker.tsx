@@ -22,11 +22,14 @@ export function ExpiryPicker({
   value,
   label,
   canExtend = true,
+  scope = 'board',
   onChange,
 }: {
   value: string | null;
   /** False for people who are not project owners: they can only set an end or move it earlier. */
   canExtend?: boolean;
+  /** Project-level expiry also removes grants on individual boards in the project. */
+  scope?: 'board' | 'project';
   /** Accessible name of the button, e.g. "End of access for Anna". */
   label: string;
   onChange: (expiresAt: string | null) => Promise<unknown> | void;
@@ -116,7 +119,9 @@ export function ExpiryPicker({
               onChange={setDay}
             />
           </label>
-          <p className="share__expiry-help">{t('share.expiry.help')}</p>
+          <p className="share__expiry-help">
+            {t(scope === 'project' ? 'share.expiry.helpProject' : 'share.expiry.help')}
+          </p>
           <div className="share__expiry-actions">
             {value && canExtend && (
               <Button

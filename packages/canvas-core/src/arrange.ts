@@ -217,64 +217,94 @@ export function stackColumns(
   return out;
 }
 
-/**
- * Where a new card of `size` goes so that it lands on none of the `taken` rects, kept 12 apart:
- * `start` when it is free, else down and to the right as cards cascade, else the nearest free spot
- * in growing rings of 32. With an `area` (the part of the board on screen), a spot inside it wins
- * over a nearer one outside. `start` when nothing within 40 rings is free.
- */
-export function freeSpot(
+const SPOT_GAP = 12;
+const SPOT_STEP = 32;
+const SPOT_RINGS = 40;
+const SPOT_CELL = 256;
+
+interface SpotGrid {
+  window: Rect;
+  cells: Map<string, Rect[]>;
+}
+
+function spotCellRange(from: number, to: number, min: number, max: number): [number, number] {
+  return [Math.floor(Math.max(from, min) / SPOT_CELL), Math.floor(Math.min(to, max) / SPOT_CELL)];
+}
+
+function addToSpotGrid(grid: SpotGrid, rect: Rect): void {
+  const box = inflate(rect, SPOT_GAP);
+  if (!intersects(box, grid.window)) return;
+  const [x0, x1] = spotCellRange(
+    box.x,
+    box.x + box.w,
+    grid.window.x,
+    grid.window.x + grid.window.w,
+  );
+  const [y0, y1] = spotCellRange(
+    box.y,
+    box.y + box.h,
+    grid.window.y,
+    grid.window.y + grid.window.h,
+  );
+  for (let cx = x0; cx <= x1; cx++)
+    for (let cy = y0; cy <= y1; cy++) {
+      const key = `${cx},${cy}`;
+      const list = grid.cells.get(key);
+      if (list) list.push(box);
+      else grid.cells.set(key, [box]);
+    }
+}
+
+function buildSpotGrid(
   start: Point,
-  size: { w: number; h: number },
+  maxSize: { w: number; h: number },
   taken: readonly Rect[],
-  area?: Rect,
-): Point {
-  const gap = 12;
-  const step = 32;
-  const rings = 40;
+): SpotGrid {
   // Only the cards the search can reach, in cells of the board: each spot is checked against the
   // few cards around it, not all of a board of thousands (20 files took seconds before).
-  const reach = (rings + 1) * step + gap;
-  const window = {
-    x: start.x - reach,
-    y: start.y - reach,
-    w: size.w + 2 * reach,
-    h: size.h + 2 * reach,
+  const reach = (SPOT_RINGS + 1) * SPOT_STEP + SPOT_GAP;
+  const grid: SpotGrid = {
+    window: {
+      x: start.x - reach,
+      y: start.y - reach,
+      w: maxSize.w + 2 * reach,
+      h: maxSize.h + 2 * reach,
+    },
+    cells: new Map(),
   };
-  const CELL = 256;
-  const cells = new Map<string, Rect[]>();
   // A card goes in the cells it covers inside the window only (every spot searched lies there):
   // a valid card can be a million units wide, and must not fill a million cells.
-  const cellsOf = (from: number, to: number, min: number, max: number): [number, number] => [
-    Math.floor(Math.max(from, min) / CELL),
-    Math.floor(Math.min(to, max) / CELL),
-  ];
-  for (const r of taken) {
-    const box = inflate(r, gap);
-    if (!intersects(box, window)) continue;
-    const [x0, x1] = cellsOf(box.x, box.x + box.w, window.x, window.x + window.w);
-    const [y0, y1] = cellsOf(box.y, box.y + box.h, window.y, window.y + window.h);
-    for (let cx = x0; cx <= x1; cx++)
-      for (let cy = y0; cy <= y1; cy++) {
-        const key = `${cx},${cy}`;
-        const list = cells.get(key);
-        if (list) list.push(box);
-        else cells.set(key, [box]);
-      }
-  }
+  for (const r of taken) addToSpotGrid(grid, r);
+  return grid;
+}
+
+function findSpotInGrid(
+  start: Point,
+  size: { w: number; h: number },
+  grid: SpotGrid,
+  area?: Rect,
+): Point {
   const free = (p: Point) => {
     const box = { ...p, ...size };
-    for (let cx = Math.floor(box.x / CELL); cx <= Math.floor((box.x + box.w) / CELL); cx++)
-      for (let cy = Math.floor(box.y / CELL); cy <= Math.floor((box.y + box.h) / CELL); cy++)
-        if (cells.get(`${cx},${cy}`)?.some((r) => intersects(r, box))) return false;
+    for (
+      let cx = Math.floor(box.x / SPOT_CELL);
+      cx <= Math.floor((box.x + box.w) / SPOT_CELL);
+      cx++
+    )
+      for (
+        let cy = Math.floor(box.y / SPOT_CELL);
+        cy <= Math.floor((box.y + box.h) / SPOT_CELL);
+        cy++
+      )
+        if (grid.cells.get(`${cx},${cy}`)?.some((r) => intersects(r, box))) return false;
     return true;
   };
   const search = (inside: (p: Point) => boolean): Point | undefined => {
     for (let i = 0; i < 12; i++) {
-      const at = { x: start.x + i * step, y: start.y + i * step };
+      const at = { x: start.x + i * SPOT_STEP, y: start.y + i * SPOT_STEP };
       if (inside(at) && free(at)) return at;
     }
-    for (let ring = 1; ring <= rings; ring++) {
+    for (let ring = 1; ring <= SPOT_RINGS; ring++) {
       let best: Point | undefined;
       let bestDistance = Number.POSITIVE_INFINITY;
       for (let i = -ring; i <= ring; i++) {
@@ -284,7 +314,7 @@ export function freeSpot(
           [-ring, i],
           [ring, i],
         ] as const) {
-          const at = { x: start.x + dx * step, y: start.y + dy * step };
+          const at = { x: start.x + dx * SPOT_STEP, y: start.y + dy * SPOT_STEP };
           const distance = dx * dx + dy * dy;
           if (distance < bestDistance && inside(at) && free(at)) {
             best = at;
@@ -301,6 +331,21 @@ export function freeSpot(
   );
 }
 
+/**
+ * Where a new card of `size` goes so that it lands on none of the `taken` rects, kept 12 apart:
+ * `start` when it is free, else down and to the right as cards cascade, else the nearest free spot
+ * in growing rings of 32. With an `area` (the part of the board on screen), a spot inside it wins
+ * over a nearer one outside. `start` when nothing within 40 rings is free.
+ */
+export function freeSpot(
+  start: Point,
+  size: { w: number; h: number },
+  taken: readonly Rect[],
+  area?: Rect,
+): Point {
+  return findSpotInGrid(start, size, buildSpotGrid(start, size, taken), area);
+}
+
 /** `freeSpot` for several new cards at once: each also stays clear of the ones before it. */
 export function freeSpots(
   start: Point,
@@ -308,10 +353,17 @@ export function freeSpots(
   taken: readonly Rect[],
   area?: Rect,
 ): Point[] {
-  const used = [...taken];
+  if (sizes.length === 0) return [];
+  let maxW = 0;
+  let maxH = 0;
+  for (const s of sizes) {
+    if (s.w > maxW) maxW = s.w;
+    if (s.h > maxH) maxH = s.h;
+  }
+  const grid = buildSpotGrid(start, { w: maxW, h: maxH }, taken);
   return sizes.map((size) => {
-    const at = freeSpot(start, size, used, area);
-    used.push({ ...at, ...size });
+    const at = findSpotInGrid(start, size, grid, area);
+    addToSpotGrid(grid, { ...at, ...size });
     return at;
   });
 }

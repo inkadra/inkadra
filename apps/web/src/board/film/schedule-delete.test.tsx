@@ -117,7 +117,7 @@ it('deletes a shooting day only after the confirmation dialog is accepted', asyn
   expect(dialog?.open).toBe(false);
 
   await act(async () => trigger?.click());
-  await act(async () => button(dialog as HTMLElement, 'schedule.delete')?.click());
+  await act(async () => button(dialog as HTMLElement, 'schedule.deleteDay')?.click());
   expect(remove).toHaveBeenCalledOnce();
   expect(remove.mock.calls[0]?.[0]).toContain(`/boards/board/schedule/${day.id}`);
 });
@@ -162,7 +162,7 @@ it('asks before removing a block with content but drops empty blocks directly', 
 
   await removeIn(articles()[0]);
   await act(async () =>
-    button(host.querySelector('dialog') as HTMLElement, 'schedule.delete')?.click(),
+    button(host.querySelector('dialog') as HTMLElement, 'schedule.removeBlock')?.click(),
   );
   expect(articles()).toHaveLength(0);
 });

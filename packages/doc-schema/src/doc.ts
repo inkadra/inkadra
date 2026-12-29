@@ -5,6 +5,7 @@ import {
   AspectRatio,
   Element,
   type ElementType,
+  FrameShape,
   MAX_PLAN_CIRCUITS,
   MAX_PLAN_ICONS,
   MAX_PLAN_OPENINGS,
@@ -13,7 +14,12 @@ import {
   MAX_STROKES,
   MAX_TABLE_COLUMNS,
   MAX_TABLE_ROWS,
+  PlanCircuit,
+  PlanIcon,
+  PlanOpening,
+  PlanShape,
   PlanStroke,
+  PlanWall,
   Stroke,
   TableRow,
 } from './elements.ts';
@@ -514,19 +520,53 @@ export function hasStoredShape(map: Y.Map<unknown>): boolean {
   return true;
 }
 
+type ListSpec = {
+  item: z.ZodType;
+  max: number;
+  /** Invalid items are left out instead of failing the element. */
+  lenient: boolean;
+  /** Items past `max` are cut instead of failing the element. */
+  slice: boolean;
+};
+
 /**
  * The lists that grow large, read item by item (decision 0094): strict lists fail the whole
- * element on one bad item or past `max`, as `z.array(item).max(max)` does; lenient ones leave
- * bad items out and cut at `max`, as the plan's lists do (elements.ts).
+ * element on one bad item or past `max`, as `z.array(item).max(max)` does; `frame.shapes` leaves
+ * bad items out while still failing past `max`; lenient plan lists leave bad items out and cut
+ * at `max`, as the plan's lists do (elements.ts).
  */
-const ITEM_LISTS = new Map<string, { key: string; item: z.ZodType; max: number; lenient: boolean }>(
+const ITEM_LISTS = new Map<string, ReadonlyMap<string, ListSpec>>([
   [
-    ['frame', { key: 'strokes', item: Stroke, max: MAX_STROKES, lenient: false }],
-    ['image', { key: 'strokes', item: Stroke, max: MAX_STROKES, lenient: false }],
-    ['plan', { key: 'strokes', item: PlanStroke, max: MAX_STROKES, lenient: true }],
-    ['table', { key: 'rows', item: TableRow, max: MAX_TABLE_ROWS, lenient: false }],
+    'frame',
+    new Map<string, ListSpec>([
+      ['strokes', { item: Stroke, max: MAX_STROKES, lenient: false, slice: false }],
+      ['shapes', { item: FrameShape, max: MAX_SHAPES, lenient: true, slice: false }],
+    ]),
   ],
-);
+  [
+    'image',
+    new Map<string, ListSpec>([
+      ['strokes', { item: Stroke, max: MAX_STROKES, lenient: false, slice: false }],
+    ]),
+  ],
+  [
+    'plan',
+    new Map<string, ListSpec>([
+      ['strokes', { item: PlanStroke, max: MAX_STROKES, lenient: true, slice: true }],
+      ['shapes', { item: PlanShape, max: MAX_SHAPES, lenient: true, slice: true }],
+      ['icons', { item: PlanIcon, max: MAX_PLAN_ICONS, lenient: true, slice: true }],
+      ['walls', { item: PlanWall, max: MAX_PLAN_WALLS, lenient: true, slice: true }],
+      ['openings', { item: PlanOpening, max: MAX_PLAN_OPENINGS, lenient: true, slice: true }],
+      ['circuits', { item: PlanCircuit, max: MAX_PLAN_CIRCUITS, lenient: true, slice: true }],
+    ]),
+  ],
+  [
+    'table',
+    new Map<string, ListSpec>([
+      ['rows', { item: TableRow, max: MAX_TABLE_ROWS, lenient: false, slice: false }],
+    ]),
+  ],
+]);
 const INVALID = Symbol('invalid');
 /**
  * Parsed plain items (strokes) by identity. Yjs hands out the stored object for as long as the
@@ -663,7 +703,12 @@ function sameContent(map: Y.Map<unknown>, plain: Record<string, unknown>): boole
     if (!Object.hasOwn(plain, key)) return false;
     const was = plain[key];
     if (value instanceof Y.Map) {
-      if (typeof was !== 'object' || was === null || !sameContent(value, was as never))
+      if (
+        typeof was !== 'object' ||
+        was === null ||
+        Array.isArray(was) ||
+        !sameContent(value, was as Record<string, unknown>)
+      )
         return false;
     } else if (value instanceof Y.AbstractType || value !== was) return false;
   }
@@ -718,21 +763,27 @@ export function* readElementSteps(
   map: Y.Map<unknown>,
   cooperative = true,
 ): Generator<void, Element | null> {
-  const list = ITEM_LISTS.get(map.get('type') as string);
-  let items: unknown[] | undefined;
+  const lists = ITEM_LISTS.get(map.get('type') as string);
+  let parsedLists: Map<string, unknown[]> | undefined;
   const plain: Record<string, unknown> = {};
   for (const [key, value] of map.entries()) {
     if (value instanceof Y.XmlFragment) continue;
-    if (list?.key === key && value instanceof Y.Array) {
-      if (!list.lenient && value.length > list.max) return null;
-      items = [];
-      for (const item of value.toArray()) {
-        const data = readItem(list.item, item);
-        if (data !== INVALID) items.push(data);
-        else if (!list.lenient) return null;
+    const spec = lists?.get(key);
+    const raw =
+      spec && (value instanceof Y.Array ? value.toArray() : Array.isArray(value) ? value : null);
+    if (spec && raw) {
+      if (!spec.slice && raw.length > spec.max) return null;
+      const items: unknown[] = [];
+      for (const item of raw) {
+        const data = readItem(spec.item, item);
+        if (data !== INVALID) {
+          items.push(data);
+          if (spec.slice && items.length >= spec.max) break;
+        } else if (!spec.lenient) return null;
         if (cooperative) yield;
       }
-      if (list.lenient) items = items.slice(0, list.max);
+      parsedLists ??= new Map();
+      parsedLists.set(key, items);
       // The rest of the element is checked with an empty list, then gets the items back.
       plain[key] = [];
       if (cooperative) yield;
@@ -743,7 +794,10 @@ export function* readElementSteps(
   }
   const result = Element.safeParse(plain);
   if (!result.success) return null;
-  if (list && items) (result.data as Record<string, unknown>)[list.key] = items;
+  if (parsedLists) {
+    const data = result.data as Record<string, unknown>;
+    for (const [key, items] of parsedLists) data[key] = items;
+  }
   return result.data;
 }
 

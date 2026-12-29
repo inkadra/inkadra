@@ -22,7 +22,9 @@ import {
   moveIntoParent,
   moveToCanvas,
   pasteElements,
+  restoreElements,
   sectionMembers,
+  sendToBack,
   setElementView,
   updateElement,
   updateElements,
@@ -391,4 +393,73 @@ it('keeps contextual appearance and image strokes in duplicate and clipboard cop
     expect(listElements(target).find((card) => card.id === pasted)).toMatchObject(data);
     expect(validateBoardDoc(target)).toEqual([]);
   }
+});
+
+describe('view reuse and large-selection operations', () => {
+  it('uses the registered element view for copy, paste, restore, and keptLinks', () => {
+    const doc = setup();
+    const char = createElement(doc, 'character', { x: 0, y: 0 }, { name: 'Anna' }, opts);
+    const plan = createElement(
+      doc,
+      'plan',
+      { x: 300, y: 0 },
+      {
+        icons: [
+          {
+            id: 'icon0000000000000001',
+            kind: 'actor',
+            color: '#202020',
+            x: 100,
+            y: 100,
+            characterId: char.id,
+          },
+        ],
+      },
+      opts,
+    );
+    const view = vi.fn(() => (doc._transaction ? null : listElements(doc)));
+    const unset = setElementView(doc, view);
+    try {
+      const clip = copyElements(doc, [char.id]);
+      expect(view).toHaveBeenCalledTimes(1);
+
+      pasteElements(doc, clip, { x: 100, y: 100 }, opts);
+      expect(view).toHaveBeenCalledTimes(2);
+
+      deleteElements(doc, [char.id]);
+      expect(view).toHaveBeenCalledTimes(3);
+      const updatedPlan = listElements(doc).find((e) => e.id === plan.id);
+      expect(updatedPlan?.type === 'plan' && updatedPlan.icons?.[0]?.label).toBe('Anna');
+
+      restoreElements(doc, clip, { x: 0, y: 0 });
+      expect(view).toHaveBeenCalledTimes(4);
+      expect(listElements(doc).some((e) => e.id === char.id)).toBe(true);
+    } finally {
+      unset();
+    }
+  });
+
+  it('handles bulk moveIntoParent, restack, and duplicateElements accurately', () => {
+    const doc = setup();
+    const col = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'Bulk' }, opts);
+    const notes = Array.from({ length: 120 }, (_, i) =>
+      createElement(doc, 'note', { x: i * 10, y: 0 }, {}, opts),
+    );
+    const subset = notes.slice(0, 60).map((n) => n.id);
+
+    sendToBack(doc, subset.slice(30));
+    const afterBack = canvasElements(listElements(doc));
+    expect(afterBack.slice(0, 30).map((e) => e.id)).toEqual(subset.slice(30));
+
+    bringToFront(doc, subset.slice(30));
+    const afterFront = canvasElements(listElements(doc));
+    expect(afterFront.slice(-30).map((e) => e.id)).toEqual(subset.slice(30));
+
+    const dupIds = duplicateElements(doc, subset, { x: 20, y: 20 }, opts);
+    expect(dupIds).toHaveLength(60);
+
+    moveIntoParent(doc, subset, col.id, 0);
+    expect(childrenOf(listElements(doc), col.id)).toHaveLength(60);
+    expect(validateBoardDoc(doc)).toEqual([]);
+  });
 });

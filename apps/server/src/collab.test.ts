@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, createConnection, createServer as createTcpServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
@@ -2869,6 +2869,264 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
       },
     );
   }
+  describe('WebSocket compression (permessage-deflate)', () => {
+    interface ObservedFrame {
+      opcode: number;
+      rsv1: boolean;
+      length: number;
+    }
+
+    /** Transparent TCP tap that records HTTP 101 headers and server-to-client WebSocket frames. */
+    async function tapServer(targetPort: number) {
+      const headers: Array<Record<string, string>> = [];
+      const frames: ObservedFrame[] = [];
+      const sockets = new Set<ReturnType<typeof createConnection>>();
+      const proxy = createTcpServer((downstream) => {
+        const upstream = createConnection({ host: '127.0.0.1', port: targetPort });
+        sockets.add(downstream);
+        sockets.add(upstream);
+        let headDone = false;
+        let buf: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+
+        upstream.on('data', (chunk: Buffer) => {
+          buf = Buffer.concat([buf, chunk]);
+          if (!headDone) {
+            const sep = buf.indexOf('\r\n\r\n');
+            if (sep !== -1) {
+              const raw = buf.subarray(0, sep).toString('utf8');
+              const map: Record<string, string> = {};
+              for (const line of raw.split('\r\n').slice(1)) {
+                const idx = line.indexOf(':');
+                if (idx !== -1)
+                  map[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+              }
+              headers.push(map);
+              buf = buf.subarray(sep + 4);
+              headDone = true;
+            }
+          }
+          if (headDone) {
+            while (buf.length >= 2) {
+              const b0 = buf[0] ?? 0;
+              const b1 = buf[1] ?? 0;
+              let len = b1 & 0x7f;
+              let offset = 2;
+              if (len === 126) {
+                if (buf.length < 4) break;
+                len = buf.readUInt16BE(2);
+                offset = 4;
+              } else if (len === 127) {
+                if (buf.length < 10) break;
+                len = Number(buf.readBigUInt64BE(2));
+                offset = 10;
+              }
+              if (buf.length < offset + len) break;
+              frames.push({ opcode: b0 & 0x0f, rsv1: (b0 & 0x40) !== 0, length: len });
+              buf = buf.subarray(offset + len);
+            }
+          }
+          downstream.write(chunk);
+        });
+        downstream.on('data', (chunk) => upstream.write(chunk));
+        const endBoth = () => {
+          downstream.destroy();
+          upstream.destroy();
+        };
+        downstream.on('error', endBoth);
+        upstream.on('error', endBoth);
+        downstream.on('close', () => {
+          sockets.delete(downstream);
+          upstream.end();
+        });
+        upstream.on('close', () => {
+          sockets.delete(upstream);
+          downstream.end();
+        });
+      });
+      await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+      const { port } = proxy.address() as AddressInfo;
+      return {
+        port,
+        headers,
+        frames,
+        close: () =>
+          new Promise<void>((resolve) => {
+            for (const s of sockets) s.destroy();
+            proxy.close(() => resolve());
+          }),
+      };
+    }
+
+    async function seedLargeBoard() {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: as('owner'),
+        payload: { name: 'Compression test' },
+      });
+      const targetBoardId = created.json().rootBoardId as string;
+      const saved = new Y.Doc();
+      roots(saved).meta.set('schemaVersion', CURRENT_SCHEMA_VERSION);
+      for (let i = 0; i < 60; i++) {
+        addElement(saved, {
+          ...column(`Scene ${i + 1} — storyboard notes and camera blocking details`, i * 320),
+          z: `a${String(i).padStart(3, '0')}`,
+        });
+      }
+      const state = Y.encodeStateAsUpdate(saved);
+      await db.insert(boardDoc).values({
+        boardId: targetBoardId,
+        state,
+        size: state.byteLength,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      });
+      return { targetBoardId, rawBytes: state.byteLength };
+    }
+
+    function connectVia(port: number, targetBoardId: string, perMessageDeflate: boolean) {
+      class ObservedSocket extends WebSocket {
+        constructor(address: string, protocols?: string | string[]) {
+          super(address, protocols, {
+            headers: { cookie: people.owner?.cookie ?? '' },
+            origin: config.PUBLIC_URL,
+            perMessageDeflate,
+          });
+          this.on('error', () => {});
+        }
+      }
+      const doc = new Y.Doc();
+      const websocketProvider = new HocuspocusProviderWebsocket({
+        url: `ws://127.0.0.1:${port}/collab?schemaVersion=${CURRENT_SCHEMA_VERSION}`,
+        WebSocketPolyfill: ObservedSocket,
+      });
+      const provider = new HocuspocusProvider({
+        websocketProvider,
+        name: boardDocName(targetBoardId),
+        document: doc,
+      });
+      provider.attach();
+      const synced = new Promise<void>((resolve) => provider.on('synced', () => resolve()));
+      return {
+        doc,
+        provider,
+        websocketProvider,
+        synced,
+        close() {
+          provider.destroy();
+          websocketProvider.destroy();
+        },
+      };
+    }
+
+    it('compresses large sync frames when offered, skips small messages, and keeps plain clients uncompressed', async () => {
+      const { targetBoardId, rawBytes } = await seedLargeBoard();
+      expect(rawBytes).toBeGreaterThan(4096);
+      const serverPort = (app.server.address() as AddressInfo).port;
+
+      const compressedTap = await tapServer(serverPort);
+      const plainTap = await tapServer(serverPort);
+      const compressedClient = connectVia(compressedTap.port, targetBoardId, true);
+      const plainClient = connectVia(plainTap.port, targetBoardId, false);
+      try {
+        await Promise.all([compressedClient.synced, plainClient.synced]);
+
+        // Negotiated stateless permessage-deflate for the client that offered it.
+        const ext = compressedTap.headers[0]?.['sec-websocket-extensions'] ?? '';
+        expect(ext).toContain('permessage-deflate');
+        expect(ext).toContain('server_no_context_takeover');
+        expect(ext).toContain('client_no_context_takeover');
+        expect(compressedClient.doc.getMap('elements').size).toBe(60);
+
+        const compressedSyncFrames = compressedTap.frames.filter((f) => f.opcode === 2 && f.rsv1);
+        expect(compressedSyncFrames.length).toBeGreaterThanOrEqual(1);
+        const largestCompressedWire = Math.max(...compressedSyncFrames.map((f) => f.length));
+        expect(largestCompressedWire).toBeLessThan(rawBytes * 0.5);
+
+        // Plain client that did not offer permessage-deflate gets no extension and RSV1=0 frames.
+        expect(plainTap.headers[0]?.['sec-websocket-extensions']).toBeUndefined();
+        expect(plainTap.frames.some((f) => f.rsv1)).toBe(false);
+        expect(plainClient.doc.getMap('elements').size).toBe(60);
+
+        // Small edits (< 1 KiB) stay uncompressed even on a permessage-deflate connection.
+        const framesBeforeEdit = compressedTap.frames.length;
+        const smallCard = column('Tiny edit');
+        addElement(plainClient.doc, smallCard);
+        await vi.waitFor(() => {
+          expect(compressedClient.doc.getMap('elements').has(smallCard.id)).toBe(true);
+        });
+        const smallEditFrames = compressedTap.frames
+          .slice(framesBeforeEdit)
+          .filter((f) => f.opcode === 2);
+        expect(smallEditFrames.length).toBeGreaterThanOrEqual(1);
+        expect(smallEditFrames.every((f) => !f.rsv1)).toBe(true);
+
+        // Reconnection works identically for both compressed and plain clients.
+        (compressedClient.websocketProvider.webSocket as unknown as WebSocket).terminate();
+        (plainClient.websocketProvider.webSocket as unknown as WebSocket).terminate();
+        const afterDrop = column('After reconnect');
+        addElement(plainClient.doc, afterDrop);
+        await vi.waitFor(
+          () => {
+            expect(compressedClient.doc.getMap('elements').has(afterDrop.id)).toBe(true);
+          },
+          { timeout: 10_000 },
+        );
+      } finally {
+        compressedClient.close();
+        plainClient.close();
+        await Promise.all([compressedTap.close(), plainTap.close()]);
+      }
+    });
+
+    it('refuses incoming compressed messages that expand past maxPayload', async () => {
+      const tight = createCollabServer({
+        limits: { stateBytes: 1024 * 1024, elements: 1000, maxPayload: 32 * 1024 },
+        db,
+        auth,
+        log,
+        publicUrl: config.PUBLIC_URL,
+      });
+      const http = createServer();
+      attachCollab(http, tight);
+      await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+      const { port } = http.address() as AddressInfo;
+
+      const sendAndAwaitClose = (send: (ws: WebSocket) => void) =>
+        new Promise<number>((resolve, reject) => {
+          const ws = new WebSocket(`ws://127.0.0.1:${port}/collab`, {
+            headers: { cookie: people.owner?.cookie ?? '' },
+            origin: config.PUBLIC_URL,
+            perMessageDeflate: true,
+          });
+          ws.on('error', () => {});
+          ws.on('open', () => send(ws));
+          ws.on('close', (code) => resolve(code));
+          setTimeout(() => {
+            ws.terminate();
+            reject(new Error('timed out waiting for close'));
+          }, 5000);
+        });
+
+      try {
+        // Single compressed frame: ~200 B on the wire, 128 KiB decompressed (> 32 KiB maxPayload).
+        const singleCode = await sendAndAwaitClose((ws) => {
+          ws.send(Buffer.alloc(128 * 1024, 0x41), { compress: true });
+        });
+        expect(singleCode).toBe(1009);
+
+        // Multi-fragment compressed message: 2 x 24 KiB decompressed = 48 KiB (> 32 KiB maxPayload).
+        const fragCode = await sendAndAwaitClose((ws) => {
+          const part = Buffer.alloc(24 * 1024, 0x42);
+          ws.send(part, { fin: false, compress: true });
+          ws.send(part, { fin: true, compress: true });
+        });
+        expect(fragCode).toBe(1009);
+      } finally {
+        await tight.destroy();
+        await new Promise<void>((resolve) => http.close(() => resolve()));
+      }
+    });
+  });
 });
 
 /**

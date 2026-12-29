@@ -164,6 +164,8 @@ export const de: MailTexts = {
     weeks: (n) => plural(n, 'eine Woche', 'Wochen'),
     storage: (used, total, weeks) =>
       `Die Instanz nutzt ${used} von ${total}.${weeks ? ` Beim aktuellen Tempo reicht das etwa ${weeks}.` : ''} Erhöhe das Limit oder gib Speicher frei, bevor Uploads stoppen.`,
+    storageRequest:
+      'Jemand auf der Instanz hat ein höheres Speicherlimit angefragt. Prüfe die Anfrage und die Limits unter Speicher.',
     storageAction: 'Speicher öffnen',
     down: (service) =>
       `${service} antwortet nicht. Der Rest von Inkadra funktioniert, aber dieser Teil steht, bis der Dienst wieder startet.`,
@@ -178,9 +180,9 @@ export const de: MailTexts = {
       queue: 'Die Auftragswarteschlange',
       configuration: 'Die Konfiguration',
     } as Record<string, string>,
-    action: 'Server öffnen',
+    action: 'Serverstatus öffnen',
     footer: (instance) =>
-      `Serverwarnungen von ${instance} für Admins. Änderbar unter Einstellungen › Server.`,
+      `Serverwarnungen von ${instance} für Admins. Änderbar unter Einstellungen › Serverstatus.`,
   },
   update: {
     subject: (version, instance) => `Inkadra ${version} ist für ${instance} verfügbar`,

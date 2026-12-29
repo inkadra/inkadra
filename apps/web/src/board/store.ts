@@ -600,6 +600,19 @@ export class BoardStore {
     for (const l of this.sizeListeners) l();
   }
 
+  /** Batched height update: bumps sizeVersion and notifies size listeners at most once. */
+  setHeights(entries: Iterable<readonly [string, number]>) {
+    let changed = false;
+    for (const [id, height] of entries) {
+      if (Math.abs((this.heights.get(id) ?? -1) - height) < 0.5) continue;
+      this.heights.set(id, height);
+      changed = true;
+    }
+    if (!changed) return;
+    this.sizeVersion += 1;
+    for (const l of this.sizeListeners) l();
+  }
+
   /** Height of an element on the canvas, measured or estimated. */
   heightOf(el: Element): number {
     // A character's height follows its content, whatever height an older document stored.
@@ -627,6 +640,18 @@ export class BoardStore {
   map(id: string): Y.Map<unknown> | undefined {
     return roots(this.doc).elements.get(id);
   }
+}
+
+/** Whether `BoardStore.heightOf` reads a measured DOM height for this element. */
+export function hasMeasuredHeight(el: Element): boolean {
+  return (
+    el.type === 'link' ||
+    el.type === 'column' ||
+    el.type === 'scene' ||
+    el.type === 'character' ||
+    growsWithText(el) ||
+    el.h === undefined
+  );
 }
 
 function sameElement(a: Element, b: Element): boolean {

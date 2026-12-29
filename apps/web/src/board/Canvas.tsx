@@ -37,7 +37,6 @@ import {
   inflate,
   intersects,
   isContainer,
-  listElements,
   minCardSize,
   minZoomFor,
   moveArrows,
@@ -1230,6 +1229,22 @@ export function Canvas({
     },
     [detectedScripts],
   );
+  // Drop cached upload heights and parsed screenplays once their cards are removed from the board.
+  useEffect(() => {
+    for (const id of uploadHeights.current.keys()) {
+      if (!snap.byId.has(id)) uploadHeights.current.delete(id);
+    }
+    setDetectedScripts((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0 || keys.every((id) => snap.byId.has(id))) return prev;
+      const next: Record<string, { name: string; script: Script }> = {};
+      for (const id of keys) {
+        const entry = prev[id];
+        if (entry && snap.byId.has(id)) next[id] = entry;
+      }
+      return next;
+    });
+  }, [snap.byId]);
   /** Where the voice note being recorded will go (#327), while the recorder is open. */
   const [recording, setRecording] = useState<Point | null>(null);
   // Scenes live in storyboards (decision 0140) -----------------------------------------------
@@ -1710,6 +1725,7 @@ export function Canvas({
       const asset = 'assetId' in el && el.assetId ? getCachedAsset(el.assetId) : 'missing';
       const reading =
         !asset || (asset !== 'missing' && ['pending', 'processing'].includes(asset.status));
+      if (!reading && uploadHeights.current.has(el.id)) uploadHeights.current.delete(el.id);
       const rect = liveRect(el);
       return { ...rect, h: (reading && uploadHeights.current.get(el.id)) || rect.h, id: el.id };
     },
@@ -1772,9 +1788,13 @@ export function Canvas({
           onAsset: (assetId) => {
             if (closed()) return settled();
             // Resuming an upload from an earlier attempt: its card is already on the board.
-            const card = listElements(doc).find(
-              (e) => (e.type === 'image' || e.type === 'file') && e.assetId === assetId,
-            );
+            let card: Element | undefined;
+            for (const e of store.getSnapshot().byId.values()) {
+              if ((e.type === 'image' || e.type === 'file') && e.assetId === assetId) {
+                card = e;
+                break;
+              }
+            }
             if (card) {
               rememberScript(card.id);
               if (i === 0) select([card.id]);
@@ -1811,9 +1831,12 @@ export function Canvas({
           onCancelled: (assetId) => {
             if (!assetId) return settled();
             // No undo step: Undo must not bring back a card whose file no longer exists.
-            const gone = listElements(doc)
-              .filter((e) => (e.type === 'image' || e.type === 'file') && e.assetId === assetId)
-              .map((e) => e.id);
+            const gone: string[] = [];
+            for (const e of store.getSnapshot().byId.values()) {
+              if ((e.type === 'image' || e.type === 'file') && e.assetId === assetId)
+                gone.push(e.id);
+            }
+            for (const id of gone) uploadHeights.current.delete(id);
             deleteElements(doc, gone);
             created.splice(0, created.length, ...created.filter((id) => !gone.includes(id)));
           },
@@ -1962,57 +1985,14 @@ export function Canvas({
 
   const onlySelected = selection.size === 1 ? [...selection][0] : undefined;
   /** Cards the Arrange commands can move: on the canvas, unlocked, not arrows. */
-  const arrangeable = [...selection].filter((id) => {
-    const el = snap.byId.get(id);
-    return el && el.parent === null && !el.locked && el.type !== 'arrow';
-  }).length;
-  const arrangeActions = (): PaletteAction[] => {
-    if (arrangeable < 2) return [];
-    const action = (how: ArrangeCommand, label: string, hint?: string): PaletteAction => ({
-      id: `arrange-${how}`,
-      label,
-      hint,
-      run: () => arrange(how),
-    });
-    return [
-      action('mosaic', t('board.arrange.mosaic'), '⇧T'),
-      action('rows', t('board.arrange.rows')),
-      ...(['left', 'center', 'right', 'top', 'middle', 'bottom'] as const).map((how) =>
-        action(how, t(`board.align.${how}`)),
-      ),
-      ...(arrangeable > 2
-        ? [
-            action('distributeX', t('board.arrange.distributeX')),
-            action('distributeY', t('board.arrange.distributeY')),
-          ]
-        : []),
-    ];
-  };
-  useRegisterActions(
-    canvasActions({
-      readOnly,
-      guest,
-      framePanelOpen: !!framePanel,
-      selection,
-      selectedFrame:
-        onlySelected && snap.byId.get(onlySelected)?.type === 'frame' ? onlySelected : null,
-      add: addActions(
-        TOOLS.filter((tl) => offers('tools', tl.type)),
-        (type) => t('board.palette.add', { type: t(`board.types.${type}`) }),
-        (type) => {
-          void add(type);
-        },
-      ),
-      duplicate,
-      store,
-      t,
-      duplicateHint: `${isMac() ? '⌘' : 'Ctrl+'}D`,
-      extra: [
-        { id: 'snap-to-grid', label: t('board.snap.palette'), hint: 'G', run: toggleMagnet },
-        ...arrangeActions(),
-      ],
-    }),
-  );
+  const arrangeable = useMemo(() => {
+    let count = 0;
+    for (const id of selection) {
+      const el = snap.byId.get(id);
+      if (el && el.parent === null && !el.locked && el.type !== 'arrow') count += 1;
+    }
+    return count;
+  }, [selection, snap.byId]);
 
   const toggleLock = useCallback(() => {
     if (readOnly || selection.size === 0) return;
@@ -2133,6 +2113,72 @@ export function Canvas({
     },
     [readOnly, selection, snap, store, doc, arrowsOf, cardRect, tidyGap, arrangeItem],
   );
+
+  const selectedFrameId =
+    onlySelected && snap.byId.get(onlySelected)?.type === 'frame' ? onlySelected : null;
+  const paletteExtra = useMemo<PaletteAction[]>(() => {
+    const extra: PaletteAction[] = [
+      { id: 'snap-to-grid', label: t('board.snap.palette'), hint: 'G', run: toggleMagnet },
+    ];
+    if (arrangeable >= 2) {
+      const action = (how: ArrangeCommand, label: string, hint?: string): PaletteAction => ({
+        id: `arrange-${how}`,
+        label,
+        hint,
+        run: () => arrange(how),
+      });
+      extra.push(
+        action('mosaic', t('board.arrange.mosaic'), '⇧T'),
+        action('rows', t('board.arrange.rows')),
+        ...(['left', 'center', 'right', 'top', 'middle', 'bottom'] as const).map((how) =>
+          action(how, t(`board.align.${how}`)),
+        ),
+        ...(arrangeable > 2
+          ? [
+              action('distributeX', t('board.arrange.distributeX')),
+              action('distributeY', t('board.arrange.distributeY')),
+            ]
+          : []),
+      );
+    }
+    return extra;
+  }, [arrangeable, arrange, t, toggleMagnet]);
+  const paletteActions = useMemo(
+    () =>
+      canvasActions({
+        readOnly,
+        guest,
+        framePanelOpen: !!framePanel,
+        selection,
+        selectedFrame: selectedFrameId,
+        add: addActions(
+          TOOLS.filter((tl) => offers('tools', tl.type)),
+          (type) => t('board.palette.add', { type: t(`board.types.${type}`) }),
+          (type) => {
+            void add(type);
+          },
+        ),
+        duplicate,
+        store,
+        t,
+        duplicateHint: `${isMac() ? '⌘' : 'Ctrl+'}D`,
+        extra: paletteExtra,
+      }),
+    [
+      readOnly,
+      guest,
+      framePanel,
+      selection,
+      selectedFrameId,
+      offers,
+      t,
+      add,
+      duplicate,
+      store,
+      paletteExtra,
+    ],
+  );
+  useRegisterActions(paletteActions);
 
   // A mosaic's notes measured at their new width: stack their columns again with the same gap.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only new measured heights restack the mosaic
@@ -2746,15 +2792,19 @@ export function Canvas({
     ) {
       drop = { kind: 'unsorted' };
     } else if (els.some((x) => !isContainer(x) && x.type !== 'arrow')) {
-      const column = [...snap.canvas]
-        .reverse()
-        .find(
-          (c) =>
-            (c.type === 'column' || c.type === 'scene') &&
-            !moving.has(c.id) &&
-            !c.collapsed &&
-            containsPoint(store.rectOf(c), world),
-        );
+      let column: Element | undefined;
+      for (let i = snap.canvas.length - 1; i >= 0; i--) {
+        const c = snap.canvas[i]!;
+        if (
+          (c.type === 'column' || c.type === 'scene') &&
+          !moving.has(c.id) &&
+          !c.collapsed &&
+          containsPoint(store.rectOf(c), world)
+        ) {
+          column = c;
+          break;
+        }
+      }
       const body = column
         ? rootRef.current?.querySelector<HTMLElement>(`[data-column="${column.id}"]`)
         : null;
@@ -3710,7 +3760,8 @@ export function Canvas({
         : [],
     [largeBoard, stillPictures, visible],
   );
-  const animated = useAnimatedAssets(pictures.map((el) => el.assetId));
+  const pictureAssetIds = useMemo(() => pictures.map((el) => el.assetId), [pictures]);
+  const animated = useAnimatedAssets(pictureAssetIds);
   // The current pick, favoured by the next one so pictures at the edges don't flicker.
   const playedRef = useRef<ReadonlySet<string>>(EMPTY_SET);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
@@ -4532,11 +4583,15 @@ export function Canvas({
   const draggingNested = useMemo(() => (ghostId ? new Set([ghostId]) : undefined), [ghostId]);
   /** Cards with a selection outline or handles, their own or a nested card's. */
   /** Where a card someone else selected sits on the board; nested cards show their column. */
-  const peerRect = (id: string) => {
-    let el = snap.byId.get(id);
-    if (el?.parent) el = snap.byId.get(el.parent);
-    return el ? store.rectOf(el) : null;
-  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
+  const peerRect = useCallback(
+    (id: string) => {
+      let el = snap.byId.get(id);
+      if (el?.parent) el = snap.byId.get(el.parent);
+      return el ? store.rectOf(el) : null;
+    },
+    [snap, store, sizeVersion],
+  );
 
   const worldTransform = `translate(${-viewport.x * viewport.zoom}px, ${-viewport.y * viewport.zoom}px) scale(${viewport.zoom})`;
 
@@ -4562,16 +4617,23 @@ export function Canvas({
   );
 
   // Roving focus (#825): Tab reaches one card, the focused, the selected or the first one.
-  const focusBoxes = () =>
-    visible.filter((el) => el.parent === null).map((el) => ({ id: el.id, ...store.rectOf(el) }));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
+  const focusBoxes = useCallback(
+    () =>
+      visible.filter((el) => el.parent === null).map((el) => ({ id: el.id, ...store.rectOf(el) })),
+    [visible, store, sizeVersion],
+  );
   const focusCardEl = (id: string) =>
     rootRef.current
       ?.querySelector<HTMLElement>(`.card--free[data-el="${CSS.escape(id)}"]`)
       ?.focus({ preventScroll: true });
-  const tabStop =
-    (cardFocus && visible.some((el) => el.id === cardFocus) && cardFocus) ||
-    (selection.size === 1 && visible.find((el) => selection.has(el.id))?.id) ||
-    firstCard(focusBoxes());
+  const tabStop = useMemo(
+    () =>
+      (cardFocus && visible.some((el) => el.id === cardFocus) && cardFocus) ||
+      (selection.size === 1 && visible.find((el) => selection.has(el.id))?.id) ||
+      firstCard(focusBoxes()),
+    [cardFocus, visible, selection, focusBoxes],
+  );
 
   /** Whether a card, or one inside it, is the one being edited or cropped. */
   const holds = (el: Element, id: string | null): id is string =>
@@ -5462,10 +5524,7 @@ export function Canvas({
         {palette && (
           <CommandPalette
             readOnly={readOnly}
-            extra={[
-              { id: 'snap-to-grid', label: t('board.snap.palette'), hint: 'G', run: toggleMagnet },
-              ...arrangeActions(),
-            ]}
+            extra={paletteExtra}
             onClose={() => setPalette(false)}
             onAdd={(type) => void add(type)}
             onZoom={zoomTo}

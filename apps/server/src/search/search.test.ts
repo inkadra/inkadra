@@ -93,11 +93,30 @@ describe('index entries', () => {
     const frame = entries.find((e) => e.type === 'frame')!;
     expect(frame.title).toBe('4C');
     expect(frame.text).toContain('85mm');
+    expect(frame.text).not.toMatch(/\bcu\b/);
     expect(frame.tags).toEqual(['notte', 'neon']);
     expect(frame.data).toMatchObject({ label: '4C', status: 'retake' });
     expect(entries.find((e) => e.type === 'note')!.text).toBe(
       'Sopralluogo alla stazione binario 21',
     );
+  });
+
+  it('keeps custom classification UUIDs on frames for usage counting while omitting built-in codes', () => {
+    const doc = createBoardDoc('board');
+    const customShot = '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a99';
+    addElement(doc, {
+      ...base(),
+      type: 'frame',
+      label: '1A',
+      action: 'Ingress',
+      shot: customShot,
+      angle: 'low',
+      movement: 'handheld',
+    });
+    const frame = entriesFor(doc).find((e) => e.type === 'frame')!;
+    expect(frame.text).toContain(customShot);
+    expect(frame.text).not.toMatch(/\blow\b/);
+    expect(frame.text).not.toMatch(/\bhandheld\b/);
   });
 
   it('indexes the title, icon labels, makes, notes, positions, wall labels and texts of a set plan', () => {

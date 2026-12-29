@@ -6,6 +6,17 @@ type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 type Image = { bitmap?: ImageBitmap; blob?: Blob; width: number; height: number };
 type Images = ReadonlyMap<string, Image>;
+type GreySource = ReturnType<typeof greyCanvas>;
+
+const greyCache = new WeakMap<ImageBitmap, GreySource>();
+
+function cachedGreyCanvas(bitmap: ImageBitmap, width: number, height: number): GreySource {
+  const cached = greyCache.get(bitmap);
+  if (cached && cached.width === width && cached.height === height) return cached;
+  const next = greyCanvas(bitmap, width, height);
+  greyCache.set(bitmap, next);
+  return next;
+}
 
 /**
  * Draws a page on a 2D canvas at `scale` pixels per point, on its background, `offsetY` pixels down;
@@ -75,7 +86,7 @@ function drawOps(ctx: Ctx, ops: readonly Op[], images: Images, heading: string) 
         if (!img?.bitmap) break;
         const p = imagePlacement(img, op);
         ctx.globalAlpha = op.opacity ?? 1;
-        const source = op.grey ? greyCanvas(img.bitmap, img.width, img.height) : img.bitmap;
+        const source = op.grey ? cachedGreyCanvas(img.bitmap, img.width, img.height) : img.bitmap;
         if (!p.transformed) {
           ctx.drawImage(source, p.cx - p.drawW / 2, p.cy - p.drawH / 2, p.drawW, p.drawH);
         } else {

@@ -50,12 +50,17 @@ export function PdfReader({ url, name }: { url: string; name: string }) {
   useEffect(() => {
     if (!pdf) return;
     let alive = true;
+    let pageProxy: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | undefined;
     let render: ReturnType<Awaited<ReturnType<PDFDocumentProxy['getPage']>>['render']> | undefined;
     setRendered(false);
     void pdf
       .getPage(page)
       .then(async (source) => {
-        if (!alive || !canvas.current) return;
+        if (!alive || !canvas.current) {
+          source.cleanup?.();
+          return;
+        }
+        pageProxy = source;
         const viewport = source.getViewport({ scale: 1 });
         if (![viewport.width, viewport.height].every((n) => Number.isFinite(n) && n > 0))
           throw new Error('Invalid PDF page dimensions');
@@ -72,6 +77,7 @@ export function PdfReader({ url, name }: { url: string; name: string }) {
     return () => {
       alive = false;
       render?.cancel();
+      pageProxy?.cleanup?.();
     };
   }, [pdf, page]);
   return (

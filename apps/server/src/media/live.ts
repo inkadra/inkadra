@@ -600,6 +600,13 @@ export class LiveSessions {
       env: toolEnv(),
       stdio: ['ignore', 'ignore', 'pipe'],
     });
+    child.on('error', (err) => {
+      if (session.child === child) session.child = null;
+      this.deps.log?.warn(
+        { assetId: row.id, rung, encoder: encoder.backend, err: String(err) },
+        'live encoding failed to start',
+      );
+    });
     trackTool(child, ffmpeg, [row.filename, `${rung}p live`]);
     let stderr = '';
     child.stderr?.setEncoding('utf8');

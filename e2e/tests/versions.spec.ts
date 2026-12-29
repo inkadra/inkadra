@@ -220,10 +220,10 @@ test('named versions preview an isolated read-only canvas and restore every open
     await expect(versions.getByText('Prima del ripristino', { exact: true }).first()).toBeVisible();
     const named = versions.locator('li').filter({ hasText: 'Taglio approvato' });
     await named.getByRole('button', { name: /^Altre azioni per / }).click();
-    await page.getByRole('menuitem', { name: 'Elimina', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Elimina versione', exact: true }).click();
     await page
       .getByRole('dialog', { name: 'Eliminare questa versione?' })
-      .getByRole('button', { name: 'Elimina', exact: true })
+      .getByRole('button', { name: 'Elimina versione', exact: true })
       .click();
     await expect(versions.getByText('Taglio approvato', { exact: true })).toHaveCount(0);
   } finally {
@@ -553,10 +553,10 @@ test('the versions panel follows other editors, and leaving a preview keeps the 
       .filter({ hasText: 'Da eliminare' })
       .getByRole('button', { name: /^Altre azioni per / })
       .click();
-    await page.getByRole('menuitem', { name: 'Elimina', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Elimina versione', exact: true }).click();
     await page
       .getByRole('dialog', { name: 'Eliminare questa versione?' })
-      .getByRole('button', { name: 'Elimina', exact: true })
+      .getByRole('button', { name: 'Elimina versione', exact: true })
       .click();
     await expect(otherList.getByText('Da eliminare', { exact: true })).toHaveCount(0);
     await extra.getByRole('button', { name: 'Chiudi', exact: true }).click();

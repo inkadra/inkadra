@@ -11,7 +11,7 @@ import { lazyRoute, navigationLeft, reloadOnPreloadError } from './lib/chunks.ts
 import { DialogTexts } from './lib/DialogTexts.tsx';
 import { lazyPart } from './lib/lazy-part.tsx';
 import { Loading, PartBoundary, PartError } from './lib/Part.tsx';
-import { SessionProvider, useSession } from './lib/session.tsx';
+import { prefetchSession, SessionProvider, useSession } from './lib/session.tsx';
 import { AppContextMenu } from './menus/AppContextMenu.tsx';
 import { followTyping } from './pwa/busy.ts';
 import { registerServiceWorker } from './pwa/register.ts';
@@ -144,6 +144,8 @@ const router: ReturnType<typeof createBrowserRouter> = createBrowserRouter([
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root');
+// Start the session requests in parallel with the interface language, except on guest share links.
+if (!window.location.pathname.startsWith('/s/')) prefetchSession();
 // After the interface language has loaded, so nobody sees the English fallback flash by.
 void i18nReady.then(() => {
   createRoot(root).render(

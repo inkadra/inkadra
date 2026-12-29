@@ -23,13 +23,20 @@ export function wrapText(
   measure: Measure,
   maxLines = Number.POSITIVE_INFINITY,
 ): string[] {
+  const limit = maxLines === Number.POSITIVE_INFINITY ? maxLines : Math.floor(maxLines);
+  if (!(limit > 0)) return [];
   const fits = (s: string) => measure(s, size, weight) <= width;
   const lines: string[] = [];
-  for (const paragraph of text.replace(/\r\n?/g, '\n').split('\n')) {
+  let overflow = false;
+  outer: for (const paragraph of text.replace(/\r\n?/g, '\n').split('\n')) {
     const words = paragraph.split(/[ \t]+/).filter(Boolean);
     if (words.length === 0) {
-      lines.push('');
+      if (lines.length < limit) lines.push('');
       continue;
+    }
+    if (lines.length >= limit) {
+      overflow = true;
+      break;
     }
     let line = '';
     for (const word of words) {
@@ -38,7 +45,13 @@ export function wrapText(
         line = candidate;
         continue;
       }
-      if (line) lines.push(line);
+      if (line) {
+        lines.push(line);
+        if (lines.length >= limit) {
+          overflow = true;
+          break outer;
+        }
+      }
       line = '';
       let rest = [...word];
       // A word wider than the line is cut where it stops fitting, by code point so surrogate pairs
@@ -53,15 +66,20 @@ export function wrapText(
         }
         lines.push(rest.slice(0, lo).join(''));
         rest = rest.slice(lo);
+        if (lines.length >= limit) {
+          overflow = true;
+          break outer;
+        }
       }
       line = rest.join('');
     }
     lines.push(line);
   }
-  while (lines.length > 1 && lines.at(-1) === '') lines.pop();
-  if (lines.length <= maxLines) return lines;
-  const kept = lines.slice(0, Math.max(0, maxLines));
-  if (kept.length === 0) return kept;
+  if (!overflow) {
+    while (lines.length > 1 && lines.at(-1) === '') lines.pop();
+    return lines;
+  }
+  const kept = lines.slice(0, limit);
   kept[kept.length - 1] = ellipsize(`${kept.at(-1)}${ELLIPSIS}`, width, size, weight, measure);
   return kept;
 }
@@ -76,13 +94,15 @@ export function ellipsize(
 ): string {
   if (measure(text, size, weight) <= width) return text;
   const chars = [...(text.endsWith(ELLIPSIS) ? text.slice(0, -1) : text)];
-  while (
-    chars.length > 0 &&
-    measure(`${chars.join('').trimEnd()}${ELLIPSIS}`, size, weight) > width
-  ) {
-    chars.pop();
+  let lo = 0;
+  let hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(`${chars.slice(0, mid).join('').trimEnd()}${ELLIPSIS}`, size, weight) <= width)
+      lo = mid;
+    else hi = mid - 1;
   }
-  const kept = chars.join('').trimEnd();
+  const kept = chars.slice(0, lo).join('').trimEnd();
   return kept ? `${kept}${ELLIPSIS}` : '';
 }
 

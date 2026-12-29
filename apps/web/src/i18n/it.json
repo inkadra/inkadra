@@ -166,7 +166,6 @@
       "fewerDays": "Mostra meno"
     },
     "recentBoards": "Riprendi",
-    "continue": "Continua",
     "recentBoardsHint": "ordinate per ultima modifica",
     "noRecentBoards": "Ancora nessuna board. Creane una.",
     "noBoardsYet": "Qui compariranno le tue board.",
@@ -666,7 +665,7 @@
       "removeCover": "Rimuovi dalla copertina",
       "coverSet": "Copertina della board aggiornata",
       "coverRemoved": "Copertina rimossa: si usa la prima immagine",
-      "coverFailed": "Impossibile cambiare la copertina",
+      "coverFailed": "Impossibile cambiare la copertina. Riprova.",
       "openDoc": "Apri documento",
       "open": "Apri",
       "duplicate": "Duplica",
@@ -1837,7 +1836,7 @@
         "later": "Puoi cambiare tutto dopo.",
         "how": "Come iniziare",
         "reuse": "Riusa il set di questa location",
-        "reuseText": "{{what}} da “{{name}}”. Luci, camere e attori partono vuoti.",
+        "reuseText": "{{what}} da «{{name}}». Luci, camere e attori partono vuoti.",
         "reuseFrom": "Riusa il set di",
         "furniture": "arredi",
         "reuseGo": "Riusa il set",
@@ -1969,6 +1968,8 @@
       "keptDownloadedReadOnly": "File troppo grande per il ripristino, solo da consultare. Le modifiche restano su questo dispositivo.",
       "keptDownloadFailed": "Non è stato possibile scaricare le modifiche. Ricarica la pagina e riprova.",
       "unstoredFull": "Lo spazio su questo dispositivo è finito: le ultime modifiche non sono salvate. Tieni aperta questa scheda finché non torni online, oppure scaricale per tenerne una copia.",
+      "unstoredBlocked": "Questo browser non permette di salvare sul dispositivo: le ultime modifiche non sono salvate. Tieni aperta questa scheda finché non torni online, oppure scaricale per tenerne una copia.",
+      "unstoredFailed": "Le ultime modifiche non sono salvate su questo dispositivo. Tieni aperta questa scheda finché non torni online, oppure scaricale per tenerne una copia.",
       "unstoredDownloaded": "Controlla che il file sia stato salvato prima di chiudere questa scheda.",
       "unstoredDownloadedReadOnly": "File troppo grande per il ripristino, solo da consultare. Tieni aperta questa scheda.",
       "unstoredDownloadFailed": "Non è stato possibile scaricare le modifiche. Tieni aperta questa scheda e riprova.",
@@ -2122,7 +2123,7 @@
   "search": {
     "title": "Cerca",
     "placeholder": "Cerca progetti, board, note, inquadrature…",
-    "none": "Nessun risultato per “{{q}}”",
+    "none": "Nessun risultato per «{{q}}»",
     "hint": "Scrivi almeno due lettere, oppure #tag",
     "error": "Ricerca non disponibile",
     "loading": "Ricerca…",
@@ -2225,7 +2226,6 @@
       "angle": "Angolazione",
       "movement": "Movimento",
       "status": "Stato",
-      "picture": "Immagine",
       "upload": "Carica un’immagine",
       "removePicture": "Togli l’immagine",
       "draw": "Disegna",
@@ -2464,7 +2464,7 @@
   },
   "share": {
     "open": "Condividi",
-    "title": "Condividi “{{title}}”",
+    "title": "Condividi «{{title}}»",
     "close": "Chiudi",
     "inherits_one": "Chi inviti vede anche la sotto-board contenuta qui.",
     "inherits_other": "Chi inviti vede anche le {{count}} sotto-board contenute qui.",
@@ -2526,7 +2526,8 @@
       "save": "Imposta",
       "clear": "Togli la scadenza",
       "of": "Scadenza dell’accesso di {{name}}",
-      "invite": "Scadenza dell’accesso per chi inviti"
+      "invite": "Scadenza dell’accesso per chi inviti",
+      "helpProject": "Dopo quel giorno il ruolo viene tolto, insieme a eventuali accessi su singole board del progetto. La persona e i proprietari del progetto ricevono un avviso tre giorni prima."
     },
     "accountLead": "Per chi lavora al progetto, <b>con un account</b>.",
     "inviteField": "Invita per email o nome",
@@ -2603,7 +2604,7 @@
     },
     "suspendedWhy": "Sospeso: chi l’ha creato non è più editor di questa board. Torna a funzionare se riottiene il ruolo; altrimenti crea un nuovo link.",
     "revokedOn": "Revocato il {{date}}.",
-    "url": "Link per ospiti “{{name}}”",
+    "url": "Link per ospiti «{{name}}»",
     "errors": {
       "rateLimited": "Troppi link creati in poco tempo: riprova tra un po’.",
       "forbidden": "Non puoi fare questa modifica: solo chi ha creato il link o un proprietario può cambiarne le opzioni.",
@@ -2655,8 +2656,8 @@
     "passwordField": "Password del link",
     "passwordKept": "Resta la password attuale.",
     "copy": "Copia",
-    "copyLabel": "Copia il link “{{name}}”",
-    "actionsFor": "Azioni per il link “{{name}}”",
+    "copyLabel": "Copia il link «{{name}}»",
+    "actionsFor": "Azioni per il link «{{name}}»",
     "summary": {
       "someone": "Chi apre il link",
       "role": {
@@ -2813,7 +2814,7 @@
       "onBoard": "Commenti sulla board",
       "new": "Scrivi un commento",
       "send": "Commenta",
-      "loadFailed": "Impossibile caricare i commenti.",
+      "loadFailed": "Impossibile caricare i commenti. Riprova.",
       "none": "Ancora nessun commento.",
       "resolved": "Risolto",
       "moreReplies_one": "Altra {{count}} risposta non mostrata.",
@@ -2830,7 +2831,7 @@
       "removed": "Commento eliminato.",
       "edited": "(modificato)",
       "deleteConfirm": "Eliminare il commento?",
-      "delete": "Elimina",
+      "delete": "Elimina commento",
       "reply": "Rispondi",
       "replyLabel": "Scrivi una risposta"
     },
@@ -2845,7 +2846,7 @@
   "join": {
     "invitedBy": "{{name}} ti invita {{what}}",
     "invited": "Sei invitato {{what}}",
-    "board": "nella board “{{board}}” di {{project}}",
+    "board": "nella board «{{board}}» di {{project}}",
     "project": "nel progetto {{project}}",
     "instance": "su {{instance}}",
     "as": "come {{role}}",
@@ -2898,15 +2899,12 @@
     "moreThreads_one": "Mostra un’altra discussione",
     "moreThreads_other": "Mostra altre {{count}} discussioni",
     "readOnly": "Puoi leggere i commenti. Per scrivere serve il ruolo di commentatore.",
-    "newOnCard": "Nuova discussione sulla card",
-    "newOnBoard": "Nuova discussione sulla board",
     "pinAdd": "Commenta un punto della card",
     "pinRemove": "Togli il punto",
     "pinAttached": "Su un punto della card",
     "pinPlace": "Scegli il punto da commentare (Invio: centro, Esc: annulla)",
     "pinOpen": "Apri il commento sul punto {{number}}",
     "pinNumber": "Punto {{number}}",
-    "pinsOnCanvas": "I punti si vedono solo nella vista Lavagna, che si apre per sceglierne uno.",
     "cardCount_one": "{{count}} discussione aperta: apri i commenti",
     "cardCount_other": "{{count}} discussioni aperte: apri i commenti",
     "resolvedCount_one": "Risolte · {{count}}",
@@ -2916,7 +2914,7 @@
     "replyGuests": "Anche gli ospiti leggono questa risposta.",
     "commentMenu": "Azioni sul commento di {{name}}",
     "replyOwnLink": "Anche gli ospiti di questo link leggono questa risposta.",
-    "replyLink": "Anche gli ospiti del link “{{link}}” leggono questa risposta.",
+    "replyLink": "Anche gli ospiti del link «{{link}}» leggono questa risposta.",
     "guestAudience": "Li leggono il team e gli ospiti di questo link.",
     "statusAudience": "Gli ospiti vedono lo stato e chi l’ha cambiato, non la nota.",
     "visibilityLabel": "Chi la vede",
@@ -2924,14 +2922,12 @@
       "team": "Team",
       "everyone": "Anche ospiti"
     },
-    "teamHint": "Solo le persone con un ruolo sulla board.",
-    "everyoneHint": "Anche gli ospiti dei link di condivisione che possono leggere i commenti.",
     "oneLink": "Un solo link",
-    "oneLinkNamed": "Solo il link “{{label}}”",
+    "oneLinkNamed": "Solo il link «{{label}}»",
     "threadLabel": "Discussione su {{card}}",
     "deletedAuthor": "Account eliminato",
     "guest": "Ospite",
-    "guestOfLink": "Ospite del link “{{label}}”",
+    "guestOfLink": "Ospite del link «{{label}}»",
     "edited": "modificato",
     "resolvedBy": "Risolta da {{name}}",
     "moreReplies_one": "Mostra un’altra risposta",
@@ -2940,7 +2936,7 @@
     "resolve": "Risolvi",
     "reopen": "Riapri",
     "edit": "Modifica",
-    "delete": "Elimina",
+    "delete": "Elimina commento",
     "deleteOf": "Elimina il commento di {{name}}",
     "deleteConfirm": "Eliminare il commento? Le risposte restano.",
     "deleteYes": "Sì, elimina",
@@ -2962,7 +2958,6 @@
     "arrived_one": "È arrivato un nuovo commento.",
     "arrived_other": "Sono arrivati {{count}} nuovi commenti.",
     "showOnBoard": "Mostra sulla board",
-    "showOnBoardHint": "Fumetti accanto alle card con discussioni aperte",
     "popoverLabel": "Discussioni su {{card}}",
     "popoverTitle_one": "{{count}} discussione aperta",
     "popoverTitle_other": "{{count}} discussioni aperte",
@@ -3046,19 +3041,11 @@
       "server_alert_storage_limit": "Spazio dell’istanza: {{percent}}% usato ({{used}} su {{limit}})",
       "server_alert_storage_request": "chiede più spazio"
     },
-    "emailHint": "Menzioni, risposte e revisioni anche per email, se il server può inviarle.",
-    "emailLabel": "Invia email",
-    "frequency": {
-      "immediate": "Subito (le notifiche ravvicinate arrivano in un’unica email)",
-      "daily": "Un riepilogo al giorno",
-      "off": "Mai"
-    },
     "preferencesError": "Non riesco a leggere o salvare la preferenza.",
     "tabs": {
       "all": "Tutto",
       "mentions": "Menzioni",
       "approvals": "Approvazioni",
-      "assigned": "Assegnati a me",
       "tasks": "Compiti"
     },
     "reviewStatus": "Revisione",
@@ -3099,15 +3086,7 @@
     "frameTitle": "Inquadratura {{label}}"
   },
   "settings": {
-    "sectionLead": {
-      "preferences": "Scegli l’aspetto e il comportamento di Inkadra.",
-      "notifications": "Scegli quali notifiche ricevere via email.",
-      "workspace": "Gestisci lo spazio di lavoro e i limiti di caricamento.",
-      "instance": "Gestisci il marchio dell’istanza e le registrazioni.",
-      "providers": "Configura i provider disponibili per accedere."
-    },
     "title": "Account",
-    "lead": "Il tuo profilo, come accedi e le app collegate.",
     "save": "Salva",
     "saved": "Salvato.",
     "profile": {
@@ -3122,14 +3101,12 @@
         "pt": "Português (Brasil)"
       },
       "avatarUpload": "Carica o sostituisci avatar",
-      "avatarRemove": "Rimuovi avatar",
-      "avatarHelp": "JPEG, PNG o WebP, massimo 1 MiB.",
-      "avatarInvalid": "Scegli un’immagine JPEG, PNG o WebP di massimo 1 MiB.",
+      "avatarHelp": "JPEG, PNG o WebP, massimo 1 MB.",
+      "avatarInvalid": "Scegli un’immagine JPEG, PNG o WebP di massimo 1 MB.",
       "avatarError": "Impossibile aggiornare l’avatar. Controlla l’immagine e riprova."
     },
     "methods": {
       "title": "Metodi di accesso",
-      "body": "Collega Google o il provider dello studio per accedere senza password.",
       "linked": "Collegato",
       "notLinked": "Non collegato",
       "link": "Collega",
@@ -3137,7 +3114,6 @@
       "last": "È l’unico modo con cui accedi: aggiungine un altro prima."
     },
     "password": {
-      "title": "Password",
       "body": "Cambiandola, le altre sessioni vengono chiuse.",
       "current": "Password attuale",
       "new": "Nuova password",
@@ -3150,23 +3126,18 @@
       "title": "Verifica in due passaggi",
       "on": "Attiva: all’accesso chiediamo anche un codice dall’app.",
       "off": "Aggiungi un codice da un’app di autenticazione (1Password, Google Authenticator, Aegis…).",
-      "needsPassword": "Serve una password sull’account. Se accedi con Google o con il provider dello studio, la verifica in due passaggi è gestita lì.",
       "enable": "Attiva",
       "disable": "Disattiva",
       "scan": "Inquadra il codice con l’app di autenticazione, poi scrivi il codice di 6 cifre.",
       "manual": "Oppure inserisci questa chiave:",
       "backup": "Salva questi codici di riserva in un posto sicuro: ognuno ti fa entrare una volta se perdi il telefono.",
-      "confirm": "Conferma e attiva",
-      "enabled": "Verifica in due passaggi attiva.",
-      "disabled": "Verifica in due passaggi disattivata."
+      "confirm": "Conferma e attiva"
     },
     "sessions": {
       "title": "Sessioni",
       "body": "I dispositivi su cui hai fatto l’accesso.",
-      "this": "Questo dispositivo",
       "since": "Ultima attività {{when}}",
       "end": "Esci",
-      "endOthers": "Esci da tutti gli altri dispositivi",
       "unknown": "Dispositivo sconosciuto",
       "browser": "Browser"
     },
@@ -3185,11 +3156,11 @@
       "name": "Nome del token",
       "namePlaceholder": "Script di backup",
       "create": "Crea token",
-      "copyNow": "Token “{{name}}” creato. Copialo ora: non lo vedrai più.",
+      "copyNow": "Token «{{name}}» creato. Copialo ora: non lo vedrai più.",
       "done": "Fatto",
       "clipper": {
         "title": "Inkadra Clipper per Chrome",
-        "body": "Salva pagine, immagini, testo e link dal browser nei Non ordinati di una lavagna.",
+        "body": "Salva pagine, immagini, testo e link dal browser nei Non ordinati di una board.",
         "address": "Indirizzo da inserire nel clipper:",
         "copy": "Copia",
         "connected": "Collegato",
@@ -3241,7 +3212,7 @@
     "empty": "Non ci sono ancora versioni salvate.",
     "preview": "Anteprima",
     "restore": "Ripristina",
-    "delete": "Elimina",
+    "delete": "Elimina versione",
     "close": "Chiudi",
     "more": "Carica altre versioni",
     "kept": "Conservata",
@@ -3318,13 +3289,12 @@
     "castConflict": "Il cast è impegnato in un altro blocco sovrapposto.",
     "removeBlock": "Rimuovi blocco",
     "removeBlockTitle": "Rimuovere questo blocco?",
-    "removeBlockBody": "Il blocco, con titolo e inquadrature, verrà rimosso da questo giorno. L’operazione non può essere annullata.",
+    "removeBlockBody": "Il blocco, con titolo e inquadrature, verrà rimosso da questo giorno. Puoi annullare con Annulla.",
     "addBlock": "Aggiungi blocco",
     "deleteDay": "Elimina giorno",
     "deleteDayTitle": "Eliminare questo giorno di riprese?",
     "deleteDayBody": "Il giorno di riprese {{date}} e tutti i suoi blocchi verranno rimossi. L’operazione non può essere annullata.",
     "cancel": "Annulla",
-    "delete": "Elimina",
     "types": {
       "setup": "Preparazione",
       "shot": "Ripresa",
@@ -3364,8 +3334,6 @@
     "addBlockShort": "Blocco",
     "after": "dopo {{block}}",
     "afterCall": "alla convocazione",
-    "allCast": "Tutto il cast",
-    "allScenes": "Tutte le scene",
     "allDetails": "Tutti i dettagli",
     "announce": "{{block}}, {{start}}–{{end}}, {{day}} (giorno {{n}})",
     "autosaveHint": "Ogni modifica si salva da sola. Ctrl+Z annulla anche dopo il salvataggio.",
@@ -3385,7 +3353,6 @@
     "filterScene": "Filtra per scena",
     "fixed": "Orario fisso",
     "fixedHint": "Non si sposta quando cambiano i blocchi prima.",
-    "fixedLabel": "{{time}} fisso",
     "free": "{{time}} libera",
     "freeDay": "Giorno libero",
     "invalid": "Controlla data e convocazione: finché non sono valide il giorno non si salva.",
@@ -3663,7 +3630,7 @@
       "renameList": "Rinomina lista",
       "changeType": "Cambia tipo",
       "deleteList": "Elimina lista…",
-      "deleteTitle": "Eliminare la lista “{{name}}”?",
+      "deleteTitle": "Eliminare la lista «{{name}}»?",
       "deleteBody_one": "{{type}} per la scena {{number}}, con il suo elemento. Sparisce per tutti in questo storyboard; Annulla la riporta.",
       "deleteBody_other": "{{type}} per la scena {{number}}, con i suoi {{count}} elementi. Sparisce per tutti in questo storyboard; Annulla la riporta.",
       "deleteConfirm": "Elimina lista",
@@ -4193,7 +4160,6 @@
     "instance": "Istanza",
     "members": "Membri",
     "storage": "Archiviazione",
-    "branding": "Identità e registrazioni",
     "providers": "Metodi di accesso",
     "instanceName": "Nome dell’istanza",
     "registration": "Registrazioni",
@@ -4202,10 +4168,7 @@
       "invite": "Solo invito",
       "closed": "Chiuse"
     },
-    "enabled": "Attivo",
-    "disabled": "Disattivato",
     "loading": "Caricamento…",
-    "storageBytes": "{{bytes}} byte di file originali",
     "storageHelp": "Caricamenti originali dell’intera istanza. Anteprime derivate e capacità fisica non sono incluse.",
     "storageEmpty": "Nessun file caricato.",
     "password": "Email e password",
@@ -4238,7 +4201,6 @@
     "inviteSent": "Invito inviato via email.",
     "shareInvite": "L’email non è stata inviata. Condividi questo invito privatamente.",
     "inviteUrl": "URL dell’invito",
-    "pending": "Inviti all’istanza in attesa",
     "noInvitations": "Nessun invito all’istanza in attesa.",
     "linkInvite": "Link di invito",
     "linkHelp": "Non hai l’email? Crea un link: vale una volta sola, per una persona.",
@@ -4473,7 +4435,6 @@
     "busy": "C’è già un backup in corso.",
     "startError": "Non è stato possibile avviare il backup. Riprova.",
     "loadError": "Non è stato possibile caricare i backup.",
-    "last": "Ultimo backup",
     "none": "Ancora nessun backup",
     "filesListed_one": "elenca {{count}} file ({{size}})",
     "filesListed_other": "elenca {{count}} file ({{size}})",
@@ -4538,7 +4499,6 @@
     "submit": "Esporta",
     "busy": "Esportazione…",
     "failed": "Esportazione non riuscita. Riprova.",
-    "openBoard": "Esporta…",
     "openSelection": "Esporta selezione…",
     "openPdf": "Esporta PDF",
     "format": "Formato",
@@ -4578,7 +4538,7 @@
     "preview": "Anteprima della prima pagina di contenuto",
     "pages_one": "{{count}} pagina",
     "pages_other": "{{count}} pagine",
-    "previewFailed": "Impossibile disegnare l’anteprima.",
+    "previewFailed": "Impossibile disegnare l’anteprima. Riprova.",
     "previewLoading": "Disegno l’anteprima…",
     "pngPages": "Ogni pagina diventa un’immagine: le immagini vengono scaricate in un unico file ZIP.",
     "pngReduced": "Con tante pagine le immagini vengono ridotte per stare nella memoria del browser: per la massima qualità usa il PDF.",
@@ -4835,7 +4795,7 @@
     "buildFromFile": "Crea storyboard da questa sceneggiatura…",
     "noTextDetail": "Sembra una scansione: Inkadra non legge il testo dalle immagini. Esporta di nuovo il PDF dal programma di scrittura, oppure usa un file Fountain o Final Draft.",
     "revision": {
-      "hint": "Abbina la nuova stesura alle scene di “{{title}}”. Inquadrature, disegni e dati di ripresa restano come sono.",
+      "hint": "Abbina la nuova stesura alle scene di «{{title}}». Inquadrature, disegni e dati di ripresa restano come sono.",
       "hintShort": "Inquadrature, disegni e dati di ripresa restano come sono.",
       "show": "Mostra",
       "list": "Scene di questa stesura",
@@ -4862,8 +4822,8 @@
       "restored": "di nuovo in questa stesura",
       "wasScene": "era la scena {{number}}",
       "was": "era {{value}}",
-      "locationWas": "il luogo era “{{location}}”",
-      "titleWas": "il titolo era “{{title}}”",
+      "locationWas": "il luogo era «{{location}}»",
+      "titleWas": "il titolo era «{{title}}»",
       "synopsis": "sinossi riscritta",
       "sameAs": "Stessa scena di",
       "asNew": "Una scena nuova",
@@ -4881,7 +4841,7 @@
       "omit": "Segna le scene omesse",
       "omitHint": "Restano con le loro inquadrature, attenuate, ed escono da shot list e piano riprese.",
       "version": "Salva prima una versione",
-      "versionHint": "“{{name}}”, per tornare indietro in un passo.",
+      "versionHint": "«{{name}}», per tornare indietro in un passo.",
       "versionName": "Prima di {{draft}}",
       "updated_one": "{{count}} scena aggiornata",
       "updated_other": "{{count}} scene aggiornate",
@@ -5098,7 +5058,7 @@
   "calendar": {
     "title": "Calendario",
     "link": "Link del tuo calendario",
-    "help": "In Google Calendar, Calendario di Apple o Outlook: “Aggiungi calendario da URL”. Si aggiorna da solo.",
+    "help": "In Google Calendar, Calendario di Apple o Outlook: «Aggiungi calendario da URL». Si aggiorna da solo.",
     "copy": "Copia",
     "copyLink": "Copia link",
     "open": "Apri nel calendario",
@@ -5137,7 +5097,7 @@
     "sheets": "Fogli",
     "pages": "Pagine",
     "page": "Pagina {{page}} di {{count}}",
-    "error": "Impossibile caricare la pagina.",
+    "error": "Impossibile caricare la pagina. Riprova.",
     "previous": "Pagina precedente",
     "next": "Pagina successiva",
     "zoomOut": "Riduci",
@@ -5146,8 +5106,8 @@
     "size": "Dimensioni",
     "conversion": "Anteprima convertita sul server: impaginazione e font possono differire leggermente dall’originale.",
     "toTable": "Trasforma in tabella",
-    "firstSheet": "Crea una card tabella accanto al file dal primo foglio, “{{name}}”: {{rows}} righe × {{columns}} colonne. Il file resta sulla board.",
-    "created": "Creata la tabella “{{name}}” · {{rows}} righe",
+    "firstSheet": "Crea una card tabella accanto al file dal primo foglio, «{{name}}»: {{rows}} righe × {{columns}} colonne. Il file resta sulla board.",
+    "created": "Creata la tabella «{{name}}» · {{rows}} righe",
     "sheetCount_one": "{{count}} foglio",
     "sheetCount_other": "{{count}} fogli",
     "slideCount_one": "{{count}} diapositiva",
@@ -5534,7 +5494,7 @@
             "text": "Uno storyboard ha anche shot list e revisione: le accendi dal menu ⋯."
           },
           "5": {
-            "title": "Lavora in squadra",
+            "title": "Lavora in team",
             "text": "Condividi, commenta, fai approvare al cliente."
           },
           "6": {
@@ -5594,7 +5554,7 @@
         "steps": {
           "0": {
             "title": "Gli strumenti",
-            "text": "Note, foto, link, liste: scegli e clicca sul canvas."
+            "text": "Note, foto, link, liste: scegli e clicca sulla lavagna."
           },
           "1": {
             "title": "Altri strumenti",
@@ -5742,7 +5702,7 @@
           },
           "2": {
             "title": "Sposta e allunga",
-            "text": "Trascina per riordinare, Alt per fissare l’orario, il bordo inferiore per la durata. Su un giorno libero crei il giorno di riprese; Ctrl+Z annulla tutto il gesto. Trascina sul vuoto per disegnare un blocco a scatti di 5 minuti, poi scegline il tipo (tasti 1–5). Nella vista Giorno c’è anche «Blocco» nella barra. Da tastiera, N aggiunge un blocco dopo quello selezionato, o in fondo al giorno."
+            "text": "Trascina per riordinare, Alt per fissare l’orario, il bordo inferiore per la durata. Su un giorno libero crei il giorno di riprese; ⌘/Ctrl+Z annulla tutto il gesto. Trascina sul vuoto per disegnare un blocco a scatti di 5 minuti, poi scegline il tipo (tasti 1–5). Nella vista Giorno c’è anche «Blocco» nella barra. Da tastiera, N aggiunge un blocco dopo quello selezionato, o in fondo al giorno."
           },
           "3": {
             "title": "Sposta un giorno intero",
@@ -5750,7 +5710,7 @@
           },
           "4": {
             "title": "Si salva da solo",
-            "text": "Ogni modifica si salva; Ctrl+Z annulla, anche tra due giorni."
+            "text": "Ogni modifica si salva; ⌘/Ctrl+Z annulla, anche tra due giorni."
           },
           "5": {
             "title": "Convocazioni",
@@ -5764,7 +5724,7 @@
         "where": "Il giro parte dal Piano riprese della Produzione: aprila e riprova."
       },
       "setplan": {
-        "name": "Set plan",
+        "name": "Pianta del set",
         "steps": {
           "0": {
             "title": "Disegna il set",
@@ -5792,7 +5752,7 @@
           },
           "6": {
             "title": "Muoversi nella pianta",
-            "text": "Spazio e trascina, la rotella o due dita spostano la pianta; Ctrl e la rotella o un pizzico la ingrandiscono. Senza selezione le frecce la spostano, 0 la adatta, + e − cambiano lo zoom."
+            "text": "Spazio e trascina, la rotella o due dita spostano la pianta; ⌘/Ctrl e la rotella o un pizzico la ingrandiscono. Senza selezione le frecce la spostano, 0 la adatta, + e − cambiano lo zoom."
           }
         },
         "where": "Apri una pianta del set (doppio clic sulla sua card) e riprova il giro da lì."
@@ -5816,7 +5776,7 @@
         "where": "Apri la scheda di un personaggio sulla board e riprova il giro da lì."
       },
       "review": {
-        "name": "Revisione cliente",
+        "name": "Revisione clienti",
         "steps": {
           "0": {
             "title": "Le inquadrature",
@@ -6185,7 +6145,7 @@
           },
           "2": {
             "title": "Chi non può modificare",
-            "text": "Ospiti e lettori aprono la pianta in una vista con spostamento e zoom, i setup, la legenda e il PDF."
+            "text": "I lettori — e gli ospiti sulle board condivise, tranne le piante di scena negli storyboard — aprono la pianta in sola lettura con spostamento e zoom, i setup, la legenda e il PDF."
           }
         },
         "where": "Apri una pianta del set (doppio clic sulla sua card) e riprova il giro da lì."
@@ -6734,9 +6694,9 @@
         "overLimit": "(oltre il limite)",
         "infoOnly": "Solo informativo",
         "perBoardInfo": {
-          "shared_process": "“Per board aperta” è la crescita di memoria di un processo che esegue anche i ruoli web e worker e, qui, i client del test: è un’informazione, non un limite. “Documenti delle board” misura le board stesse.",
-          "few_boards": "“Per board aperta” divide la crescita di memoria per meno di {{min}} board, meno di quanto spostano garbage collector e connessioni: è un’informazione, non un limite. “Documenti delle board” misura le board stesse.",
-          "other": "“Per board aperta” è un’informazione, non un limite."
+          "shared_process": "«Per board aperta» è la crescita di memoria di un processo che esegue anche i ruoli web e worker e, qui, i client del test: è un’informazione, non un limite. «Documenti delle board» misura le board stesse.",
+          "few_boards": "«Per board aperta» divide la crescita di memoria per meno di {{min}} board, meno di quanto spostano garbage collector e connessioni: è un’informazione, non un limite. «Documenti delle board» misura le board stesse.",
+          "other": "«Per board aperta» è un’informazione, non un limite."
         },
         "noServer": "Il lato server non è stato misurato.",
         "text": "Resoconto come testo"
@@ -6953,7 +6913,7 @@
     "paste": "Incolla da foglio",
     "add": "Aggiungi persona",
     "loading": "Caricamento troupe…",
-    "error": "Impossibile salvare o caricare la troupe.",
+    "error": "Impossibile salvare o caricare la troupe. Riprova.",
     "retry": "Riprova",
     "empty": "Nessuno in troupe.",
     "emptyHint": "Usa «Incolla da foglio» per importare persone da un vecchio ordine del giorno.",

@@ -65,7 +65,7 @@ import { noteColor, SECTION_SURFACES } from './note-format.ts';
 import { PlanCard } from './plan/PlanCard.tsx';
 import { loadProjectMembers } from './project-members.ts';
 import { commandFor } from './shortcuts.ts';
-import { LOCAL } from './store.ts';
+import { hasMeasuredHeight, LOCAL } from './store.ts';
 import { TableCard } from './TableCard.tsx';
 import { TodoAssignment } from './TodoAssignment.tsx';
 import { TagList } from './tags.tsx';
@@ -147,7 +147,7 @@ export const Card = memo(function Card({
   const { store } = useBoard();
   const extras = useContext(CardExtrasContext);
   const { t } = useTranslation();
-  const measure = useMeasure(store, element.id, !nested);
+  const measure = useMeasure(store, element.id, !nested && hasMeasuredHeight(element));
   // A card just added (here, by undo or by someone else) pops in; a deleted one fades out.
   const [entering] = useState(() => store.takeAdded(element.id));
   const node = useRef<HTMLDivElement | null>(null);

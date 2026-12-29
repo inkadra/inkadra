@@ -9,9 +9,9 @@ import {
   roots,
   STROKE_GRID,
 } from '@inkadra/doc-schema';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { listElements, updateElement } from './board.ts';
+import { listElements, setElementView, updateElement } from './board.ts';
 import {
   addFrame,
   addScene,
@@ -513,5 +513,27 @@ describe('isDrawn', () => {
     expect(isDrawn({ assetId: 'asset' })).toBe(true);
     expect(isDrawn({ strokes: [{} as never] })).toBe(true);
     expect(isDrawn({ shapes: [{} as never] })).toBe(true);
+  });
+});
+
+describe('addFrame view reuse', () => {
+  it('reads the registered element view once before entering doc.transact', () => {
+    const doc = createBoardDoc(boardId);
+    const scene = addScene(doc, { number: '1', title: 'Int.' }, opts);
+    const first = addFrame(doc, scene.id, null, { action: 'First' }, opts);
+    const third = addFrame(doc, scene.id, null, { action: 'Third' }, opts);
+    const view = vi.fn(() => {
+      expect(doc._transaction).toBeNull();
+      return listElements(doc);
+    });
+    const unset = setElementView(doc, view);
+    try {
+      const middle = addFrame(doc, scene.id, 1, { action: 'Middle' }, opts);
+      expect(view).toHaveBeenCalledTimes(1);
+      const frames = storyboardOf(listElements(doc))[0]?.frames.map((f) => f.id);
+      expect(frames).toEqual([first.id, middle.id, third.id]);
+    } finally {
+      unset();
+    }
   });
 });

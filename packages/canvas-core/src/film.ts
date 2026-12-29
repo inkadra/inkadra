@@ -22,7 +22,6 @@ import {
   DEFAULT_WIDTH,
   keyAtEnd,
   keysAt,
-  listElements,
   moveIntoParent,
 } from './board.ts';
 import type { Point } from './geometry.ts';
@@ -234,24 +233,28 @@ export function addFrame(
   fields: Partial<Omit<FrameElement, 'id' | 'type' | 'parent'>>,
   opts: Opts,
 ): FrameElement {
-  let frame: FrameElement | undefined;
+  const all = currentElements(doc);
+  const parent = sceneId ?? null;
+  const z =
+    sceneId && index !== null
+      ? (keysAt(childrenOf(all, sceneId), index, 1)[0] ?? keyAtEnd(all, parent))
+      : keyAtEnd(all, parent);
+  const frame = {
+    ...fields,
+    type: 'frame',
+    id: newElementId(),
+    x: Math.round(fields.x ?? 0),
+    y: Math.round(fields.y ?? 0),
+    w: fields.w ?? DEFAULT_WIDTH.frame,
+    z,
+    parent,
+    createdBy: opts.userId,
+    createdAt: Date.now(),
+  } as FrameElement;
   doc.transact(() => {
-    frame = createElement(
-      doc,
-      'frame',
-      { x: fields.x ?? 0, y: fields.y ?? 0 },
-      { ...fields, parent: sceneId },
-      opts,
-    ) as FrameElement;
-    if (sceneId && index !== null) {
-      const id = frame.id;
-      const siblings = childrenOf(listElements(doc), sceneId).filter((e) => e.id !== id);
-      const [key] = keysAt(siblings, index, 1);
-      roots(doc).elements.get(id)?.set('z', key);
-      frame = { ...frame, z: key ?? frame.z };
-    }
+    addElement(doc, frame);
   }, opts.origin);
-  return frame as FrameElement;
+  return frame;
 }
 
 /** Moves frames into a scene before the frame at `index` (counted among its frames). */

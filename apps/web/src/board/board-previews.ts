@@ -19,12 +19,33 @@ export type PreviewEntry =
   | { status: 'denied'; version: string }
   | { status: 'error'; version: string; preview?: BoardPreview };
 
+export const PREVIEW_CACHE_MAX = 400;
 const cache = new Map<string, PreviewEntry>();
 const loadedAt = new Map<string, number>();
 const FRESH_MS = 60_000;
 const listeners = new Map<string, Set<() => void>>();
 /** One timer per drawn board, not per card: its preview is asked again when it goes stale. */
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function touchCached(boardId: string) {
+  const value = cache.get(boardId);
+  if (value === undefined) return;
+  cache.delete(boardId);
+  cache.set(boardId, value);
+}
+
+function evictExcess(keepId: string) {
+  if (cache.size <= PREVIEW_CACHE_MAX) return;
+  for (const key of cache.keys()) {
+    if (cache.size <= PREVIEW_CACHE_MAX) break;
+    if (key !== keepId && !listeners.has(key)) {
+      cache.delete(key);
+      loadedAt.delete(key);
+      stayedEmpty.delete(key);
+      stop(key);
+    }
+  }
+}
 
 function stop(boardId: string) {
   clearTimeout(timers.get(boardId));
@@ -59,7 +80,9 @@ if (typeof document !== 'undefined')
   });
 
 function set(boardId: string, entry: PreviewEntry) {
+  cache.delete(boardId);
   cache.set(boardId, entry);
+  evictExcess(boardId);
   for (const l of listeners.get(boardId) ?? []) l();
 }
 
@@ -102,6 +125,7 @@ function subscribe(boardId: string, version: string, listener: () => void) {
     listeners.set(boardId, ids);
   }
   ids.add(listener);
+  touchCached(boardId);
   load(boardId, version);
   // A card drawn again while the preview is fresh: refreshed when it goes stale.
   if (!timers.has(boardId)) refreshLater(boardId);

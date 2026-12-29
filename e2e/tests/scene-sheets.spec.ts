@@ -473,7 +473,7 @@ test('every department prints its own sheet, and clients get no schedule', async
   for (const [name, label] of [
     ['camera', 'Camera'],
     ['lighting', 'Lighting & grip'],
-    ['costume', 'Costume & make-up'],
+    ['costume', 'Costume & makeup'],
     ['production', 'Production'],
     ['everything', 'Everything'],
   ] as const) {

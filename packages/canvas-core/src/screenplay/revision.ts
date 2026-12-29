@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
+import { addElement, newElementId } from '@inkadra/doc-schema';
+import { generateNKeysBetween } from 'fractional-indexing';
 import type * as Y from 'yjs';
-import { keysAt, updateElements } from '../board.ts';
-import { addScenes, highestNumber, type NewScene, type SceneElement } from '../film.ts';
+import { currentElements, DEFAULT_WIDTH, keysAt, updateElements } from '../board.ts';
+import { highestNumber, type NewScene, type SceneElement } from '../film.ts';
 
 /**
  * A new draft of the script laid over the storyboard made from an older one (decision 0082).
@@ -282,45 +284,81 @@ export function applyRevision(
   options: RevisionOptions,
   opts: { userId: string | null; origin?: unknown },
 ): void {
-  doc.transact(() => {
-    const patches: Array<{ id: string; patch: Record<string, unknown> }> = [];
-    for (const row of rows) {
-      if (!row.sceneId) continue;
-      const patch: Record<string, unknown> = {};
-      const from = draft[row.draft ?? -1];
-      if (from && options.details) for (const field of row.changes) patch[field] = from[field];
-      if (options.omit && row.status === 'omitted') patch.omitted = true;
-      if (options.omit && row.restored) patch.omitted = undefined;
-      if (Object.keys(patch).length) patches.push({ id: row.sceneId, patch });
-    }
-    updateElements(doc, patches, opts.origin);
+  const patches: Array<{ id: string; patch: Record<string, unknown> }> = [];
+  for (const row of rows) {
+    if (!row.sceneId) continue;
+    const patch: Record<string, unknown> = {};
+    const from = draft[row.draft ?? -1];
+    if (from && options.details) for (const field of row.changes) patch[field] = from[field];
+    if (options.omit && row.status === 'omitted') patch.omitted = true;
+    if (options.omit && row.restored) patch.omitted = undefined;
+    if (Object.keys(patch).length) patches.push({ id: row.sceneId, patch });
+  }
 
-    // New scenes by the gap of the storyboard they go into, in the draft's order.
-    const index = new Map(scenes.map((s, i) => [s.id, i]));
-    const sceneOf = new Map(rows.flatMap((r) => (r.draft !== null ? [[r.draft, r.sceneId]] : [])));
-    const gaps = new Map<number, NewScene[]>();
-    let gap = 0;
-    // A new scene the draft gives no number continues from the highest one, whatever its gap.
-    let last = highestNumber([...scenes, ...draft].map((s) => s.number));
-    for (const row of rows) {
-      if (row.draft === null) continue;
-      const id = sceneOf.get(row.draft);
-      if (id) gap = (index.get(id) ?? scenes.length - 1) + 1;
-      else if (row.status === 'new' && draft[row.draft]) {
-        const list = gaps.get(gap) ?? [];
-        const scene = draft[row.draft] as NewScene;
-        list.push(scene.number?.trim() ? scene : { ...scene, number: String(++last) });
-        gaps.set(gap, list);
-      }
+  // New scenes by the gap of the storyboard they go into, in the draft's order.
+  const index = new Map(scenes.map((s, i) => [s.id, i]));
+  const sceneOf = new Map(rows.flatMap((r) => (r.draft !== null ? [[r.draft, r.sceneId]] : [])));
+  const gaps = new Map<number, NewScene[]>();
+  let gap = 0;
+  // A new scene the draft gives no number continues from the highest one, whatever its gap.
+  let last = highestNumber([...scenes, ...draft].map((s) => s.number));
+  for (const row of rows) {
+    if (row.draft === null) continue;
+    const id = sceneOf.get(row.draft);
+    if (id) gap = (index.get(id) ?? scenes.length - 1) + 1;
+    else if (row.status === 'new' && draft[row.draft]) {
+      const list = gaps.get(gap) ?? [];
+      const scene = draft[row.draft] as NewScene;
+      list.push(scene.number?.trim() ? scene : { ...scene, number: String(++last) });
+      gaps.set(gap, list);
     }
+  }
+
+  let right = Number.NEGATIVE_INFINITY;
+  if (gaps.size > 0) {
+    for (const el of currentElements(doc))
+      if (el.type === 'scene') right = Math.max(right, el.x + el.w);
+  }
+  const now = Date.now();
+  const orderedScenes = [...scenes];
+
+  doc.transact(() => {
+    updateElements(doc, patches, opts.origin);
     for (const [at, list] of gaps) {
-      const created = addScenes(doc, list, opts);
-      const keys = keysAt([...scenes], at, created.length);
-      updateElements(
-        doc,
-        created.map((scene, i) => ({ id: scene.id, patch: { z: keys[i] ?? scene.z } })),
-        opts.origin,
-      );
+      const keys = keysAt(orderedScenes, at, list.length);
+      list.forEach(({ frames, ...fields }, i) => {
+        const scene = {
+          ...fields,
+          title: fields.title ?? '',
+          number: fields.number ?? String(++last),
+          type: 'scene',
+          id: newElementId(),
+          x: Number.isFinite(right) ? right + 40 : 0,
+          y: 0,
+          w: fields.w ?? DEFAULT_WIDTH.scene,
+          z: keys[i] as string,
+          parent: null,
+          createdBy: opts.userId,
+          createdAt: now,
+        } satisfies SceneElement;
+        right = scene.x + scene.w;
+        addElement(doc, scene);
+        const frameKeys = generateNKeysBetween(null, null, frames.length);
+        frames.forEach((frame, j) => {
+          addElement(doc, {
+            ...frame,
+            type: 'frame',
+            id: newElementId(),
+            x: 0,
+            y: 0,
+            w: frame.w ?? DEFAULT_WIDTH.frame,
+            z: frameKeys[j] ?? String(j),
+            parent: scene.id,
+            createdBy: opts.userId,
+            createdAt: now,
+          });
+        });
+      });
     }
   }, opts.origin);
 }

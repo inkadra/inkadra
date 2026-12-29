@@ -69,6 +69,7 @@ describe.skipIf(!url)('sharing, invitations, tokens and accounts (needs DATABASE
   let deps: ReturnType<typeof testDeps>;
   let app: Awaited<ReturnType<typeof createApp>>;
   let base = '';
+  const notices = { notify: vi.fn(), recheckAccess: vi.fn() };
 
   type Who = 'owner' | 'editor' | 'viewer' | 'guest' | 'outsider' | 'newbie';
   const as = {} as Record<Who, { cookie: string; id: string; email: string }>;
@@ -159,13 +160,16 @@ describe.skipIf(!url)('sharing, invitations, tokens and accounts (needs DATABASE
   beforeAll(async () => {
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting, verification cascade`);
-    auth = createAuth(config, db, { mailer });
+    auth = createAuth(config, db, {
+      mailer,
+      onSessionRevoked: () => notices.recheckAccess(),
+    });
     await auth.readySecurity();
     // Revocation must be observed on the next request, including with the old cookies.
     expect(auth.options).not.toHaveProperty('session.cookieCache.enabled', true);
     expect(auth.options).not.toHaveProperty('secondaryStorage');
     deps = testDeps(db, log);
-    app = await createApp({ config, db, auth, log, mailer, ...deps });
+    app = await createApp({ config, db, auth, log, mailer, notices, ...deps });
     await app.listen({ host: '127.0.0.1', port: 0 });
     base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
     expect((await signUp('owner')).status).toBe(200);
@@ -2161,5 +2165,273 @@ describe.skipIf(!url)('sharing, invitations, tokens and accounts (needs DATABASE
     // Either removal ran first (accept -> 404) or accept ran first (200) and removal cleared it.
     expect([200, 404]).toContain(acceptedRes.status);
     expect((await call('outsider', 'GET', `/api/v1/boards/${subA}`)).status).toBe(404);
+  });
+
+  it('refuses an editor resending or revoking an invitation for a higher role', async () => {
+    const link = await call('owner', 'POST', '/api/v1/invitations', { kind: 'link' });
+    expect(link.status).toBe(201);
+    const linkToken = link.body.invitation.url.split('/join/')[1];
+    const claimed = await call(
+      null,
+      'POST',
+      `/api/v1/invitations/by-token/${linkToken}/claim`,
+      undefined,
+      '198.51.100.79',
+    );
+    expect(claimed.status).toBe(204);
+    const edSigned = await call(
+      { cookie: cookieOf(claimed.cookies, 'inkadra.invitation') },
+      'POST',
+      '/api/auth/sign-up/email',
+      { email: `role-guard-${Date.now()}@example.com`, password: PASSWORD, name: 'Role Guard' },
+      '198.51.100.79',
+    );
+    expect(edSigned.status).toBe(200);
+    const edId = edSigned.body.user.id as string;
+    const ed = { cookie: cookieOf(edSigned.cookies, 'inkadra.session_token') };
+
+    const proj = await call('owner', 'POST', '/api/v1/projects', { name: 'Role guard' });
+    expect(proj.status).toBe(201);
+    const pId = proj.body.id as string;
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/projects/${pId}/members/${edId}`, {
+          role: 'editor',
+        })
+      ).status,
+    ).toBe(200);
+    // An owner creates an owner email invitation.
+    const sent = await call('owner', 'POST', '/api/v1/invitations', {
+      kind: 'email',
+      email: 'future-owner@example.com',
+      projectId: pId,
+      role: 'owner',
+    });
+    expect(sent.status).toBe(201);
+    const invId = sent.body.invitation.id as string;
+    // Editor cannot revoke an active owner invitation.
+    expect((await call(ed, 'DELETE', `/api/v1/invitations/${invId}`)).status).toBe(403);
+    const [stillActive] = await db
+      .select()
+      .from(invitationTable)
+      .where(eq(invitationTable.id, invId));
+    expect(stillActive?.revokedAt).toBeNull();
+    // Expire the invitation and backdate lastSentAt so cooldown does not mask the role check.
+    const past = new Date(Date.now() - 86_400_000);
+    await db
+      .update(invitationTable)
+      .set({ expiresAt: past, lastSentAt: past })
+      .where(eq(invitationTable.id, invId));
+    const [before] = await db.select().from(invitationTable).where(eq(invitationTable.id, invId));
+    const mailsBefore = mailer.sent.length;
+    // Editor cannot resend/renew an expired owner invitation.
+    expect((await call(ed, 'POST', `/api/v1/invitations/${invId}/resend`)).status).toBe(403);
+    expect(mailer.sent.length).toBe(mailsBefore);
+    const [after] = await db.select().from(invitationTable).where(eq(invitationTable.id, invId));
+    expect(after?.tokenHash).toBe(before?.tokenHash);
+    expect(after?.expiresAt.getTime()).toBe(before?.expiresAt.getTime());
+
+    // Even the original inviter cannot manage an owner invitation after being demoted to editor.
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/projects/${pId}/members/${edId}`, {
+          role: 'owner',
+        })
+      ).status,
+    ).toBe(200);
+    const ownSent = await call(ed, 'POST', '/api/v1/invitations', {
+      kind: 'email',
+      email: 'demoted-owner-inv@example.com',
+      projectId: pId,
+      role: 'owner',
+    });
+    expect(ownSent.status).toBe(201);
+    const ownInvId = ownSent.body.invitation.id as string;
+    await db
+      .update(invitationTable)
+      .set({ expiresAt: past, lastSentAt: past })
+      .where(eq(invitationTable.id, ownInvId));
+    expect(
+      (
+        await call('owner', 'PUT', `/api/v1/projects/${pId}/members/${edId}`, {
+          role: 'editor',
+        })
+      ).status,
+    ).toBe(200);
+    expect((await call(ed, 'POST', `/api/v1/invitations/${ownInvId}/resend`)).status).toBe(403);
+    expect((await call(ed, 'DELETE', `/api/v1/invitations/${ownInvId}`)).status).toBe(403);
+
+    // Owner still can revoke both.
+    expect((await call('owner', 'DELETE', `/api/v1/invitations/${invId}`)).status).toBe(204);
+    expect((await call('owner', 'DELETE', `/api/v1/invitations/${ownInvId}`)).status).toBe(204);
+    await call('owner', 'DELETE', `/api/v1/projects/${pId}`);
+  });
+
+  it('triggers immediate collab access recheck on session/token/account revocations, password changes, and board moves', async () => {
+    const link = await call('owner', 'POST', '/api/v1/invitations', { kind: 'link' });
+    expect(link.status).toBe(201);
+    const linkToken = link.body.invitation.url.split('/join/')[1];
+    const claimed = await call(
+      null,
+      'POST',
+      `/api/v1/invitations/by-token/${linkToken}/claim`,
+      undefined,
+      '198.51.100.81',
+    );
+    expect(claimed.status).toBe(204);
+    const email = `recheck-${Date.now()}@example.com`;
+    const signed = await call(
+      { cookie: cookieOf(claimed.cookies, 'inkadra.invitation') },
+      'POST',
+      '/api/auth/sign-up/email',
+      { email, password: PASSWORD, name: 'Recheck' },
+      '198.51.100.81',
+    );
+    expect(signed.status).toBe(200);
+    const userId = signed.body.user.id as string;
+    const cookie1 = cookieOf(signed.cookies, 'inkadra.session_token');
+    const second = await call(
+      null,
+      'POST',
+      '/api/auth/sign-in/email',
+      { email, password: PASSWORD },
+      '198.51.100.82',
+    );
+    expect(second.status).toBe(200);
+    const cookie2 = cookieOf(second.cookies, 'inkadra.session_token');
+
+    // 1. DELETE /me/sessions/:id triggers recheckAccess.
+    const sessions = await call({ cookie: cookie1 }, 'GET', '/api/v1/me/sessions');
+    const otherSession = (sessions.body.items as Array<{ id: string; current: boolean }>).find(
+      (s) => !s.current,
+    );
+    expect(otherSession).toBeDefined();
+    notices.recheckAccess.mockClear();
+    expect(
+      (await call({ cookie: cookie1 }, 'DELETE', `/api/v1/me/sessions/${otherSession?.id}`)).status,
+    ).toBe(204);
+    expect(notices.recheckAccess).toHaveBeenCalledTimes(1);
+    expect((await call({ cookie: cookie2 }, 'GET', '/api/v1/me')).status).toBe(401);
+
+    // 2. DELETE /me/tokens/:id triggers recheckAccess.
+    const token = await call({ cookie: cookie1 }, 'POST', '/api/v1/me/tokens', {
+      name: 'Revoke me',
+    });
+    expect(token.status).toBe(201);
+    notices.recheckAccess.mockClear();
+    expect(
+      (await call({ cookie: cookie1 }, 'DELETE', `/api/v1/me/tokens/${token.body.id}`)).status,
+    ).toBe(204);
+    expect(notices.recheckAccess).toHaveBeenCalledTimes(1);
+
+    // 3. PATCH /boards/:boardId moving parentBoardId triggers recheckAccess and recomputes myRole.
+    const proj = await call('owner', 'POST', '/api/v1/projects', { name: 'Move recheck' });
+    const pId = proj.body.id as string;
+    const rootId = proj.body.rootBoardId as string;
+    const branchA = (
+      await call('owner', 'POST', `/api/v1/projects/${pId}/boards`, {
+        parentBoardId: rootId,
+        title: 'Branch A',
+      })
+    ).body.id as string;
+    const branchB = (
+      await call('owner', 'POST', `/api/v1/projects/${pId}/boards`, {
+        parentBoardId: rootId,
+        title: 'Branch B',
+      })
+    ).body.id as string;
+    const child = (
+      await call('owner', 'POST', `/api/v1/projects/${pId}/boards`, {
+        parentBoardId: branchA,
+        title: 'Child',
+      })
+    ).body.id as string;
+    expect(
+      (await call('owner', 'PUT', `/api/v1/boards/${branchA}/grants/${userId}`, { role: 'owner' }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await call('owner', 'PUT', `/api/v1/boards/${branchB}/grants/${userId}`, { role: 'editor' }))
+        .status,
+    ).toBe(200);
+    // Title-only edit does not trigger recheckAccess.
+    notices.recheckAccess.mockClear();
+    const renamed = await call({ cookie: cookie1 }, 'PATCH', `/api/v1/boards/${child}`, {
+      title: 'Renamed Child',
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.myRole).toBe('owner');
+    expect(notices.recheckAccess).not.toHaveBeenCalled();
+    // Moving under branchB triggers recheckAccess and returns the new effective role (editor).
+    const moved = await call({ cookie: cookie1 }, 'PATCH', `/api/v1/boards/${child}`, {
+      parentBoardId: branchB,
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.body.myRole).toBe('editor');
+    expect(notices.recheckAccess).toHaveBeenCalledTimes(1);
+    await call('owner', 'DELETE', `/api/v1/projects/${pId}`);
+
+    // 4. Password change triggers recheckAccess while keeping current session valid.
+    const third = await call(
+      null,
+      'POST',
+      '/api/auth/sign-in/email',
+      { email, password: PASSWORD },
+      '198.51.100.83',
+    );
+    const cookie3 = cookieOf(third.cookies, 'inkadra.session_token');
+    notices.recheckAccess.mockClear();
+    const changed = await call({ cookie: cookie1 }, 'POST', '/api/auth/change-password', {
+      currentPassword: PASSWORD,
+      newPassword: `${PASSWORD}-next`,
+      revokeOtherSessions: true,
+    });
+    expect(changed.status).toBe(200);
+    expect(notices.recheckAccess).toHaveBeenCalled();
+    expect((await call({ cookie: cookie1 }, 'GET', '/api/v1/me')).status).toBe(200);
+    expect((await call({ cookie: cookie3 }, 'GET', '/api/v1/me')).status).toBe(401);
+
+    // 5. Password reset triggers recheckAccess.
+    mailer.sent.length = 0;
+    expect(
+      (
+        await call(null, 'POST', '/api/auth/request-password-reset', {
+          email,
+          redirectTo: '/login',
+        })
+      ).status,
+    ).toBe(200);
+    await vi.waitFor(() => expect(mailer.sent.length).toBeGreaterThan(0));
+    const resetUrl = new URL(mailer.sent[0]?.text.match(/https?:\/\/\S+/)?.[0] ?? '');
+    notices.recheckAccess.mockClear();
+    expect(
+      (
+        await call(null, 'POST', '/api/auth/reset-password', {
+          token: resetUrl.pathname.split('/').pop(),
+          newPassword: `${PASSWORD}-final`,
+        })
+      ).status,
+    ).toBe(200);
+    expect(notices.recheckAccess).toHaveBeenCalled();
+    expect((await call({ cookie: cookie1 }, 'GET', '/api/v1/me')).status).toBe(401);
+
+    // 6. DELETE /me triggers recheckAccess.
+    const fresh = await call(
+      null,
+      'POST',
+      '/api/auth/sign-in/email',
+      { email, password: `${PASSWORD}-final` },
+      '198.51.100.84',
+    );
+    const freshCookie = cookieOf(fresh.cookies, 'inkadra.session_token');
+    notices.recheckAccess.mockClear();
+    expect(
+      (
+        await call({ cookie: freshCookie }, 'DELETE', '/api/v1/me', {
+          password: `${PASSWORD}-final`,
+        })
+      ).status,
+    ).toBe(204);
+    expect(notices.recheckAccess).toHaveBeenCalledTimes(1);
   });
 });

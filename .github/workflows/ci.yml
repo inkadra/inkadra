@@ -289,6 +289,14 @@ jobs:
         run: pnpm check:licenses
       - name: Script tests
         run: node --test scripts/*.test.mjs
+      - name: Build the clipper package
+        run: pnpm --filter @inkadra/clipper build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inkadra-clipper
+          path: apps/clipper/release/*.zip
+          if-no-files-found: error
+          retention-days: 7
 
   # PostgreSQL 16 keeps working for one more release (deploy/compose.postgres-old-layout.yaml):
   # the suites that need a database run against it too, the oldest supported, and against 19, the
@@ -476,12 +484,39 @@ jobs:
         env:
           TZ: Pacific/Auckland
 
+  # Builds the server and web app once and hands both dist folders to the end-to-end jobs.
+  build-e2e:
+    name: Build for end-to-end
+    needs: plan
+    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'build-e2e') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm # zizmor: ignore[cache-poisoning] publishes nothing; publish jobs use no cache
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@inkadra/server --filter=@inkadra/web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-build
+          path: |
+            apps/server/dist
+            apps/web/dist
+          if-no-files-found: error
+          retention-days: 1
+
   # The suite runs on one worker, so it is split across runners, each with its own database.
   # Playwright repeats the first-run project (the administrator) in every shard.
   e2e-shard:
     name: End-to-end (shard ${{ matrix.shard }}/7)
-    needs: plan
-    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-shard') }}
+    needs: [plan, build-e2e]
+    if: ${{ !cancelled() && needs.build-e2e.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-shard') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -513,16 +548,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm # zizmor: ignore[cache-poisoning] publishes nothing; publish jobs use no cache
       - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo run build
-      # The clipper's package for the Chrome Web Store. Every shard builds it, but an artifact name
-      # is unique within a run: the first shard uploads it.
-      - if: matrix.shard == 1
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: inkadra-clipper
-          path: apps/clipper/release/*.zip
-          if-no-files-found: error
-          retention-days: 7
+          name: e2e-build
+          path: apps
       # A mirror can crawl for many minutes, and every shard would wait for it: keep the packages.
       # apt checks each cached file against its signed index, so a stale one is downloaded again.
       - name: Let the cache restore apt's downloads
@@ -584,8 +613,8 @@ jobs:
   # preparing one takes longer than the short projects.
   e2e-browsers:
     name: End-to-end (${{ matrix.name }})
-    needs: plan
-    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-browsers') }}
+    needs: [plan, build-e2e]
+    if: ${{ !cancelled() && needs.build-e2e.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-browsers') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -623,7 +652,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm # zizmor: ignore[cache-poisoning] publishes nothing; publish jobs use no cache
       - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-build
+          path: apps
       - run: sudo chown "$USER" /var/cache/apt/archives
       # Another browser needs its own system packages (WebKit's GStreamer and codecs): keep them
       # under their own key, outside the shards' prefix, or every run downloads them again.
@@ -682,8 +714,8 @@ jobs:
 
   perf:
     name: Canvas performance
-    needs: plan
-    if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'perf') }}
+    needs: [plan, build-e2e]
+    if: ${{ !cancelled() && needs.build-e2e.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'perf') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -720,7 +752,10 @@ jobs:
       - if: steps.suite.outputs.present
         run: pnpm install --frozen-lockfile
       - if: steps.suite.outputs.present
-        run: pnpm turbo run build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-build
+          path: apps
       # The packages the end-to-end shards keep; this job only reads them.
       - if: steps.suite.outputs.present
         run: sudo chown "$USER" /var/cache/apt/archives
@@ -769,8 +804,7 @@ jobs:
           context: .
           platforms: linux/amd64
           tags: ${{ env.IMAGE }}:ci
-          # The same revision every time: the layer of Debian packages comes after it in the
-          # Dockerfile, and a new value would build that layer again on every run.
+          # The same revision every time: a new value would rebuild the layers after LABEL on every run.
           build-args: |
             VERSION=0.0.0-ci
             REVISION=ci
@@ -991,6 +1025,7 @@ jobs:
       - server
       - server-coverage
       - web-time-zones
+      - build-e2e
       - e2e-shard
       - e2e-browsers
       - perf

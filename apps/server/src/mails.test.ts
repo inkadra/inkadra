@@ -2,7 +2,14 @@ import type { Notification } from '@inkadra/shared';
 import { dark, light } from '@inkadra/ui/tokens';
 import { describe, expect, it } from 'vitest';
 import { mailText, rowWhen } from './mail-texts.ts';
-import { inviteMail, magicLinkMail, notificationMail, resetMail, securityMail } from './mails.ts';
+import {
+  inviteMail,
+  magicLinkMail,
+  notificationMail,
+  resetMail,
+  securityMail,
+  serverAlertMail,
+} from './mails.ts';
 
 const TZ = 'Europe/Rome';
 const now = new Date('2026-11-05T17:45:00Z');
@@ -65,7 +72,7 @@ describe('rowWhen', () => {
       '1 dicembre 2025, 11:00 CET',
     );
     expect(rowWhen(new Date('2026-11-04T17:39:00Z'), now, mailText({ locale: 'en' }), TZ)).toBe(
-      'Yesterday, 18:39 CET',
+      'Yesterday, 06:39 PM GMT+1',
     );
   });
 });
@@ -226,7 +233,7 @@ describe('account emails', () => {
       locale === 'it' ? 'Ruolo: Editor: può creare' : 'Role: Editor: can create',
     );
     expect(m.text).toContain(
-      locale === 'it' ? 'Scade: 12 novembre 2026' : 'Expires: 12 November 2026',
+      locale === 'it' ? 'Scade: 12 novembre 2026' : 'Expires: November 12, 2026',
     );
     expect(m.html).toContain(locale === 'it' ? 'Invito valido 7 giorni' : 'valid for 7 days');
   });
@@ -309,5 +316,43 @@ describe('account emails', () => {
     );
     for (const m of [token, app, password])
       expect(m.text).not.toMatch(/\bIP\b|device|dispositivo/i);
+  });
+
+  it('sends server alerts with a dedicated storage request intro and real Settings page names', () => {
+    for (const locale of ['it', 'en', 'es', 'de', 'fr', 'pt']) {
+      const t = mailText({ locale });
+      const req = serverAlertMail(
+        { email: 'admin@example.com', locale },
+        {
+          kind: 'storage_request',
+          free: null,
+          total: null,
+          weeksLeft: null,
+          service: null,
+          count: null,
+        },
+        instance,
+      );
+      expectSafeDocument(req.html, locale);
+      expect(req.text).toContain(t.serverAlert.storageRequest);
+      expect(t.serverAlert.storageRequest).not.toBe(t.serverAlert.titles.storage_request);
+      expect(req.text).toContain(t.serverAlert.storageAction);
+
+      const disk = serverAlertMail(
+        { email: 'admin@example.com', locale },
+        {
+          kind: 'disk_full',
+          free: 1_000_000_000,
+          total: 10_000_000_000,
+          weeksLeft: 2,
+          service: null,
+          count: null,
+        },
+        instance,
+      );
+      expectSafeDocument(disk.html, locale);
+      expect(disk.text).toContain(t.serverAlert.action);
+      expect(disk.text).toContain(t.serverAlert.footer(instance.instanceName));
+    }
   });
 });

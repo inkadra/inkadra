@@ -194,16 +194,21 @@ export function entryFor(el: Element, body: string, autoLabel?: string): IndexEn
         text: join(el.number, el.title, el.location, el.synopsis),
         data: { number: el.number },
       };
-    case 'frame':
+    case 'frame': {
+      // Custom classification values carry UUIDs whose uses are counted via this index
+      // (decision 0136); built-in English enum codes (e.g. "cu", "handheld") are left out
+      // so raw internal codes never leak into search snippets.
+      const catalogId = (value: string | undefined) =>
+        value && CATALOG_UUID.test(value) ? value : undefined;
       return {
         ...base,
         title: el.label ?? autoLabel ?? '',
         text: join(
+          catalogId(el.shot),
+          catalogId(el.angle),
+          catalogId(el.movement),
           el.label ?? autoLabel,
           el.action,
-          el.shot,
-          el.angle,
-          el.movement,
           el.lens,
           el.audio,
           el.dialogue,
@@ -219,6 +224,7 @@ export function entryFor(el: Element, body: string, autoLabel?: string): IndexEn
           durationMs: el.durationMs ?? null,
         },
       };
+    }
     case 'arrow':
       return { ...base, title: el.label ?? '', text: join(el.label) };
     case 'character':

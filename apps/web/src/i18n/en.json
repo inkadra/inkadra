@@ -166,7 +166,6 @@
       "fewerDays": "Show less"
     },
     "recentBoards": "Continue",
-    "continue": "Continue",
     "recentBoardsHint": "by last edit",
     "noRecentBoards": "No boards yet. Create one.",
     "noBoardsYet": "Your boards will appear here.",
@@ -666,7 +665,7 @@
       "removeCover": "Remove as cover",
       "coverSet": "Board cover updated",
       "coverRemoved": "Cover removed: the first image is used",
-      "coverFailed": "Could not change the cover",
+      "coverFailed": "Could not change the cover. Try again.",
       "openDoc": "Open document",
       "open": "Open",
       "duplicate": "Duplicate",
@@ -1001,7 +1000,7 @@
         "prompter": "Prompter",
         "crew": "Crew",
         "dirchair": "Director’s chair",
-        "hmu": "Hair and make-up",
+        "hmu": "Hair and makeup",
         "rack": "Costume rack",
         "crafty": "Catering",
         "tent": "Tent",
@@ -1039,7 +1038,7 @@
         "wardrobe": "Wardrobe",
         "shelf": "Shelves",
         "counter": "Counter",
-        "kitchen": "Hob",
+        "kitchen": "Stove",
         "fridge": "Fridge",
         "sink": "Sink",
         "bathtub": "Bathtub",
@@ -1189,8 +1188,8 @@
         "speaker": "playback, loudspeaker",
         "prompter": "teleprompter, autocue",
         "crew": "operator, director",
-        "dirchair": "director's chair",
-        "hmu": "make-up, hair, hmu",
+        "dirchair": "director’s chair",
+        "hmu": "makeup, make-up, hair, hmu",
         "rack": "wardrobe rack, costumes",
         "crafty": "craft services, crafty, food",
         "tent": "pop-up, canopy, easy up",
@@ -1969,6 +1968,8 @@
       "keptDownloadedReadOnly": "The file is too big to restore from, only for reading. The changes stay on this device.",
       "keptDownloadFailed": "Could not download the changes. Reload the page and try again.",
       "unstoredFull": "This device is out of space: your latest changes are not saved. Keep this tab open until you’re back online, or download them to keep a copy.",
+      "unstoredBlocked": "This browser does not allow saving on the device: your latest changes are not saved. Keep this tab open until you’re back online, or download them to keep a copy.",
+      "unstoredFailed": "Your latest changes are not saved on this device. Keep this tab open until you’re back online, or download them to keep a copy.",
       "unstoredDownloaded": "Check that the file was saved before you close this tab.",
       "unstoredDownloadedReadOnly": "The file is too big to restore from, only for reading. Keep this tab open.",
       "unstoredDownloadFailed": "Could not download the changes. Keep this tab open and try again.",
@@ -2225,7 +2226,6 @@
       "angle": "Angle",
       "movement": "Movement",
       "status": "Status",
-      "picture": "Picture",
       "upload": "Upload a picture",
       "removePicture": "Remove the picture",
       "draw": "Draw",
@@ -2526,7 +2526,8 @@
       "save": "Set",
       "clear": "Remove end date",
       "of": "End of access for {{name}}",
-      "invite": "End of access for the person you invite"
+      "invite": "End of access for the person you invite",
+      "helpProject": "After that day the role is removed, along with any access to individual boards in the project. The person and the project owners get a reminder three days before."
     },
     "accountLead": "For people working on the project, <b>with an account</b>.",
     "inviteField": "Invite by email or name",
@@ -2813,7 +2814,7 @@
       "onBoard": "Comments on the board",
       "new": "Write a comment",
       "send": "Comment",
-      "loadFailed": "Comments could not be loaded.",
+      "loadFailed": "Comments could not be loaded. Try again.",
       "none": "No comments yet.",
       "resolved": "Resolved",
       "moreReplies_one": "{{count}} more reply not shown.",
@@ -2830,7 +2831,7 @@
       "removed": "Comment deleted.",
       "edited": "(edited)",
       "deleteConfirm": "Delete the comment?",
-      "delete": "Delete",
+      "delete": "Delete comment",
       "reply": "Reply",
       "replyLabel": "Write a reply"
     },
@@ -2898,15 +2899,12 @@
     "moreThreads_one": "Show one more thread",
     "moreThreads_other": "Show {{count}} more threads",
     "readOnly": "You can read the comments. Writing needs the commenter role.",
-    "newOnCard": "New thread on the card",
-    "newOnBoard": "New thread on the board",
     "pinAdd": "Comment on a point of the card",
     "pinRemove": "Remove the point",
     "pinAttached": "On a point of the card",
     "pinPlace": "Choose the point to comment on (Enter: center, Esc: cancel)",
     "pinOpen": "Open the comment at point {{number}}",
     "pinNumber": "Point {{number}}",
-    "pinsOnCanvas": "Points only show in the Canvas view, which opens to choose one.",
     "cardCount_one": "{{count}} open thread: open comments",
     "cardCount_other": "{{count}} open threads: open comments",
     "resolvedCount_one": "Resolved · {{count}}",
@@ -2924,8 +2922,6 @@
       "team": "Team",
       "everyone": "Also guests"
     },
-    "teamHint": "Only people with a role on the board.",
-    "everyoneHint": "Also guests of share links that can read comments.",
     "oneLink": "One link only",
     "oneLinkNamed": "Only the “{{label}}” link",
     "threadLabel": "Thread on {{card}}",
@@ -2940,7 +2936,7 @@
     "resolve": "Resolve",
     "reopen": "Reopen",
     "edit": "Edit",
-    "delete": "Delete",
+    "delete": "Delete comment",
     "deleteOf": "Delete the comment by {{name}}",
     "deleteConfirm": "Delete the comment? Replies stay.",
     "deleteYes": "Yes, delete",
@@ -2962,7 +2958,6 @@
     "arrived_one": "A new comment arrived.",
     "arrived_other": "{{count}} new comments arrived.",
     "showOnBoard": "Show on board",
-    "showOnBoardHint": "Bubbles next to the cards with open threads",
     "popoverLabel": "Threads on {{card}}",
     "popoverTitle_one": "{{count}} open thread",
     "popoverTitle_other": "{{count}} open threads",
@@ -3046,19 +3041,11 @@
       "server_alert_storage_limit": "Instance space: {{percent}}% used ({{used}} of {{limit}})",
       "server_alert_storage_request": "asks for more space"
     },
-    "emailHint": "Mentions, replies and reviews by email too, when the server can send them.",
-    "emailLabel": "Send email",
-    "frequency": {
-      "immediate": "Right away (notifications close together arrive in one email)",
-      "daily": "One digest a day",
-      "off": "Never"
-    },
     "preferencesError": "Could not read or save the preference.",
     "tabs": {
       "all": "All",
       "mentions": "Mentions",
       "approvals": "Approvals",
-      "assigned": "Assigned to me",
       "tasks": "Tasks"
     },
     "reviewStatus": "Review",
@@ -3099,15 +3086,7 @@
     "frameTitle": "Frame {{label}}"
   },
   "settings": {
-    "sectionLead": {
-      "preferences": "Choose how Inkadra looks and behaves for you.",
-      "notifications": "Choose which email notifications you receive.",
-      "workspace": "Manage workspace storage and upload limits.",
-      "instance": "Manage instance branding and registration.",
-      "providers": "Configure the providers available for signing in."
-    },
     "title": "Account",
-    "lead": "Your profile, how you sign in and the apps you connected.",
     "save": "Save",
     "saved": "Saved.",
     "profile": {
@@ -3122,14 +3101,12 @@
         "pt": "Português (Brasil)"
       },
       "avatarUpload": "Upload or replace avatar",
-      "avatarRemove": "Remove avatar",
-      "avatarHelp": "JPEG, PNG or WebP, up to 1 MiB.",
-      "avatarInvalid": "Choose a JPEG, PNG or WebP image up to 1 MiB.",
+      "avatarHelp": "JPEG, PNG or WebP, up to 1 MB.",
+      "avatarInvalid": "Choose a JPEG, PNG or WebP image up to 1 MB.",
       "avatarError": "Could not update the avatar. Check the image and try again."
     },
     "methods": {
       "title": "Sign-in methods",
-      "body": "Connect Google or your studio’s provider to sign in without a password.",
       "linked": "Connected",
       "notLinked": "Not connected",
       "link": "Connect",
@@ -3137,7 +3114,6 @@
       "last": "It is the only way you sign in: add another one first."
     },
     "password": {
-      "title": "Password",
       "body": "Changing it signs out your other sessions.",
       "current": "Current password",
       "new": "New password",
@@ -3150,23 +3126,18 @@
       "title": "Two-step verification",
       "on": "On: signing in also asks for a code from your app.",
       "off": "Add a code from an authenticator app (1Password, Google Authenticator, Aegis…).",
-      "needsPassword": "Your account needs a password for this. If you sign in with Google or your studio’s provider, two-step verification is handled there.",
       "enable": "Turn on",
       "disable": "Turn off",
       "scan": "Scan the code with your authenticator app, then type the 6-digit code.",
       "manual": "Or enter this key:",
       "backup": "Keep these backup codes somewhere safe: each one lets you in once if you lose your phone.",
-      "confirm": "Confirm and turn on",
-      "enabled": "Two-step verification is on.",
-      "disabled": "Two-step verification is off."
+      "confirm": "Confirm and turn on"
     },
     "sessions": {
       "title": "Sessions",
       "body": "The devices you are signed in on.",
-      "this": "This device",
       "since": "Last active {{when}}",
       "end": "Sign out",
-      "endOthers": "Sign out of all other devices",
       "unknown": "Unknown device",
       "browser": "Browser"
     },
@@ -3241,7 +3212,7 @@
     "empty": "No saved versions yet.",
     "preview": "Preview",
     "restore": "Restore",
-    "delete": "Delete",
+    "delete": "Delete version",
     "close": "Close",
     "more": "Load more versions",
     "kept": "Kept",
@@ -3318,13 +3289,12 @@
     "castConflict": "Cast overlaps another block.",
     "removeBlock": "Remove block",
     "removeBlockTitle": "Remove this block?",
-    "removeBlockBody": "The block, with its title and shots, will be removed from this day. This cannot be undone.",
+    "removeBlockBody": "The block, with its title and shots, will be removed from this day. You can bring it back with Undo.",
     "addBlock": "Add block",
     "deleteDay": "Delete day",
     "deleteDayTitle": "Delete this shooting day?",
     "deleteDayBody": "Shooting day {{date}} and all its blocks will be removed. This cannot be undone.",
     "cancel": "Cancel",
-    "delete": "Delete",
     "types": {
       "setup": "Setup",
       "shot": "Shot",
@@ -3364,8 +3334,6 @@
     "addBlockShort": "Block",
     "after": "after {{block}}",
     "afterCall": "at call",
-    "allCast": "All cast",
-    "allScenes": "All scenes",
     "allDetails": "All details",
     "announce": "{{block}}, {{start}}–{{end}}, {{day}} (day {{n}})",
     "autosaveHint": "Every change saves itself. Ctrl+Z undoes it even after saving.",
@@ -3385,7 +3353,6 @@
     "filterScene": "Filter by scene",
     "fixed": "Fixed time",
     "fixedHint": "It stays put when the blocks before it change.",
-    "fixedLabel": "{{time}} fixed",
     "free": "{{time}} free",
     "freeDay": "Free day",
     "invalid": "Check the date and call time: the day is not saved until they are valid.",
@@ -4193,7 +4160,6 @@
     "instance": "Instance",
     "members": "Members",
     "storage": "Storage",
-    "branding": "Branding and registration",
     "providers": "Sign-in providers",
     "instanceName": "Instance name",
     "registration": "Registration",
@@ -4202,10 +4168,7 @@
       "invite": "Invitation only",
       "closed": "Closed"
     },
-    "enabled": "Enabled",
-    "disabled": "Disabled",
     "loading": "Loading…",
-    "storageBytes": "{{bytes}} bytes of original files",
     "storageHelp": "Original uploads across the instance. Derived previews and physical storage capacity are not included.",
     "storageEmpty": "No uploaded files yet.",
     "password": "Email and password",
@@ -4238,7 +4201,6 @@
     "inviteSent": "Invitation sent by email.",
     "shareInvite": "Email was not sent. Share this invitation privately.",
     "inviteUrl": "Invitation URL",
-    "pending": "Pending instance invitations",
     "noInvitations": "No pending instance invitations.",
     "linkInvite": "Invitation link",
     "linkHelp": "No email? Create a link instead: it works once, for one person.",
@@ -4473,7 +4435,6 @@
     "busy": "A backup is already running.",
     "startError": "The backup could not start. Try again.",
     "loadError": "Backups could not be loaded.",
-    "last": "Last backup",
     "none": "No backups yet",
     "filesListed_one": "lists {{count}} file ({{size}})",
     "filesListed_other": "lists {{count}} files ({{size}})",
@@ -4538,7 +4499,6 @@
     "submit": "Export",
     "busy": "Exporting…",
     "failed": "The export failed. Try again.",
-    "openBoard": "Export…",
     "openSelection": "Export selection…",
     "openPdf": "Export PDF",
     "format": "Format",
@@ -4578,7 +4538,7 @@
     "preview": "Preview of the first page of content",
     "pages_one": "{{count}} page",
     "pages_other": "{{count}} pages",
-    "previewFailed": "The preview could not be drawn.",
+    "previewFailed": "The preview could not be drawn. Try again.",
     "previewLoading": "Drawing the preview…",
     "pngPages": "Each page becomes an image: the images download in one ZIP file.",
     "pngReduced": "With so many pages the images are reduced to fit the browser’s memory: use the PDF for full quality.",
@@ -4725,7 +4685,7 @@
           "hint": "Set plan, time, light notes"
         },
         "costume": {
-          "name": "Costume & make-up",
+          "name": "Costume & makeup",
           "hint": "Characters and looks"
         },
         "production": {
@@ -5009,7 +4969,7 @@
       "wants": "Wants",
       "fears": "Fears",
       "arc": "How they change",
-      "costume": "Costume and make-up",
+      "costume": "Costume and makeup",
       "relations": "Relations",
       "addRelation": "Add a relation",
       "missing": "Deleted character",
@@ -5113,7 +5073,7 @@
     "revokeHelp": "The current link stops working immediately: add the new one in your calendar apps",
     "regenerateAction": "Regenerate…",
     "confirmTitle": "Regenerate the calendar link?",
-    "confirmBody": "Apps using the current link will stop updating. Afterwards, copy the new link and replace it in each app.",
+    "confirmBody": "Apps using the current link will stop updating. Afterward, copy the new link and replace it in each app.",
     "confirm": "Regenerate link",
     "copied": "Link copied",
     "error": "Could not complete the operation. Try again.",
@@ -5137,7 +5097,7 @@
     "sheets": "Sheets",
     "pages": "Pages",
     "page": "Page {{page}} of {{count}}",
-    "error": "The page could not be loaded.",
+    "error": "The page could not be loaded. Try again.",
     "previous": "Previous page",
     "next": "Next page",
     "zoomOut": "Zoom out",
@@ -5742,7 +5702,7 @@
           },
           "2": {
             "title": "Move and stretch",
-            "text": "Drag to reorder, Alt for a fixed time, the bottom edge for the length. Drop on a free date to create a shooting day; Ctrl+Z undoes the whole gesture. Drag on empty time to draw a block in 5-minute steps, then pick its type (keys 1–5). The Day view also has “Block” in the bar. With the keyboard, N adds a block after the selected one, or at the end of the day."
+            "text": "Drag to reorder, Alt for a fixed time, the bottom edge for the length. Drop on a free date to create a shooting day; ⌘/Ctrl+Z undoes the whole gesture. Drag on empty time to draw a block in 5-minute steps, then pick its type (keys 1–5). The Day view also has “Block” in the bar. With the keyboard, N adds a block after the selected one, or at the end of the day."
           },
           "3": {
             "title": "Move a whole day",
@@ -5750,7 +5710,7 @@
           },
           "4": {
             "title": "Saves by itself",
-            "text": "Every change is saved; Ctrl+Z undoes it, even across two days."
+            "text": "Every change is saved; ⌘/Ctrl+Z undoes it, even across two days."
           },
           "5": {
             "title": "Calls",
@@ -5792,7 +5752,7 @@
           },
           "6": {
             "title": "Move around the plan",
-            "text": "Space and drag, the wheel or two fingers move the plan; Ctrl and the wheel or a pinch zoom it. With nothing selected the arrows move it, 0 fits it, + and − zoom."
+            "text": "Space and drag, the wheel or two fingers move the plan; ⌘/Ctrl and the wheel or a pinch zoom it. With nothing selected the arrows move it, 0 fits it, + and − zoom."
           }
         },
         "where": "Open a set plan (double-click its card) and play the tour again from there."
@@ -6185,7 +6145,7 @@
           },
           "2": {
             "title": "Who cannot edit",
-            "text": "Guests and readers open the plan in a view with pan and zoom, the setups, the legend and the PDF."
+            "text": "Readers — and guests on shared boards, except scene plans on storyboards — open the plan read-only with pan and zoom, the setups, the legend and the PDF."
           }
         },
         "where": "Open a set plan (double-click its card) and play the tour again from there."
@@ -6953,7 +6913,7 @@
     "paste": "Paste from sheet",
     "add": "Add person",
     "loading": "Loading crew…",
-    "error": "Could not save or load crew.",
+    "error": "Could not save or load crew. Try again.",
     "retry": "Retry",
     "empty": "No crew yet.",
     "emptyHint": "Use “Paste from sheet” to import people from an old call sheet.",
@@ -7370,7 +7330,7 @@
     "lead_other": "They return to their place with the frames still inside them. The rest of the board doesn’t change.",
     "list": "Scenes to recover",
     "looking": "Looking for the scene numbers in the saved versions…",
-    "undo": "You can undo the recovery afterwards.",
+    "undo": "You can undo the recovery afterward.",
     "newNumber": "New number: the old one is not in the saved versions that can be read",
     "sameNumber": "Another scene on the board already has this number",
     "omitted": "Stays omitted",

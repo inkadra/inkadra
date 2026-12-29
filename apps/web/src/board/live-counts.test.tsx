@@ -38,8 +38,8 @@ function Cards() {
   cards = useBoardCounts('p', boards);
   return null;
 }
-function Open() {
-  useLiveBoardCounts(conn, 'b');
+function Open({ source = conn }: { source?: BoardConnection }) {
+  useLiveBoardCounts(source, 'b');
   return null;
 }
 
@@ -226,5 +226,55 @@ it('lets the counts of a board no answer has go when they expire', async () => {
   } finally {
     await act(async () => root.unmount());
     vi.useRealTimers();
+  }
+});
+
+it('skips recomputing counts on position-only edits and updates on frame status or membership changes', async () => {
+  const listeners = new Set<() => void>();
+  let currentById = new Map<string, Record<string, unknown>>([
+    ['f1', { id: 'f1', type: 'frame', status: 'todo', x: 0, y: 0, parent: null }],
+    ['n1', { id: 'n1', type: 'note', x: 10, y: 10, parent: null }],
+  ]);
+  const liveConn = {
+    status: 'synced',
+    store: {
+      subscribe: (l: () => void) => {
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+      getSnapshot: () => ({ byId: currentById }),
+    },
+  } as unknown as BoardConnection;
+
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () =>
+      root.render(
+        <>
+          <Navigation />
+          <Open source={liveConn} />
+        </>,
+      ),
+    );
+    expect(shown.get('b')?.framesToShoot).toBe(1);
+    const beforeMove = shown.get('b');
+
+    // Moving a note produces a new snapshot map and element object, but must not recompute counts.
+    currentById = new Map(currentById);
+    currentById.set('n1', { id: 'n1', type: 'note', x: 250, y: 300, parent: null });
+    await act(async () => {
+      for (const l of listeners) l();
+    });
+    expect(shown.get('b')).toBe(beforeMove);
+
+    // Marking the frame as shot immediately updates framesToShoot.
+    currentById = new Map(currentById);
+    currentById.set('f1', { id: 'f1', type: 'frame', status: 'shot', x: 0, y: 0, parent: null });
+    await act(async () => {
+      for (const l of listeners) l();
+    });
+    expect(shown.get('b')?.framesToShoot).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
   }
 });

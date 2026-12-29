@@ -29,6 +29,57 @@ export interface SessionState {
   refresh: () => Promise<void>;
 }
 
+interface SessionProbe {
+  inst: Instance;
+  me: User | null;
+  probe: InstanceVersion | null;
+  required: boolean;
+  prefsStarted: boolean;
+}
+
+let prefetched: Promise<SessionProbe> | null = null;
+
+function fetchSessionProbe(): Promise<SessionProbe> {
+  // One authenticated probe supplies the version and the enrollment decision. Missing
+  // metadata must not prevent startup; only the explicit policy denial gates the workspace.
+  // It starts with the rest, to spare a round trip: signed out, the server answers 401.
+  let required = false;
+  let prefsStarted = false;
+  return Promise.all([
+    api.get<Instance>('/instance'),
+    api
+      .get<User>('/me')
+      .then((me) => {
+        // Start preferences as soon as /me resolves, in parallel with the remaining probes and
+        // any language switch; cached preferences stay in use if the server cannot be reached.
+        if (me) {
+          prefsStarted = true;
+          void loadPreferences().catch(() => {});
+        }
+        return me;
+      })
+      .catch((err) => {
+        if (err instanceof RequestError && err.status === 401) return null;
+        throw err;
+      }),
+    api.get<InstanceVersion>('/instance/version').catch((err) => {
+      required =
+        err instanceof RequestError &&
+        err.status === 403 &&
+        (err.details as { reason?: string } | undefined)?.reason === 'admin_two_factor_required';
+      return null;
+    }),
+  ]).then(([inst, me, probe]) => ({ inst, me, probe, required, prefsStarted }));
+}
+
+/** Starts the initial session requests before React mounts, in parallel with `i18nReady`. */
+export function prefetchSession() {
+  if (prefetched) return;
+  prefetched = fetchSessionProbe();
+  // Avoid an unhandled rejection if the probe fails before SessionProvider consumes it.
+  prefetched.catch(() => {});
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [instance, setInstance] = useState<Instance | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -42,24 +93,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Only the most recent refresh applies: an older one finishing late must not bring back
     // the language (or user) it read before a newer save.
     const call = ++latest.current;
-    // One authenticated probe supplies the version and the enrollment decision. Missing
-    // metadata must not prevent startup; only the explicit policy denial gates the workspace.
-    // It starts with the rest, to spare a round trip: signed out, the server answers 401.
-    let required = false;
-    const [inst, me, probe] = await Promise.all([
-      api.get<Instance>('/instance'),
-      api.get<User>('/me').catch((err) => {
-        if (err instanceof RequestError && err.status === 401) return null;
-        throw err;
-      }),
-      api.get<InstanceVersion>('/instance/version').catch((err) => {
-        required =
-          err instanceof RequestError &&
-          err.status === 403 &&
-          (err.details as { reason?: string } | undefined)?.reason === 'admin_two_factor_required';
-        return null;
-      }),
-    ]);
+    const initial = prefetched;
+    prefetched = null;
+    const { inst, me, probe, required, prefsStarted } = await (initial ?? fetchSessionProbe());
     const identity = me ? probe : null;
     if (call !== latest.current) return;
     setEnrollmentRequired(!!me && required);
@@ -71,7 +107,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUser(me);
     setSignedInId(me?.id ?? null);
     // The cached preferences stay in use if the server cannot be reached.
-    if (me) void loadPreferences().catch(() => {});
+    if (me && !prefsStarted) void loadPreferences().catch(() => {});
     if (me?.locale) {
       const base = me.locale.slice(0, 2) as Locale;
       if (LOCALES.includes(base) && i18n.language !== base) {

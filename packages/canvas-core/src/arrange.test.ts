@@ -343,4 +343,51 @@ describe('freeSpot with its index', () => {
     expect(at).toEqual({ x: 0, y: 0 });
     if (!MEASURING) expect(ms).toBeLessThan(250);
   });
+
+  it('freeSpots matches repeated freeSpot calls across mixed sizes and stays fast on 100 × 2000', () => {
+    const taken = Array.from({ length: 60 }, (_, i) => ({
+      x: (i % 10) * 280 - 600,
+      y: Math.floor(i / 10) * 240 - 400,
+      w: 220,
+      h: 160,
+    }));
+    const sizes = [
+      { w: 240, h: 180 },
+      { w: 120, h: 120 },
+      { w: 320, h: 240 },
+      { w: 240, h: 240 },
+      { w: 160, h: 90 },
+      { w: 240, h: 180 },
+    ];
+    const area = { x: -400, y: -300, w: 1200, h: 800 };
+    const expected: Array<{ x: number; y: number }> = [];
+    const used = [...taken];
+    for (const s of sizes) {
+      const p = freeSpot({ x: 0, y: 0 }, s, used, area);
+      expected.push(p);
+      used.push({ ...p, ...s });
+    }
+    expect(freeSpots({ x: 0, y: 0 }, sizes, taken, area)).toEqual(expected);
+    expect(freeSpots({ x: 0, y: 0 }, [], taken, area)).toEqual([]);
+
+    // 100 items on a 2000-rect board: builds the spatial grid once and inserts incrementally.
+    const dense = Array.from({ length: 2000 }, (_, i) => ({
+      x: (i % 50) * 320 + 600,
+      y: Math.floor(i / 50) * 280,
+      w: 240,
+      h: 180,
+    }));
+    const batch = Array.from({ length: 100 }, () => ({ w: 200, h: 140 }));
+    const begin = performance.now();
+    const spots = freeSpots({ x: -1200, y: 0 }, batch, dense);
+    const ms = performance.now() - begin;
+    expect(spots).toHaveLength(100);
+    const placed = spots.map((p, i) => ({ ...p, ...batch[i]! }));
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        expect(intersectsRect(placed[i]!, placed[j]!)).toBe(false);
+      }
+    }
+    if (!MEASURING) expect(ms).toBeLessThan(250);
+  });
 });
