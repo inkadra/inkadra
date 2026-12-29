@@ -12,6 +12,7 @@ export function FeedbackEntry() {
   return (
     <IconButton
       icon="report"
+      className="feedback-entry"
       label={t('feedback.title')}
       data-ink-tooltip={`${t('feedback.title')} · ${keys}`}
       onClick={() => openFeedback()}

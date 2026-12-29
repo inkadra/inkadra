@@ -800,6 +800,7 @@
       "title": "Sesión terminada",
       "body": "Cerraste sesión o tu acceso caducó. Inicia sesión de nuevo para continuar."
     },
+    "showPath": "Mostrar la ruta",
     "peers": {
       "label_one": "{{count}} persona en el tablero",
       "label_other": "{{count}} personas en el tablero",
@@ -5869,7 +5870,7 @@
             "text": "Un tablero eliminado vuelve desde el menú ⋯ del proyecto, «Tableros en la papelera», con sus subtableros."
           }
         },
-        "where": "Abre las versiones (el reloj arriba a la derecha del tablero) y vuelve a iniciar el recorrido desde ahí."
+        "where": "Abre las versiones (el reloj arriba a la derecha del tablero, o el menú ⋯) y vuelve a iniciar el recorrido desde ahí."
       },
       "present": {
         "name": "Presentación",
@@ -5913,7 +5914,7 @@
             "text": "Expórtalo en zip e impórtalo en otro servidor."
           }
         },
-        "where": "Abre Exportar… arriba a la derecha del tablero y vuelve a iniciar el recorrido desde ahí."
+        "where": "Abre Exportar… arriba a la derecha del tablero o en el menú ⋯ y vuelve a iniciar el recorrido desde ahí."
       },
       "clipper": {
         "name": "Clipper para el navegador",

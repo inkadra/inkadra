@@ -800,6 +800,7 @@
       "title": "Sitzung beendet",
       "body": "Du hast dich abgemeldet oder deine Anmeldung ist abgelaufen. Melde dich erneut an, um fortzufahren."
     },
+    "showPath": "Pfad anzeigen",
     "peers": {
       "label_one": "{{count}} Person im Board",
       "label_other": "{{count}} Personen im Board",
@@ -5869,7 +5870,7 @@
             "text": "Ein gelöschtes Board holst du im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zurück, mit seinen Unterboards."
           }
         },
-        "where": "Öffne die Versionen (die Uhr oben rechts im Board) und starte die Tour dort erneut."
+        "where": "Öffne die Versionen (die Uhr oben rechts im Board oder das Menü ⋯) und starte die Tour dort erneut."
       },
       "present": {
         "name": "Präsentation",
@@ -5913,7 +5914,7 @@
             "text": "Als ZIP exportieren und auf einem anderen Server importieren."
           }
         },
-        "where": "Öffne Exportieren… oben rechts im Board und starte die Tour dort erneut."
+        "where": "Öffne Exportieren… oben rechts im Board oder im Menü ⋯ und starte die Tour dort erneut."
       },
       "clipper": {
         "name": "Browser-Clipper",

@@ -800,6 +800,7 @@
       "title": "Session ended",
       "body": "You signed out or your sign-in expired. Sign in again to continue."
     },
+    "showPath": "Show path",
     "peers": {
       "label_one": "{{count}} person on the board",
       "label_other": "{{count}} people on the board",
@@ -5869,7 +5870,7 @@
             "text": "A deleted board comes back from the project’s ⋯ menu, “Boards in the trash”, with its sub-boards."
           }
         },
-        "where": "Open the versions (the clock at the top right of the board) and play the tour again from there."
+        "where": "Open the versions (the clock at the top right of the board, or the ⋯ menu) and play the tour again from there."
       },
       "present": {
         "name": "Presentation",
@@ -5913,7 +5914,7 @@
             "text": "Export it as a zip and import it on another server."
           }
         },
-        "where": "Open Export… at the top right of the board and play the tour again from there."
+        "where": "Open Export… at the top right of the board or in the ⋯ menu and play the tour again from there."
       },
       "clipper": {
         "name": "Browser clipper",

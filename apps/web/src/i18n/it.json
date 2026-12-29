@@ -800,6 +800,7 @@
       "title": "Sessione terminata",
       "body": "Hai fatto logout o l’accesso è scaduto. Accedi di nuovo per continuare."
     },
+    "showPath": "Mostra il percorso",
     "peers": {
       "label_one": "{{count}} persona sulla board",
       "label_other": "{{count}} persone sulla board",
@@ -5869,7 +5870,7 @@
             "text": "Una board eliminata torna dal menu ⋯ del progetto, «Board nel cestino», con le sue sotto-board."
           }
         },
-        "where": "Apri le versioni (l’orologio in alto a destra della board) e riprova il giro da lì."
+        "where": "Apri le versioni (l’orologio in alto a destra della board, o il menu ⋯) e riprova il giro da lì."
       },
       "present": {
         "name": "Presentazione",
@@ -5913,7 +5914,7 @@
             "text": "Esportalo in zip e importalo su un altro server."
           }
         },
-        "where": "Apri Esporta… in alto a destra della board e riprova il giro da lì."
+        "where": "Apri Esporta… in alto a destra della board o nel menu ⋯ e riprova il giro da lì."
       },
       "clipper": {
         "name": "Clipper per il browser",
