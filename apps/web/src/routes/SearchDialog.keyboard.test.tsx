@@ -239,3 +239,19 @@ it('never opens a result of the text before while the new search runs', async ()
   await act(async () => row()?.click());
   expect(close).toHaveBeenCalledOnce();
 });
+
+it('opens as a modal dialog via showModal() and closes on Escape even when focus leaves the input', async () => {
+  const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+  await render([{ id: 'first', label: 'New project', run: vi.fn() }]);
+  const dialog = host.querySelector<HTMLDialogElement>('dialog.search');
+  expect(dialog?.open).toBe(true);
+  expect(showModal).toHaveBeenCalledOnce();
+  // Dispatch Escape directly on the dialog (simulating focus outside the input).
+  await act(async () => {
+    dialog?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+  });
+  expect(close).toHaveBeenCalledOnce();
+  showModal.mockRestore();
+});

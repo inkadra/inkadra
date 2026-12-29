@@ -10,7 +10,7 @@ import {
 import { type Element, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from '@inkadra/doc-schema';
 import { Icon, type IconName, Switch } from '@inkadra/ui';
 import type { Editor } from '@tiptap/react';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useAsset } from './assets.ts';
@@ -36,11 +36,25 @@ export function ToolPopover({
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const pointerOpening = useRef(false);
+  const focusPanel = useRef(false);
+  const focusFirst = useCallback(
+    () =>
+      panel.current
+        ?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')
+        ?.focus({ preventScroll: true }),
+    [],
+  );
   useEffect(() => {
     const close = () => setOpen(false);
     window.addEventListener('inkadra:context-popover', close);
     return () => window.removeEventListener('inkadra:context-popover', close);
   }, []);
+  useEffect(() => {
+    if (!open || !focusPanel.current) return;
+    focusPanel.current = false;
+    focusFirst();
+  }, [open, focusFirst]);
   useEffect(() => {
     if (!open) return;
     const close = (e: PointerEvent) => {
@@ -95,10 +109,31 @@ export function ToolPopover({
         aria-label={label}
         aria-expanded={open}
         aria-haspopup="dialog"
+        onPointerDown={() => {
+          pointerOpening.current = true;
+        }}
+        onPointerCancel={() => {
+          pointerOpening.current = false;
+        }}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
+        onKeyDown={(e) => {
+          pointerOpening.current = false;
+          if (e.key !== 'ArrowDown') return;
+          e.preventDefault();
+          if (open) {
+            focusFirst();
+            return;
+          }
+          focusPanel.current = true;
+          window.dispatchEvent(new Event('inkadra:context-popover'));
+          setOpen(true);
+        }}
+        onClick={(e) => {
+          const fromPointer = pointerOpening.current;
+          pointerOpening.current = false;
           const next = !open;
           window.dispatchEvent(new Event('inkadra:context-popover'));
+          if (next && !fromPointer && e.detail === 0) focusPanel.current = true;
           setOpen(next);
         }}
       >
@@ -120,6 +155,11 @@ export function ToolPopover({
             }}
             onMouseDown={(e) => {
               if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+            }}
+            onBlur={(e) => {
+              const next = e.relatedTarget as Node | null;
+              if (next && !e.currentTarget.contains(next) && !button.current?.contains(next))
+                setOpen(false);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {

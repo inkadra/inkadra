@@ -722,3 +722,22 @@ it('exports CSV using active filters, sort order, and the Setup column when setu
   expect(lines[2]).toContain(',"1B","1 · Master",');
   expect(exported).not.toContain('"1C"');
 });
+
+it('exposes a keyboard-accessible button in each table row to open and close frame details', async () => {
+  const { doc, store } = board();
+  const scene = addScene(doc, { number: '1', title: 'Bar' }, { userId: null });
+  addFrame(doc, scene.id, null, { label: '1A', action: 'Wide shot' }, { userId: null });
+
+  const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
+  const openBtn = host.querySelector<HTMLButtonElement>('.shots__label-btn');
+  expect(openBtn).not.toBeNull();
+  expect(openBtn?.textContent).toBe('1A');
+  expect(openBtn?.getAttribute('title')).toContain('1A');
+  expect(openBtn?.getAttribute('aria-expanded')).toBe('false');
+
+  await act(async () => openBtn?.click());
+  expect(openBtn?.getAttribute('aria-expanded')).toBe('true');
+
+  await act(async () => openBtn?.click());
+  expect(openBtn?.getAttribute('aria-expanded')).toBe('false');
+});

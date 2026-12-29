@@ -580,3 +580,24 @@ it('offers the existing ways to add a reference to editors only, in the bar and 
   expect([...store.getSnapshot().byId.values()].some((el) => el.type === 'link')).toBe(true);
   expect(host.querySelector('.moodboard__popover')).toBeNull();
 });
+
+it('keeps the moodboard selection when Escape is pressed inside an open dialog', async () => {
+  const { doc, store } = board();
+  createElement(doc, 'color', { x: 0, y: 0 }, { hex: '#336699' }, { userId: null });
+  const host = await mount(store, false);
+  const checkbox = host.querySelector<HTMLInputElement>('.moodboard input[type="checkbox"]')!;
+  await act(async () => checkbox.click());
+  expect(host.querySelectorAll('[data-picked]')).toHaveLength(1);
+
+  const modal = document.createElement('div');
+  modal.setAttribute('role', 'dialog');
+  document.body.append(modal);
+  try {
+    await act(async () => {
+      modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(host.querySelectorAll('[data-picked]')).toHaveLength(1);
+  } finally {
+    modal.remove();
+  }
+});

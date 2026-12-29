@@ -221,6 +221,8 @@ export function NoteEditor({
           return true;
         }
         if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
           onExit();
           return true;
         }

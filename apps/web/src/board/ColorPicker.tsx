@@ -35,6 +35,7 @@ export function ColorPicker({
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const square = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => document.activeElement);
   // The hue stays put while the colour is grey or black, where the hex no longer holds it.
   const [hsv, setHsv] = useState(() => hexToHsv(hex));
   // The hex this picker last showed: a different one came from the fields or someone else.
@@ -95,10 +96,14 @@ export function ColorPicker({
     el.setPointerCapture(e.pointerId);
     el.focus({ preventScroll: true });
     at(e);
-    el.onpointermove = (m) => at(m);
-    el.onpointerup = () => {
+    const stop = () => {
       el.onpointermove = null;
+      el.onpointerup = null;
+      el.onpointercancel = null;
     };
+    el.onpointermove = (m) => at(m);
+    el.onpointerup = stop;
+    el.onpointercancel = stop;
   };
   /** Arrow keys step 1% (or 1° of hue), 10 with Shift. */
   const keys = (move: (dx: number, dy: number) => void) => (e: KeyboardEvent<HTMLDivElement>) => {
@@ -126,6 +131,8 @@ export function ColorPicker({
         e.stopPropagation();
         if (e.key === 'Escape') {
           e.preventDefault();
+          if (opener instanceof HTMLElement && opener.isConnected)
+            opener.focus({ preventScroll: true });
           onClose();
         }
       }}
@@ -173,6 +180,7 @@ export function ColorPicker({
             onBlur={(e) => {
               const next = parseHex(e.target.value);
               if (next && next !== hex) onChange(next);
+              else e.target.value = hex;
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();

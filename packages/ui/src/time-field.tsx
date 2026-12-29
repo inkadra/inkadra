@@ -348,6 +348,7 @@ export function TimeField({
         const next = event.relatedTarget as Node | null;
         if (next && event.currentTarget.contains(next)) return;
         if (phase === 'open' && !next) return;
+        if (phase === 'open') close();
         leave();
       }}
     >
@@ -464,7 +465,11 @@ export function TimeField({
           // The field opens the list with Enter or Alt+↓: the clock is not a second tab stop.
           tabIndex={-1}
           disabled={disabled}
-          onClick={() => (phase === 'open' ? close(true) : show())}
+          onPointerDown={(event) => {
+            // WebKit inside a <dialog> otherwise blurs to the dialog before onClick toggles it.
+            event.preventDefault();
+          }}
+          onClick={() => (phase !== 'closed' ? close(true) : show())}
         >
           <Icon name="clock" size={16} />
         </button>

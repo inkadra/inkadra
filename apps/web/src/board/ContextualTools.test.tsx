@@ -239,3 +239,46 @@ it('applies note links on Enter, normalizes example.com, and shows an error on i
     doc.destroy();
   }
 });
+
+it('moves focus into ToolPopover on keyboard activation, preserves focus on pointer click, and restores focus on Escape', async () => {
+  const view = await mount('section');
+  try {
+    const surfaceBtn = view.host.querySelector<HTMLButtonElement>(
+      'button[aria-label="board.contextual.background"]',
+    )!;
+    const external = document.createElement('input');
+    document.body.append(external);
+    try {
+      // Pointer click does not steal focus from the editor/external element.
+      external.focus();
+      await act(async () => {
+        surfaceBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        surfaceBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      });
+      const panel = document.body.querySelector<HTMLElement>('.contextual-popover');
+      expect(panel).not.toBeNull();
+      expect(document.activeElement).toBe(external);
+
+      // Escape closes and returns focus to the trigger button.
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(document.body.querySelector('.contextual-popover')).toBeNull();
+      expect(document.activeElement).toBe(surfaceBtn);
+
+      // Keyboard activation (detail === 0 without pointerdown) moves focus inside the popover.
+      await act(async () => {
+        surfaceBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+      });
+      const firstControl = document.body.querySelector<HTMLButtonElement>(
+        '.contextual-popover button:not(:disabled)',
+      );
+      expect(firstControl).not.toBeNull();
+      expect(document.activeElement).toBe(firstControl);
+    } finally {
+      external.remove();
+    }
+  } finally {
+    await view.cleanup();
+  }
+});

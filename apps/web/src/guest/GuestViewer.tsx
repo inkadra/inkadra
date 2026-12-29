@@ -1,6 +1,6 @@
 import { ImageCrop, Stroke } from '@inkadra/doc-schema';
 import type { GuestElement } from '@inkadra/shared';
-import { Button, IconButton } from '@inkadra/ui';
+import { Button, IconButton, useBackdropClick } from '@inkadra/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CroppedImage } from '../board/CroppedImage.tsx';
@@ -62,9 +62,18 @@ export function GuestViewer({ element, onClose }: { element: GuestElement; onClo
   const rotation =
     element.type === 'image' && typeof element.rotation === 'number' ? element.rotation : undefined;
 
+  const backdrop = useBackdropClick((el) => el.close());
+  const cleaningUp = useRef(false);
+
   useEffect(() => {
+    cleaningUp.current = false;
     const el = ref.current;
-    if (el && !el.open) el.showModal();
+    if (!el) return;
+    if (!el.open) el.showModal();
+    return () => {
+      cleaningUp.current = true;
+      if (el.open) el.close();
+    };
   }, []);
 
   const onVideoError = (e: React.SyntheticEvent<HTMLVideoElement, Event>) => {
@@ -74,13 +83,16 @@ export function GuestViewer({ element, onClose }: { element: GuestElement; onClo
   };
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes the native dialog
     <dialog
       ref={ref}
       className="guest-viewer ink-motion-dialog"
       aria-label={title}
-      onClose={onClose}
-      onClick={(e) => e.target === e.currentTarget && ref.current?.close()}
+      onClose={(e) => {
+        // Cleanup/StrictMode closes (and may reopen) on mount: neither sync nor queued close events close the viewer.
+        if (cleaningUp.current) return;
+        if (e.target === e.currentTarget && !e.currentTarget.open) onClose();
+      }}
+      {...backdrop}
     >
       <div className="guest-viewer__stage">
         {asset?.kind === 'video' && (streams || (actions.rights.download && asset.downloadUrl)) ? (

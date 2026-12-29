@@ -1,5 +1,5 @@
 import type { Board, Project, SearchHit, SearchResult, TagCount } from '@inkadra/shared';
-import { Icon, type IconName, KeyCap } from '@inkadra/ui';
+import { Icon, type IconName, KeyCap, useBackdropClick } from '@inkadra/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -112,14 +112,20 @@ export function SearchDialog({
   useEffect(() => {
     document.getElementById(`search-option-${active}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
-  // Read during the first render, before autoFocus moves focus into the field.
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const backdrop = useBackdropClick(() => onClose());
+  // Read during the first render, before showModal/focus moves focus into the field.
   const [opener] = useState(() => document.activeElement);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (el && !el.open) el.showModal();
+    inputRef.current?.focus();
+    return () => {
+      if (el?.open) el.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    },
-    [opener],
-  );
+    };
+  }, [opener]);
 
   useEffect(() => {
     if (projects) {
@@ -235,181 +241,189 @@ export function SearchDialog({
   else if (resultCount === 0) note = t('search.none', { q: input.trim() });
 
   return (
-    <div className="search__backdrop" onPointerDown={onClose}>
-      <dialog
-        open
-        className="search ink-motion-dialog"
-        aria-label={t('search.title')}
-        onPointerDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') e.stopPropagation();
-        }}
-      >
-        <div className="search__field">
-          <Icon name="search" size={16} />
-          <input
-            className="search__input"
-            autoFocus
-            value={input}
-            placeholder={t(phone ? 'search.title' : 'search.placeholder')}
-            aria-label={t('search.title')}
-            role="combobox"
-            aria-expanded={true}
-            aria-autocomplete="list"
-            aria-activedescendant={
-              active >= (showingSuggestions ? 0 : firstRow) &&
-              (showingSuggestions ? suggestions.length : resultCount) > active
-                ? `search-option-${active}`
-                : undefined
+    <dialog
+      ref={dialogRef}
+      className="search ink-motion-dialog"
+      aria-label={t('search.title')}
+      {...backdrop}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <div className="search__field">
+        <Icon name="search" size={16} />
+        <input
+          ref={inputRef}
+          className="search__input"
+          autoFocus
+          value={input}
+          placeholder={t(phone ? 'search.title' : 'search.placeholder')}
+          aria-label={t('search.title')}
+          role="combobox"
+          aria-expanded={true}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            active >= (showingSuggestions ? 0 : firstRow) &&
+            (showingSuggestions ? suggestions.length : resultCount) > active
+              ? `search-option-${active}`
+              : undefined
+          }
+          aria-controls="search-results"
+          onChange={(e) => {
+            const next = e.target.value;
+            setInput(next);
+            setActive(next.trimStart().startsWith('#') ? 0 : -1);
+            if (
+              pickedTag &&
+              next.trim() !== `#${pickedTag}` &&
+              !next.trimStart().startsWith(`#${pickedTag} `)
+            ) {
+              setPickedTag(null);
             }
-            aria-controls="search-results"
-            onChange={(e) => {
-              const next = e.target.value;
-              setInput(next);
-              setActive(next.trimStart().startsWith('#') ? 0 : -1);
-              if (
-                pickedTag &&
-                next.trim() !== `#${pickedTag}` &&
-                !next.trimStart().startsWith(`#${pickedTag} `)
-              ) {
-                setPickedTag(null);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.stopPropagation();
-                onClose();
-                e.preventDefault();
-                return;
-              }
-              if (showingSuggestions) {
-                const count = suggestions.length;
-                if (e.key === 'ArrowDown') {
-                  setActive((a) => Math.max(0, Math.min(count - 1, a + 1)));
-                  e.preventDefault();
-                } else if (e.key === 'ArrowUp') {
-                  setActive((a) => Math.max(0, a - 1));
-                  e.preventDefault();
-                } else if (e.key === 'Enter') {
-                  if (suggestions[active]) {
-                    pickTag(suggestions[active].tag);
-                  } else if (tagQuery) {
-                    pickTag(tagQuery);
-                  }
-                  e.preventDefault();
-                }
-                return;
-              }
-              const count = resultCount;
-              if (count === firstRow && e.key !== 'Enter') return;
-              if (e.key === 'ArrowDown')
-                setActive((a) => Math.max(firstRow, Math.min(count - 1, a + 1)));
-              else if (e.key === 'ArrowUp') setActive((a) => Math.max(firstRow, a - 1));
-              else if (e.key === 'Enter') {
-                if (active < firstRow) return;
-                if (active < hitCount) open(hits?.[active]);
-                else runAction(shownActions[active - hitCount]);
-              } else return;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              onClose();
               e.preventDefault();
-            }}
-          />
-        </div>
-        <div className="search__list">
-          <div id="search-results" role="listbox" aria-label={t('search.title')}>
-            {showingSuggestions ? (
-              suggestions.map((s, i) => (
+              return;
+            }
+            if (showingSuggestions) {
+              const count = suggestions.length;
+              if (e.key === 'ArrowDown') {
+                setActive((a) => Math.max(0, Math.min(count - 1, a + 1)));
+                e.preventDefault();
+              } else if (e.key === 'ArrowUp') {
+                setActive((a) => Math.max(0, a - 1));
+                e.preventDefault();
+              } else if (e.key === 'Enter') {
+                if (suggestions[active]) {
+                  pickTag(suggestions[active].tag);
+                } else if (tagQuery) {
+                  pickTag(tagQuery);
+                }
+                e.preventDefault();
+              }
+              return;
+            }
+            const count = resultCount;
+            if (count === firstRow && e.key !== 'Enter') return;
+            if (e.key === 'ArrowDown')
+              setActive((a) => Math.max(firstRow, Math.min(count - 1, a + 1)));
+            else if (e.key === 'ArrowUp') setActive((a) => Math.max(firstRow, a - 1));
+            else if (e.key === 'Enter') {
+              if (active < firstRow) return;
+              if (active < hitCount) open(hits?.[active]);
+              else runAction(shownActions[active - hitCount]);
+            } else return;
+            e.preventDefault();
+          }}
+        />
+      </div>
+      <div className="search__list">
+        <div id="search-results" role="listbox" aria-label={t('search.title')}>
+          {showingSuggestions ? (
+            suggestions.map((s, i) => (
+              <button
+                id={`search-option-${i}`}
+                tabIndex={-1}
+                onPointerDown={(e) => e.preventDefault()}
+                key={s.tag}
+                type="button"
+                role="option"
+                aria-selected={i === active}
+                className="search__item"
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pickTag(s.tag)}
+              >
+                <Icon name="tag" size={16} />
+                <span className="search__text">
+                  <span className="search__title">#{tagLabel(s.tag)}</span>
+                  <span className="search__where">
+                    {t('search.tagCardCount', { count: s.count })}
+                  </span>
+                </span>
+              </button>
+            ))
+          ) : (
+            <>
+              {hits?.map((hit, i) => (
                 <button
                   id={`search-option-${i}`}
                   tabIndex={-1}
                   onPointerDown={(e) => e.preventDefault()}
-                  key={s.tag}
+                  key={`${hit.kind}-${hit.boardId}-${hit.elementId ?? hit.projectId}`}
                   type="button"
                   role="option"
-                  aria-selected={i === active}
+                  aria-selected={i === active && i >= firstRow}
+                  aria-disabled={i < firstRow || undefined}
                   className="search__item"
-                  onMouseEnter={() => setActive(i)}
-                  onClick={() => pickTag(s.tag)}
+                  onMouseEnter={() => i >= firstRow && setActive(i)}
+                  onClick={() => i >= firstRow && open(hit)}
                 >
-                  <Icon name="tag" size={16} />
+                  <Icon
+                    name={iconOf(hit)}
+                    contentKind={hit.kind === 'board' ? (hit.boardKind ?? 'board') : undefined}
+                    size={16}
+                  />
                   <span className="search__text">
-                    <span className="search__title">#{tagLabel(s.tag)}</span>
+                    <span className="search__title">{hit.title}</span>
+                    {hit.snippet && hit.snippet !== hit.title && (
+                      <span className="search__snippet">{hit.snippet}</span>
+                    )}
                     <span className="search__where">
-                      {t('search.tagCardCount', { count: s.count })}
+                      {hit.kind === 'project'
+                        ? t('search.kinds.project')
+                        : [hit.boardTitle, t('search.inProject', { project: hit.projectName })]
+                            .filter(Boolean)
+                            .join(' · ')}
+                      {hit.tags.length > 0 && ` · #${hit.tags.map(tagLabel).join(' #')}`}
                     </span>
                   </span>
                 </button>
-              ))
-            ) : (
-              <>
-                {hits?.map((hit, i) => (
-                  <button
-                    id={`search-option-${i}`}
-                    tabIndex={-1}
-                    onPointerDown={(e) => e.preventDefault()}
-                    key={`${hit.kind}-${hit.boardId}-${hit.elementId ?? hit.projectId}`}
-                    type="button"
-                    role="option"
-                    aria-selected={i === active && i >= firstRow}
-                    aria-disabled={i < firstRow || undefined}
-                    className="search__item"
-                    onMouseEnter={() => i >= firstRow && setActive(i)}
-                    onClick={() => i >= firstRow && open(hit)}
-                  >
-                    <Icon
-                      name={iconOf(hit)}
-                      contentKind={hit.kind === 'board' ? (hit.boardKind ?? 'board') : undefined}
-                      size={16}
-                    />
-                    <span className="search__text">
-                      <span className="search__title">{hit.title}</span>
-                      {hit.snippet && hit.snippet !== hit.title && (
-                        <span className="search__snippet">{hit.snippet}</span>
-                      )}
-                      <span className="search__where">
-                        {hit.kind === 'project'
-                          ? t('search.kinds.project')
-                          : [hit.boardTitle, t('search.inProject', { project: hit.projectName })]
-                              .filter(Boolean)
-                              .join(' · ')}
-                        {hit.tags.length > 0 && ` · #${hit.tags.map(tagLabel).join(' #')}`}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-                {shownActions.length > 0 && (
-                  // biome-ignore lint/a11y/useSemanticElements: a listbox may only own options and ARIA groups.
-                  <div role="group" aria-label={t('search.actions')}>
-                    <p aria-hidden="true" className="ink-muted search__note">
-                      {t('search.actions')}
-                    </p>
-                    {shownActions.map((action, i) => (
-                      <button
-                        key={action.id}
-                        id={`search-option-${hitCount + i}`}
-                        type="button"
-                        role="option"
-                        tabIndex={-1}
-                        onPointerDown={(e) => e.preventDefault()}
-                        aria-selected={hitCount + i === active}
-                        className="search__item"
-                        onMouseEnter={() => setActive(hitCount + i)}
-                        onClick={() => runAction(action)}
-                      >
-                        <Icon name="arrow" size={16} />
-                        <span className="search__text">{action.label}</span>
-                        {action.hint && <KeyCap>{action.hint}</KeyCap>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-          {/* Below the rows: a note that comes and goes while the search runs never moves the
-              actions already listed under the pointer. */}
-          <div role="status">{note && <p className="ink-muted search__note">{note}</p>}</div>
+              ))}
+              {shownActions.length > 0 && (
+                // biome-ignore lint/a11y/useSemanticElements: a listbox may only own options and ARIA groups.
+                <div role="group" aria-label={t('search.actions')}>
+                  <p aria-hidden="true" className="ink-muted search__note">
+                    {t('search.actions')}
+                  </p>
+                  {shownActions.map((action, i) => (
+                    <button
+                      key={action.id}
+                      id={`search-option-${hitCount + i}`}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      onPointerDown={(e) => e.preventDefault()}
+                      aria-selected={hitCount + i === active}
+                      className="search__item"
+                      onMouseEnter={() => setActive(hitCount + i)}
+                      onClick={() => runAction(action)}
+                    >
+                      <Icon name="arrow" size={16} />
+                      <span className="search__text">{action.label}</span>
+                      {action.hint && <KeyCap>{action.hint}</KeyCap>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
-      </dialog>
-    </div>
+        {/* Below the rows: a note that comes and goes while the search runs never moves the
+              actions already listed under the pointer. */}
+        <div role="status">{note && <p className="ink-muted search__note">{note}</p>}</div>
+      </div>
+    </dialog>
   );
 }

@@ -60,3 +60,45 @@ it('steps with the arrow keys, picks a board colour and closes on Escape', async
   await key(square, 'Escape');
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+it('resets invalid Hex on blur, cleans up pointermove on pointercancel, and restores focus on Escape', async () => {
+  const onChange = vi.fn();
+  const onClose = vi.fn();
+  const opener = document.createElement('button');
+  opener.type = 'button';
+  document.body.append(opener);
+  opener.focus();
+  try {
+    await act(async () =>
+      root.render(
+        <ColorPicker id="c2" hex="#336699" used={[]} onChange={onChange} onClose={onClose} />,
+      ),
+    );
+    const hexInput = host.querySelector<HTMLInputElement>('input[aria-label="board.color.hex"]')!;
+    await act(async () => {
+      hexInput.value = 'not-a-hex';
+      hexInput.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+    expect(hexInput.value).toBe('#336699');
+    expect(onChange).not.toHaveBeenCalled();
+
+    const square = host.querySelector<HTMLDivElement>('.colorpicker__square')!;
+    square.setPointerCapture = vi.fn();
+    await act(async () => {
+      square.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 5, clientY: 5 }),
+      );
+      expect(square.onpointermove).not.toBeNull();
+      square.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 1 }));
+    });
+    expect(square.onpointermove).toBeNull();
+
+    await act(async () => {
+      square.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(opener);
+  } finally {
+    opener.remove();
+  }
+});

@@ -79,7 +79,7 @@ async function openMore() {
     host.querySelector<HTMLButtonElement>('.project-setup__disclosure')?.click(),
   );
 }
-const people = 'input[role="combobox"]';
+const people = '.people-picker input[role="combobox"]';
 /** happy-dom has no native modal API: open and close the <dialog> by hand. */
 function fakeModal() {
   const show = vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (

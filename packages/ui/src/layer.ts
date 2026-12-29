@@ -50,7 +50,7 @@ export function anchorLayer(
   onOutside: () => void,
   gap = 6,
 ) {
-  layer.showPopover();
+  layer.showPopover?.();
   const position = () => {
     const rect = box.getBoundingClientRect();
     layer.style.setProperty('--ink-layer-anchor-width', `${rect.width}px`);
@@ -95,7 +95,7 @@ export function anchorLayer(
   window.addEventListener('resize', position);
   window.addEventListener('scroll', scroll, true);
   return () => {
-    layer.hidePopover();
+    layer.hidePopover?.();
     document.removeEventListener('pointerdown', outside, true);
     window.removeEventListener('resize', position);
     window.removeEventListener('scroll', scroll, true);

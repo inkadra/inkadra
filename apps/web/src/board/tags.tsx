@@ -1,6 +1,6 @@
 import { normaliseTag } from '@inkadra/canvas-core';
 import { MAX_TAGS } from '@inkadra/doc-schema';
-import { Button, Icon, Input } from '@inkadra/ui';
+import { anchorLayer, Button, Icon, Input } from '@inkadra/ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addClassification, useClassifications } from '../lib/classifications.ts';
@@ -182,32 +182,79 @@ export function TagPopover({
   onClose: () => void;
 }) {
   const popup = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef(anchor);
+  anchorRef.current = anchor;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const coords = useRef({ x, y });
+  coords.current = { x, y };
+  const [opener] = useState(() => document.activeElement);
+  const boxRef = useRef({
+    getBoundingClientRect: (): DOMRect => {
+      const card = anchorRef.current();
+      if (card) return card.getBoundingClientRect();
+      const host = popup.current?.parentElement?.getBoundingClientRect();
+      return new DOMRect(
+        (host?.left ?? 0) + coords.current.x,
+        (host?.top ?? 0) + coords.current.y,
+        0,
+        0,
+      );
+    },
+    contains: (target: Node | null) => anchorRef.current()?.contains(target) ?? false,
+  });
   const place = useRef(() => {});
   place.current = () => {
     const node = popup.current;
-    const host = node?.offsetParent;
-    if (!node || !(host instanceof HTMLElement)) return;
-    const bounds = host.getBoundingClientRect();
-    const card = anchor()?.getBoundingClientRect();
-    const left = card ? card.left - bounds.left : x;
-    const below = card ? card.bottom - bounds.top + 8 : y;
-    const top =
-      below + node.offsetHeight <= bounds.height - 8
-        ? below
-        : (card ? card.top - bounds.top : y) - node.offsetHeight - 8;
-    node.style.left = `${Math.max(8, Math.min(left, bounds.width - node.offsetWidth - 8))}px`;
-    node.style.top = `${Math.max(8, Math.min(top, bounds.height - node.offsetHeight - 8))}px`;
+    if (!node) return;
+    const rect = boxRef.current.getBoundingClientRect();
+    const width = node.offsetWidth;
+    const height = node.offsetHeight;
+    const gap = 8;
+    const fits = (side: 'below' | 'above', margin: number) =>
+      side === 'below'
+        ? rect.bottom + gap + height <= window.innerHeight - margin
+        : rect.top - gap - height >= margin;
+    const side = (['below', 'above', 'below', 'above'] as const).find((s, i) =>
+      fits(s, i < 2 ? 8 : 0),
+    );
+    const fitsBelow = side === 'below';
+    const below = side !== 'above';
+    node.dataset.side = below ? 'below' : 'above';
+    node.style.setProperty(
+      '--ink-layer-left',
+      `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`,
+    );
+    node.style.setProperty(
+      '--ink-layer-top',
+      below ? `${fitsBelow ? Math.max(8, rect.bottom + gap) : 8}px` : 'auto',
+    );
+    node.style.setProperty(
+      '--ink-layer-bottom',
+      below ? 'auto' : `${Math.max(8, window.innerHeight - rect.top + gap)}px`,
+    );
   };
-  // The canvas renders this again on every pan, zoom, drag and resize of a card, so following
-  // the card needs no frame loop: place it after each render...
+  useLayoutEffect(() => {
+    const node = popup.current;
+    if (!node) return;
+    const cleanup = anchorLayer(node, boxRef.current, () => onCloseRef.current(), 8);
+    node
+      .querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')
+      ?.focus({ preventScroll: true });
+    return () => {
+      cleanup();
+      if (opener instanceof HTMLElement && opener.isConnected)
+        opener.focus({ preventScroll: true });
+    };
+  }, [opener]);
+  // The canvas renders this again on every pan, zoom, drag and resize of a card: follow it live.
   useLayoutEffect(() => place.current());
-  // ...and when a size changes without one: the popover's content, the card, the canvas (window).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: observed once, while open.
+  // And when content or anchor size changes without a canvas render (e.g. tag suggestions).
   useEffect(() => {
     const node = popup.current;
     if (!node || typeof ResizeObserver === 'undefined') return;
     const resize = new ResizeObserver(() => place.current());
-    for (const el of [node, node.offsetParent, anchor()]) if (el) resize.observe(el);
+    for (const el of [node, node.parentElement, anchorRef.current()]) if (el) resize.observe(el);
     return () => resize.disconnect();
   }, []);
   const { t } = useTranslation();
@@ -219,47 +266,57 @@ export function TagPopover({
     elements.every((e) => canonical(e.tags ?? []).includes(tag)),
   );
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="palette__backdrop tag-popover__backdrop" data-chrome onPointerDown={onClose}>
-      <div
-        ref={popup}
-        className="tag-popover"
-        data-scroll
-        role="dialog"
-        aria-label={t('tags.title')}
-        style={{ left: x, top: y }}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <TagEditor
-          tags={common}
-          readOnly={false}
-          projectId={projectId}
-          onChange={(next) => {
-            const after = new Set(canonical(next ?? []));
-            const added = [...after].filter((tag) => !common.includes(tag));
-            const removed = common.filter((tag) => !after.has(tag));
-            onChange(
-              elements.map((e) => {
-                const tags = [
-                  ...new Set([
-                    ...canonical(e.tags ?? []).filter((x) => !removed.includes(x)),
-                    ...added,
-                  ]),
-                ].slice(0, MAX_TAGS);
-                return { id: e.id, tags: tags.length > 0 ? tags : undefined };
-              }),
-            );
-          }}
-        />
-        <div className="tag-popover__actions">
-          <Button variant="primary" onClick={onClose}>
-            {t('tags.done')}
-          </Button>
-        </div>
+    <div
+      ref={popup}
+      popover="manual"
+      className="tag-popover"
+      data-chrome
+      data-scroll
+      role="dialog"
+      aria-label={t('tags.title')}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <TagEditor
+        tags={common}
+        readOnly={false}
+        projectId={projectId}
+        onChange={(next) => {
+          const after = new Set(canonical(next ?? []));
+          const added = [...after].filter((tag) => !common.includes(tag));
+          const removed = common.filter((tag) => !after.has(tag));
+          onChange(
+            elements.map((e) => {
+              const tags = [
+                ...new Set([
+                  ...canonical(e.tags ?? []).filter((x) => !removed.includes(x)),
+                  ...added,
+                ]),
+              ].slice(0, MAX_TAGS);
+              return { id: e.id, tags: tags.length > 0 ? tags : undefined };
+            }),
+          );
+        }}
+      />
+      <div className="tag-popover__actions">
+        <Button variant="primary" onClick={onClose}>
+          {t('tags.done')}
+        </Button>
       </div>
     </div>
   );

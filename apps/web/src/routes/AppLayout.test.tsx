@@ -585,3 +585,47 @@ it('keeps the page underneath in sight while Settings load for the first time', 
     host.remove();
   }
 });
+
+it('ignores Ctrl+K and Ctrl+\\ when a modal dialog is open', async () => {
+  localStorage.clear();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const modal = document.createElement('div');
+  modal.setAttribute('aria-modal', 'true');
+  document.body.append(modal);
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/projects']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="*" element={<div />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    const shell = host.querySelector('.ink-shell');
+    const wasCollapsed = shell?.classList.contains('ink-shell--collapsed');
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: '\\',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(host.querySelector('dialog.search')).toBeNull();
+    expect(shell?.classList.contains('ink-shell--collapsed')).toBe(wasCollapsed);
+  } finally {
+    modal.remove();
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

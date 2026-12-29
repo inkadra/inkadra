@@ -568,6 +568,22 @@
   pointer-events: none;
   overflow: hidden;
 }
+/* Thread menu lives in the top layer so it stays above the mobile bottom bar and flips at edges. */
+.comment-thread__menu-layer {
+  position: fixed;
+  inset: auto;
+  left: var(--ink-layer-left);
+  top: var(--ink-layer-top, auto);
+  bottom: var(--ink-layer-bottom, auto);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.comment-thread__menu-layer > .menu {
+  position: static;
+}
 .comments-on-board__link {
   position: absolute;
   inset: 0;

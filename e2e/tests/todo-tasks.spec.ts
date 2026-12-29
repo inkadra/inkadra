@@ -97,8 +97,8 @@ for (const theme of ['light', 'dark'] as const)
       );
       await page.screenshot({ path: join(out, `${prefix}-chips.png`) });
       await card.getByRole('button', { name: 'Gaia Bruno', exact: true }).first().click();
-      await expect(card.getByRole('combobox')).toBeVisible();
-      await card.getByRole('combobox').fill('Gaia');
+      await expect(card.getByRole('combobox', { name: 'Assegna persona' })).toBeVisible();
+      await card.getByRole('combobox', { name: 'Assegna persona' }).fill('Gaia');
       await expect(card.getByRole('option')).toBeVisible();
       await page.screenshot({ path: join(out, `${prefix}-people.png`) });
       await card.getByRole('option').click();
