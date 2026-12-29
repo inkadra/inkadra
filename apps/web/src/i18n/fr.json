@@ -166,7 +166,6 @@
       "fewerDays": "Afficher moins"
     },
     "recentBoards": "Reprendre",
-    "continue": "Continuer",
     "recentBoardsHint": "par dernière modification",
     "noRecentBoards": "Aucun tableau pour l’instant. Créez-en un.",
     "noBoardsYet": "Vos tableaux apparaîtront ici.",
@@ -666,7 +665,7 @@
       "removeCover": "Retirer de la couverture",
       "coverSet": "Couverture du tableau mise à jour",
       "coverRemoved": "Couverture retirée : la première image est utilisée",
-      "coverFailed": "Impossible de changer la couverture",
+      "coverFailed": "Impossible de changer la couverture. Réessayez.",
       "openDoc": "Ouvrir le document",
       "open": "Ouvrir",
       "duplicate": "Dupliquer",
@@ -989,7 +988,7 @@
         "jib": "Jib",
         "techno": "Grue télescopique",
         "drone": "Drone",
-        "carrig": "Car mount",
+        "carrig": "Fixation voiture",
         "trackingcar": "Voiture travelling",
         "village": "Combo vidéo",
         "monitor": "Moniteur",
@@ -2227,7 +2226,6 @@
       "angle": "Angle",
       "movement": "Mouvement",
       "status": "État",
-      "picture": "Image",
       "upload": "Importer une image",
       "removePicture": "Retirer l’image",
       "draw": "Dessiner",
@@ -2528,7 +2526,8 @@
       "save": "Définir",
       "clear": "Retirer l’échéance",
       "of": "Fin de l’accès de {{name}}",
-      "invite": "Fin de l’accès de la personne invitée"
+      "invite": "Fin de l’accès de la personne invitée",
+      "helpProject": "Passé ce jour, le rôle est retiré, ainsi que tout accès aux tableaux individuels du projet. La personne et les propriétaires du projet reçoivent un rappel trois jours avant."
     },
     "accountLead": "Pour les personnes qui travaillent sur le projet, <b>avec un compte</b>.",
     "inviteField": "Inviter par e-mail ou nom",
@@ -2815,7 +2814,7 @@
       "onBoard": "Commentaires sur le tableau",
       "new": "Écrire un commentaire",
       "send": "Commenter",
-      "loadFailed": "Impossible de charger les commentaires.",
+      "loadFailed": "Impossible de charger les commentaires. Réessayez.",
       "none": "Aucun commentaire pour l’instant.",
       "resolved": "Résolu",
       "moreReplies_one": "{{count}} autre réponse non affichée.",
@@ -2832,7 +2831,7 @@
       "removed": "Commentaire supprimé.",
       "edited": "(modifié)",
       "deleteConfirm": "Supprimer le commentaire ?",
-      "delete": "Supprimer",
+      "delete": "Supprimer le commentaire",
       "reply": "Répondre",
       "replyLabel": "Écrire une réponse"
     },
@@ -2900,15 +2899,12 @@
     "moreThreads_one": "Afficher une autre discussion",
     "moreThreads_other": "Afficher {{count}} autres discussions",
     "readOnly": "Vous pouvez lire les commentaires. Pour écrire, il faut le rôle de commentateur.",
-    "newOnCard": "Nouvelle discussion sur la carte",
-    "newOnBoard": "Nouvelle discussion sur le tableau",
     "pinAdd": "Commenter un point de la carte",
     "pinRemove": "Retirer le point",
     "pinAttached": "Sur un point de la carte",
     "pinPlace": "Choisissez le point à commenter (Entrée : centre, Échap : annuler)",
     "pinOpen": "Ouvrir le commentaire du point {{number}}",
     "pinNumber": "Point {{number}}",
-    "pinsOnCanvas": "Les points ne sont visibles que dans la vue Canevas, qui s’ouvre pour en choisir un.",
     "cardCount_one": "{{count}} discussion ouverte : ouvrir les commentaires",
     "cardCount_other": "{{count}} discussions ouvertes : ouvrir les commentaires",
     "resolvedCount_one": "Résolues · {{count}}",
@@ -2926,8 +2922,6 @@
       "team": "Équipe",
       "everyone": "Invités aussi"
     },
-    "teamHint": "Seulement les personnes ayant un rôle sur le tableau.",
-    "everyoneHint": "Aussi les invités des liens de partage autorisés à lire les commentaires.",
     "oneLink": "Un seul lien",
     "oneLinkNamed": "Seulement le lien « {{label}} »",
     "threadLabel": "Discussion sur {{card}}",
@@ -2942,7 +2936,7 @@
     "resolve": "Résoudre",
     "reopen": "Rouvrir",
     "edit": "Modifier",
-    "delete": "Supprimer",
+    "delete": "Supprimer le commentaire",
     "deleteOf": "Supprimer le commentaire de {{name}}",
     "deleteConfirm": "Supprimer le commentaire ? Les réponses restent.",
     "deleteYes": "Oui, supprimer",
@@ -2964,7 +2958,6 @@
     "arrived_one": "Un nouveau commentaire est arrivé.",
     "arrived_other": "{{count}} nouveaux commentaires sont arrivés.",
     "showOnBoard": "Afficher sur le tableau",
-    "showOnBoardHint": "Bulles à côté des cartes ayant des discussions ouvertes",
     "popoverLabel": "Discussions sur {{card}}",
     "popoverTitle_one": "{{count}} discussion ouverte",
     "popoverTitle_other": "{{count}} discussions ouvertes",
@@ -3048,19 +3041,11 @@
       "server_alert_storage_limit": "Espace de l’instance : {{percent}} % utilisé ({{used}} sur {{limit}})",
       "server_alert_storage_request": "demande plus d’espace"
     },
-    "emailHint": "Mentions, réponses et révisions aussi par e-mail, si le serveur peut les envoyer.",
-    "emailLabel": "Envoyer des e-mails",
-    "frequency": {
-      "immediate": "Tout de suite (les notifications rapprochées arrivent dans un seul e-mail)",
-      "daily": "Un récapitulatif par jour",
-      "off": "Jamais"
-    },
     "preferencesError": "Impossible de lire ou d’enregistrer la préférence.",
     "tabs": {
       "all": "Tout",
       "mentions": "Mentions",
       "approvals": "Approbations",
-      "assigned": "Attribués à moi",
       "tasks": "Tâches"
     },
     "reviewStatus": "Révision",
@@ -3101,15 +3086,7 @@
     "frameTitle": "Plan {{label}}"
   },
   "settings": {
-    "sectionLead": {
-      "preferences": "Choisissez l’apparence et le comportement d’Inkadra.",
-      "notifications": "Choisissez les notifications à recevoir par e-mail.",
-      "workspace": "Gérez l’espace de travail et les limites d’envoi.",
-      "instance": "Gérez l’identité visuelle de l’instance et les inscriptions.",
-      "providers": "Configurez les fournisseurs disponibles pour la connexion."
-    },
     "title": "Compte",
-    "lead": "Votre profil, votre mode de connexion et les applications associées.",
     "save": "Enregistrer",
     "saved": "Enregistré.",
     "profile": {
@@ -3124,14 +3101,12 @@
         "pt": "Português (Brasil)"
       },
       "avatarUpload": "Importer ou remplacer l’avatar",
-      "avatarRemove": "Retirer l’avatar",
-      "avatarHelp": "JPEG, PNG ou WebP, 1 Mio maximum.",
-      "avatarInvalid": "Choisissez une image JPEG, PNG ou WebP de 1 Mio maximum.",
+      "avatarHelp": "JPEG, PNG ou WebP, 1 Mo maximum.",
+      "avatarInvalid": "Choisissez une image JPEG, PNG ou WebP de 1 Mo maximum.",
       "avatarError": "Impossible de mettre à jour l’avatar. Vérifiez l’image et réessayez."
     },
     "methods": {
       "title": "Méthodes de connexion",
-      "body": "Associez Google ou le fournisseur de votre studio pour vous connecter sans mot de passe.",
       "linked": "Associé",
       "notLinked": "Non associé",
       "link": "Associer",
@@ -3139,7 +3114,6 @@
       "last": "C’est votre seul moyen de connexion : ajoutez-en un autre d’abord."
     },
     "password": {
-      "title": "Mot de passe",
       "body": "Le modifier ferme vos autres sessions.",
       "current": "Mot de passe actuel",
       "new": "Nouveau mot de passe",
@@ -3152,23 +3126,18 @@
       "title": "Validation en deux étapes",
       "on": "Activée : la connexion demande aussi un code de votre application.",
       "off": "Ajoutez un code provenant d’une application d’authentification (1Password, Google Authenticator, Aegis…).",
-      "needsPassword": "Votre compte a besoin d’un mot de passe pour cela. Si vous vous connectez avec Google ou le fournisseur de votre studio, la validation en deux étapes est gérée là-bas.",
       "enable": "Activer",
       "disable": "Désactiver",
       "scan": "Scannez le code avec votre application d’authentification, puis saisissez le code à 6 chiffres.",
       "manual": "Ou saisissez cette clé :",
       "backup": "Conservez ces codes de secours en lieu sûr : chacun vous permet d’entrer une fois si vous perdez votre téléphone.",
-      "confirm": "Confirmer et activer",
-      "enabled": "Validation en deux étapes activée.",
-      "disabled": "Validation en deux étapes désactivée."
+      "confirm": "Confirmer et activer"
     },
     "sessions": {
       "title": "Sessions",
       "body": "Les appareils sur lesquels vous êtes connecté.",
-      "this": "Cet appareil",
       "since": "Dernière activité {{when}}",
       "end": "Déconnecter",
-      "endOthers": "Se déconnecter de tous les autres appareils",
       "unknown": "Appareil inconnu",
       "browser": "Navigateur"
     },
@@ -3243,7 +3212,7 @@
     "empty": "Aucune version enregistrée pour l’instant.",
     "preview": "Aperçu",
     "restore": "Restaurer",
-    "delete": "Supprimer",
+    "delete": "Supprimer la version",
     "close": "Fermer",
     "more": "Charger plus de versions",
     "kept": "Conservée",
@@ -3320,13 +3289,12 @@
     "castConflict": "La distribution est prise dans un autre bloc qui chevauche celui-ci.",
     "removeBlock": "Retirer le bloc",
     "removeBlockTitle": "Retirer ce bloc ?",
-    "removeBlockBody": "Le bloc, avec son titre et ses plans, sera retiré de cette journée. Cette action est irréversible.",
+    "removeBlockBody": "Le bloc, avec son titre et ses plans, sera retiré de cette journée. Vous pouvez le récupérer avec Annuler.",
     "addBlock": "Ajouter un bloc",
     "deleteDay": "Supprimer la journée",
     "deleteDayTitle": "Supprimer cette journée de tournage ?",
     "deleteDayBody": "La journée de tournage {{date}} et tous ses blocs seront supprimés. Cette action est irréversible.",
     "cancel": "Annuler",
-    "delete": "Supprimer",
     "types": {
       "setup": "Installation",
       "shot": "Tournage",
@@ -3366,8 +3334,6 @@
     "addBlockShort": "Bloc",
     "after": "après {{block}}",
     "afterCall": "à la convocation",
-    "allCast": "Toute la distribution",
-    "allScenes": "Toutes les scènes",
     "allDetails": "Tous les détails",
     "announce": "{{block}}, {{start}}–{{end}}, {{day}} (journée {{n}})",
     "autosaveHint": "Chaque modification s’enregistre toute seule. Ctrl+Z l’annule même après l’enregistrement.",
@@ -3387,7 +3353,6 @@
     "filterScene": "Filtrer par scène",
     "fixed": "Heure fixe",
     "fixedHint": "Elle ne bouge pas quand les blocs précédents changent.",
-    "fixedLabel": "{{time}} fixe",
     "free": "{{time}} libre",
     "freeDay": "Jour libre",
     "invalid": "Vérifiez la date et la convocation : la journée n’est pas enregistrée tant qu’elles ne sont pas valides.",
@@ -3609,7 +3574,7 @@
     },
     "ready": "Prêts à tourner",
     "pause": "Pause",
-    "cameraWrap": "Camera wrap",
+    "cameraWrap": "Fin de tournage",
     "crewWrap": "Fin équipe",
     "times": "Horaires",
     "place": "Lieu",
@@ -4195,7 +4160,6 @@
     "instance": "Instance",
     "members": "Membres",
     "storage": "Stockage",
-    "branding": "Identité et inscriptions",
     "providers": "Méthodes de connexion",
     "instanceName": "Nom de l’instance",
     "registration": "Inscriptions",
@@ -4204,10 +4168,7 @@
       "invite": "Sur invitation",
       "closed": "Fermées"
     },
-    "enabled": "Activé",
-    "disabled": "Désactivé",
     "loading": "Chargement…",
-    "storageBytes": "{{bytes}} octets de fichiers originaux",
     "storageHelp": "Envois originaux de toute l’instance. Les aperçus dérivés et la capacité physique ne sont pas inclus.",
     "storageEmpty": "Aucun fichier envoyé.",
     "password": "E-mail et mot de passe",
@@ -4240,7 +4201,6 @@
     "inviteSent": "Invitation envoyée par e-mail.",
     "shareInvite": "L’e-mail n’a pas été envoyé. Partagez cette invitation en privé.",
     "inviteUrl": "URL de l’invitation",
-    "pending": "Invitations à l’instance en attente",
     "noInvitations": "Aucune invitation à l’instance en attente.",
     "linkInvite": "Lien d’invitation",
     "linkHelp": "Pas d’e-mail ? Créez un lien : il ne sert qu’une fois, pour une personne.",
@@ -4475,7 +4435,6 @@
     "busy": "Une sauvegarde est déjà en cours.",
     "startError": "Impossible de lancer la sauvegarde. Réessayez.",
     "loadError": "Impossible de charger les sauvegardes.",
-    "last": "Dernière sauvegarde",
     "none": "Aucune sauvegarde pour l’instant",
     "filesListed_one": "répertorie {{count}} fichier ({{size}})",
     "filesListed_other": "répertorie {{count}} fichiers ({{size}})",
@@ -4540,7 +4499,6 @@
     "submit": "Exporter",
     "busy": "Export en cours…",
     "failed": "Échec de l’export. Réessayez.",
-    "openBoard": "Exporter…",
     "openSelection": "Exporter la sélection…",
     "openPdf": "Exporter en PDF",
     "format": "Format",
@@ -4580,7 +4538,7 @@
     "preview": "Aperçu de la première page de contenu",
     "pages_one": "{{count}} page",
     "pages_other": "{{count}} pages",
-    "previewFailed": "Impossible de dessiner l’aperçu.",
+    "previewFailed": "Impossible de dessiner l’aperçu. Réessayez.",
     "previewLoading": "Dessin de l’aperçu…",
     "pngPages": "Chaque page devient une image : les images sont téléchargées dans un seul fichier ZIP.",
     "pngReduced": "Avec autant de pages, les images sont réduites pour tenir dans la mémoire du navigateur : pour une qualité maximale, utilisez le PDF.",
@@ -5139,7 +5097,7 @@
     "sheets": "Feuilles",
     "pages": "Pages",
     "page": "Page {{page}} sur {{count}}",
-    "error": "Impossible de charger la page.",
+    "error": "Impossible de charger la page. Réessayez.",
     "previous": "Page précédente",
     "next": "Page suivante",
     "zoomOut": "Zoom arrière",
@@ -5641,7 +5599,7 @@
             "text": "Les couleurs de vos références, prêtes à copier."
           }
         },
-        "where": "Ouvrez un moodboard, ou activez-le dans « Vues de ce tableau » du menu ⋯, puis réessayez."
+        "where": "Ouvrez un moodboard, ou activez-le dans « Vues de ce tableau » du menu ⋯, puis réessayez."
       },
       "video": {
         "name": "Vidéos dans les cartes",
@@ -5729,7 +5687,7 @@
             "text": "CSV ou PDF, pour l’équipe."
           }
         },
-        "where": "Activez la Liste de plans dans « Vues de ce tableau » du menu ⋯ du storyboard, puis réessayez."
+        "where": "Activez la Liste de plans dans « Vues de ce tableau » du menu ⋯ du storyboard, puis réessayez."
       },
       "schedule": {
         "name": "Plan de tournage",
@@ -5744,7 +5702,7 @@
           },
           "2": {
             "title": "Déplacer et allonger",
-            "text": "Glissez pour réordonner, avec Alt pour fixer l’heure, par le bord inférieur pour la durée. Déposez sur une date libre pour créer une journée de tournage ; Ctrl+Z annule tout le geste. Glissez sur un temps libre pour dessiner un bloc par pas de 5 minutes, puis choisissez son type (touches 1–5). Dans la vue Jour, il y a aussi « Bloc » dans la barre. Au clavier, N ajoute un bloc après celui sélectionné, ou à la fin de la journée."
+            "text": "Glissez pour réordonner, avec Alt pour fixer l’heure, par le bord inférieur pour la durée. Déposez sur une date libre pour créer une journée de tournage ; ⌘/Ctrl+Z annule tout le geste. Glissez sur un temps libre pour dessiner un bloc par pas de 5 minutes, puis choisissez son type (touches 1–5). Dans la vue Jour, il y a aussi « Bloc » dans la barre. Au clavier, N ajoute un bloc après celui sélectionné, ou à la fin de la journée."
           },
           "3": {
             "title": "Déplacer une journée entière",
@@ -5752,7 +5710,7 @@
           },
           "4": {
             "title": "S’enregistre tout seul",
-            "text": "Chaque modification est enregistrée ; Ctrl+Z l’annule, même d’une journée à l’autre."
+            "text": "Chaque modification est enregistrée ; ⌘/Ctrl+Z l’annule, même d’une journée à l’autre."
           },
           "5": {
             "title": "Convocations",
@@ -5794,7 +5752,7 @@
           },
           "6": {
             "title": "Se déplacer dans le plan",
-            "text": "Espace et glisser, la molette ou deux doigts déplacent le plan ; Ctrl et la molette ou un pincement zooment. Sans sélection, les flèches le déplacent, 0 l’ajuste, + et − zooment."
+            "text": "Espace et glisser, la molette ou deux doigts déplacent le plan ; ⌘/Ctrl et la molette ou un pincement zooment. Sans sélection, les flèches le déplacent, 0 l’ajuste, + et − zooment."
           }
         },
         "where": "Ouvrez un plan de plateau (double-clic sur sa carte) et relancez la visite de là."
@@ -5833,7 +5791,7 @@
             "text": "La décision arrive aussitôt à l’équipe."
           }
         },
-        "where": "Activez Révision dans « Vues de ce tableau » du menu ⋯ d’un tableau, puis réessayez."
+        "where": "Activez Révision dans « Vues de ce tableau » du menu ⋯ d’un tableau, puis réessayez."
       },
       "comments": {
         "name": "Commentaires",
@@ -6139,7 +6097,7 @@
           },
           "2": {
             "title": "Qui joue qui",
-            "text": "Liez la personne à la fiche du personnage qu’elle joue. Pas de fiche ? Ouvrez un plan : sous Personnages, « Lier » crée la fiche. La feuille de service rapproche ainsi personnage et interprète."
+            "text": "Liez la personne à la fiche du personnage qu’elle joue. Pas de fiche ? Ouvrez un plan : sous Personnages, « Lier » crée la fiche. La feuille de service rapproche ainsi personnage et interprète."
           },
           "3": {
             "title": "Coller depuis une liste",
@@ -6187,7 +6145,7 @@
           },
           "2": {
             "title": "Qui ne peut pas modifier",
-            "text": "Invités et lecteurs ouvrent le plan dans une vue avec déplacement et zoom, les setups, la légende et le PDF."
+            "text": "Les lecteurs — et les invités sur les tableaux partagés, sauf les plans de scène dans les storyboards — ouvrent le plan en lecture seule avec déplacement et zoom, les setups, la légende et le PDF."
           }
         },
         "where": "Ouvrez un plan de plateau (double-clic sur sa carte) et relancez la visite de là."
@@ -6955,7 +6913,7 @@
     "paste": "Coller depuis une liste",
     "add": "Ajouter une personne",
     "loading": "Chargement de l’équipe…",
-    "error": "Impossible de charger ou d’enregistrer l’équipe.",
+    "error": "Impossible de charger ou d’enregistrer l’équipe. Réessayez.",
     "retry": "Réessayer",
     "empty": "Personne dans l’équipe pour l’instant.",
     "emptyHint": "Utilisez « Coller depuis une liste » pour importer des personnes depuis une ancienne feuille de service.",
@@ -7008,7 +6966,7 @@
     "characterLabel": "Fiche personnage",
     "optionalTag": "facultative",
     "characterHint": "Aucune. Liez la fiche du personnage joué : la feuille de service le rapproche des plans.",
-    "characterNone": "Pas encore de fiche personnage. Dans un plan, sous Personnages, « Lier » crée la fiche et l’attache à cette personne.",
+    "characterNone": "Pas encore de fiche personnage. Dans un plan, sous Personnages, « Lier » crée la fiche et l’attache à cette personne.",
     "link": "Lier",
     "unlinkShort": "Délier",
     "accountHint": "Liez un compte pour envoyer la convocation sur son téléphone et demander une confirmation.",
@@ -7325,23 +7283,23 @@
     "noneTied_other": "Les {{count}} scènes restent ici : des liens avec ce tableau, les jours de tournage de leurs plans ou des cartes que cette version ne sait pas lire les retiennent ici.",
     "where": "Où",
     "new": "Nouveau storyboard",
-    "addTo": "Ajouter à « {{title}} »",
+    "addTo": "Ajouter à « {{title}} »",
     "after": "Après sa dernière scène ; les numéros restent tels quels",
     "contents": "{{scenes}}, {{frames}}",
     "cancel": "Annuler",
     "confirm": "Déplacer",
-    "moved": "{{scenes}} maintenant dans « {{title}} ».",
+    "moved": "{{scenes}} maintenant dans « {{title}} ».",
     "dataMoved": "Leurs commentaires, révisions et jours de tournage les ont suivies.",
     "guests_one": "{{count}} scène a des commentaires ou des choix d’invités dont le lien actuel n’atteint pas le storyboard.",
     "guests_other": "{{count}} scènes ont des commentaires ou des choix d’invités dont le lien actuel n’atteint pas le storyboard.",
-    "splitHere_one": "{{count}} scène est ici et dans « {{title}} » : ses commentaires sont avec celle d’ici.",
-    "splitHere_other": "{{count}} scènes sont ici et dans « {{title}} » : leurs commentaires sont avec celles d’ici.",
-    "splitThere_one": "{{count}} scène reste ici, mais ses commentaires sont avec sa copie dans « {{title}} ».",
-    "splitThere_other": "{{count}} scènes restent ici, mais leurs commentaires sont avec leurs copies dans « {{title}} ».",
-    "splitUnknown_one": "{{count}} scène est peut-être ici et dans « {{title}} » : vérifiez où sont ses commentaires.",
-    "splitUnknown_other": "{{count}} scènes sont peut-être ici et dans « {{title}} » : vérifiez où sont leurs commentaires.",
+    "splitHere_one": "{{count}} scène est ici et dans « {{title}} » : ses commentaires sont avec celle d’ici.",
+    "splitHere_other": "{{count}} scènes sont ici et dans « {{title}} » : leurs commentaires sont avec celles d’ici.",
+    "splitThere_one": "{{count}} scène reste ici, mais ses commentaires sont avec sa copie dans « {{title}} ».",
+    "splitThere_other": "{{count}} scènes restent ici, mais leurs commentaires sont avec leurs copies dans « {{title}} ».",
+    "splitUnknown_one": "{{count}} scène est peut-être ici et dans « {{title}} » : vérifiez où sont ses commentaires.",
+    "splitUnknown_other": "{{count}} scènes sont peut-être ici et dans « {{title}} » : vérifiez où sont leurs commentaires.",
     "failed": "Impossible de déplacer les scènes. Rien n’a changé.",
-    "undoFailed": "Impossible d’annuler le déplacement : les scènes sont toujours dans « {{title}} ».",
+    "undoFailed": "Impossible d’annuler le déplacement : les scènes sont toujours dans « {{title}} ».",
     "newScene": "Nouvelle scène dans le storyboard…",
     "newSceneHint": "Un nouveau storyboard, sa carte ici",
     "frameHint": "Une carte seule, comme référence",
@@ -7350,15 +7308,15 @@
     "changed_other": "{{count}} scènes ont changé pendant le déplacement et restent ici : réessayez.",
     "copiesKept_one": "Sa copie a été modifiée dans le storyboard entre-temps et y reste aussi.",
     "copiesKept_other": "{{count}} de leurs copies ont été modifiées dans le storyboard entre-temps et y restent aussi.",
-    "undoPartial_one": "{{count}} scène reste dans « {{title}} » : elle y a été modifiée ou a des commentaires.",
-    "undoPartial_other": "{{count}} scènes restent dans « {{title}} » : elles y ont été modifiées ou ont des commentaires.",
-    "undoChanged_one": "{{count}} scène reste dans « {{title}} » : elle y a été modifiée.",
-    "undoChanged_other": "{{count}} scènes restent dans « {{title}} » : elles y ont été modifiées.",
+    "undoPartial_one": "{{count}} scène reste dans « {{title}} » : elle y a été modifiée ou a des commentaires.",
+    "undoPartial_other": "{{count}} scènes restent dans « {{title}} » : elles y ont été modifiées ou ont des commentaires.",
+    "undoChanged_one": "{{count}} scène reste dans « {{title}} » : elle y a été modifiée.",
+    "undoChanged_other": "{{count}} scènes restent dans « {{title}} » : elles y ont été modifiées.",
     "late_one": "Quelqu’un a modifié {{count}} scène pendant son déplacement : la modification l’a suivie.",
     "late_other": "Quelqu’un a modifié {{count}} scènes pendant leur déplacement : les modifications les ont suivies.",
     "lateLost_one": "Une partie n’a pas pu suivre : vérifiez cette scène.",
     "lateLost_other": "Certaines parties n’ont pas pu suivre : vérifiez ces {{count}} scènes.",
-    "empty": "« {{title}} » est maintenant vide : vous pouvez le supprimer."
+    "empty": "« {{title}} » est maintenant vide : vous pouvez le supprimer."
   },
   "lostScenes": {
     "notice_one": "1 scène a disparu de ce tableau après une mise à jour depuis un scénario sans numéros. Elle peut être récupérée.",

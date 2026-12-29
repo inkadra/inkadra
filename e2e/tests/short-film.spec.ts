@@ -659,7 +659,7 @@ test('a short film is prepared from the moodboard to the shot list', async ({
     await share.getByRole('radio', { name: 'Può approvare' }).check();
     await share.getByLabel('Per chi è (facoltativo)').fill('Cliente');
     await share.getByRole('button', { name: 'Crea link', exact: true }).click();
-    const url = share.getByRole('textbox', { name: 'Link per ospiti “Cliente”' });
+    const url = share.getByRole('textbox', { name: 'Link per ospiti «Cliente»' });
     await expect(url).toHaveValue(/\/s\/[\w-]{16,}$/);
     const guestUrl = await url.inputValue();
     await page.keyboard.press('Escape');
@@ -695,7 +695,7 @@ test('a short film is prepared from the moodboard to the shot list', async ({
     await page.getByRole('button', { name: /^Commenti: 1 discussione aperta/ }).click();
     const comments = page.getByRole('complementary', { name: 'Commenti' });
     await expect(comments.getByText('più luce sul volto')).toBeVisible();
-    await expect(comments.getByText('Ospite del link “Cliente”')).toBeVisible();
+    await expect(comments.getByText('Ospite del link «Cliente»')).toBeVisible();
     await turnOn(page, 'Revisione');
     await page.getByRole('tab', { name: 'Revisione', exact: true }).click();
     await expect(

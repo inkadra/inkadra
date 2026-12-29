@@ -156,7 +156,7 @@ export function serverAlertMail(
       : alert.kind === 'storage_limit'
         ? a.storage(gb((alert.total ?? 0) - (alert.free ?? 0)), gb(alert.total), weeks)
         : alert.kind === 'storage_request'
-          ? title
+          ? a.storageRequest
           : alert.kind === 'service_down'
             ? a.down(a.services[alert.service ?? ''] ?? a.services.web ?? '')
             : alert.kind === 'backup_failed'

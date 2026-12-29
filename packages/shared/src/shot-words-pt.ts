@@ -14,7 +14,7 @@ export const SHOT_WORDS_PT: ShotWords = {
       fs: 'Plano inteiro',
       ms: 'Plano médio',
       mcu: 'Plano médio curto',
-      cu: 'Close-up',
+      cu: 'Primeiro plano',
       ecu: 'Superclose',
       insert: 'Plano detalhe',
     },

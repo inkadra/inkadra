@@ -168,6 +168,8 @@ export const fr: MailTexts = {
     weeks: (n) => plural(n, 'une semaine', 'semaines'),
     storage: (used, total, weeks) =>
       `L’instance utilise ${used} sur ${total}.${weeks ? ` Au rythme actuel, cela suffit pour environ ${weeks}.` : ''} Augmentez la limite ou libérez de l’espace avant que les envois ne s’arrêtent.`,
+    storageRequest:
+      'Quelqu’un sur l’instance a demandé une limite d’espace plus élevée. Vérifiez la demande et les limites dans Stockage.',
     storageAction: 'Ouvrir Stockage',
     down: (service) =>
       `${service} ne répond pas. Le reste d’Inkadra fonctionne, mais cette partie est à l’arrêt jusqu’au redémarrage du service.`,
@@ -182,9 +184,9 @@ export const fr: MailTexts = {
       queue: 'La file des tâches',
       configuration: 'La configuration',
     } as Record<string, string>,
-    action: 'Ouvrir Serveur',
+    action: 'Ouvrir État du serveur',
     footer: (instance) =>
-      `Alertes du serveur de ${instance} pour les administrateurs. Modifiables dans Paramètres › Serveur.`,
+      `Alertes du serveur de ${instance} pour les administrateurs. Modifiables dans Paramètres › État du serveur.`,
   },
   update: {
     subject: (version, instance) => `Inkadra ${version} est disponible pour ${instance}`,

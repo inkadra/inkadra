@@ -2,7 +2,7 @@ import { type MailTexts, plural } from './it.ts';
 
 export const en: MailTexts = {
   lang: 'en',
-  locale: 'en-GB',
+  locale: 'en-US',
   fallback: 'If the button does not work, copy this address into your browser:',
   sentBy: (instance) =>
     instance === 'Inkadra' ? 'Sent by Inkadra.' : `Sent by ${instance} with Inkadra.`,
@@ -30,19 +30,19 @@ export const en: MailTexts = {
         title: 'Password changed',
         body: 'The password of your account was changed and your personal access tokens were revoked.',
         after:
-          'Don’t recognize this change? Reset your password and contact your administrator straight away.',
+          'Don’t recognize this change? Reset your password and contact your administrator right away.',
       },
       twoFactor: {
         title: 'Two-step verification turned off',
         body: 'Your account no longer asks for a verification code when you sign in.',
         after:
-          'Don’t recognize this change? Change your password, turn verification back on and contact your administrator straight away.',
+          'Don’t recognize this change? Change your password, turn verification back on and contact your administrator right away.',
       },
       token: {
         title: 'New access token',
         body: 'A token that can access your account without a password was created.',
         after:
-          'Don’t recognize this change? Revoke the token and contact your administrator straight away.',
+          'Don’t recognize this change? Revoke the token and contact your administrator right away.',
       },
     },
     subject: (title, instance) => `${title} on ${instance}`,
@@ -160,6 +160,8 @@ export const en: MailTexts = {
     weeks: (n) => plural(n, 'a week', 'weeks'),
     storage: (used, total, weeks) =>
       `The instance uses ${used} of ${total}.${weeks ? ` At the current pace that lasts about ${weeks}.` : ''} Raise the limit or free some space before uploads stop.`,
+    storageRequest:
+      'Someone on the instance asked for a higher storage limit. Review the request and limits in Storage.',
     storageAction: 'Open Storage',
     down: (service) =>
       `${service} is not answering. The rest of Inkadra works, but this part is stopped until the service starts again.`,
@@ -173,9 +175,9 @@ export const en: MailTexts = {
       queue: 'The job queue',
       configuration: 'The configuration',
     } as Record<string, string>,
-    action: 'Open Server',
+    action: 'Open Server status',
     footer: (instance) =>
-      `Server alerts from ${instance}, for administrators. Change them in Settings › Server.`,
+      `Server alerts from ${instance}, for administrators. Change them in Settings › Server status.`,
   },
   update: {
     subject: (version, instance) => `Inkadra ${version} is available for ${instance}`,
