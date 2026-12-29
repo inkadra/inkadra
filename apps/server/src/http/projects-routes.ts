@@ -224,7 +224,13 @@ type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
  * leave it without an owner. Also re-reads the actor's role under the lock, so a change that
  * was allowed when the request arrived is refused if the actor lost the role meanwhile.
  */
-async function lockMembers(tx: Tx, projectId: string, actorId: string, needed: ProjectRole) {
+async function lockMembers(
+  tx: Tx,
+  projectId: string,
+  actorId: string,
+  needed: ProjectRole,
+  { allowEnded = false }: { allowEnded?: boolean } = {},
+) {
   await tx.select({ id: project.id }).from(project).where(eq(project.id, projectId)).for('update');
   const [me] = await tx
     .select({ role: projectMember.role })
@@ -233,7 +239,12 @@ async function lockMembers(tx: Tx, projectId: string, actorId: string, needed: P
       and(
         eq(projectMember.projectId, projectId),
         eq(projectMember.userId, actorId),
-        activeMember(),
+        allowEnded
+          ? activeMember()
+          : or(
+              isNull(projectMember.expiresAt),
+              gt(projectMember.expiresAt, sql`clock_timestamp()`),
+            ),
       ),
     );
   if (!me) throw new HttpError('not_found', 'Project not found.');
@@ -718,7 +729,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
       const [still] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId));
       if (!still) throw new HttpError('not_found', 'User not found.');
       const mine = await lockMembers(tx, projectId, actor.id, 'editor');
-      const [current] = await tx
+      const [beforeSweep] = await tx
         .select({ role: projectMember.role, expiresAt: projectMember.expiresAt })
         .from(projectMember)
         .where(
@@ -728,6 +739,21 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
             activeMember(),
           ),
         );
+      // Once the end date has passed (even while waiting for the locks above), sweep the ended
+      // membership so old hidden board grants and pre-end email invitations do not return (0156).
+      const swept = await sweepEndedMembership(tx, userId, projectId);
+      if (swept && userId === actor.id) throw new HttpError('not_found', 'Project not found.');
+      // Keep the end date when a role change without `expiresAt` waits across it: refuse instead
+      // of letting a non-owner change a member or turning temporary access into permanent access.
+      if (swept && beforeSweep) {
+        if (mine !== 'owner') throw new HttpError('forbidden', 'Needs the owner role.');
+        if (expiresAt === undefined && role !== 'owner')
+          throw new HttpError(
+            'conflict',
+            'This membership ended while the change was being saved: add the person again.',
+          );
+      }
+      const current = swept ? undefined : beforeSweep;
       // An end date is a change to the member, which is for owners (decision 0041).
       if (mine !== 'owner' && (current || higher(role, mine) || expiresAt))
         throw new HttpError('forbidden', 'Needs the owner role.');
@@ -742,9 +768,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
             : expiresAt;
       const changed = end?.getTime() !== current?.expiresAt?.getTime();
       // A new member, or one whose access had ended, goes last in their list; a change keeps
-      // the place (decision 0134). Once the end date has passed, sweep the ended membership first
-      // so old hidden board grants and pre-end email invitations do not return (decision 0156).
-      if (!current) await sweepEndedMembership(tx, userId, projectId);
+      // the place (decision 0134).
       const position = current ? undefined : await nextOwnPosition(tx, userId);
       await tx
         .insert(projectMember)
@@ -787,7 +811,9 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
     await db.transaction(async (tx) => {
       // Both people first, before any row: either one's deletion comes first or waits (0134).
       await lockActiveAccount(tx, actor.id, userId);
-      await lockMembers(tx, projectId, actor.id, userId === actor.id ? 'viewer' : 'owner');
+      await lockMembers(tx, projectId, actor.id, userId === actor.id ? 'viewer' : 'owner', {
+        allowEnded: userId === actor.id,
+      });
       const [current] = await tx
         .select({ role: projectMember.role })
         .from(projectMember)
@@ -798,8 +824,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
       await tx
         .delete(projectMember)
         .where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, userId)));
-      const removedGrants = await removeBoardGrants(tx, userId, projectId);
       await revokeAddressedInvitations(tx, userId, projectId);
+      const removedGrants = await removeBoardGrants(tx, userId, projectId);
       await recordAudit(tx, {
         action: 'project.member_removed',
         actorId: actor.id,

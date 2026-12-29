@@ -20,6 +20,7 @@ import {
 } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
 import { projectFiles } from '../http/projects-routes.ts';
+import { clearUserGrantReferences } from '../invitations.ts';
 import { database } from '../monitor/status.ts';
 import { type MonitorStore, processKey } from '../monitor/store.ts';
 import { issueToken } from '../tokens.ts';
@@ -346,7 +347,8 @@ export async function deleteTestData(
     if (projects.length) await tx.delete(project).where(inArray(project.id, projects));
     if (row.testUserId) {
       await pseudonymizeAudit(tx, row.testUserId);
-      // Sessions, tokens and memberships cascade.
+      // Sessions, tokens and memberships cascade; clear invitation/grant refs in explicit order.
+      await clearUserGrantReferences(tx, row.testUserId);
       await tx.delete(user).where(eq(user.id, row.testUserId));
     }
     await recordDeletions(tx, files);

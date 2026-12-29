@@ -41,6 +41,7 @@ import {
   verification,
 } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
+import { clearUserGrantReferences } from '../invitations.ts';
 import type { Jobs } from '../jobs.ts';
 import { lockActiveAccount, lockDeletions, lockRoles } from '../locks.ts';
 import { type Mailer, securityNotification } from '../mailer.ts';
@@ -634,6 +635,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: Deps) {
       // Sessions, accounts, memberships, grants, tokens and two-factor data cascade;
       // pending app authorization codes in verification have no foreign key to user.
       await revokeAppAuthorizations(tx, userId);
+      await clearUserGrantReferences(tx, userId);
       await tx.delete(user).where(eq(user.id, userId));
       await recordDeletions(tx, files);
       return files;
