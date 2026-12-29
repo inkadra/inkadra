@@ -184,12 +184,15 @@ it('retries a Safari or generic Firefox chunk error once while online before rel
     expect(reload).toHaveBeenCalledOnce();
   }
 
-  // Already navigated elsewhere: skip the retry.
+  // Already navigated elsewhere: skip the retry and the reload.
+  sessionStorage.clear();
+  reload.mockClear();
   const left = new AbortController();
   left.abort();
   const abandoned = vi.fn().mockRejectedValue(new TypeError('Importing a module script failed.'));
   await expect(chunks.lazyRoute(abandoned, left.signal)).rejects.toThrow('Importing');
   expect(abandoned).toHaveBeenCalledOnce();
+  expect(reload).not.toHaveBeenCalled();
 });
 
 it('still reloads when HEAD answers 405 or 503 and the health check succeeds', async () => {

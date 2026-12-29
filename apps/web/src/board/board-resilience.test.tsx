@@ -5,7 +5,7 @@ import { createBoardDoc } from '@inkadra/doc-schema';
 import type { Board, BoardKind, ModuleId, Project } from '@inkadra/shared';
 import { act, type ReactNode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, type NavigateFunction, Route, Routes, useNavigate } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { i18nReady } from '../i18n/index.ts';
 import { HeaderContext, type HeaderParts } from '../lib/header.tsx';
@@ -85,6 +85,22 @@ let host: HTMLElement;
 let root: Root;
 let store: BoardStore;
 let ids: { projectId: string; rootBoardId: string; boardId: string };
+let nav: NavigateFunction;
+
+function Shell({ children }: { children: ReactNode }) {
+  const [header, setHeader] = useState<HeaderParts | null>(null);
+  nav = useNavigate();
+  return (
+    <HeaderContext.Provider value={setHeader}>
+      <header>
+        {header?.start}
+        {header?.end}
+      </header>
+      <textarea data-testid="sibling-draft" defaultValue="Unsaved typing" />
+      {children}
+    </HeaderContext.Provider>
+  );
+}
 
 beforeEach(async () => {
   await i18nReady;
@@ -106,20 +122,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-
-function Shell({ children }: { children: ReactNode }) {
-  const [header, setHeader] = useState<HeaderParts | null>(null);
-  return (
-    <HeaderContext.Provider value={setHeader}>
-      <header>
-        {header?.start}
-        {header?.end}
-      </header>
-      <textarea data-testid="sibling-draft" defaultValue="Unsaved typing" />
-      {children}
-    </HeaderContext.Provider>
-  );
-}
 
 async function openBoard({
   kind = 'storyboard',
@@ -236,10 +238,22 @@ it('renders a closeable retry dialog when ExportDialog chunk fails without unmou
   expect(host.querySelector('.canvas')).toBe(canvasBefore);
   expect(draft.value).toBe('Unsaved typing');
 
-  // Retrying after the chunk becomes available loads ExportDialog in place.
-  mock.failExport = false;
+  // Closing via the explicit Close button leaves the canvas alive; reopening after recovery works.
   const dialog = document.querySelector('dialog[open]')!;
-  await act(async () => findButton('Try again', dialog)?.click());
+  const closeBtn = findButton('Close', dialog);
+  expect(closeBtn).toBeDefined();
+  await act(async () => closeBtn?.click());
+  expect(document.querySelector('dialog[open]')).toBeNull();
+  expect(host.querySelector('.canvas')).toBe(canvasBefore);
+
+  // Reopen while still failing, then recover in place via Retry.
+  await act(async () => host.querySelector<HTMLButtonElement>('.board-header-export')?.click());
+  await vi.waitFor(() =>
+    expect(document.querySelector('dialog[open] [role="alert"]')).not.toBeNull(),
+  );
+  mock.failExport = false;
+  const reopened = document.querySelector('dialog[open]')!;
+  await act(async () => findButton('Try again', reopened)?.click());
   await vi.waitFor(() =>
     expect(document.querySelector('[data-testid="export-dialog"]')).not.toBeNull(),
   );
@@ -276,9 +290,19 @@ it('renders a closeable retry dialog when ScenePlan chunk fails without unmounti
   );
   expect(host.querySelector('[data-testid="shotlist-view"]')).not.toBeNull();
 
-  mock.failScenePlan = false;
+  // Closing via the explicit Close button unmounts the boundary cleanly despite startTransition.
   const dialog = document.querySelector('dialog[open]')!;
-  await act(async () => findButton('Try again', dialog)?.click());
+  const closeBtn = findButton('Close', dialog);
+  expect(closeBtn).toBeDefined();
+  await act(async () => closeBtn?.click());
+  await vi.waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull());
+  expect(host.querySelector('[data-testid="shotlist-view"]')).not.toBeNull();
+
+  // Reopening the same plan once the chunk recovers renders ScenePlan cleanly.
+  mock.failScenePlan = false;
+  await act(async () => {
+    void nav(`/p/${ids.projectId}/b/${ids.boardId}?view=shotlist&plan=plan-1`);
+  });
   await vi.waitFor(() =>
     expect(document.querySelector('[data-testid="scene-plan-ready"]')).not.toBeNull(),
   );

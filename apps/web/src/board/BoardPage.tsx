@@ -19,6 +19,7 @@ import {
   Avatar,
   Button,
   Dialog,
+  DialogActions,
   EmptyState,
   Icon,
   IconButton,
@@ -324,11 +325,15 @@ function DialogMissing({
   onRetry: () => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const [failure] = useState(() => ({}));
   const why = useMissingPart(failure, onRetry);
   return (
     <Dialog open title={title} onClose={onClose}>
       {why ? <PartError why={why} onRetry={onRetry} /> : <Loading />}
+      <DialogActions>
+        <Button onClick={onClose}>{t('export.close')}</Button>
+      </DialogActions>
     </Dialog>
   );
 }
@@ -475,10 +480,16 @@ function BoardScreen({
   const moduleOff = kindOff ?? (view === 'moodboard' && !isOn('moodboard') ? 'moodboard' : null);
   // A storyboard's Schedule and Troupe are the Production board's now: old links follow them.
   const [params, setParams] = useSearchParams();
-  const hasPlanParam = params.has('plan');
-  const [scenePlanOpened, setScenePlanOpened] = useState(hasPlanParam);
-  if (hasPlanParam && !scenePlanOpened) setScenePlanOpened(true);
+  const planParam = params.get('plan');
+  const [scenePlanOpened, setScenePlanOpened] = useState(planParam !== null);
+  // setParams runs inside React.startTransition, so planParam stays non-null on the urgent render
+  // after closing DialogMissing; remember the dismissed param until the URL update commits.
+  const [dismissedPlan, setDismissedPlan] = useState<string | null>(null);
+  if (planParam === null && dismissedPlan !== null) setDismissedPlan(null);
+  if (planParam !== null && planParam !== dismissedPlan && !scenePlanOpened)
+    setScenePlanOpened(true);
   const closeScenePlanMissing = useCallback(() => {
+    setDismissedPlan(planParam);
     setScenePlanOpened(false);
     setParams(
       (p) => {
@@ -489,7 +500,7 @@ function BoardScreen({
       },
       { replace: true },
     );
-  }, [setParams]);
+  }, [planParam, setParams]);
   const moved = movedView(params.get('view'), board, !!production);
   useEffect(() => {
     if (moved && production)

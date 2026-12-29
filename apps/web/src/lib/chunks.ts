@@ -126,7 +126,7 @@ export async function lazyRoute<T>(load: () => Promise<T>, left: AbortSignal): P
         retried = true;
         continue;
       }
-      if (state === 'reload' && (await startReload()))
+      if (state === 'reload' && !left.aborted && (await startReload()))
         await new Promise((resolve) => setTimeout(resolve, RELOAD_MS));
       else if (!navigator.onLine && (await backOnline(left))) continue;
       throw error;

@@ -57,14 +57,15 @@ export function queueSeeds(jobs: SeedJob[]) {
   emit();
 }
 
-const next = () => {
+const dropJob = (id: number) => {
+  if (queue[0]?.id !== id) return;
   queue = queue.slice(1);
   emit();
 };
 
-const seededDone = (boardId: string) => (counts?: SeededCounts) => {
+const seededDone = (id: number, boardId: string) => (counts?: SeededCounts) => {
   if (counts) seeded = new Map(seeded).set(boardId, counts);
-  next();
+  dropJob(id);
 };
 
 /** Counts of the boards seeded in this session, by board. */
@@ -164,10 +165,10 @@ const ProjectSetupSeed = lazyPart(async () => ({
   default: (await import('./ProjectSetupSeed.tsx')).ProjectSetupSeed,
 }));
 
-function FailedSeed({ onFail }: { onFail: () => void }) {
+function FailedSeed({ id }: { id: number }) {
   useEffect(() => {
-    onFail();
-  }, [onFail]);
+    dropJob(id);
+  }, [id]);
   return null;
 }
 
@@ -176,14 +177,14 @@ export function SeedQueue() {
   const job = useSyncExternalStore(subscribe, () => queue[0]);
   if (!job) return null;
   return (
-    <PartBoundary key={job.id} fallback={() => <FailedSeed onFail={next} />}>
+    <PartBoundary key={job.id} fallback={() => <FailedSeed id={job.id} />}>
       <Suspense fallback={null}>
         <ProjectSetupSeed
           boardId={job.boardId}
           screenplay={job.screenplay}
           userId={job.userId}
-          done={seededDone(job.boardId)}
-          failed={next}
+          done={seededDone(job.id, job.boardId)}
+          failed={() => dropJob(job.id)}
         />
       </Suspense>
     </PartBoundary>
