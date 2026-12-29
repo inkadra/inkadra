@@ -2,7 +2,7 @@
 import type { PlanElement, Words } from '@inkadra/canvas-core';
 import { expect, it } from 'vitest';
 import type { Op } from './ops.ts';
-import type { Palette } from './plan-ops.ts';
+import { dashes, type Palette } from './plan-ops.ts';
 import { PLAN_SHEET_INCLUDE, type PlanSheetInput, planSheetPages } from './plan-sheet.ts';
 
 type Text = Extract<Op, { kind: 'text' }>;
@@ -133,4 +133,96 @@ it('never leaves the heading of the notes alone at the foot of the column', () =
     const at = texts.indexOf('NOTES');
     if (at >= 0) expect(texts[at + 1]).toMatch(/^Name number 0/);
   }
+});
+
+it('bounds printed grid lines for tiny, negative or non-finite steps', () => {
+  const gridLines = (over: Record<string, unknown>) => {
+    const plan = { ...planWith([]), ...over } as PlanElement;
+    const [page] = planSheetPages(
+      {
+        setups: [{ plan, name: 'S', shots: [] }],
+        scene: '',
+        place: '',
+        area: null,
+        include: { ...PLAN_SHEET_INCLUDE, grid: true },
+        t,
+        locale: 'en',
+      },
+      { measure, colors, language: 'en', cards: undefined } as unknown as Parameters<
+        typeof planSheetPages
+      >[1],
+    );
+    const clip = (page?.ops ?? []).find((op) => op.kind === 'clip');
+    return (clip?.ops ?? []).filter(
+      (op): op is Extract<Op, { kind: 'line' }> => op.kind === 'line' && op.width === 0.3,
+    );
+  };
+
+  for (const scale of [1e-15, 0.001]) {
+    const lines = gridLines({ scale });
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(400);
+    for (const line of lines) {
+      expect(Number.isFinite(line.x1)).toBe(true);
+      expect(Number.isFinite(line.y1)).toBe(true);
+      expect(Number.isFinite(line.x2)).toBe(true);
+      expect(Number.isFinite(line.y2)).toBe(true);
+    }
+  }
+  for (const over of [
+    { scale: -10 },
+    { scale: Number.POSITIVE_INFINITY },
+    { scale: 100, grid: '0' },
+    { scale: 100, grid: 'invalid' },
+  ]) {
+    expect(gridLines(over)).toHaveLength(0);
+  }
+});
+
+it('falls back to a continuous polyline in dashes() for tiny, invalid or extreme inputs', () => {
+  const pts = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+  ];
+  for (const [on, off] of [
+    [0, 0],
+    [0.1, 0.1],
+    [1e-9, 1e-9],
+    [-2, 4],
+    [Number.NaN, 4],
+    [4, Number.POSITIVE_INFINITY],
+  ] as const) {
+    expect(dashes(pts, on, off, '#000', 1.5)).toEqual([
+      { kind: 'polyline', points: [0, 0, 100, 0], color: '#000', width: 1.5 },
+    ]);
+  }
+  // Pathological segment count falls back to a single polyline rather than exploding memory.
+  expect(
+    dashes(
+      [
+        { x: 0, y: 0 },
+        { x: 1e7, y: 0 },
+      ],
+      2,
+      2,
+      '#000',
+      1,
+    ),
+  ).toEqual([{ kind: 'polyline', points: [0, 0, 1e7, 0], color: '#000', width: 1 }]);
+  // Non-finite coordinates return no operations.
+  expect(
+    dashes(
+      [
+        { x: 0, y: 0 },
+        { x: Number.NaN, y: 0 },
+      ],
+      4,
+      4,
+      '#000',
+    ),
+  ).toEqual([]);
+  // Normal dashes still emit individual line segments.
+  const normal = dashes(pts, 10, 10, '#000', 2);
+  expect(normal).toHaveLength(5);
+  expect(normal.every((op) => op.kind === 'line')).toBe(true);
 });
