@@ -4,6 +4,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 import authProviderSpecs from './auth-provider-specs.json' with { type: 'json' };
+import {
+  demoProjects,
+  demoSpecs,
+  needsOptionalServer,
+  parsePlaywrightArgs,
+  viteProjects,
+  viteSpecs,
+} from './scripts/web-servers.ts';
 
 /**
  * End-to-end tests against the built server in all-in-one mode.
@@ -72,6 +80,22 @@ const dateSpecs = [
   'mobile-call-sheet.spec.ts',
   'date-field.spec.ts',
 ];
+const e2eTestsDir = fileURLToPath(new URL('./tests/', import.meta.url)).replaceAll('\\', '/');
+const cliArgs = parsePlaywrightArgs(process.argv);
+const needsVite = needsOptionalServer(
+  process.env.E2E_VITE,
+  viteProjects,
+  viteSpecs,
+  cliArgs,
+  e2eTestsDir,
+);
+const needsDemo = needsOptionalServer(
+  process.env.E2E_DEMO,
+  demoProjects,
+  demoSpecs,
+  cliArgs,
+  e2eTestsDir,
+);
 
 export default defineConfig({
   testDir: './tests',
@@ -171,11 +195,15 @@ export default defineConfig({
     },
   ],
   webServer: [
-    {
-      command: `pnpm --filter @inkadra/web exec vite --host 127.0.0.1 --port ${vitePort} --strictPort`,
-      url: `http://127.0.0.1:${vitePort}`,
-      timeout: 60_000,
-    },
+    ...(needsVite
+      ? [
+          {
+            command: `pnpm --filter @inkadra/web exec vite --host 127.0.0.1 --port ${vitePort} --strictPort`,
+            url: `http://127.0.0.1:${vitePort}`,
+            timeout: 60_000,
+          },
+        ]
+      : []),
     // Before the server: it reads the provider's discovery document at start.
     ...(authProviders
       ? [
@@ -229,29 +257,32 @@ export default defineConfig({
         ...authProviderEnv,
       },
     },
-    {
-      command: 'node scripts/demo-server.mjs',
-      url: `http://localhost:${demoPort}/api/v1/health`,
-      reuseExistingServer: false,
-      timeout: 60_000,
-      env: {
-        NODE_ENV: 'development',
-        // Every test opens sandboxes from the same address.
-        AUTH_RATE_LIMITS: 'off',
-        PORT: String(demoPort),
-        PUBLIC_URL: `http://localhost:${demoPort}`,
-        E2E_MAIN_DATABASE_URL: databaseUrl,
-        E2E_MAIN_REDIS_URL: redisUrl,
-        AUTH_SECRET: 'e2e-only-secret-e2e-only-secret-e2e-only',
-        WEB_DIST: webDist,
-        DATA_DIR: process.env.E2E_DEMO_DATA_DIR ?? join(tmpdir(), 'inkadra-e2e-demo'),
-        INKADRA_VERSION: '0.1.0-e2e',
-        UPDATE_CHECK_URL: 'http://127.0.0.1:9/releases',
-        LOG_LEVEL: 'warn',
-        DEMO_MODE: 'true',
-      },
-    },
-    // Last: canvas-06 and frame-grab drop the first entry (Vite) and keep the rest.
+    ...(needsDemo
+      ? [
+          {
+            command: 'node scripts/demo-server.mjs',
+            url: `http://localhost:${demoPort}/api/v1/health`,
+            reuseExistingServer: false,
+            timeout: 60_000,
+            env: {
+              NODE_ENV: 'development',
+              // Every test opens sandboxes from the same address.
+              AUTH_RATE_LIMITS: 'off',
+              PORT: String(demoPort),
+              PUBLIC_URL: `http://localhost:${demoPort}`,
+              E2E_MAIN_DATABASE_URL: databaseUrl,
+              E2E_MAIN_REDIS_URL: redisUrl,
+              AUTH_SECRET: 'e2e-only-secret-e2e-only-secret-e2e-only',
+              WEB_DIST: webDist,
+              DATA_DIR: process.env.E2E_DEMO_DATA_DIR ?? join(tmpdir(), 'inkadra-e2e-demo'),
+              INKADRA_VERSION: '0.1.0-e2e',
+              UPDATE_CHECK_URL: 'http://127.0.0.1:9/releases',
+              LOG_LEVEL: 'warn',
+              DEMO_MODE: 'true',
+            },
+          },
+        ]
+      : []),
     {
       command: 'node scripts/tile-server.mjs',
       url: `http://127.0.0.1:${tilePort}/0/0/0.png`,
