@@ -57,7 +57,7 @@ import {
 } from '../board/boards.ts';
 import { DeleteBoardDialog } from '../board/DeleteBoardDialog.tsx';
 import { useBoardCounts } from '../board/live-counts.ts';
-import { isMac } from '../board/shortcuts.ts';
+import { insideDialog, isMac } from '../board/shortcuts.ts';
 import { beginViewSwitch, type ViewSwitchMotion } from '../board/view-switch.ts';
 import {
   type BoardView,
@@ -365,7 +365,7 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
     return () => desktop.removeEventListener('change', closeDrawer);
   }, []);
 
-  // ⌘K / Ctrl+K opens the search from anywhere, even inside a text field.
+  // ⌘K / Ctrl+K opens the search from anywhere, even inside a text field, unless a modal is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -374,6 +374,8 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
         !e.altKey &&
         e.key.toLowerCase() === 'k'
       ) {
+        if (insideDialog(e.target) || document.querySelector('dialog:modal, [aria-modal="true"]'))
+          return;
         e.preventDefault();
         setSearching(true);
       }
@@ -401,6 +403,8 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((isMac() ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === '\\') {
+        if (insideDialog(e.target) || document.querySelector('dialog:modal, [aria-modal="true"]'))
+          return;
         e.preventDefault();
         setCollapsed((c) => {
           writeCollapsed(userId, !c);

@@ -36,7 +36,7 @@ import { uploadBoardId } from '../frame-grab.ts';
 import { croppedRotatedSize, hasImageTransform } from '../image-crop.ts';
 import { fillLinkPreview, typedUrl } from '../links.ts';
 import { PresentationView } from '../PresentationView.tsx';
-import { isTyping } from '../shortcuts.ts';
+import { insideDialog, isTyping } from '../shortcuts.ts';
 import { type BoardStore, LOCAL } from '../store.ts';
 import { normaliseTag } from '../tags.tsx';
 import { startUpload } from '../uploads.ts';
@@ -554,10 +554,17 @@ export function MoodboardView({
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  const closePanel = () => {
+  const closePanel = useCallback(() => {
     bar.current?.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus();
     setPanel(null);
-  };
+  }, []);
+  const clearSelection = useCallback(() => {
+    // The bar goes with the focus in it: back to a tile that was selected.
+    if (bar.current?.contains(document.activeElement))
+      bar.current.closest('.moodboard')?.querySelector<HTMLElement>('[data-picked] input')?.focus();
+    setPicked(new Set());
+    setPanel(null);
+  }, []);
 
   // Escape closes the open panel of the selection bar, then the selection itself. The viewer and
   // the presentation have their own Escape.
@@ -566,7 +573,7 @@ export function MoodboardView({
   useEffect(() => {
     if (!picking || blocked) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented || insideDialog(event.target)) return;
       if (panel) closePanel();
       // A tile's checkbox is an input too, but nobody types there.
       else if (!isTyping(event.target) || (event.target as HTMLInputElement).type === 'checkbox')
@@ -581,14 +588,7 @@ export function MoodboardView({
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', away);
     };
-  });
-  const clearSelection = () => {
-    // The bar goes with the focus in it: back to a tile that was selected.
-    if (bar.current?.contains(document.activeElement))
-      bar.current.closest('.moodboard')?.querySelector<HTMLElement>('[data-picked] input')?.focus();
-    setPicked(new Set());
-    setPanel(null);
-  };
+  }, [picking, blocked, panel, closePanel, clearSelection]);
 
   /** Changes the chosen references that are not locked, as one step of undo. */
   const change = (patch: (el: Reference) => Partial<Reference> | null) => {

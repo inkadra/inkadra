@@ -845,6 +845,19 @@ html[data-view-direction]::view-transition-new(board-view) {
   font-weight: 600;
   white-space: nowrap;
 }
+.shots__label-btn {
+  padding: 0;
+  border: 0;
+  border-radius: var(--ink-radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.shots__label-btn:hover {
+  text-decoration: underline;
+}
 .shots__wide {
   min-width: 200px;
 }

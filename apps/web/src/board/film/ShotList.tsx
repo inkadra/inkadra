@@ -1079,15 +1079,14 @@ export function ShotList({
                       g.frames.map((f) => {
                         const isSelectedRow = selectedIds.has(f.id);
                         const label = labels.get(f.id) ?? '';
+                        const isOpen = selected === f.id && !sidePanel.hidden;
                         return (
                           <tr
                             key={f.id}
                             className={
                               selected === f.id || isSelectedRow ? 'is-selected' : undefined
                             }
-                            onClick={() =>
-                              openFrame(selected === f.id && !sidePanel.hidden ? null : f.id)
-                            }
+                            onClick={() => openFrame(isOpen ? null : f.id)}
                           >
                             {!readOnly && (
                               <td className="shots__select-col">
@@ -1112,7 +1111,19 @@ export function ShotList({
                               <CardReview elementId={f.id} withPins={false} />
                             </td>
                             <td className="shots__label">
-                              {label} <SetupChips setups={setups.get(f.id)} />
+                              <button
+                                type="button"
+                                className="shots__label-btn"
+                                aria-label={t('film.list.cardAria', { label })}
+                                aria-expanded={isOpen}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openFrame(isOpen ? null : f.id);
+                                }}
+                              >
+                                {label}
+                              </button>{' '}
+                              <SetupChips setups={setups.get(f.id)} />
                               {(readOnly || !f.guestHidden) && (
                                 <GuestVisibility store={store} element={f} />
                               )}

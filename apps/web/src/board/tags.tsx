@@ -1,7 +1,7 @@
 import { normaliseTag } from '@inkadra/canvas-core';
 import { MAX_TAGS } from '@inkadra/doc-schema';
-import { Button, Icon, Input } from '@inkadra/ui';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { anchorLayer, Button, Icon, Input } from '@inkadra/ui';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addClassification, useClassifications } from '../lib/classifications.ts';
 import { useIsAdmin } from '../lib/session-context.ts';
@@ -182,34 +182,32 @@ export function TagPopover({
   onClose: () => void;
 }) {
   const popup = useRef<HTMLDivElement>(null);
-  const place = useRef(() => {});
-  place.current = () => {
-    const node = popup.current;
-    const host = node?.offsetParent;
-    if (!node || !(host instanceof HTMLElement)) return;
-    const bounds = host.getBoundingClientRect();
-    const card = anchor()?.getBoundingClientRect();
-    const left = card ? card.left - bounds.left : x;
-    const below = card ? card.bottom - bounds.top + 8 : y;
-    const top =
-      below + node.offsetHeight <= bounds.height - 8
-        ? below
-        : (card ? card.top - bounds.top : y) - node.offsetHeight - 8;
-    node.style.left = `${Math.max(8, Math.min(left, bounds.width - node.offsetWidth - 8))}px`;
-    node.style.top = `${Math.max(8, Math.min(top, bounds.height - node.offsetHeight - 8))}px`;
-  };
-  // The canvas renders this again on every pan, zoom, drag and resize of a card, so following
-  // the card needs no frame loop: place it after each render...
-  useLayoutEffect(() => place.current());
-  // ...and when a size changes without one: the popover's content, the card, the canvas (window).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: observed once, while open.
+  const anchorRef = useRef(anchor);
+  anchorRef.current = anchor;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const coords = useRef({ x, y });
+  coords.current = { x, y };
+  const [opener] = useState(() => document.activeElement);
   useEffect(() => {
     const node = popup.current;
-    if (!node || typeof ResizeObserver === 'undefined') return;
-    const resize = new ResizeObserver(() => place.current());
-    for (const el of [node, node.offsetParent, anchor()]) if (el) resize.observe(el);
-    return () => resize.disconnect();
-  }, []);
+    if (!node) return;
+    const box = {
+      getBoundingClientRect: () =>
+        anchorRef.current()?.getBoundingClientRect() ??
+        new DOMRect(coords.current.x, coords.current.y, 0, 0),
+      contains: (target: Node | null) => anchorRef.current()?.contains(target) ?? false,
+    };
+    const cleanup = anchorLayer(node, box, () => onCloseRef.current(), 8);
+    node
+      .querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')
+      ?.focus({ preventScroll: true });
+    return () => {
+      cleanup();
+      if (opener instanceof HTMLElement && opener.isConnected)
+        opener.focus({ preventScroll: true });
+    };
+  }, [opener]);
   const { t } = useTranslation();
   const { tagOption } = useClassifications();
   const canonical = (values: readonly string[]) => [
@@ -219,47 +217,57 @@ export function TagPopover({
     elements.every((e) => canonical(e.tags ?? []).includes(tag)),
   );
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="palette__backdrop tag-popover__backdrop" data-chrome onPointerDown={onClose}>
-      <div
-        ref={popup}
-        className="tag-popover"
-        data-scroll
-        role="dialog"
-        aria-label={t('tags.title')}
-        style={{ left: x, top: y }}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <TagEditor
-          tags={common}
-          readOnly={false}
-          projectId={projectId}
-          onChange={(next) => {
-            const after = new Set(canonical(next ?? []));
-            const added = [...after].filter((tag) => !common.includes(tag));
-            const removed = common.filter((tag) => !after.has(tag));
-            onChange(
-              elements.map((e) => {
-                const tags = [
-                  ...new Set([
-                    ...canonical(e.tags ?? []).filter((x) => !removed.includes(x)),
-                    ...added,
-                  ]),
-                ].slice(0, MAX_TAGS);
-                return { id: e.id, tags: tags.length > 0 ? tags : undefined };
-              }),
-            );
-          }}
-        />
-        <div className="tag-popover__actions">
-          <Button variant="primary" onClick={onClose}>
-            {t('tags.done')}
-          </Button>
-        </div>
+    <div
+      ref={popup}
+      popover="manual"
+      className="tag-popover"
+      data-chrome
+      data-scroll
+      role="dialog"
+      aria-label={t('tags.title')}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <TagEditor
+        tags={common}
+        readOnly={false}
+        projectId={projectId}
+        onChange={(next) => {
+          const after = new Set(canonical(next ?? []));
+          const added = [...after].filter((tag) => !common.includes(tag));
+          const removed = common.filter((tag) => !after.has(tag));
+          onChange(
+            elements.map((e) => {
+              const tags = [
+                ...new Set([
+                  ...canonical(e.tags ?? []).filter((x) => !removed.includes(x)),
+                  ...added,
+                ]),
+              ].slice(0, MAX_TAGS);
+              return { id: e.id, tags: tags.length > 0 ? tags : undefined };
+            }),
+          );
+        }}
+      />
+      <div className="tag-popover__actions">
+        <Button variant="primary" onClick={onClose}>
+          {t('tags.done')}
+        </Button>
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ import {
   swallowOutsidePress,
   type ToolKind,
   toolStyle,
+  useBackdropClick,
   useExitFade,
 } from '@inkadra/ui';
 import type { Editor } from '@tiptap/react';
@@ -1657,6 +1658,19 @@ export function CommandPalette({
   const { offers } = useModules();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const backdrop = useBackdropClick(() => onClose());
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (el && !el.open) el.showModal();
+    inputRef.current?.focus();
+    return () => {
+      if (el?.open) el.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [opener]);
   const m = mod();
   const commands: PaletteAction[] = [
     ...(readOnly
@@ -1690,60 +1704,72 @@ export function CommandPalette({
     c.run();
   };
   return (
-    <div className="palette__backdrop" data-chrome onPointerDown={onClose}>
-      <dialog
-        open
-        className="palette ink-motion-dialog"
+    <dialog
+      ref={dialogRef}
+      className="palette ink-motion-dialog"
+      data-chrome
+      aria-label={t('board.palette.title')}
+      {...backdrop}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <input
+        ref={inputRef}
+        className="palette__input"
+        autoFocus
+        value={query}
+        placeholder={t('board.palette.placeholder')}
         aria-label={t('board.palette.title')}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <input
-          className="palette__input"
-          autoFocus
-          value={query}
-          placeholder={t('board.palette.placeholder')}
-          aria-label={t('board.palette.title')}
-          role="combobox"
-          aria-expanded="true"
-          aria-controls="palette-list"
-          aria-activedescendant={shown[active] ? `palette-option-${active}` : undefined}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setActive(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') onClose();
-            else if (e.key === 'ArrowDown')
-              setActive((a) => Math.max(0, Math.min(shown.length - 1, a + 1)));
-            else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
-            else if (e.key === 'Enter') run(shown[active]);
-            else return;
-            e.preventDefault();
-          }}
-        />
-        <div id="palette-list" role="listbox" className="palette__list">
-          {shown.map((c, i) => (
-            <button
-              key={c.id}
-              id={`palette-option-${i}`}
-              tabIndex={-1}
-              onPointerDown={(e) => e.preventDefault()}
-              type="button"
-              role="option"
-              aria-selected={i === active}
-              className="palette__item"
-              onMouseEnter={() => setActive(i)}
-              onClick={() => run(c)}
-            >
-              {c.label}
-              {c.hint && <KeyCap>{c.hint}</KeyCap>}
-            </button>
-          ))}
-          {shown.length === 0 && (
-            <p className="ink-muted palette__none">{t('board.palette.none')}</p>
-          )}
-        </div>
-      </dialog>
-    </div>
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="palette-list"
+        aria-activedescendant={shown[active] ? `palette-option-${active}` : undefined}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            onClose();
+          } else if (e.key === 'ArrowDown')
+            setActive((a) => Math.max(0, Math.min(shown.length - 1, a + 1)));
+          else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
+          else if (e.key === 'Enter') run(shown[active]);
+          else return;
+          e.preventDefault();
+        }}
+      />
+      <div id="palette-list" role="listbox" className="palette__list">
+        {shown.map((c, i) => (
+          <button
+            key={c.id}
+            id={`palette-option-${i}`}
+            tabIndex={-1}
+            onPointerDown={(e) => e.preventDefault()}
+            type="button"
+            role="option"
+            aria-selected={i === active}
+            className="palette__item"
+            onMouseEnter={() => setActive(i)}
+            onClick={() => run(c)}
+          >
+            {c.label}
+            {c.hint && <KeyCap>{c.hint}</KeyCap>}
+          </button>
+        ))}
+        {shown.length === 0 && <p className="ink-muted palette__none">{t('board.palette.none')}</p>}
+      </div>
+    </dialog>
   );
 }

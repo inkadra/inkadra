@@ -155,3 +155,43 @@ it('lets an administrator create a tag with Enter, never by leaving the field', 
   });
   expect(change).toHaveBeenCalledWith([expect.stringMatching(/^[0-9a-f-]{36}$/)]);
 });
+
+it('lifts TagPopover into a manual popover, focuses its input on open, and restores focus on close', async () => {
+  setClassifications(catalog);
+  document.body.append(host);
+  const opener = document.createElement('button');
+  opener.type = 'button';
+  document.body.append(opener);
+  opener.focus();
+  const onClose = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        <TagPopover
+          x={20}
+          y={20}
+          anchor={() => opener}
+          elements={[{ id: 'a', tags: [] }]}
+          projectId="p"
+          onChange={vi.fn()}
+          onClose={onClose}
+        />,
+      ),
+    );
+    const popover = host.querySelector<HTMLElement>('.tag-popover');
+    expect(popover?.getAttribute('popover')).toBe('manual');
+    const input = popover?.querySelector('input');
+    expect(document.activeElement).toBe(input);
+
+    await act(async () => {
+      popover?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+
+    await act(async () => root.render(null));
+    expect(document.activeElement).toBe(opener);
+  } finally {
+    opener.remove();
+    host.remove();
+  }
+});

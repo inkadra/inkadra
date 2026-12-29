@@ -117,7 +117,9 @@ it('copies only selected non-password text and reports clipboard rejection', asy
     expect(copy).toBeDefined();
     await act(async () => copy?.click());
     expect(writeText).toHaveBeenCalledWith('Selected');
-    expect(document.querySelector('[role="status"]')?.textContent).toBe('context.copyFailed');
+    const status = document.querySelector('[role="status"]');
+    expect(status?.classList.contains('ink-toast')).toBe(true);
+    expect(status?.textContent).toBe('context.copyFailed');
     password?.setSelectionRange(0, 7);
     await act(async () =>
       password?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),

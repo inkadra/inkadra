@@ -11,6 +11,7 @@ import {
   type UserSummary,
 } from '@inkadra/shared';
 import {
+  anchorLayer,
   Button,
   ChoiceTile,
   Icon,
@@ -943,8 +944,25 @@ function ThreadMenu({
   items?: { label: string; action: () => void }[];
 }) {
   const { t } = useTranslation();
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const el = layer.current;
+    const anchor = button.current;
+    if (!el || !anchor) return;
+    const close = () => setOpen(false);
+    const cleanup = anchorLayer(el, anchor, close, 4);
+    const onScroll = (event: Event) => {
+      if (!(event.target instanceof Node && el.contains(event.target))) close();
+    };
+    document.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('scroll', onScroll, true);
+      cleanup();
+    };
+  }, [open]);
   if (
     (thread.deletedAt && !('replyCount' in thread && thread.replyCount)) ||
     (!('unread' in thread) && items.length === 0)
@@ -957,22 +975,17 @@ function ThreadMenu({
         type="button"
         className="comment-thread__more"
         aria-haspopup="menu"
-        aria-expanded={at !== null}
+        aria-expanded={open}
         aria-label={t('comments.commentMenu', {
           name: authorName(thread.author) ?? t('comments.deletedAuthor'),
         })}
-        onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setAt(at ? null : { x: Math.max(8, r.right - 210), y: r.bottom + 4 });
-        }}
+        onClick={() => setOpen((was) => !was)}
       >
         <Icon name="more" size={14} />
       </button>
-      {at &&
-        // Out of the panel or popover, whose transform would be the box `fixed` is measured from.
-        createPortal(
+      {open && (
+        <div ref={layer} popover="manual" className="comment-thread__menu-layer" data-chrome>
           <ContextMenu
-            style={{ position: 'fixed', left: at.x, top: at.y, zIndex: 60 }}
             label={t('comments.threadMenu')}
             anchor={button}
             items={[
@@ -987,12 +1000,12 @@ function ThreadMenu({
               ...items,
             ]}
             onClose={(reason) => {
-              setAt(null);
+              setOpen(false);
               if (reason === 'escape') button.current?.focus();
             }}
-          />,
-          document.body,
-        )}
+          />
+        </div>
+      )}
     </>
   );
 }

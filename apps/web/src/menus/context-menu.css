@@ -13,20 +13,10 @@
 }
 .app-context-error {
   position: fixed;
-  bottom: 24px;
-  left: 24px;
+  inset: 0;
   z-index: 10001;
-  padding: 12px;
-  background: var(--ink-surface-1);
-  color: var(--ink-text-primary);
+  pointer-events: none;
 }
-
-/* Phones: finger-sized rows, and the error clear of the bottom bar and the safe area. */
-@media (width < 768px) {
-  .app-context-error {
-    left: max(12px, env(safe-area-inset-left));
-    right: max(12px, env(safe-area-inset-right));
-    bottom: calc(64px + env(safe-area-inset-bottom) + 8px);
-    border-radius: var(--ink-radius-md);
-  }
+.app-context-error > .ink-toast {
+  pointer-events: auto;
 }

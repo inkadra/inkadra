@@ -1,4 +1,4 @@
-import { Menu } from '@inkadra/ui';
+import { Menu, Toast } from '@inkadra/ui';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -176,8 +176,8 @@ export function AppContextMenu({ children }: { children: ReactNode }) {
       {children}
       {error &&
         createPortal(
-          <div className="app-context-error" role="status">
-            {error}
+          <div className="app-context-error">
+            <Toast error warning="danger" text={error} onClose={() => setError('')} />
           </div>,
           menuHost.current?.isConnected ? menuHost.current : document.body,
         )}

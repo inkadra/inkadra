@@ -126,20 +126,33 @@ it('stays away from a version already seen and from the Updates page itself', as
   expect(host.querySelector('[role="dialog"]')).toBeNull();
 });
 
-it('closes on Escape with focus anywhere, unless a menu or a field takes that Escape', async () => {
+it('closes on Escape only when focus is inside the popup and no other dialog or menu is open', async () => {
   await render();
   const pressEscape = (target: EventTarget = document.body) =>
     act(async () => {
-      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
     });
+  // Escape outside the popup never silently marks the update as seen.
+  await pressEscape(document.body);
+  expect(prefs.value.updateSeen).not.toBe('0.9.0-rc.1');
+
+  const closeBtn = host.querySelector<HTMLButtonElement>('.update-popup__close')!;
+  // Escape while another [role="dialog"] or [role="menu"] is open does not mark updateSeen.
+  const otherDialog = document.body.appendChild(document.createElement('div'));
+  otherDialog.setAttribute('role', 'dialog');
+  await pressEscape(closeBtn);
+  otherDialog.remove();
+  expect(prefs.value.updateSeen).not.toBe('0.9.0-rc.1');
+
   const menu = document.body.appendChild(document.createElement('div'));
   menu.setAttribute('role', 'menu');
-  await pressEscape();
+  await pressEscape(closeBtn);
   menu.remove();
-  const field = document.body.appendChild(document.createElement('input'));
-  await pressEscape(field);
-  field.remove();
   expect(prefs.value.updateSeen).not.toBe('0.9.0-rc.1');
-  await pressEscape();
+
+  // Escape inside the popup with no other overlay marks it as seen.
+  await pressEscape(closeBtn);
   expect(prefs.value).toMatchObject({ updateSeen: '0.9.0-rc.1' });
 });

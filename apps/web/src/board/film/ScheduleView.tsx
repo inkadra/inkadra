@@ -2117,6 +2117,7 @@ function BlockPopover({
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => document.activeElement);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   useEffect(() => {
     const el = ref.current;
@@ -2144,7 +2145,14 @@ function BlockPopover({
   }, [rect, below, focusTitle]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) onClose();
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (opener instanceof HTMLElement && opener.isConnected) {
+          opener.focus({ preventScroll: true });
+        }
+        onClose();
+      }
     };
     const onDown = (event: PointerEvent) => {
       const target = event.target as Element | null;
@@ -2162,7 +2170,7 @@ function BlockPopover({
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onDown, true);
     };
-  }, [onClose]);
+  }, [onClose, opener]);
   return (
     <div
       ref={ref}

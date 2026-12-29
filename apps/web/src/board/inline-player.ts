@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useRef, useSyncExternalStore } from 'react';
+import { insideDialog } from './shortcuts.ts';
 
 /**
  * What plays on the board: a link or file card's video, an audio card (#327) or the viewer's media.
@@ -72,8 +73,9 @@ export function useInlineStops(id: string, frame: RefObject<Element | null>): vo
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    const onKey = (event: { key: string }) => {
-      if (event.key === 'Escape') stopInline(id);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || insideDialog(event.target)) return;
+      stopInline(id);
     };
     window.addEventListener('keydown', onKey);
     // Far off-screen means more than a screen away: a small pan keeps the video running.
