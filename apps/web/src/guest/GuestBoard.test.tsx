@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import type { GuestBoardSnapshot, GuestSession, ShareLinkPreview } from '@inkadra/shared';
-import { act } from 'react';
+import { act, useContext } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OpenPaletteContext } from '../commands/actions.ts';
+import { api } from '../lib/api.ts';
 import { type GuestActions, useGuestActions } from './actions.ts';
 import { GuestRequestError, guestApi } from './api.ts';
 import { GuestBoardScreen } from './GuestBoard.tsx';
@@ -17,7 +19,10 @@ vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => {} },
 }));
 vi.mock('../board/Canvas.tsx', () => ({
-  Canvas: () => <div data-testid="canvas" />,
+  Canvas: () => {
+    const openPalette = useContext(OpenPaletteContext);
+    return <button type="button" data-testid="canvas" onClick={() => openPalette('>')} />;
+  },
 }));
 vi.mock('../tutorial/GuestTutorial.tsx', () => ({
   GuestTutorial: () => null,
@@ -112,6 +117,39 @@ afterEach(() => {
 });
 
 describe('GuestBoardScreen', () => {
+  it('opens the palette on the commands alone, without asking for a search', async () => {
+    vi.spyOn(guestApi, 'snapshot').mockResolvedValue(makeSnapshot('b1'));
+    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('no account'));
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <MemoryRouter>
+            <GuestBoardScreen
+              preview={preview}
+              session={baseSession('Ada')}
+              onSession={vi.fn()}
+              onStop={vi.fn()}
+              onPasswordChanged={vi.fn()}
+            />
+          </MemoryRouter>,
+        ),
+      );
+      const canvas = host.querySelector<HTMLElement>('[data-testid="canvas"]');
+      await act(async () => canvas?.click());
+      expect(host.querySelector('dialog.search')?.getAttribute('aria-label')).toBe(
+        'board.palette.title',
+      );
+      expect(host.querySelector('.search__modes')).toBeNull();
+      expect(get.mock.calls.filter(([path]) => /^\/(search|projects)/.test(path))).toEqual([]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
   it('shows the error notice when a pick resumed after NameDialog fails', async () => {
     vi.spyOn(guestApi, 'snapshot').mockResolvedValue(makeSnapshot('b1'));
     vi.spyOn(guestApi, 'setName').mockResolvedValue(baseSession('Ada'));

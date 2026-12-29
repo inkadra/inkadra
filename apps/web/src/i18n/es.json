@@ -2137,7 +2137,20 @@
     "tagCardCount_other": "{{count}} tarjetas",
     "tagSuggestions": "Etiquetas sugeridas",
     "noTags": "Ninguna etiqueta coincide",
-    "actions": "Acciones"
+    "all": "Todo",
+    "modes": "Qué buscar",
+    "results": "Resultados",
+    "run": "ejecutar",
+    "close": "cerrar",
+    "groups": {
+      "selection": "Selección",
+      "add": "Añadir",
+      "edit": "Editar",
+      "view": "Vista",
+      "storyboard": "Storyboard",
+      "board": "Tablero",
+      "general": "General"
+    }
   },
   "film": {
     "viewOptions": {
@@ -3884,7 +3897,7 @@
     "needsSetup": "Por configurar",
     "tipsTitle": "Conviene saber",
     "tips": {
-      "search": "⌘K / Ctrl+K busca proyectos, tableros y comandos.",
+      "search": "⌘K / Ctrl+K busca proyectos, tableros y comandos; / abre los comandos.",
       "drag": "Arrastra archivos y enlaces al lienzo.",
       "phone": "Desde el teléfono guarda en Sin ordenar.",
       "clipper": "Desde el navegador, guarda con <store>Inkadra Clipper ↗</store>"
@@ -5479,7 +5492,7 @@
           },
           "1": {
             "title": "Busca todo",
-            "text": "Tableros, tarjetas y escenas, desde cualquier lugar."
+            "text": "Tableros, tarjetas, escenas y comandos, desde cualquier lugar. Con / vas directo a los comandos."
           },
           "2": {
             "title": "Añade tarjetas",

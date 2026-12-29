@@ -809,12 +809,32 @@ function BoardScreen({
           ...(tabs.length > 1 ? tabs : []).map((target) => ({
             id: `view-${target}`,
             label: t(viewLabelKey(target, kind)),
+            group: 'board' as const,
+            icon: viewIcon(target),
             run: () => chooseView(target),
           })),
           ...(versionable
-            ? [{ id: 'versions', label: t('versions.title'), run: () => setVersionsOpen(true) }]
+            ? [
+                {
+                  id: 'versions',
+                  label: t('versions.title'),
+                  group: 'board' as const,
+                  icon: 'clock' as const,
+                  run: () => setVersionsOpen(true),
+                },
+              ]
             : []),
-          ...(detail ? [{ id: 'share', label: t('share.open'), run: () => setSharing(true) }] : []),
+          ...(detail
+            ? [
+                {
+                  id: 'share',
+                  label: t('share.open'),
+                  group: 'board' as const,
+                  icon: 'people' as const,
+                  run: () => setSharing(true),
+                },
+              ]
+            : []),
         ],
   );
   useEffect(() => {

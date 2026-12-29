@@ -2137,7 +2137,20 @@
     "tagCardCount_other": "{{count}} cards",
     "tagSuggestions": "Suggested tags",
     "noTags": "No matching tags",
-    "actions": "Actions"
+    "all": "All",
+    "modes": "What to search",
+    "results": "Results",
+    "run": "run",
+    "close": "close",
+    "groups": {
+      "selection": "Selection",
+      "add": "Add",
+      "edit": "Edit",
+      "view": "View",
+      "storyboard": "Storyboard",
+      "board": "Board",
+      "general": "General"
+    }
   },
   "film": {
     "viewOptions": {
@@ -3884,7 +3897,7 @@
     "needsSetup": "Needs setup",
     "tipsTitle": "Good to know",
     "tips": {
-      "search": "⌘K / Ctrl+K searches projects, boards and commands.",
+      "search": "⌘K / Ctrl+K searches projects, boards and commands; / opens the commands.",
       "drag": "Drag files and links onto the canvas.",
       "phone": "Save to Unsorted from your phone.",
       "clipper": "From the browser, save with <store>Inkadra Clipper ↗</store>"
@@ -5479,7 +5492,7 @@
           },
           "1": {
             "title": "Search everything",
-            "text": "Boards, cards and scenes, from anywhere."
+            "text": "Boards, cards, scenes and commands, from anywhere. Press / to go straight to the commands."
           },
           "2": {
             "title": "Add cards",

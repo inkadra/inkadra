@@ -2137,7 +2137,20 @@
     "tagCardCount_other": "{{count}} Karten",
     "tagSuggestions": "Vorgeschlagene Tags",
     "noTags": "Keine passenden Tags",
-    "actions": "Aktionen"
+    "all": "Alles",
+    "modes": "Was durchsucht wird",
+    "results": "Ergebnisse",
+    "run": "ausführen",
+    "close": "schließen",
+    "groups": {
+      "selection": "Auswahl",
+      "add": "Hinzufügen",
+      "edit": "Bearbeiten",
+      "view": "Ansicht",
+      "storyboard": "Storyboard",
+      "board": "Board",
+      "general": "Allgemein"
+    }
   },
   "film": {
     "viewOptions": {
@@ -3884,7 +3897,7 @@
     "needsSetup": "Einrichtung nötig",
     "tipsTitle": "Gut zu wissen",
     "tips": {
-      "search": "⌘K / Strg+K sucht Projekte, Boards und Befehle.",
+      "search": "⌘K / Strg+K sucht Projekte, Boards und Befehle; / öffnet die Befehle.",
       "drag": "Zieh Dateien und Links auf den Canvas.",
       "phone": "Speichere vom Handy aus in Unsortiert.",
       "clipper": "Im Browser speicherst du mit <store>Inkadra Clipper ↗</store>"
@@ -5479,7 +5492,7 @@
           },
           "1": {
             "title": "Alles durchsuchen",
-            "text": "Boards, Karten und Szenen, von überall."
+            "text": "Boards, Karten, Szenen und Befehle, von überall. Mit / geht es direkt zu den Befehlen."
           },
           "2": {
             "title": "Karten hinzufügen",

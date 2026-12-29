@@ -25,21 +25,43 @@ export function appActions({
   openInbox: () => void;
 }): PaletteAction[] {
   return [
-    ...(newProject ? [{ id: 'new-project', label: t('nav.newProject'), run: newProject }] : []),
-    ...(canCreateBoard
-      ? [{ id: 'new-board', label: t('home.newBoard.title'), run: newBoard }]
+    ...(newProject
+      ? [{ id: 'new-project', label: t('nav.newProject'), icon: 'plus' as const, run: newProject }]
       : []),
-    { id: 'home', label: t('nav.home'), run: () => navigate('/') },
-    { id: 'projects', label: t('nav.projects'), run: () => navigate('/projects') },
-    { id: 'settings', label: t('nav.settings'), run: () => navigate('/settings') },
+    ...(canCreateBoard
+      ? [
+          {
+            id: 'new-board',
+            label: t('home.newBoard.title'),
+            icon: 'board' as const,
+            run: newBoard,
+          },
+        ]
+      : []),
+    { id: 'home', label: t('nav.home'), icon: 'home', run: () => navigate('/') },
+    { id: 'projects', label: t('nav.projects'), icon: 'tiles', run: () => navigate('/projects') },
+    {
+      id: 'settings',
+      label: t('nav.settings'),
+      icon: 'settings',
+      run: () => navigate('/settings'),
+    },
     ...(admin
-      ? [{ id: 'team', label: t('admin.members'), run: () => navigate('/settings/team') }]
+      ? [
+          {
+            id: 'team',
+            label: t('admin.members'),
+            icon: 'people' as const,
+            run: () => navigate('/settings/team'),
+          },
+        ]
       : []),
     {
       id: 'theme',
       label: theme === 'dark' ? t('nav.theme.toLight') : t('nav.theme.toDark'),
+      icon: theme === 'dark' ? 'sun' : 'moon',
       run: toggleTheme,
     },
-    { id: 'inbox', label: t('nav.inbox'), run: openInbox },
+    { id: 'inbox', label: t('nav.inbox'), icon: 'inbox', run: openInbox },
   ];
 }

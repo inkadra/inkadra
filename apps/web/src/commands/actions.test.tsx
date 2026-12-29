@@ -4,7 +4,14 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoardStore } from '../board/store.ts';
-import { matchRank, rankActions, useContextActions, useRegisterActions } from './actions.ts';
+import {
+  type ActionGroup,
+  groupActions,
+  matchRank,
+  rankActions,
+  useContextActions,
+  useRegisterActions,
+} from './actions.ts';
 import { appActions } from './app-actions.ts';
 import { canvasActions, framePanelActions } from './board-actions.ts';
 
@@ -29,6 +36,36 @@ describe('action matching', () => {
       'Switch theme',
     ]);
     expect(rankActions(labels, '  ')).toEqual(labels);
+  });
+
+  it('lists the view before General, until a better match lifts its group', () => {
+    const action = (label: string, group?: ActionGroup) => ({
+      id: label,
+      label,
+      run: vi.fn(),
+      ...(group && { group }),
+    });
+    const actions = [
+      action('Home'),
+      action('Zoom to 100%', 'view'),
+      action('Add: Note', 'add'),
+      action('New board'),
+      action('Add: Board', 'add'),
+      action('Board versions', 'board'),
+    ];
+    const listed = (query: string) =>
+      groupActions(actions, query).map((g) => [g.group, g.actions.map((a) => a.label)]);
+    expect(listed('')).toEqual([
+      ['add', ['Add: Note', 'Add: Board']],
+      ['view', ['Zoom to 100%']],
+      ['board', ['Board versions']],
+      ['general', ['Home', 'New board']],
+    ]);
+    expect(listed('board')).toEqual([
+      ['board', ['Board versions']],
+      ['add', ['Add: Board']],
+      ['general', ['New board']],
+    ]);
   });
 });
 
@@ -136,12 +173,14 @@ describe('permission gating', () => {
       store,
       t,
       duplicateHint: '⌘D',
+      extra: [{ id: 'undo', label: 'Undo', run: vi.fn() }],
+      view: [{ id: 'fit', label: 'Fit', run: vi.fn() }],
       ...opts,
     }).map((a) => a.id);
 
-  it('gives viewers and guests no canvas or frame panel actions', () => {
-    expect(canvas({ readOnly: true })).toEqual([]);
-    expect(canvas({ guest: true })).toEqual([]);
+  it('gives viewers and guests the view of the canvas alone, and no frame panel actions', () => {
+    expect(canvas({ readOnly: true })).toEqual(['fit']);
+    expect(canvas({ guest: true })).toEqual(['fit']);
     expect(
       framePanelActions({ readOnly: true, store, frameId: 'f1', duplicate: vi.fn(), t }),
     ).toEqual([]);
@@ -151,7 +190,7 @@ describe('permission gating', () => {
     expect(canvas({})).toEqual(
       expect.arrayContaining(['add-note', 'duplicate', 'frame-status-ready']),
     );
-    expect(canvas({ framePanelOpen: true })).toEqual(['add-note']);
+    expect(canvas({ framePanelOpen: true })).toEqual(['add-note', 'undo', 'fit']);
     expect(
       framePanelActions({ readOnly: false, store, frameId: 'f1', duplicate: vi.fn(), t }).map(
         (a) => a.id,

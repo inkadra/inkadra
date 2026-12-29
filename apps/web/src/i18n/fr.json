@@ -2137,7 +2137,20 @@
     "tagCardCount_other": "{{count}} cartes",
     "tagSuggestions": "Tags suggérés",
     "noTags": "Aucun tag correspondant",
-    "actions": "Actions"
+    "all": "Tout",
+    "modes": "Que rechercher",
+    "results": "Résultats",
+    "run": "exécuter",
+    "close": "fermer",
+    "groups": {
+      "selection": "Sélection",
+      "add": "Ajouter",
+      "edit": "Modifier",
+      "view": "Vue",
+      "storyboard": "Storyboard",
+      "board": "Tableau",
+      "general": "Général"
+    }
   },
   "film": {
     "viewOptions": {
@@ -3884,7 +3897,7 @@
     "needsSetup": "À configurer",
     "tipsTitle": "Bon à savoir",
     "tips": {
-      "search": "⌘K / Ctrl+K recherche les projets, tableaux et commandes.",
+      "search": "⌘K / Ctrl+K recherche les projets, tableaux et commandes ; / ouvre les commandes.",
       "drag": "Glissez des fichiers et des liens sur le canevas.",
       "phone": "Depuis le téléphone, enregistrez dans Non triés.",
       "clipper": "Depuis le navigateur, enregistrez avec <store>Inkadra Clipper ↗</store>"
@@ -5479,7 +5492,7 @@
           },
           "1": {
             "title": "Tout chercher",
-            "text": "Tableaux, cartes et scènes, depuis n’importe où."
+            "text": "Tableaux, cartes, scènes et commandes, depuis n’importe où. Avec /, allez droit aux commandes."
           },
           "2": {
             "title": "Ajouter des cartes",

@@ -91,7 +91,7 @@ import {
   isMapLink,
   type ModuleId,
 } from '@inkadra/shared';
-import { Button, Icon, Input, kindStyle, Toast } from '@inkadra/ui';
+import { Button, Icon, type IconName, Input, kindStyle, Toast } from '@inkadra/ui';
 import type { Editor } from '@tiptap/react';
 import {
   type DragEvent,
@@ -112,7 +112,12 @@ import { createPortal, flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import * as Y from 'yjs';
-import { addActions, type PaletteAction, useRegisterActions } from '../commands/actions.ts';
+import {
+  addActions,
+  OpenPaletteContext,
+  type PaletteAction,
+  useRegisterActions,
+} from '../commands/actions.ts';
 import { canvasActions, duplicateInStore } from '../commands/board-actions.ts';
 import { api, RequestError } from '../lib/api.ts';
 import { useTodoLists } from '../lib/classifications.ts';
@@ -151,10 +156,10 @@ import {
 import { ARROW_DIRECTIONS, firstCard, nextCard } from './card-focus.ts';
 import { Card, cardLabel, NOTE_COLORS, naturalHeight } from './cards.tsx';
 import {
+  ALIGN_ITEMS,
   type ArrangeCommand,
   BarButton,
   type CanvasTool,
-  CommandPalette,
   ContextBar,
   ContextMenu,
   HistoryControls,
@@ -685,7 +690,7 @@ export function Canvas({
     /** Which storyboard a new scene goes to, when the project has several (decision 0140). */
     storyboards?: boolean;
   } | null>(null);
-  const [palette, setPalette] = useState(false);
+  const openPalette = useContext(OpenPaletteContext);
   /** The address field of a new link card, or of a map card (an address or a map link). */
   const [linkDraft, setLinkDraft] = useState<{ at: Point; map?: boolean } | null>(null);
   const [unsortedOpen, setUnsortedOpen] = useState(false);
@@ -2116,70 +2121,6 @@ export function Canvas({
 
   const selectedFrameId =
     onlySelected && snap.byId.get(onlySelected)?.type === 'frame' ? onlySelected : null;
-  const paletteExtra = useMemo<PaletteAction[]>(() => {
-    const extra: PaletteAction[] = [
-      { id: 'snap-to-grid', label: t('board.snap.palette'), hint: 'G', run: toggleMagnet },
-    ];
-    if (arrangeable >= 2) {
-      const action = (how: ArrangeCommand, label: string, hint?: string): PaletteAction => ({
-        id: `arrange-${how}`,
-        label,
-        hint,
-        run: () => arrange(how),
-      });
-      extra.push(
-        action('mosaic', t('board.arrange.mosaic'), '⇧T'),
-        action('rows', t('board.arrange.rows')),
-        ...(['left', 'center', 'right', 'top', 'middle', 'bottom'] as const).map((how) =>
-          action(how, t(`board.align.${how}`)),
-        ),
-        ...(arrangeable > 2
-          ? [
-              action('distributeX', t('board.arrange.distributeX')),
-              action('distributeY', t('board.arrange.distributeY')),
-            ]
-          : []),
-      );
-    }
-    return extra;
-  }, [arrangeable, arrange, t, toggleMagnet]);
-  const paletteActions = useMemo(
-    () =>
-      canvasActions({
-        readOnly,
-        guest,
-        framePanelOpen: !!framePanel,
-        selection,
-        selectedFrame: selectedFrameId,
-        add: addActions(
-          TOOLS.filter((tl) => offers('tools', tl.type)),
-          (type) => t('board.palette.add', { type: t(`board.types.${type}`) }),
-          (type) => {
-            void add(type);
-          },
-        ),
-        duplicate,
-        store,
-        t,
-        duplicateHint: `${isMac() ? '⌘' : 'Ctrl+'}D`,
-        extra: paletteExtra,
-      }),
-    [
-      readOnly,
-      guest,
-      framePanel,
-      selection,
-      selectedFrameId,
-      offers,
-      t,
-      add,
-      duplicate,
-      store,
-      paletteExtra,
-    ],
-  );
-  useRegisterActions(paletteActions);
-
   // A mosaic's notes measured at their new width: stack their columns again with the same gap.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only new measured heights restack the mosaic
   useEffect(() => {
@@ -2291,6 +2232,147 @@ export function Canvas({
     },
     [size, selection, snap, liveRect, setViewport, fitView, bound],
   );
+
+  const paletteExtra = useMemo<PaletteAction[]>(() => {
+    const extra: PaletteAction[] = [];
+    if (arrangeable >= 2) {
+      const action = (
+        how: ArrangeCommand,
+        icon: IconName,
+        label: string,
+        hint?: string,
+      ): PaletteAction => ({
+        id: `arrange-${how}`,
+        label,
+        hint,
+        group: 'selection',
+        icon,
+        run: () => arrange(how),
+      });
+      extra.push(
+        action('mosaic', 'mosaic', t('board.arrange.mosaic'), '⇧T'),
+        action('rows', 'rows', t('board.arrange.rows')),
+        ...ALIGN_ITEMS.map(({ how, icon }) => action(how, icon, t(`board.align.${how}`))),
+        ...(arrangeable > 2
+          ? [
+              action('distributeX', 'distribute', t('board.arrange.distributeX')),
+              action('distributeY', 'distributeVertical', t('board.arrange.distributeY')),
+            ]
+          : []),
+      );
+    }
+    const mod = isMac() ? '⌘' : 'Ctrl+';
+    extra.push(
+      {
+        id: 'undo',
+        label: t('board.palette.undo'),
+        hint: `${mod}Z`,
+        group: 'edit',
+        icon: 'undo',
+        run: () => store.undo.undo(),
+      },
+      {
+        id: 'redo',
+        label: t('board.palette.redo'),
+        hint: `${mod}⇧Z`,
+        group: 'edit',
+        icon: 'repeat',
+        run: () => store.undo.redo(),
+      },
+    );
+    return extra;
+  }, [arrangeable, arrange, t, store]);
+  const paletteView = useMemo<PaletteAction[]>(() => {
+    const view = { group: 'view' } as const;
+    return [
+      {
+        ...view,
+        id: 'fit',
+        label: t('board.zoom.fit'),
+        hint: '⇧1',
+        icon: 'fit',
+        run: () => zoomTo('fit'),
+      },
+      {
+        ...view,
+        id: 'selection',
+        label: t('board.zoom.selection'),
+        hint: '⇧2',
+        icon: 'search',
+        run: () => zoomTo('selection'),
+      },
+      {
+        ...view,
+        id: 'reset',
+        label: t('board.zoom.reset'),
+        hint: '⇧0',
+        icon: 'search',
+        run: () => zoomTo('reset'),
+      },
+      ...(readOnly || guest
+        ? []
+        : [
+            {
+              ...view,
+              id: 'snap-to-grid',
+              label: t('board.snap.palette'),
+              hint: 'G',
+              icon: 'magnet' as const,
+              run: toggleMagnet,
+            },
+          ]),
+      // Guests have no Unsorted tray to show.
+      ...(guest
+        ? []
+        : [
+            {
+              ...view,
+              id: 'unsorted',
+              label: t('board.palette.unsorted'),
+              icon: 'unsorted' as const,
+              run: () => setUnsortedOpen((o) => !o),
+            },
+          ]),
+    ];
+  }, [zoomTo, readOnly, guest, t, toggleMagnet]);
+  const paletteActions = useMemo(
+    () =>
+      canvasActions({
+        readOnly,
+        guest,
+        framePanelOpen: !!framePanel,
+        selection,
+        selectedFrame: selectedFrameId,
+        add: addActions(
+          TOOLS.filter((tl) => offers('tools', tl.type)),
+          (type) => t('board.palette.add', { type: t(`board.types.${type}`) }),
+          (type) => {
+            void add(type);
+          },
+        ),
+        duplicate,
+        store,
+        t,
+        duplicateHint: `${isMac() ? '⌘' : 'Ctrl+'}D`,
+        extra: paletteExtra,
+        view: paletteView,
+      }),
+    [
+      readOnly,
+      guest,
+      framePanel,
+      selection,
+      selectedFrameId,
+      offers,
+      t,
+      add,
+      duplicate,
+      store,
+      paletteExtra,
+      paletteView,
+    ],
+  );
+  useRegisterActions(paletteActions);
 
   const openElement = useCallback(
     (el: Element) => {
@@ -3295,7 +3377,7 @@ export function Canvas({
       setEditing(null);
       return;
     }
-    if (e.type !== 'keydown' || isTyping(e.target) || palette) return;
+    if (e.type !== 'keydown' || isTyping(e.target)) return;
     const cmd = commandFor(e);
     if (!cmd) return;
     // Enter belongs to the button or link that has the focus, wherever it is on the page.
@@ -3310,7 +3392,7 @@ export function Canvas({
         void add(cmd.type);
         break;
       case 'palette':
-        setPalette(true);
+        openPalette('>');
         break;
       case 'delete':
         removeSelection();
@@ -3421,7 +3503,7 @@ export function Canvas({
         setToast({ text: t(magnetRef.current ? 'board.snap.on' : 'board.snap.off'), undo: false });
         break;
       case 'help':
-        setPalette(true);
+        openPalette('>');
         break;
     }
     e.preventDefault();
@@ -5519,18 +5601,6 @@ export function Canvas({
               select([el.id]);
               void fillLinkPreview(doc, el.id, projectId, boardId, url);
             }}
-          />
-        )}
-        {palette && (
-          <CommandPalette
-            readOnly={readOnly}
-            extra={paletteExtra}
-            onClose={() => setPalette(false)}
-            onAdd={(type) => void add(type)}
-            onZoom={zoomTo}
-            onUndo={() => store.undo.undo()}
-            onRedo={() => store.undo.redo()}
-            onToggleUnsorted={() => setUnsortedOpen((o) => !o)}
           />
         )}
         {toast && (

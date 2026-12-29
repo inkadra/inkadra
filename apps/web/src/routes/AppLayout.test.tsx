@@ -629,3 +629,124 @@ it('ignores Ctrl+K and Ctrl+\\ when a modal dialog is open', async () => {
     host.remove();
   }
 });
+
+it.each(['/', '/projects', '/p/p1?view=shotlist'])(
+  'opens the commands with "/" at %s',
+  async (path) => {
+    localStorage.clear();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const press = async (target: Element | null, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', {
+        key: '/',
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      await act(async () => target?.dispatchEvent(event));
+      return event;
+    };
+    const field = () => host.querySelector<HTMLInputElement>('.search__input');
+    let content = <input data-testid="field" />;
+    const render = () =>
+      act(async () =>
+        root.render(
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route element={<AppLayout />}>
+                <Route path="*" element={content} />
+              </Route>
+            </Routes>
+          </MemoryRouter>,
+        ),
+      );
+    try {
+      await render();
+      // Typed in a field, or with a modifier, it is not a command.
+      await press(host.querySelector('[data-testid="field"]'));
+      await press(document.body, { ctrlKey: true });
+      // Nor when something else answered the key.
+      const claimed = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+      claimed.preventDefault();
+      await act(async () => document.body.dispatchEvent(claimed));
+      expect(field()).toBeNull();
+      // The Italian keyboard types "/" with Shift+7.
+      const event = await press(document.body, { shiftKey: true, code: 'Digit7' });
+      expect(event.defaultPrevented).toBe(true);
+      expect(field()?.value).toBe('>');
+      await press(field(), { key: 'Escape' });
+      expect(field()).toBeNull();
+      // An editor over the page (the set plan searches an icon with it) keeps its own keys.
+      content = <div role="dialog" aria-modal="true" />;
+      await render();
+      await press(document.body);
+      expect(field()).toBeNull();
+      // The canvas decides for itself: "/" may be the first character of a new note.
+      content = <div className="canvas" />;
+      await render();
+      await press(document.body);
+      expect(field()).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  },
+);
+
+it('leaves "/" alone while something is open over the page, but not for a tooltip', async () => {
+  localStorage.clear();
+  const host = document.createElement('div');
+  const layer = document.createElement('div');
+  document.body.append(host, layer);
+  const root = createRoot(host);
+  // happy-dom has no top layer: an attribute stands for an open popover.
+  const query = document.querySelector.bind(document);
+  const spy = vi
+    .spyOn(document, 'querySelector')
+    .mockImplementation((selector: string) =>
+      query(selector.replaceAll(':popover-open', '[data-popover-open]')),
+    );
+  const field = () => host.querySelector('.search__input');
+  const slash = (html: string) => {
+    layer.innerHTML = html;
+    return act(async () =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })),
+    );
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/projects']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="*" element={<div />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    // The focus stays on the page, as after a click on an empty spot of the layer.
+    for (const open of [
+      '<div popover="manual" data-popover-open></div>',
+      '<dialog open></dialog>',
+      '<div class="schedule__popover" role="dialog"></div>',
+      '<div role="menu"></div>',
+    ]) {
+      await slash(open);
+      expect(field(), open).toBeNull();
+    }
+    // Neither a closed popover, a tooltip nor the notice of a new version is in the way.
+    await slash(
+      '<div popover="manual"></div>' +
+        '<div id="ink-tooltip-layer" popover="manual" data-popover-open></div>' +
+        '<section class="update-popup" role="dialog"></section>',
+    );
+    expect(field()).not.toBeNull();
+  } finally {
+    spy.mockRestore();
+    await act(async () => root.unmount());
+    host.remove();
+    layer.remove();
+  }
+});

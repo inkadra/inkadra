@@ -27,9 +27,11 @@ import { type BoardConnection, createSaveStore } from '../board/connection.ts';
 import { CardExtrasContext, GuestModeContext } from '../board/context.ts';
 import { NO_PEERS } from '../board/presence.ts';
 import { BoardStore } from '../board/store.ts';
+import { OpenPaletteContext } from '../commands/actions.ts';
 import { retryAfterMs } from '../lib/api.ts';
 import { useIsPhone } from '../lib/phone.ts';
 import { NoSessionProvider } from '../lib/session.tsx';
+import { SearchDialog } from '../routes/SearchDialog.tsx';
 import { GuestTutorial } from '../tutorial/GuestTutorial.tsx';
 import { type GuestActions, GuestActionsContext } from './actions.ts';
 import { GuestRequestError, guestApi } from './api.ts';
@@ -116,6 +118,7 @@ export function GuestBoardScreen({
   const [naming, setNaming] = useState<{ next: () => unknown } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  const [palette, setPalette] = useState<string | null>(null);
   const version = useRef<string | undefined>(undefined);
   const snapshotRef = useRef<GuestBoardSnapshot | null>(null);
   const sessionAsked = useRef(Date.now());
@@ -490,30 +493,32 @@ export function GuestBoardScreen({
                 <NoSessionProvider>
                   <GuestModeContext.Provider value={true}>
                     <CardExtrasContext.Provider value={extras}>
-                      <Canvas
-                        key={boardId}
-                        conn={conn}
-                        preview
-                        projectId=""
-                        breadcrumb={crumbs.map((c) => c.title)}
-                        boardId={boardId}
-                        userId=""
-                        boards={boards}
-                        canEdit={false}
-                        peers={NO_PEERS}
-                        onOpenBoard={openBoard}
-                        onSelectionChange={onSelectionChange}
-                        onOpen={onOpen}
-                        guestMaps={
-                          session.maps
-                            ? {
-                                attribution: session.maps.attribution,
-                                satelliteAttribution: session.maps.satelliteAttribution,
-                                tiles: `${API_PREFIX}/guest/links/${session.linkId}/map-tiles/{z}/{x}/{y}`,
-                              }
-                            : undefined
-                        }
-                      />
+                      <OpenPaletteContext.Provider value={setPalette}>
+                        <Canvas
+                          key={boardId}
+                          conn={conn}
+                          preview
+                          projectId=""
+                          breadcrumb={crumbs.map((c) => c.title)}
+                          boardId={boardId}
+                          userId=""
+                          boards={boards}
+                          canEdit={false}
+                          peers={NO_PEERS}
+                          onOpenBoard={openBoard}
+                          onSelectionChange={onSelectionChange}
+                          onOpen={onOpen}
+                          guestMaps={
+                            session.maps
+                              ? {
+                                  attribution: session.maps.attribution,
+                                  satelliteAttribution: session.maps.satelliteAttribution,
+                                  tiles: `${API_PREFIX}/guest/links/${session.linkId}/map-tiles/{z}/{x}/{y}`,
+                                }
+                              : undefined
+                          }
+                        />
+                      </OpenPaletteContext.Provider>
                     </CardExtrasContext.Provider>
                   </GuestModeContext.Provider>
                 </NoSessionProvider>
@@ -537,6 +542,7 @@ export function GuestBoardScreen({
           </div>
         )}
         {viewed && <GuestViewer element={viewed} onClose={() => setViewing(null)} />}
+        {palette !== null && <SearchDialog commandsOnly onClose={() => setPalette(null)} />}
         <NameDialog
           open={naming !== null}
           linkId={linkId}

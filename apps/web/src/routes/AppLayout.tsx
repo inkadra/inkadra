@@ -57,7 +57,7 @@ import {
 } from '../board/boards.ts';
 import { DeleteBoardDialog } from '../board/DeleteBoardDialog.tsx';
 import { useBoardCounts } from '../board/live-counts.ts';
-import { insideDialog, isMac } from '../board/shortcuts.ts';
+import { commandFor, insideDialog, isMac, isTyping } from '../board/shortcuts.ts';
 import { beginViewSwitch, type ViewSwitchMotion } from '../board/view-switch.ts';
 import {
   type BoardView,
@@ -70,6 +70,7 @@ import {
   viewIcon,
   viewLabelKey,
 } from '../board/views.ts';
+import { OpenPaletteContext } from '../commands/actions.ts';
 import { appActions } from '../commands/app-actions.ts';
 import { DemoBar } from '../demo/DemoPill.tsx';
 import { FeedbackEntry } from '../feedback/FeedbackEntry.tsx';
@@ -266,6 +267,13 @@ export function AppLayout({ home }: { home?: ReactNode }) {
   return <SignedInLayout home={home} user={user} />;
 }
 
+/**
+ * What the person has open over the page, wherever the focus is: a menu, a field's list or
+ * calendar, a panel. A tooltip and the notice of a new version show by themselves and don't count.
+ */
+const OPEN_LAYER =
+  'dialog[open], [role="menu"], [role="dialog"]:not(.update-popup), [popover]:not(#ink-tooltip-layer):popover-open';
+
 function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   const setup = useInstanceSetup();
   const { t } = useTranslation();
@@ -304,7 +312,8 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   const [boardProject, setBoardProject] = useState<string | undefined>();
   const [newSheet, setNewSheet] = useState(false);
   const [headerContent, setHeaderContent] = useState<HeaderParts | null>(null);
-  const [searching, setSearching] = useState(false);
+  // The text the search opens with (`>` for the commands); null while it is closed.
+  const [searching, setSearching] = useState<string | null>(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   const pending = usePendingPage();
   // Settings open over the page underneath, which stays in sight while they load.
@@ -366,19 +375,28 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   }, []);
 
   // ⌘K / Ctrl+K opens the search from anywhere, even inside a text field, unless a modal is open.
+  // "/" opens it on the commands. The canvas answers that key itself: right after a new note it is
+  // the note's first character, not a command.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (
+      const search =
         (isMac() ? e.metaKey : e.ctrlKey) &&
         !e.shiftKey &&
         !e.altKey &&
-        e.key.toLowerCase() === 'k'
-      ) {
-        if (insideDialog(e.target) || document.querySelector('dialog:modal, [aria-modal="true"]'))
-          return;
-        e.preventDefault();
-        setSearching(true);
-      }
+        e.key.toLowerCase() === 'k';
+      const commands =
+        !e.metaKey &&
+        !e.ctrlKey &&
+        commandFor(e)?.kind === 'palette' &&
+        !e.defaultPrevented &&
+        !isTyping(e.target) &&
+        !document.querySelector('.canvas') &&
+        !document.querySelector(OPEN_LAYER);
+      if (!search && !commands) return;
+      if (insideDialog(e.target) || document.querySelector('dialog:modal, [aria-modal="true"]'))
+        return;
+      e.preventDefault();
+      setSearching(commands ? '>' : '');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -585,7 +603,7 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
         data-ink-tooltip={t('nav.search')}
         onClick={() => {
           setDrawerOpen(false);
-          setSearching(true);
+          setSearching('');
         }}
       >
         <Icon name="search" size={14} />
@@ -884,7 +902,7 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
           openNewProject,
           openImportProject: () => canCreate && setImporting(true),
           canCreateProjects: canCreate,
-          openSearch: () => setSearching(true),
+          openSearch: () => setSearching(''),
           openInbox: (filter = 'all') => {
             setInboxFilter(filter);
             setInboxOpen(true);
@@ -925,7 +943,9 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
               )}
               <UnderlayNavigation open={overlay.open}>
                 <LocationContext.Provider value={underlayLocation}>
-                  {overlay.content}
+                  <OpenPaletteContext.Provider value={setSearching}>
+                    {overlay.content}
+                  </OpenPaletteContext.Provider>
                 </LocationContext.Provider>
               </UnderlayNavigation>
             </div>
@@ -1051,11 +1071,12 @@ function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
             </Dialog>
           </div>
         )}
-        {searching && (
+        {searching !== null && (
           <SearchDialog
+            initial={searching}
             projects={projects}
             shared={shared}
-            onClose={() => setSearching(false)}
+            onClose={() => setSearching(null)}
             actions={appActions({
               t,
               admin: user.role === 'admin',
