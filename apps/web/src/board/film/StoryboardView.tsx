@@ -1,22 +1,23 @@
 import {
   addFrame,
   addScene,
-  deleteElements,
   type FrameElement,
   isDrawn,
   moveFrames,
   type SceneElement,
   type SceneGroup,
   updateElement,
+  withoutOmitted,
 } from '@inkadra/canvas-core';
 import { ASPECT_RATIOS, type AspectRatio, setBoardAspect } from '@inkadra/doc-schema';
-import { Button, EmptyState, Icon, IconButton, Segmented, Select, Toast } from '@inkadra/ui';
-import { type DragEvent, memo, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Button, EmptyState, Icon, IconButton, Segmented, Select } from '@inkadra/ui';
+import { type DragEvent, memo, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useRegisterActions } from '../../commands/actions.ts';
 import { duplicateInStore } from '../../commands/board-actions.ts';
 import { api } from '../../lib/api.ts';
+import { usePresetText } from '../../lib/classifications.ts';
 import { useListMotion } from '../../lib/list-motion.ts';
 import { useSession } from '../../lib/session.tsx';
 import { CardReview } from '../CardReview.tsx';
@@ -32,9 +33,10 @@ import { DrawingEditor } from './DrawingEditor.tsx';
 import { FramePanel } from './FramePanel.tsx';
 import { FramePicture } from './FramePicture.tsx';
 import { FrameVisibilityButton } from './FrameVisibilityButton.tsx';
-import { blurOnEnter, StatusChip, usePresetText } from './fields.tsx';
+import { blurOnEnter, StatusChip } from './fields.tsx';
 import { SceneToBring } from './SceneToBring.tsx';
-import { inShotList, sceneName, useStoryboard } from './storyboard-data.ts';
+import { useSidePanel } from './side-panel.ts';
+import { sceneName, useStoryboard } from './storyboard-data.ts';
 import {
   applyDrop,
   type DropTarget,
@@ -42,6 +44,7 @@ import {
   isFileDrag,
   splitDropped,
 } from './storyboard-drop.ts';
+import { useUndoableDelete } from './undoable-delete.tsx';
 import { ViewOptions } from './ViewOptions.tsx';
 
 const FRAME_MIME = 'application/x-inkadra-frame';
@@ -102,7 +105,7 @@ export function StoryboardView({
   const omittedCount = allGroups.filter((g) => g.scene?.omitted).length;
   // Scenes the script left out stay in place, dimmed; the bar hides them (decision 0082).
   const [showOmitted, setShowOmitted] = useState(true);
-  const groups = showOmitted ? allGroups : allGroups.filter((g) => !g.scene?.omitted);
+  const groups = showOmitted ? allGroups : withoutOmitted(allGroups);
   const [size, setSize] = useState<TileSize>('m');
   const [sceneFilter, setSceneFilter] = useState<string | null>(null);
   // A plan's scene badge links to ?scene=<id>: bring that scene into view, once.
@@ -151,10 +154,15 @@ export function StoryboardView({
       .querySelector(`[data-story-${el.type}="${CSS.escape(el.id)}"]`)
       ?.scrollIntoView({ block: 'center' });
   }, [elParam, ready, store, setParams, takeElParam, sentToCanvas]);
+  // A scene deleted while it is the filter shows every scene again.
+  const filter = groups.some((g) => groupKey(g) === sceneFilter) ? sceneFilter : null;
+  const visible = filter ? groups.filter((g) => groupKey(g) === filter) : groups;
+  // Presenting leaves omitted scenes out, unless one was picked in the scene list.
+  const presented = filter ? visible : withoutOmitted(visible);
   const [present, setPresent] = useState(false);
   // The board menu links to ?present=1 from any view: start once, when there is something to show.
   const [presentParam, takePresentParam] = useTakeParam('present');
-  const hasFrames = frames.length > 0;
+  const hasFrames = presented.some((g) => g.frames.length);
   useEffect(() => {
     if (!presentParam || (!ready && !hasFrames)) return;
     takePresentParam();
@@ -163,17 +171,17 @@ export function StoryboardView({
     setPresent(true);
   }, [presentParam, takePresentParam, ready, hasFrames]);
   const [selected, setSelected] = useState<string | null>(null);
+  const sidePanel = useSidePanel();
+  const openFrame = (id: string) => {
+    sidePanel.show();
+    setSelected(id);
+  };
   const [drawing, setDrawing] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ scene: string; index: number } | null>(null);
   const [fileMark, setFileMark] = useState<FileMark | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const closeToast = useCallback(() => setToast(null), []);
+  const { remove, say, toast } = useUndoableDelete(store, readOnly);
   const { instance } = useSession();
   const opts = { userId, origin: LOCAL };
-  // A scene deleted while it is the filter shows every scene again.
-  const filter = groups.some((g) => groupKey(g) === sceneFilter) ? sceneFilter : null;
-  const visible = filter ? groups.filter((g) => groupKey(g) === filter) : groups;
-  const visibleFrames = visible.flatMap((g) => g.frames);
   const current = frames.find((f) => f.id === selected) ?? null;
   const drawn = frames.find((f) => f.id === drawing) ?? null;
 
@@ -188,17 +196,15 @@ export function StoryboardView({
         name: t('film.scene.deleteVersion', { number: scene.number }).slice(0, 120),
       });
     } catch {
-      setToast(t('film.scene.deleteFailed'));
+      say(t('film.scene.deleteFailed'));
       return;
     }
-    store.undo.stopCapturing();
-    // A set plan in the scene whose setup keeps a list this client may not write: nothing goes.
-    if (deleteElements(store.doc, [scene.id], LOCAL).length) setToast(t('board.planBaseKept'));
+    remove([scene.id]);
   };
   const newFrame = (sceneId: string | null) => {
     store.undo.stopCapturing();
     const f = addFrame(store.doc, sceneId, null, {}, opts);
-    setSelected(f.id);
+    openFrame(f.id);
   };
 
   useRegisterActions(
@@ -279,10 +285,10 @@ export function StoryboardView({
     const hit = readOnly ? null : resolveDrop(e);
     if (!hit) return;
     const { images, skipped } = splitDropped([...e.dataTransfer.files]);
-    if (skipped.length > 0) setToast(t('film.drop.notImage', { count: skipped.length }));
+    if (skipped.length > 0) say(t('film.drop.notImage', { count: skipped.length }));
     const max = instance?.limits.uploadMaxBytes ?? 0;
     const tooBig = max > 0 ? images.filter((f) => f.size > max) : [];
-    if (tooBig[0]) setToast(t('board.errors.tooBig', { name: tooBig[0].name }));
+    if (tooBig[0]) say(t('board.errors.tooBig', { name: tooBig[0].name }));
     applyDrop(
       store,
       hit.target,
@@ -290,7 +296,7 @@ export function StoryboardView({
       {
         userId,
         upload: (file, hooks) => startUpload({ file, projectId, boardId, ...hooks }),
-        onFailed: (file) => setToast(t('board.errors.upload', { name: file.name })),
+        onFailed: (file) => say(t('board.errors.upload', { name: file.name })),
       },
     );
   }
@@ -335,9 +341,8 @@ export function StoryboardView({
       </Select>
     </label>
   );
-  const totalLabel = (
-    <span className="story__total">{t('film.total', { count: frames.length })}</span>
-  );
+  const total = withoutOmitted(allGroups).reduce((n, g) => n + g.frames.length, 0);
+  const totalLabel = <span className="story__total">{t('film.total', { count: total })}</span>;
   return (
     <div className={`story story--${size}`} ref={list}>
       <div className="story__bar" data-chrome>
@@ -371,7 +376,7 @@ export function StoryboardView({
           icon="play"
           className="film-compact-btn"
           aria-label={t('film.playback.present')}
-          disabled={!visibleFrames.length}
+          disabled={!hasFrames}
           onClick={() => {
             setSelected(null);
             setPresent(true);
@@ -462,8 +467,8 @@ export function StoryboardView({
               readOnly={readOnly}
               userId={userId}
               onAddFrame={() => newFrame(g.scene?.id ?? null)}
-              onDelete={deleteScene}
-              onRefused={() => setToast(t('board.planBaseKept'))}
+              onDelete={() => remove([g.scene?.id ?? ''])}
+              onDeleteOmitted={deleteScene}
             >
               {g.frames.map((f, i) => (
                 <FrameTile
@@ -476,8 +481,9 @@ export function StoryboardView({
                   readOnly={readOnly}
                   dropBefore={markAt(g) === i}
                   replacing={fileMark?.kind === 'replace' && fileMark.frameId === f.id}
-                  onSelect={() => setSelected(f.id)}
+                  onSelect={() => openFrame(f.id)}
                   onDraw={() => setDrawing(f.id)}
+                  onDelete={() => remove([f.id])}
                   onExport={onExportFrame ? () => onExportFrame(f.id) : undefined}
                   userId={userId}
                   onDragOver={(e, after) => {
@@ -512,7 +518,7 @@ export function StoryboardView({
             </SceneSection>
           ))}
         </div>
-        {current && (
+        {current && !sidePanel.hidden && (
           <FramePanel
             key={current.id}
             store={store}
@@ -523,19 +529,21 @@ export function StoryboardView({
             projectId={projectId}
             boardId={boardId}
             readOnly={readOnly}
+            takeFocus={sidePanel.takeFocus}
             onClose={() => setSelected(null)}
             onDraw={() => setDrawing(current.id)}
+            onDelete={() => remove([current.id])}
             dropping={fileMark?.kind === 'replace' && fileMark.frameId === current.id}
           />
         )}
       </div>
       <UploadPanel />
-      {toast && <Toast text={toast} onClose={closeToast} />}
+      {toast}
       {present && (
         <PresentationView
           store={store}
           projectId={projectId}
-          groups={visible}
+          groups={presented}
           labels={labels}
           boardTitle={boardTitle}
           onClose={() => setPresent(false)}
@@ -574,7 +582,7 @@ function SceneList({
   const { t } = useTranslation();
   const pickerId = useId();
   // Like the shot list, the total leaves out the frames of omitted scenes.
-  const frames = inShotList(groups).reduce((n, g) => n + g.frames.length, 0);
+  const frames = withoutOmitted(groups).reduce((n, g) => n + g.frames.length, 0);
   return (
     <>
       <label className="story__scene-picker" htmlFor={pickerId}>
@@ -665,7 +673,7 @@ function SceneSection({
   userId,
   onAddFrame,
   onDelete,
-  onRefused,
+  onDeleteOmitted,
   children,
 }: {
   group: SceneGroup;
@@ -675,10 +683,9 @@ function SceneSection({
   readOnly: boolean;
   userId: string;
   onAddFrame: () => void;
+  onDelete: () => void;
   /** Deletes an omitted scene and its frames, saving a version first. */
-  onDelete: (scene: SceneElement) => void;
-  /** A delete that kept a set plan (canvas-core deleteElements): the board says why. */
-  onRefused: () => void;
+  onDeleteOmitted: (scene: SceneElement) => void;
   children: React.ReactNode;
 }) {
   const { t } = useTranslation();
@@ -790,106 +797,99 @@ function SceneSection({
           }}
           onKeyDown={blurOnEnter}
         />
-        <span className="story__scene-meta">
-          {scene.omitted && `${t('film.scene.notInScript')} · `}
-          {t('film.total', { count: frames.length })}
-        </span>
-        <ScenePlanButton
-          plans={plansOfScene(store.getSnapshot().byId.values(), scene.id)}
-          onNew={readOnly ? undefined : () => addScenePlan(store, scene, userId)}
-        />
-        <SceneToBring
-          store={store}
-          scene={scene}
-          boardId={boardId}
-          projectId={projectId}
-          userId={userId}
-          readOnly={readOnly}
-        />
-        {/* An editor's pressed toggle already says the scene is hidden. */}
-        {(readOnly || !scene.guestHidden) && <GuestVisibility store={store} element={scene} />}
-        {!readOnly && scene.omitted && (
-          <>
-            <button
-              ref={menuButton}
-              type="button"
-              className="ink-iconbtn"
-              aria-label={t('film.scene.menu', { number: scene.number })}
-              data-ink-tooltip={t('film.scene.menu', { number: scene.number })}
-              aria-haspopup="menu"
-              aria-expanded={!!menuAt}
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setMenuAt((open) => (open ? null : { x: r.right - 230, y: r.bottom + 4 }));
-              }}
-            >
-              <Icon name="more" size={16} />
-            </button>
-            {menuAt && (
-              <ContextMenu
-                style={{ position: 'fixed', left: Math.max(8, menuAt.x), top: menuAt.y }}
-                anchor={menuButton}
-                label={t('film.scene.menu', { number: scene.number })}
-                onClose={(reason) => {
-                  setMenuAt(null);
-                  if (reason === 'escape') menuButton.current?.focus();
+        <div className="story__scene-tools">
+          <span className="story__scene-meta">
+            {scene.omitted && `${t('film.scene.notInScript')} · `}
+            {t('film.total', { count: frames.length })}
+          </span>
+          <ScenePlanButton
+            plans={plansOfScene(store.getSnapshot().byId.values(), scene.id)}
+            onNew={readOnly ? undefined : () => addScenePlan(store, scene, userId)}
+          />
+          <SceneToBring
+            store={store}
+            scene={scene}
+            boardId={boardId}
+            projectId={projectId}
+            userId={userId}
+            readOnly={readOnly}
+          />
+          {/* An editor's pressed toggle already says the scene is hidden. */}
+          {(readOnly || !scene.guestHidden) && <GuestVisibility store={store} element={scene} />}
+          {!readOnly && scene.omitted && (
+            <>
+              <button
+                ref={menuButton}
+                type="button"
+                className="ink-iconbtn"
+                aria-label={t('film.scene.menu', { number: scene.number })}
+                data-ink-tooltip={t('film.scene.menu', { number: scene.number })}
+                aria-haspopup="menu"
+                aria-expanded={!!menuAt}
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setMenuAt((open) => (open ? null : { x: r.right - 230, y: r.bottom + 4 }));
                 }}
-                items={[
-                  {
-                    label: t('film.scene.restore'),
-                    content: (
-                      <span className="story__menu-item">
-                        {t('film.scene.restore')}
-                        <small>{t('film.scene.restoreHint')}</small>
-                      </span>
-                    ),
-                    action: () => {
-                      store.undo.stopCapturing();
-                      set({ omitted: undefined });
+              >
+                <Icon name="more" size={16} />
+              </button>
+              {menuAt && (
+                <ContextMenu
+                  style={{ position: 'fixed', left: Math.max(8, menuAt.x), top: menuAt.y }}
+                  anchor={menuButton}
+                  label={t('film.scene.menu', { number: scene.number })}
+                  onClose={(reason) => {
+                    setMenuAt(null);
+                    if (reason === 'escape') menuButton.current?.focus();
+                  }}
+                  items={[
+                    {
+                      label: t('film.scene.restore'),
+                      content: (
+                        <span className="story__menu-item">
+                          {t('film.scene.restore')}
+                          <small>{t('film.scene.restoreHint')}</small>
+                        </span>
+                      ),
+                      action: () => {
+                        store.undo.stopCapturing();
+                        set({ omitted: undefined });
+                      },
                     },
-                  },
-                  { divider: true },
-                  {
-                    label: t('film.scene.deleteAll'),
-                    danger: true,
-                    content: (
-                      <span className="story__menu-item">
-                        {t('film.scene.deleteAll')}
-                        <small>{t('film.scene.deleteAllHint')}</small>
-                      </span>
-                    ),
-                    action: () => onDelete(scene),
-                  },
-                ]}
-              />
-            )}
-          </>
-        )}
-        {!readOnly && !scene.omitted && (
-          <>
-            <button
-              type="button"
-              className="ink-iconbtn guest-toggle"
-              aria-label={t('guestVisibility.hide')}
-              data-ink-tooltip={t('guestVisibility.hide')}
-              aria-pressed={!!scene.guestHidden}
-              onClick={() => toggleGuestHidden(store, [scene.id])}
-            >
-              <GuestVisibilityIcon />
-            </button>
-            <IconButton icon="plus" label={t('film.frame.add')} onClick={onAddFrame} />
-            <IconButton
-              icon="trash"
-              label={t('film.scene.delete')}
-              onClick={() => {
-                store.undo.stopCapturing();
-                // A set plan in the scene whose setup keeps a list this client may not write:
-                // nothing goes, and the board says why.
-                if (deleteElements(store.doc, [scene.id], LOCAL).length) onRefused();
-              }}
-            />
-          </>
-        )}
+                    { divider: true },
+                    {
+                      label: t('film.scene.deleteAll'),
+                      danger: true,
+                      content: (
+                        <span className="story__menu-item">
+                          {t('film.scene.deleteAll')}
+                          <small>{t('film.scene.deleteAllHint')}</small>
+                        </span>
+                      ),
+                      action: () => onDeleteOmitted(scene),
+                    },
+                  ]}
+                />
+              )}
+            </>
+          )}
+          {!readOnly && !scene.omitted && (
+            <>
+              <button
+                type="button"
+                className="ink-iconbtn guest-toggle"
+                aria-label={t('guestVisibility.hide')}
+                data-ink-tooltip={t('guestVisibility.hide')}
+                aria-pressed={!!scene.guestHidden}
+                onClick={() => toggleGuestHidden(store, [scene.id])}
+              >
+                <GuestVisibilityIcon />
+              </button>
+              <IconButton icon="plus" label={t('film.frame.add')} onClick={onAddFrame} />
+              <IconButton icon="trash" label={t('film.scene.delete')} onClick={onDelete} />
+            </>
+          )}
+        </div>
       </header>
       {!collapsed && (
         <>
@@ -926,6 +926,7 @@ const FrameTile = memo(function FrameTile({
   replacing,
   onSelect,
   onDraw,
+  onDelete,
   onExport,
   userId,
   onDragOver,
@@ -942,6 +943,7 @@ const FrameTile = memo(function FrameTile({
   replacing: boolean;
   onSelect: () => void;
   onDraw: () => void;
+  onDelete: () => void;
   onExport?: (() => void) | undefined;
   userId: string;
   onDragOver: (e: DragEvent, after: boolean) => void;
@@ -1037,7 +1039,7 @@ const FrameTile = memo(function FrameTile({
                     {
                       label: t('film.frame.delete'),
                       danger: true,
-                      action: () => deleteElements(store.doc, [frame.id], LOCAL),
+                      action: onDelete,
                     },
                   ]),
             ]}

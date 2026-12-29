@@ -2,13 +2,13 @@ import { createReadStream } from 'node:fs';
 import { stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { VideoRung } from '@inkadra/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, ne, notInArray } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
-import { asset, assetRendition } from '../db/schema.ts';
+import { asset, assetRendition, assetVariant } from '../db/schema.ts';
+import { keepCopy, recordDeletions, removeCopies } from '../file-deletions.ts';
 import { withToolLabel } from '../monitor/children.ts';
 import { SOFTWARE_ENCODER, type VideoEncoder } from './hwaccel.ts';
 import {
-  generationOf,
   ladderArgs,
   ladderMemory,
   newGeneration,
@@ -35,16 +35,13 @@ import {
 
 type AssetRow = typeof asset.$inferSelect;
 
-const setRendition = (
-  db: Database,
-  assetId: string,
-  name: VideoRung,
-  fields: Partial<typeof assetRendition.$inferInsert>,
-) =>
-  db
-    .update(assetRendition)
-    .set(fields)
-    .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, name)));
+/** Of these rungs, those with no file that plays. */
+const notReady = (assetId: string, names: VideoRung[]) =>
+  and(
+    eq(assetRendition.assetId, assetId),
+    inArray(assetRendition.name, names),
+    ne(assetRendition.status, 'ready'),
+  );
 
 /**
  * Makes the rungs of the H.264 ladder of a video that are missing or were made with other
@@ -65,7 +62,7 @@ export async function makeLadder(
   onProgress?: (percent: number) => void | Promise<void>,
   opts: { regenerate?: boolean; onStart?: () => Promise<void> } = {},
 ) {
-  const { db, storage } = deps;
+  const { db } = deps;
   const settings = deps.proxies ?? DEFAULT_PROXY_SETTINGS;
   const { ffmpeg, ffprobe } = await mediaTools();
   if (!ffmpeg || !ffprobe) throw new Error('ffmpeg is not there any more');
@@ -75,19 +72,10 @@ export async function makeLadder(
   const current = (name: VideoRung) =>
     rows.find((r) => r.name === name && r.status === 'ready' && r.recipe === recipes[name]);
   const todo = plan.rungs.filter((name) => !current(name));
-  // A regeneration also takes away the rungs no longer chosen, row then file.
-  if (opts.regenerate) {
-    const dropped = rows.filter((r) => !plan.rungs.includes(r.name));
-    for (const r of dropped) {
-      await db
-        .delete(assetRendition)
-        .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, r.name)));
-      if (r.storageKey) await storage.remove([r.storageKey]);
-    }
-  }
   // The original plays: the old copy status stays null, the rungs are read from Asset.playback.
   const aggregate = !plan.original;
   if (todo.length === 0) {
+    if (opts.regenerate) await dropOldCopies(deps, assetId, plan.rungs);
     if (aggregate) await setProxy(db, assetId, { proxyStatus: 'ready', proxyProgress: 100 });
     return { skipped: 'made' as const };
   }
@@ -101,6 +89,8 @@ export async function makeLadder(
       .onConflictDoUpdate({
         target: [assetRendition.assetId, assetRendition.name],
         set: { status: 'queued', progress: null, recipe: recipes[name] },
+        // Another run may have stored it since the rows were read.
+        setWhere: ne(assetRendition.status, 'ready'),
       });
   }
   if (aggregate) await setProxy(db, assetId, { proxyStatus: 'processing', proxyProgress: 0 });
@@ -124,9 +114,11 @@ export async function makeLadder(
     shown = overall;
     writing = writing
       .then(async () => {
-        for (const name of runRungs)
-          if (!current(name) && rows.find((r) => r.name === name)?.status !== 'ready')
-            await setRendition(db, assetId, name, { status: 'processing', progress: percent });
+        // A rung that plays stays ready, also one another run stored meanwhile.
+        await db
+          .update(assetRendition)
+          .set({ status: 'processing', progress: percent })
+          .where(notReady(assetId, runRungs));
         if (aggregate)
           await setProxy(db, assetId, { proxyStatus: 'processing', proxyProgress: overall });
         await onProgress?.(overall);
@@ -147,13 +139,12 @@ export async function makeLadder(
       used.push(run.encoder);
       const generation = newGeneration();
       for (const name of runRungs) {
-        await storeRung(db, storage, row, info, name, join(dir, `${name}.mp4`), {
+        await storeRung(deps, row, info, name, join(dir, `${name}.mp4`), {
           generation,
           recipe: recipes[name],
           encoder: run.encoder,
           // One run makes all its rungs: each is charged its share of the time.
           encodeMs: Math.round(run.ms / runRungs.length),
-          previous: rows.find((r) => r.name === name)?.storageKey ?? null,
           ffprobe,
         });
         made += 1;
@@ -162,19 +153,27 @@ export async function makeLadder(
       await writing;
       lastError = err;
       deps.log?.warn({ err, assetId, rungs: runRungs }, 'a run of the video ladder failed');
-      for (const name of runRungs)
-        if (rows.find((r) => r.name === name)?.status !== 'ready')
-          await setRendition(db, assetId, name, { status: 'failed', progress: null });
+      // As the rows are now: this run may have stored some of them before it failed.
+      await db
+        .update(assetRendition)
+        .set({ status: 'failed', progress: null })
+        .where(notReady(assetId, runRungs));
     }
     doneWeight += runRungs.reduce((sum, name) => sum + weight(name), 0);
   }
   const [still] = await db.select({ id: asset.id }).from(asset).where(eq(asset.id, assetId));
   if (!still) return { skipped: 'gone' as const };
   const ready = await db
-    .select({ name: assetRendition.name })
+    .select({ name: assetRendition.name, recipe: assetRendition.recipe })
     .from(assetRendition)
     .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.status, 'ready')));
   if (ready.length === 0) throw lastError ?? new Error('no rung of the ladder was made');
+  // Only once every rung chosen is in: until then what is there keeps playing.
+  if (
+    opts.regenerate &&
+    plan.rungs.every((name) => ready.some((r) => r.name === name && r.recipe === recipes[name]))
+  )
+    await dropOldCopies(deps, assetId, plan.rungs);
   if (aggregate) await setProxy(db, assetId, { proxyStatus: 'ready', proxyProgress: 100 });
   await onProgress?.(100);
   return { rungs: made, encoder: used.join(',') };
@@ -249,8 +248,7 @@ async function encodeRun(
 
 /** Indexes, stores and records one rung; the file it replaces goes once the row points away. */
 async function storeRung(
-  db: Database,
-  storage: ProxyDeps['storage'],
+  deps: ProxyDeps,
   row: AssetRow,
   info: VideoInfo,
   name: VideoRung,
@@ -260,10 +258,10 @@ async function storeRung(
     recipe: string;
     encoder: string;
     encodeMs: number;
-    previous: string | null;
     ffprobe: string;
   },
 ) {
+  const { db, storage } = deps;
   const assetId = row.id;
   const result = await probeVideo(opts.ffprobe, path, 'video/mp4');
   const index = await readFragmentIndex(path);
@@ -271,41 +269,71 @@ async function storeRung(
   const key = renditionKey(assetId, opts.generation, name);
   const width = result.width ?? 0;
   const height = result.height ?? 0;
-  await storage.writeStream(key, createReadStream(path), 'video/mp4');
+  // Recorded for removal until its row is saved: a crash or an error leaves no file behind.
+  await recordDeletions(db, [key]);
+  let stale: string | null;
   try {
-    await db
-      .update(assetRendition)
-      .set({
-        status: 'ready',
-        progress: 100,
-        width,
-        height,
-        codecs: renditionCodecs(width, height, info.frameRate),
-        bitrate: index.average,
-        peakBitrate: index.peak,
-        frameRate: info.frameRate,
-        bytes,
-        storageKey: key,
-        playlist: mediaPlaylist(index, `${name}.mp4?v=${opts.generation}`),
-        recipe: opts.recipe,
-        encoder: opts.encoder,
-        encodeMs: opts.encodeMs,
-      })
-      .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, name)));
+    await storage.writeStream(key, createReadStream(path), 'video/mp4');
+    stale = await db.transaction(async (tx) => {
+      await lockAsset(tx, assetId);
+      const rung = and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, name));
+      // Read now, not before ffmpeg: another run may have replaced the file meanwhile.
+      const [old] = await tx
+        .select({ key: assetRendition.storageKey })
+        .from(assetRendition)
+        .where(rung);
+      // The asset was deleted while ffmpeg ran: the new file must not stay behind.
+      if (!old) return key;
+      await keepCopy(tx, key);
+      await tx
+        .update(assetRendition)
+        .set({
+          status: 'ready',
+          progress: 100,
+          width,
+          height,
+          codecs: renditionCodecs(width, height, info.frameRate),
+          bitrate: index.average,
+          peakBitrate: index.peak,
+          frameRate: info.frameRate,
+          bytes,
+          storageKey: key,
+          playlist: mediaPlaylist(index, `${name}.mp4?v=${opts.generation}`),
+          recipe: opts.recipe,
+          encoder: opts.encoder,
+          encodeMs: opts.encodeMs,
+        })
+        .where(rung);
+      // The file it replaces is no longer served.
+      if (old.key) await recordDeletions(tx, [old.key]);
+      return old.key;
+    });
   } catch (err) {
-    await storage.remove([key]);
+    await removeCopies(deps, [key]);
     throw err;
   }
-  const [kept] = await db
-    .select({ key: assetRendition.storageKey })
-    .from(assetRendition)
-    .where(and(eq(assetRendition.assetId, assetId), eq(assetRendition.name, name)));
-  if (!kept) {
-    // The asset was deleted while ffmpeg ran: its file must not stay behind.
-    await storage.remove([key]);
-    return;
-  }
-  // The row points at the new file: the one it replaces is no longer served.
-  if (opts.previous && opts.previous !== key && generationOf(opts.previous))
-    await storage.remove([opts.previous]);
+  if (stale) await removeCopies(deps, [stale]);
+}
+
+/** The file's row first, then its copies: the order of a deletion, so neither waits (#879). */
+const lockAsset = (tx: Pick<Database, 'select'>, assetId: string) =>
+  tx.select({ id: asset.id }).from(asset).where(eq(asset.id, assetId)).for('update');
+
+/** The ladder is in: the rungs no longer chosen and the single copy of before go (0128). */
+async function dropOldCopies(deps: ProxyDeps, assetId: string, rungs: VideoRung[]) {
+  const keys = await deps.db.transaction(async (tx) => {
+    await lockAsset(tx, assetId);
+    const dropped = await tx
+      .delete(assetRendition)
+      .where(and(eq(assetRendition.assetId, assetId), notInArray(assetRendition.name, rungs)))
+      .returning({ key: assetRendition.storageKey });
+    const single = await tx
+      .delete(assetVariant)
+      .where(and(eq(assetVariant.assetId, assetId), eq(assetVariant.size, 'proxy')))
+      .returning({ key: assetVariant.storageKey });
+    const old = [...dropped, ...single].flatMap((r) => (r.key ? [r.key] : []));
+    await recordDeletions(tx, old);
+    return old;
+  });
+  await removeCopies(deps, keys);
 }

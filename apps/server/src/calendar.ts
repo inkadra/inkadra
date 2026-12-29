@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { clockMinutes, plannedWrap, type ShootingDayInput } from '@inkadra/shared';
 
 export const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 export function calendarToken(secret: string, userId: string, generation: string) {
@@ -41,9 +42,25 @@ export interface CalendarEvent {
   date: string;
   time?: string;
   wrap?: string | null;
+  /** Days after `date` that `wrap` falls on; inferred from `wrap < time` when omitted. */
+  wrapDayOffset?: number;
   timeZone?: string;
   modified?: Date;
 }
+
+/** Effective wrap clock and day offset for a shooting day (explicit or computed from blocks). */
+export function shootingDayWrap(
+  day: Pick<ShootingDayInput, 'callTime' | 'wrap' | 'blocks'>,
+): { wrap: string; dayOffset: number } | null {
+  const wrap = plannedWrap(day);
+  if (wrap === null || wrap <= clockMinutes(day.callTime)) return null;
+  const dayOffset = Math.floor(wrap / 1440);
+  const mod = wrap % 1440;
+  const hh = String(Math.floor(mod / 60)).padStart(2, '0');
+  const mm = String(mod % 60).padStart(2, '0');
+  return { wrap: `${hh}:${mm}`, dayOffset };
+}
+
 const stamp = (date: Date) =>
   date
     .toISOString()
@@ -52,16 +69,22 @@ const stamp = (date: Date) =>
 /** Resolve a project-local wall clock using the platform's IANA database (DST included). */
 export function localInstant(date: string, time: string, timeZone: string) {
   const target = Date.parse(`${date}T${time}:00Z`);
-  const fmt = new Intl.DateTimeFormat('sv-SE', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
+  const zone = timeZone.trim() || 'UTC';
+  let fmt: Intl.DateTimeFormat;
+  try {
+    fmt = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+  } catch {
+    return new Date(target);
+  }
   const before = target - 86400000;
   let instant =
     target - (Date.parse(`${fmt.format(new Date(before)).replace(' ', 'T')}Z`) - before);
@@ -99,14 +122,18 @@ export function serializeCalendar(events: CalendarEvent[], name = 'Inkadra') {
     );
     if (event.location) lines.push(`LOCATION:${escapeIcs(event.location)}`);
     if (event.time) {
-      lines.push(`DTSTART:${stamp(localInstant(event.date, event.time, event.timeZone ?? 'UTC'))}`);
-      // wrap == call would be a 24 h event: leave the end open. An earlier wrap is an overnight shoot.
-      if (event.wrap && event.wrap !== event.time) {
+      const tz = event.timeZone || 'UTC';
+      lines.push(`DTSTART:${stamp(localInstant(event.date, event.time, tz))}`);
+      const dayOffset = event.wrapDayOffset ?? (event.wrap && event.wrap < event.time ? 1 : 0);
+      // wrap == call on the same day would be a 24 h event: leave the end open.
+      if (event.wrap && (dayOffset > 0 || event.wrap !== event.time)) {
         const endDate =
-          event.wrap < event.time
-            ? new Date(Date.parse(`${event.date}T00:00Z`) + 86400000).toISOString().slice(0, 10)
+          dayOffset > 0
+            ? new Date(Date.parse(`${event.date}T00:00Z`) + dayOffset * 86400000)
+                .toISOString()
+                .slice(0, 10)
             : event.date;
-        lines.push(`DTEND:${stamp(localInstant(endDate, event.wrap, event.timeZone ?? 'UTC'))}`);
+        lines.push(`DTEND:${stamp(localInstant(endDate, event.wrap, tz))}`);
       }
     } else {
       lines.push(`DTSTART;VALUE=DATE:${event.date.replace(/-/g, '')}`);

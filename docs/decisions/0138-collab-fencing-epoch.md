@@ -69,8 +69,9 @@ a store, a named version, and a restore's backup version and its `board_restore`
   collab process starts on that volume: the log line of the shutdown names each file. Merging
   late can apply deletions made then.
 - **Writes that do not overwrite are not fenced**: who wrote (decision 0120), task notifications
-  and automatic versions only add rows, and run after a store that the fence let through. The
-  search index backfill rebuilds from the stored document, not from memory.
+  and automatic versions only add rows, and run after a store that the fence let through (since
+  the amendment of decision 0013, an automatic version is written in that store's transaction,
+  after its fence). The search index backfill rebuilds from the stored document, not from memory.
 - **One process.** Each start takes a new epoch, also without Valkey: a second collab process
   started without `REDIS_URL` now stops the older one at its first store, instead of both
   writing over each other.

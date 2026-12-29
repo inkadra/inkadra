@@ -47,7 +47,7 @@ test('QA cancellation stops a throttled upload and the panel reports speed and t
     .dispatchEvent('drop', { dataTransfer: transfer, clientX: 400, clientY: 260 });
   const panel = page.locator('.uploads');
   await expect(panel).toBeVisible();
-  await expect.soft(panel).toContainText('MB/s', { timeout: 10_000 });
+  await expect.soft(panel).toContainText(/[KM]B\/s/, { timeout: 10_000 });
   if (process.env.QA_SHOTS)
     await page.screenshot({ path: `${process.env.QA_SHOTS}/03-upload-progress.png` });
   const aborted = page.waitForEvent('requestfailed', {

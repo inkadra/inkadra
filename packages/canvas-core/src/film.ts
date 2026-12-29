@@ -12,7 +12,6 @@ import {
   STROKE_GRID,
   Stroke,
   storedItemId,
-  UNSORTED,
 } from '@inkadra/doc-schema';
 import { generateNKeysBetween } from 'fractional-indexing';
 import * as Y from 'yjs';
@@ -48,22 +47,25 @@ export const isDrawn = (f: Pick<FrameElement, 'assetId' | 'strokes' | 'shapes'>)
 
 /** Scenes in order, each with its frames in shooting order; loose frames come last. */
 export function storyboardOf(elements: readonly Element[]): SceneGroup[] {
-  const all = [...elements];
-  const scenes = all.filter((e): e is SceneElement => e.type === 'scene').sort(compareZ);
+  const scenes = elements.filter((e): e is SceneElement => e.type === 'scene').sort(compareZ);
+  const inScene = new Map<string | null, FrameElement[]>(scenes.map((s) => [s.id, []]));
+  const loose: FrameElement[] = [];
+  const frames = elements.filter((e): e is FrameElement => e.type === 'frame').sort(compareZ);
+  for (const frame of frames) (inScene.get(frame.parent) ?? loose).push(frame);
   const groups: SceneGroup[] = scenes.map((scene) => ({
     scene,
-    frames: childrenOf(all, scene.id).filter((e): e is FrameElement => e.type === 'frame'),
+    frames: inScene.get(scene.id) ?? [],
   }));
-  const sceneIds = new Set(scenes.map((s) => s.id));
-  const loose = all
-    .filter(
-      (e): e is FrameElement =>
-        e.type === 'frame' &&
-        (e.parent === null || e.parent === UNSORTED || !sceneIds.has(e.parent)),
-    )
-    .sort(compareZ);
   if (loose.length > 0) groups.push({ scene: null, frames: loose });
   return groups;
+}
+
+/**
+ * The storyboard without the scenes a later draft left out, nor their frames (decision 0082): what
+ * every count, list, presentation, review and export reads. The omitted ones stay on the board.
+ */
+export function withoutOmitted(groups: readonly SceneGroup[]): SceneGroup[] {
+  return groups.filter((g) => !g.scene?.omitted);
 }
 
 export interface CastAppearance {
@@ -74,10 +76,13 @@ export interface CastAppearance {
   scenes: string[];
 }
 
-/** For each name in the cast of these frames, how many frames it is in and in which scenes. */
+/**
+ * For each name in the cast of these frames, how many frames it is in and in which scenes, without
+ * omitted scenes.
+ */
 export function castAppearances(elements: readonly Element[]): CastAppearance[] {
   const out = new Map<string, { frames: number; scenes: Set<string> }>();
-  for (const { scene, frames } of storyboardOf(elements)) {
+  for (const { scene, frames } of withoutOmitted(storyboardOf(elements))) {
     for (const frame of frames) {
       for (const name of new Set((frame.cast ?? []).map((c) => c.trim().toLocaleLowerCase()))) {
         if (!name) continue;
@@ -120,6 +125,17 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** The highest whole number scene numbers start with (0 without any): new scenes go on from it. */
+export function highestNumber(numbers: Iterable<string | undefined>): number {
+  let last = 0;
+  for (const number of numbers) {
+    const n = Number.parseInt(number ?? '', 10);
+    // The number after one of 12 digits would not fit in the field.
+    if (n > last && n < 1e11) last = n;
+  }
+  return last;
+}
+
 type Opts = { userId: string | null; origin?: unknown };
 
 /**
@@ -142,10 +158,10 @@ export function addScene(
     'scene',
     at ?? { x: Number.isFinite(right) ? right + 40 : 0, y: 0 },
     {
+      ...fields,
       number:
         fields.number ?? String(Number.isFinite(lastNumber) ? lastNumber + 1 : scenes.length + 1),
       title: fields.title ?? '',
-      ...fields,
     },
     opts,
   ) as SceneElement;
@@ -174,8 +190,8 @@ export function addScenes(doc: Y.Doc, scenes: readonly NewScene[], opts: Opts): 
       const parsed = Number.parseInt(fields.number ?? '', 10);
       last = fields.number ? (Number.isFinite(parsed) ? parsed : last + 1) : last + 1;
       const scene = {
-        title: '',
         ...fields,
+        title: fields.title ?? '',
         number: fields.number ?? String(last),
         type: 'scene',
         id: newElementId(),

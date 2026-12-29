@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { commandFor, focusBack, insideDialog, type KeyInput } from './shortcuts.ts';
+import {
+  canSpacePan,
+  commandFor,
+  focusBack,
+  insideDialog,
+  isTyping,
+  type KeyInput,
+} from './shortcuts.ts';
 
 const key = (name: string, partial: Partial<KeyInput> = {}): KeyInput => ({
   key: name,
@@ -65,4 +72,35 @@ it('gives the focus back to where a menu was opened, or to the board when that i
   expect(document.activeElement).toBe(board);
   focusBack(null, board);
   expect(document.activeElement).toBe(board);
+});
+
+it('treats non-text inputs as not typing while keeping Space off focused controls', () => {
+  for (const type of ['checkbox', 'button', 'submit', 'reset', 'image', 'file']) {
+    const input = document.createElement('input');
+    input.type = type;
+    if (type === 'checkbox') input.setAttribute('role', 'switch');
+    expect(isTyping(input), type).toBe(false);
+    expect(canSpacePan(input), type).toBe(false);
+  }
+  for (const type of [
+    'text',
+    'search',
+    'email',
+    'number',
+    'password',
+    // Their arrow keys are theirs.
+    'range',
+    'radio',
+    'color',
+  ]) {
+    const input = document.createElement('input');
+    input.type = type;
+    expect(isTyping(input), type).toBe(true);
+    expect(canSpacePan(input), type).toBe(false);
+  }
+  expect(isTyping(document.createElement('textarea'))).toBe(true);
+  expect(isTyping(document.createElement('select'))).toBe(true);
+  const canvas = document.createElement('div');
+  expect(isTyping(canvas)).toBe(false);
+  expect(canSpacePan(canvas)).toBe(true);
 });

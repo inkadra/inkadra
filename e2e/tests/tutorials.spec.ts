@@ -133,6 +133,13 @@ test('the storyboard offers its tour the first time it is opened', async ({ brow
 
 test('Settings → Tutorial replays a tour and counts what was seen', async ({ browser }) => {
   const { context, page } = await withTutorials(browser);
+  // The scenes arrive after the storyboard's bar: the tour waits for them, and skips no step.
+  await page.routeWebSocket(/\/collab/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      setTimeout(() => ws.send(message), 400);
+    });
+  });
   await signIn(page, member);
   await expect(page.getByRole('heading', { name: /Nora$/ })).toBeVisible();
   await page.goto('/settings?section=tutorials');

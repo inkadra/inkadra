@@ -12,12 +12,39 @@ vi.mock('../board/assets.ts', () => ({
   useAsset: () => ({ url: '/image' }),
   pickVariant: () => '/image',
 }));
+let onScreen = true;
+const observers: Array<() => void> = [];
+vi.stubGlobal(
+  'IntersectionObserver',
+  class {
+    constructor(private seen: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+    observe() {
+      const arrive = () => this.seen([{ isIntersecting: true }]);
+      if (onScreen) arrive();
+      else observers.push(arrive);
+    }
+    disconnect() {}
+  },
+);
 const host = document.createElement('div');
 let root = createRoot(host);
 afterEach(() => {
   act(() => root.unmount());
   root = createRoot(host);
   vi.clearAllMocks();
+  onScreen = true;
+});
+it('asks for the preview only once the card comes near the screen', async () => {
+  vi.mocked(api.get).mockResolvedValue({ assetIds: [], elementCount: 0 });
+  onScreen = false;
+  await act(async () => root.render(<BoardPreview boardId="far" />));
+  expect(api.get).not.toHaveBeenCalled();
+  // Every card of a long list would say "Loading…" to a screen reader.
+  const summary = () => host.querySelector('.home__preview-summary');
+  expect(summary()?.getAttribute('aria-hidden')).toBe('true');
+  await act(async () => observers[0]?.());
+  expect(api.get).toHaveBeenCalledOnce();
+  expect(summary()?.hasAttribute('aria-hidden')).toBe(false);
 });
 it('shows one cover image and never overlays board text or drawings', async () => {
   vi.mocked(api.get).mockResolvedValue({

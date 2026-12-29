@@ -18,6 +18,7 @@ import {
   addScenes,
   addShape,
   addStroke,
+  castAppearances,
   clearDrawing,
   clearStrokes,
   decodeStroke,
@@ -101,6 +102,35 @@ describe('storyboards', () => {
     expect(frameLabels(after).get(c.id)).toBe('5A');
   });
 
+  it('groups frames whatever the order they come in, and leaves out no orphan', () => {
+    const doc = createBoardDoc(boardId);
+    const scenes = [1, 2, 3].map(() => addScene(doc, {}, opts).id);
+    const frames = scenes.flatMap((id) =>
+      [0, 1, 2].map(() => addFrame(doc, id, null, {}, opts).id),
+    );
+    const orphan = addFrame(doc, null, null, {}, opts).id;
+    updateElement(doc, orphan, { parent: 'goneAAAAAAAA' });
+    const groups = storyboardOf(listElements(doc).reverse());
+    expect(groups.map((g) => g.scene?.id ?? null)).toEqual([...scenes, null]);
+    expect(groups.flatMap((g) => g.frames.map((f) => f.id))).toEqual([...frames, orphan]);
+  });
+
+  it('leaves omitted scenes out of the cast appearances until they are restored', () => {
+    const doc = createBoardDoc(boardId);
+    const kept = addScene(doc, { number: '1' }, opts);
+    const omitted = addScene(doc, { number: '2', omitted: true }, opts);
+    addFrame(doc, kept.id, null, { cast: ['Mara'] }, opts);
+    addFrame(doc, omitted.id, null, { cast: ['Mara', 'Luca'] }, opts);
+    expect(castAppearances(listElements(doc))).toEqual([
+      { name: 'mara', frames: 1, scenes: ['1'] },
+    ]);
+    updateElement(doc, omitted.id, { omitted: undefined });
+    expect(castAppearances(listElements(doc))).toEqual([
+      { name: 'mara', frames: 2, scenes: ['1', '2'] },
+      { name: 'luca', frames: 1, scenes: ['2'] },
+    ]);
+  });
+
   it('undoes a new frame in one step', () => {
     const doc = createBoardDoc(boardId);
     const undo = new Y.UndoManager(doc.getMap('elements'), { trackedOrigins: new Set(['me']) });
@@ -111,6 +141,33 @@ describe('storyboards', () => {
     undo.undo();
     expect(listElements(doc)).toHaveLength(1);
   });
+
+  it('ignores explicit undefined number and title in addScene and addScenes', () => {
+    const doc = createBoardDoc(boardId);
+    addScene(doc, { number: '4', title: 'Station' }, opts);
+    const next = addScene(doc, { number: undefined, title: undefined }, opts);
+    expect(next.number).toBe('5');
+    expect(next.title).toBe('');
+    const [batch] = addScenes(doc, [{ number: undefined, title: undefined, frames: [] }], opts);
+    expect(batch?.number).toBe('6');
+    expect(batch?.title).toBe('');
+    expect(listElements(doc).map((e) => e.id)).toContain(next.id);
+    expect(listElements(doc).map((e) => e.id)).toContain(batch?.id);
+  });
+});
+
+it('adds a frame between two frames two people added at once, with the same order key', () => {
+  const doc = createBoardDoc(boardId);
+  const scene = addScene(doc, {}, opts);
+  const other = new Y.Doc();
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+  addFrame(doc, scene.id, null, {}, opts);
+  addFrame(other, scene.id, null, {}, opts);
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+  const frame = addFrame(doc, scene.id, 1, {}, opts);
+  const frames = listElements(doc).filter((e) => e.parent === scene.id);
+  expect(frames).toHaveLength(3);
+  expect(frames.every((f) => f.id === frame.id || f.z < frame.z)).toBe(true);
 });
 
 describe('pen strokes', () => {

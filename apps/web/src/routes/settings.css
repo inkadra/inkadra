@@ -630,7 +630,6 @@
   flex: none;
 }
 .settings-input {
-  width: 280px;
   max-width: 100%;
 }
 .settings-value {
@@ -844,15 +843,6 @@
   gap: 6px;
   font-size: 12px;
   color: var(--ink-text-secondary);
-}
-.settings__sub {
-  display: block;
-  overflow: hidden;
-  font-size: 11.5px;
-  font-weight: 400;
-  color: var(--ink-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .settings__status {
   margin: 0;
@@ -1216,9 +1206,6 @@
   .settings-row__control:has(> .ink-iconbtn:only-child),
   .settings-fold__chevron {
     width: auto;
-  }
-  .settings-input {
-    width: 100%;
   }
   .team-search {
     max-width: none;

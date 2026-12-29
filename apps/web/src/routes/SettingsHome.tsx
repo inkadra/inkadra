@@ -1,4 +1,4 @@
-import type { InstanceMember, NotificationPreferences } from '@inkadra/shared';
+import { formatBytes, type InstanceMember, type NotificationPreferences } from '@inkadra/shared';
 import { Avatar, Icon, type IconName } from '@inkadra/ui';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +11,6 @@ import { usePendingUpdate } from '../lib/updates.ts';
 import { useInstanceSettings, useStorageUsage } from './InstanceSettings.tsx';
 import { SettingsSearch } from './SettingsSearch.tsx';
 import { setupAttention } from './SettingsShell.tsx';
-import { formatStorage } from './StorageCharts.tsx';
 import { GROUP_TITLES, SETTINGS_PAGES, type SettingsGroup } from './settings-sections.ts';
 import { Segmented } from './settings-ui.tsx';
 
@@ -116,7 +115,9 @@ function AdminGroups({ setup }: { setup: Setup }) {
           values={{
             instance: version,
             workspace: usage
-              ? formatStorage(usage.originalBytes + (usage.derivedBytes ?? 0), i18n.language)
+              ? formatBytes(usage.originalBytes + (usage.derivedBytes ?? 0), i18n.language, {
+                  exact: true,
+                })
               : undefined,
             updates: update ? t('updates.navAvailable', { version: update.version }) : undefined,
           }}

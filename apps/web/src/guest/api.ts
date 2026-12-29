@@ -114,12 +114,6 @@ export const guestApi = {
     );
   },
 
-  replies: (linkId: string, commentId: string, cursor?: string) => {
-    const params = new URLSearchParams({ limit: '100' });
-    if (cursor) params.set('cursor', cursor);
-    return send<Page<GuestComment>>(`/links/${linkId}/comments/${commentId}/replies?${params}`);
-  },
-
   comment: (
     linkId: string,
     boardId: string,

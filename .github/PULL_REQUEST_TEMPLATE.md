@@ -19,5 +19,5 @@
 
 ## Screens
 
-<!-- For visible changes: before and after, dark and light theme. Show only the data of the demo
-projects (Last Train, Low Tide), never real projects, names or addresses. Delete if not applicable. -->
+<!-- For UI changes, write "Screenshots shared privately". Never attach them here: the repository is
+public (see CONTRIBUTING.md). Delete this section if nothing on screen changes. -->

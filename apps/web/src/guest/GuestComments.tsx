@@ -156,6 +156,8 @@ function CommentView({ comment, onDone }: { comment: GuestComment; onDone: () =>
   const actions = useGuestActions();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
   const deleted = !!comment.deletedAt;
   const own = comment.author.isYou && !deleted;
   return (
@@ -213,19 +215,26 @@ function CommentView({ comment, onDone }: { comment: GuestComment; onDone: () =>
           {confirming ? (
             <>
               <span>{t('guest.comments.deleteConfirm')}</span>
-              <Button variant="ghost" onClick={() => setConfirming(false)}>
+              <Button variant="ghost" disabled={deleting} onClick={() => setConfirming(false)}>
                 {t('guest.cancel')}
               </Button>
               <Button
                 variant="danger"
+                disabled={deleting}
                 onClick={async () => {
+                  if (deletingRef.current) return;
+                  deletingRef.current = true;
+                  setDeleting(true);
                   try {
                     await guestApi.deleteComment(actions.linkId, comment.id);
                     await onDone();
                   } catch (err) {
                     actions.notify(actions.fail(err));
+                  } finally {
+                    deletingRef.current = false;
+                    setDeleting(false);
+                    setConfirming(false);
                   }
-                  setConfirming(false);
                 }}
               >
                 {t('guest.comments.delete')}
@@ -298,10 +307,13 @@ function Composer({
   const id = useId();
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
   if (!actions.rights.comments) return null;
 
   const send = async () => {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -311,13 +323,14 @@ function Composer({
     } catch (err) {
       setError(actions.fail(err));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
 
   function submit(e: { preventDefault: () => void }) {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (sending.current || busy || !text.trim()) return;
     actions.withName(send);
   }
 

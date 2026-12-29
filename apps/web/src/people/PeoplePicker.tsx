@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api.ts';
 import './people-picker.css';
 
@@ -26,6 +27,8 @@ export interface PeoplePickerProps
   exclude?: (person: Person) => boolean;
   /** The latest suggestions, so a typed name can be matched to an account. */
   onResults?: (people: Person[]) => void;
+  /** Searches only the people with access to this project. */
+  projectId?: string;
   /** People the search never returns but who may be picked here, such as the one searching. */
   include?: Person[];
   /** Said under the field when the text matches nobody. */
@@ -46,6 +49,7 @@ export function PeoplePicker({
   onPick,
   exclude,
   onResults,
+  projectId,
   include,
   empty,
   className,
@@ -54,12 +58,14 @@ export function PeoplePicker({
   onBlur,
   ...props
 }: PeoplePickerProps) {
+  const { t } = useTranslation();
   const listId = useId();
   const [found, setFound] = useState<Person[]>([]);
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   /** The search for the current text has answered. */
   const [searched, setSearched] = useState(false);
+  const [failed, setFailed] = useState(false);
   const extra = useRef(include);
   extra.current = include;
   useEffect(() => {
@@ -77,6 +83,7 @@ export function PeoplePicker({
     setFound([]);
     setActive(0);
     setSearched(false);
+    setFailed(false);
     if (q.length < 2 || EMAIL.test(q)) return;
     const words = q.toLocaleLowerCase();
     const mine = (extra.current ?? []).filter((p) =>
@@ -85,7 +92,9 @@ export function PeoplePicker({
     let current = true;
     const timer = setTimeout(() => {
       api
-        .get<{ items: Person[] }>(`/users/search?q=${encodeURIComponent(q)}`)
+        .get<{ items: Person[] }>(
+          `/users/search?q=${encodeURIComponent(q)}${projectId ? `&projectId=${projectId}` : ''}`,
+        )
         .then((r) => {
           if (!current) return;
           setFound([...mine, ...r.items.filter((p) => !mine.some((m) => m.id === p.id))]);
@@ -95,14 +104,14 @@ export function PeoplePicker({
         .catch(() => {
           if (!current) return;
           setFound(mine);
-          setSearched(true);
+          setFailed(true);
         });
     }, 250);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [value, supplied]);
+  }, [value, supplied, projectId]);
   const results = useRef(onResults);
   results.current = onResults;
   useEffect(() => {
@@ -185,6 +194,11 @@ export function PeoplePicker({
             </div>
           ))}
       </div>
+      {failed && open && !people.length && (
+        <p className="people-picker__list people-picker__empty ink-popover" role="alert">
+          {t('search.error')}
+        </p>
+      )}
       {empty && open && searched && !people.length && (
         <p className="people-picker__list people-picker__empty ink-popover" role="status">
           {empty}

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import type { CommentCount, CommentThread, ElementReview } from '@inkadra/shared';
 import { Icon, type IconName } from '@inkadra/ui';
 import { memo, useContext, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GuestModeContext } from './context.ts';
 import { type KnownReviewStatus, reviewKey } from './review-model.ts';
-import { openComments, useReviews } from './review-store.ts';
+import { openComments, type ReviewsState, useReviews } from './review-store.ts';
 import './review.css';
 
 const STATUS_ICONS: Record<KnownReviewStatus, IconName> = {
@@ -37,6 +38,14 @@ export function ReviewChip({
   );
 }
 
+interface CardReviewSlice {
+  preview: boolean;
+  count: CommentCount | undefined;
+  review: ElementReview | undefined;
+  pins: readonly CommentThread[] | undefined;
+  pinTarget: boolean;
+}
+
 /**
  * What a card shows of its comments and review: nothing until there is something to show. It
  * reads the board's shared data through selectors, so it never fetches nor re-renders others.
@@ -56,13 +65,30 @@ export const CardReview = memo(function CardReview({
 }) {
   const { t } = useTranslation();
   const guest = useContext(GuestModeContext);
-  const hidden = useReviews((s) => s.preview) || guest;
-  const count = useReviews((s) => s.counts.get(elementId));
-  const review = useReviews((s) => s.reviews.get(elementId));
-  const allPins = useReviews((s) => s.pins.get(elementId));
-  const pinTarget = useReviews((s) => s.pinTarget === elementId);
-  const pins = withPins ? allPins : undefined;
-  const placing = withPins && pinTarget;
+  const last = useRef<CardReviewSlice | null>(null);
+  const slice = useReviews((s: ReviewsState) => {
+    const preview = s.preview;
+    const count = s.counts.get(elementId);
+    const review = s.reviews.get(elementId);
+    const pins = withPins ? s.pins.get(elementId) : undefined;
+    const pinTarget = withPins && s.pinTarget === elementId;
+    const prev = last.current;
+    if (
+      prev &&
+      prev.preview === preview &&
+      prev.count === count &&
+      prev.review === review &&
+      prev.pins === pins &&
+      prev.pinTarget === pinTarget
+    ) {
+      return prev;
+    }
+    const next: CardReviewSlice = { preview, count, review, pins, pinTarget };
+    last.current = next;
+    return next;
+  });
+  const hidden = slice.preview || guest;
+  const { count, review, pins, pinTarget: placing } = slice;
   const open = count?.open ?? 0;
   const status = review && review.status !== 'none' ? review.status : null;
   if (hidden || (!open && !status && !pins && !placing)) return null;

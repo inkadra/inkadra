@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCursor, encodeCursor, pageOf } from './keyset.ts';
+import {
+  decodeCursor,
+  decodeTextCursor,
+  encodeCursor,
+  encodeTextCursor,
+  pageOf,
+} from './keyset.ts';
 
 const id = '00000000-0000-4000-8000-000000000001';
 describe('keyset cursors', () => {
@@ -44,5 +50,7 @@ describe('keyset cursors', () => {
         'Invalid cursor.',
       );
     }
+    expect(decodeTextCursor(encodeTextCursor('alpha', id))).toEqual(['alpha', id]);
+    expect(() => decodeTextCursor(encodeTextCursor('a\u0000b', id))).toThrow('Invalid cursor.');
   });
 });

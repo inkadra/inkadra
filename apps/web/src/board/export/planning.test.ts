@@ -75,6 +75,34 @@ describe('call sheet pages', () => {
   });
 });
 
+it('calls the cast of a scene planned as a whole, as its row lists it', () => {
+  const elements = new Map(
+    [
+      { id: 'scene0001', type: 'scene', number: '1' },
+      { id: 'frame0001', type: 'frame', parent: 'scene0001', cast: ['Mara'] },
+    ].map((el) => [el.id, el as unknown as Element]),
+  );
+  const whole: ShootingDay['blocks'][number] = {
+    id: 'b1',
+    type: 'scene',
+    title: '',
+    start: null,
+    duration: 30,
+    shotId: null,
+    sceneId: 'scene0001',
+    cast: [],
+    departments: [],
+  };
+  const sections = callSheetSections(
+    day('2026-11-21', { blocks: [whole] }),
+    () => undefined,
+    t,
+    elements,
+  );
+  const cast = sections.find((s) => s.title === 'callSheet.cast');
+  expect(cast?.rows.at(-1)?.[0]).toBe('Mara');
+});
+
 describe("the day's Location beside the scene locations", () => {
   it('prints the address the crew needs before the numbered scene locations', () => {
     const elements = new Map<string, Element>([

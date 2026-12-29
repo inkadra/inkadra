@@ -36,8 +36,16 @@ import {
 } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { generateKeyBetween } from 'fractional-indexing';
-import { type Actor, activeMember, atLeast, higher, live, requireProjectRole } from '../access.ts';
-import { readExpiry, requireProjectCreation } from '../access-expiry.ts';
+import {
+  type Actor,
+  activeMember,
+  atLeast,
+  higher,
+  live,
+  liveGrant,
+  requireProjectRole,
+} from '../access.ts';
+import { readExpiry, requireProjectCreation, sweepEndedMembership } from '../access-expiry.ts';
 import { recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
 import { type BoardNotifier, noNotices } from '../board-notices.ts';
@@ -46,6 +54,7 @@ import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
 import {
   asset,
+  assetRendition,
   assetVariant,
   board,
   project,
@@ -56,7 +65,11 @@ import {
   user,
 } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
-import { revokeOutgrownInvitations } from '../invitations.ts';
+import {
+  removeBoardGrants,
+  revokeAddressedInvitations,
+  revokeOutgrownInvitations,
+} from '../invitations.ts';
 import type { Jobs } from '../jobs.ts';
 import { lockAccount, lockActiveAccount } from '../locks.ts';
 import { officeFiles } from '../media/office.ts';
@@ -247,51 +260,71 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
       throw new HttpError('forbidden', 'Only administrators can see instance storage.');
     reply.header('cache-control', 'private, no-store');
     // A member/grantee can see the owning project's label. Admin status alone grants no project access.
-    const visible = sql<boolean>`(exists(select 1 from project_member m
-      where m.project_id = ${asset.projectId} and m.user_id = ${actor.id} and ${live('m')})
-      or exists(select 1 from board_grant g join board b on b.id = g.board_id
-        where b.project_id = ${asset.projectId} and b.deleted_at is null and g.user_id = ${actor.id}
-          and ${live('g')}))`;
-    const rows = await db
+    const variantBytes = db
       .select({
-        mime: asset.mime,
-        bytes: sum(asset.size),
-        projectId: project.id,
-        projectName: project.name,
-        projectColor: project.iconColor,
-        visible,
-        userId: user.id,
-        userName: user.name,
-        userImage: user.image,
-        // shortcut: thumbnails written before `bytes` existed and animated copies count as 0;
-        // add them if the figure proves too low, by measuring the files once.
-        // The video rungs too (decision 0128): in the instance total and its breakdown, never
-        // in the per-person limits (storage-limits.ts).
-        derivedBytes: sql<string>`sum((select coalesce(sum(v.bytes), 0) from asset_variant v
-          where v.asset_id = ${asset.id}) + (select coalesce(sum(r.bytes), 0)
-          from asset_rendition r where r.asset_id = ${asset.id}))`,
+        assetId: assetVariant.assetId,
+        bytes: sql<number>`coalesce(sum(${assetVariant.bytes}), 0)`.as('v_bytes'),
       })
-      .from(asset)
-      .leftJoin(project, eq(project.id, asset.projectId))
-      .leftJoin(user, eq(user.id, asset.createdBy))
-      .where(inArray(asset.status, ['processing', 'ready', 'failed']))
-      .groupBy(
-        asset.mime,
-        asset.projectId,
-        project.id,
-        project.name,
-        project.iconColor,
-        user.id,
-        user.name,
-        user.image,
-      );
-    const people = await db
-      .select({ id: user.id, name: user.name, image: user.image })
-      .from(user)
-      .where(isNull(user.deactivatedAt));
+      .from(assetVariant)
+      .groupBy(assetVariant.assetId)
+      .as('v');
+    const renditionBytes = db
+      .select({
+        assetId: assetRendition.assetId,
+        bytes: sql<number>`coalesce(sum(${assetRendition.bytes}), 0)`.as('r_bytes'),
+      })
+      .from(assetRendition)
+      .groupBy(assetRendition.assetId)
+      .as('r');
+    const [rows, visibleProjects, people] = await Promise.all([
+      db
+        .select({
+          mime: asset.mime,
+          bytes: sum(asset.size),
+          projectId: project.id,
+          projectName: project.name,
+          projectColor: project.iconColor,
+          userId: user.id,
+          userName: user.name,
+          userImage: user.image,
+          // shortcut: thumbnails written before `bytes` existed and animated copies count as 0;
+          // add them if the figure proves too low, by measuring the files once.
+          // The video rungs too (decision 0128): in the instance total and its breakdown, never
+          // in the per-person limits (storage-limits.ts).
+          derivedBytes: sql<string>`sum(coalesce(${variantBytes.bytes}, 0) + coalesce(${renditionBytes.bytes}, 0))`,
+        })
+        .from(asset)
+        .leftJoin(project, eq(project.id, asset.projectId))
+        .leftJoin(user, eq(user.id, asset.createdBy))
+        .leftJoin(variantBytes, eq(variantBytes.assetId, asset.id))
+        .leftJoin(renditionBytes, eq(renditionBytes.assetId, asset.id))
+        .where(inArray(asset.status, ['processing', 'ready', 'failed']))
+        .groupBy(
+          asset.mime,
+          asset.projectId,
+          project.id,
+          project.name,
+          project.iconColor,
+          user.id,
+          user.name,
+          user.image,
+        ),
+      db.execute<{ project_id: string }>(sql`
+        select m.project_id from project_member m
+        where m.user_id = ${actor.id} and ${live('m')}
+        union
+        select b.project_id from board_grant g join board b on b.id = g.board_id
+        where b.deleted_at is null and g.user_id = ${actor.id} and ${liveGrant('g')}`),
+      db
+        .select({ id: user.id, name: user.name, image: user.image })
+        .from(user)
+        .where(isNull(user.deactivatedAt)),
+    ]);
+    const visibleSet = new Set(visibleProjects.map((p) => p.project_id));
     return storageUsage(
       rows.map((row) => ({
         ...row,
+        visible: row.projectId !== null && visibleSet.has(row.projectId),
         bytes: Number(row.bytes ?? 0),
         derivedBytes: Number(row.derivedBytes ?? 0),
       })),
@@ -635,11 +668,13 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
     const { projectId } = ProjectParams.parse(req.params);
     await requireProjectRole(db, actor, projectId, 'owner');
     const keys = await db.transaction(async (tx) => {
+      await lockMembers(tx, projectId, actor.id, 'owner');
       const files = await projectFiles(tx, [projectId]);
       const [gone] = await tx
         .delete(project)
         .where(eq(project.id, projectId))
         .returning({ name: project.name });
+      if (!gone) throw new HttpError('not_found', 'Project not found.');
       await recordAudit(tx, {
         action: 'project.deleted',
         actorId: actor.id,
@@ -647,7 +682,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
         targetId: projectId,
         projectId,
         ip: req.ip,
-        details: { name: gone?.name ?? null, files: files.length },
+        details: { name: gone.name, files: files.length },
       });
       await recordDeletions(tx, files);
       return files;
@@ -707,7 +742,9 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
             : expiresAt;
       const changed = end?.getTime() !== current?.expiresAt?.getTime();
       // A new member, or one whose access had ended, goes last in their list; a change keeps
-      // the place (decision 0134).
+      // the place (decision 0134). Once the end date has passed, sweep the ended membership first
+      // so old hidden board grants and pre-end email invitations do not return (decision 0156).
+      if (!current) await sweepEndedMembership(tx, userId, projectId);
       const position = current ? undefined : await nextOwnPosition(tx, userId);
       await tx
         .insert(projectMember)
@@ -748,9 +785,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
     // Anyone can leave a project; removing someone else is for owners.
     await requireProjectRole(db, actor, projectId, userId === actor.id ? 'viewer' : 'owner');
     await db.transaction(async (tx) => {
-      // The person first, before any row: leaving, their deletion would otherwise wait for
-      // their membership here while this waits for their row (decision 0134).
-      await lockAccount(tx, userId);
+      // Both people first, before any row: either one's deletion comes first or waits (0134).
+      await lockActiveAccount(tx, actor.id, userId);
       await lockMembers(tx, projectId, actor.id, userId === actor.id ? 'viewer' : 'owner');
       const [current] = await tx
         .select({ role: projectMember.role })
@@ -762,6 +798,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
       await tx
         .delete(projectMember)
         .where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, userId)));
+      const removedGrants = await removeBoardGrants(tx, userId, projectId);
+      await revokeAddressedInvitations(tx, userId, projectId);
       await recordAudit(tx, {
         action: 'project.member_removed',
         actorId: actor.id,
@@ -769,9 +807,12 @@ export function registerProjectRoutes(app: FastifyInstance, deps: Deps) {
         targetId: userId,
         projectId,
         ip: req.ip,
-        details: { role: current.role, left: userId === actor.id },
+        details: {
+          role: current.role,
+          left: userId === actor.id,
+          boardGrants: removedGrants.length,
+        },
       });
-      await revokeOutgrownInvitations(tx, userId, projectId);
     });
     notices.recheckAccess();
     return reply.status(204).send();

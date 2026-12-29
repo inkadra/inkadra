@@ -21,17 +21,27 @@ import {
   type Actor,
   activeGrant,
   activeMember,
+  anyUuid,
   atLeast,
   boardAccess,
   boardChains,
+  boardRoles,
+  boardRolesForPeople,
   effectiveRole,
   higher,
   live,
+  liveGrant,
   projectRole,
   requireBoardRole,
   requireProjectRole,
 } from '../access.ts';
-import { mergeInvitedRole, readExpiry, widensEnd } from '../access-expiry.ts';
+import {
+  hasExpiredMember,
+  mergeInvitedRole,
+  readExpiry,
+  sweepEndedMembership,
+  widensEnd,
+} from '../access-expiry.ts';
 import { recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
 import { type BoardNotifier, noNotices } from '../board-notices.ts';
@@ -50,6 +60,7 @@ import {
   invitedRole,
   inviterCanGrant,
   inviterHoldsRole,
+  removeBoardGrants,
   revokeOutgrownInvitations,
 } from '../invitations.ts';
 import { notTestAccount } from '../loadtest/accounts.ts';
@@ -237,13 +248,12 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
   }
   const joinUrl = (token: string) => `${config.PUBLIC_URL}/join/${token}`;
 
-  /** `fresh`: the token just made, for the answer that creates or resends an invitation. */
-  async function toInvitation(row: InvitationRow, fresh?: string): Promise<Invitation> {
-    const [inviter] = row.invitedBy
-      ? await db.select().from(user).where(eq(user.id, row.invitedBy))
-      : [];
-    // No link for one its inviter can no longer give: copying it would hand out a dead link.
-    const valid = (await currentStatus(db, row)) === 'valid';
+  function formatInvitation(
+    row: InvitationRow,
+    inviter: { id: string; name: string; image: string | null } | null,
+    valid: boolean,
+    fresh?: string,
+  ): Invitation {
     const token = !valid ? null : (fresh ?? (row.tokenSealed ? seal.open(row.tokenSealed) : null));
     return {
       id: row.id,
@@ -262,6 +272,124 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       lastSentAt: row.lastSentAt ? iso(row.lastSentAt) : null,
       accessExpiresAt: endOf(row.accessExpiresAt),
     };
+  }
+
+  /** `fresh`: the token just made, for the answer that creates or resends an invitation. */
+  async function toInvitation(row: InvitationRow, fresh?: string): Promise<Invitation> {
+    const [inviter] = row.invitedBy
+      ? await db
+          .select({ id: user.id, name: user.name, image: user.image })
+          .from(user)
+          .where(eq(user.id, row.invitedBy))
+      : [];
+    // No link for one its inviter can no longer give: copying it would hand out a dead link.
+    const valid = (await currentStatus(db, row)) === 'valid';
+    return formatInvitation(row, inviter ?? null, valid, fresh);
+  }
+
+  /** Batched list formatting: resolves inviters and their roles across all rows at once. */
+  async function toInvitations(rows: InvitationRow[], now: Date): Promise<Invitation[]> {
+    if (rows.length === 0) return [];
+    const inviterIds = [...new Set(rows.flatMap((r) => (r.invitedBy ? [r.invitedBy] : [])))];
+    const inviters =
+      inviterIds.length > 0
+        ? await db
+            .select({
+              id: user.id,
+              name: user.name,
+              image: user.image,
+              role: user.role,
+              deactivatedAt: user.deactivatedAt,
+            })
+            .from(user)
+            .where(anyUuid(user.id, inviterIds))
+        : [];
+    const inviterById = new Map(inviters.map((u) => [u.id, u]));
+    const activeInviter = (id: string | null) => {
+      if (!id) return null;
+      const u = inviterById.get(id);
+      return u && u.deactivatedAt === null ? u : null;
+    };
+    const needProject = rows.filter(
+      (r) =>
+        invitationStatus(r, now) === 'valid' &&
+        activeInviter(r.invitedBy) !== null &&
+        r.projectId !== null &&
+        r.boardId === null,
+    );
+    const needBoard = rows.filter(
+      (r) =>
+        invitationStatus(r, now) === 'valid' &&
+        activeInviter(r.invitedBy) !== null &&
+        r.boardId !== null,
+    );
+    const projectUserIds = [...new Set(needProject.map((r) => r.invitedBy as string))];
+    const projectIds = [...new Set(needProject.map((r) => r.projectId as string))];
+    const members =
+      projectUserIds.length > 0
+        ? await db
+            .select({
+              projectId: projectMember.projectId,
+              userId: projectMember.userId,
+              role: projectMember.role,
+            })
+            .from(projectMember)
+            .where(
+              and(
+                anyUuid(projectMember.userId, projectUserIds),
+                anyUuid(projectMember.projectId, projectIds),
+                activeMember(),
+              ),
+            )
+        : [];
+    const projectRoles = new Map(members.map((m) => [`${m.userId}:${m.projectId}`, m.role]));
+    const boardRoleMap = new Map<string, ProjectRole>();
+    if (needBoard.length > 0) {
+      const byInviter = new Map<string, Set<string>>();
+      const byBoard = new Map<string, Set<string>>();
+      for (const r of needBoard) {
+        const uid = r.invitedBy as string;
+        const bid = r.boardId as string;
+        const uSet = byInviter.get(uid) ?? new Set<string>();
+        uSet.add(bid);
+        byInviter.set(uid, uSet);
+        const bSet = byBoard.get(bid) ?? new Set<string>();
+        bSet.add(uid);
+        byBoard.set(bid, bSet);
+      }
+      if (byBoard.size < byInviter.size) {
+        await Promise.all(
+          [...byBoard].map(async ([bid, uids]) => {
+            const roles = await boardRolesForPeople(db, bid, [...uids]);
+            for (const [uid, role] of roles) boardRoleMap.set(`${uid}:${bid}`, role);
+          }),
+        );
+      } else {
+        await Promise.all(
+          [...byInviter].map(async ([uid, bids]) => {
+            const roles = await boardRoles(db, { id: uid }, [...bids]);
+            for (const [bid, role] of roles) boardRoleMap.set(`${uid}:${bid}`, role);
+          }),
+        );
+      }
+    }
+    return rows.map((row) => {
+      const inviter = row.invitedBy ? (inviterById.get(row.invitedBy) ?? null) : null;
+      let valid = invitationStatus(row, now) === 'valid';
+      if (valid) {
+        if (!inviter || inviter.deactivatedAt !== null) valid = false;
+        else if (row.boardId) {
+          const needed = invitedRole(row) ?? 'viewer';
+          valid = atLeast(boardRoleMap.get(`${inviter.id}:${row.boardId}`) ?? null, needed);
+        } else if (row.projectId) {
+          const needed = invitedRole(row) ?? 'viewer';
+          valid = atLeast(projectRoles.get(`${inviter.id}:${row.projectId}`) ?? null, needed);
+        } else {
+          valid = inviter.role === 'admin';
+        }
+      }
+      return formatInvitation(row, inviter, valid);
+    });
   }
 
   /** The role an actor has over what an invitation targets, or throws. */
@@ -391,17 +519,29 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
 
   /**
    * Before any row of a grant change: both people (a deletion of either comes first or waits,
-   * and a gone or deactivated actor gets 401), then the project row, which a deletion of its
-   * sole owner locks before it deletes the boards and their grants (decision 0134).
+   * and a gone or deactivated actor gets 401), then the project row `FOR SHARE`, which excludes
+   * both project deletion/member changes (`FOR UPDATE`) and board restores (`FOR NO KEY UPDATE`)
+   * without blocking concurrent grant/invitation writes or FK checks (decision 0134). When
+   * `sweepExpired` is set and the target still has an expired, unswept project membership, takes
+   * `FOR NO KEY UPDATE` instead and sweeps that membership first so the new grant is kept
+   * (decision 0156).
    */
-  async function lockGrant(tx: Tx, actorId: string, userId: string, projectId: string) {
+  async function lockGrant(
+    tx: Tx,
+    actorId: string,
+    userId: string,
+    projectId: string,
+    { sweepExpired = false }: { sweepExpired?: boolean } = {},
+  ) {
     await lockActiveAccount(tx, actorId, userId);
+    const expired = sweepExpired && (await hasExpiredMember(tx, userId, projectId));
     const [live] = await tx
       .select({ id: project.id })
       .from(project)
       .where(eq(project.id, projectId))
-      .for('key share');
+      .for(expired ? 'no key update' : 'share');
     if (!live) throw new HttpError('not_found', 'Project not found.');
+    if (expired) await sweepEndedMembership(tx, userId, projectId);
   }
 
   /**
@@ -436,7 +576,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
     if (!target) throw new HttpError('not_found', 'User not found.');
     const { board: found } = await checkGrant(db, actor, boardId, userId, role);
     const saved = await db.transaction(async (tx) => {
-      await lockGrant(tx, actor.id, userId, found.projectId);
+      await lockGrant(tx, actor.id, userId, found.projectId, { sweepExpired: true });
       const [still] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId));
       if (!still) throw new HttpError('not_found', 'User not found.');
       const mine = await checkGrant(tx, actor, boardId, userId, role);
@@ -495,10 +635,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
     await db.transaction(async (tx) => {
       await lockGrant(tx, actor.id, userId, found.projectId);
       const mine = await checkGrant(tx, actor, boardId, userId);
-      const removed = await tx
-        .delete(boardGrant)
-        .where(and(eq(boardGrant.boardId, boardId), eq(boardGrant.userId, userId)))
-        .returning({ userId: boardGrant.userId, role: boardGrant.role });
+      const removed = await removeBoardGrants(tx, userId, mine.board.projectId, boardId);
       if (removed.length === 0) throw new HttpError('not_found', 'No grant on this board.');
       await recordAudit(tx, {
         action: 'board.grant_removed',
@@ -509,7 +646,6 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
         ip: req.ip,
         details: { userId, role: removed[0]?.role ?? null },
       });
-      await revokeOutgrownInvitations(tx, userId, mine.board.projectId);
     });
     notices.recheckAccess();
     return reply.status(204).send();
@@ -517,18 +653,20 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
 
   app.get(v1('/shared-boards'), async (req) => {
     const actor = await requireActor(auth, req, db);
+    const clip = tokenScope(req) === 'clip';
     // A Clipper token does not list projects it cannot clip to (decision 0137): a board it can
     // edit there through a grant is offered here instead, as a shared board.
-    const listedProjects =
-      tokenScope(req) === 'clip' ? sql`and pm.role in ('owner', 'editor')` : sql``;
+    const listedProjects = clip ? sql`and pm.role in ('owner', 'editor')` : sql``;
     const rows = await db
       .select({ board })
       .from(boardGrant)
       .innerJoin(board, eq(board.id, boardGrant.boardId))
+      .innerJoin(project, eq(project.id, board.projectId))
       .where(
         and(
           eq(boardGrant.userId, actor.id),
           isNull(board.deletedAt),
+          clip ? isNull(project.archivedAt) : undefined,
           activeGrant(),
           sql`not exists (select 1 from ${projectMember} pm where pm.project_id = ${board.projectId} and pm.user_id = ${actor.id} and (pm.expires_at is null or pm.expires_at > now()) ${listedProjects})`,
         ),
@@ -555,17 +693,19 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
 
   app.get(v1('/users/search'), async (req) => {
     const actor = await requireActor(auth, req, db);
-    const { q } = UserSearchQuery.parse(req.query ?? {});
+    const { q, projectId } = UserSearchQuery.parse(req.query ?? {});
     await searchLimiter.require(actor.id, 'Too many searches: wait a minute.');
+    if (projectId) await requireProjectRole(db, actor, projectId, 'editor');
     const [sharer] = await db.execute<{ ok: number }>(sql`
       select 1 as ok from ${projectMember} m
       where m.user_id = ${actor.id} and m.role in ('owner', 'editor') and ${live('m')}
       union all
       select 1 from ${boardGrant} g
-      where g.user_id = ${actor.id} and g.role in ('owner', 'editor') and ${live('g')}
+      where g.user_id = ${actor.id} and g.role in ('owner', 'editor') and ${liveGrant('g')}
       limit 1`);
     if (!sharer) throw new HttpError('forbidden', 'Only people who can share can search.');
     const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const matches = or(ilike(user.name, like), ilike(user.email, like));
     const rows = await db
       .select()
       .from(user)
@@ -573,18 +713,30 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
         and(
           ne(user.id, actor.id),
           notTestAccount,
-          or(
-            // Only a verified address is found by exact match: rights given through it reach
-            // the person who owns the mailbox (decision 0011).
-            and(eq(user.email, q.toLowerCase()), eq(user.emailVerified, true)),
-            and(
-              or(ilike(user.name, like), ilike(user.email, like)),
-              sql`exists (
+          projectId
+            ? // The people `touchesProject` lets a crew row link to.
+              and(
+                matches,
+                sql`(exists (
+                  select 1 from ${projectMember} m
+                  where m.project_id = ${projectId} and m.user_id = ${user.id} and ${live('m')})
+                or exists (
+                  select 1 from ${boardGrant} g join ${board} b on b.id = g.board_id
+                  where b.project_id = ${projectId} and b.deleted_at is null
+                    and g.user_id = ${user.id} and ${liveGrant('g')}))`,
+              )
+            : or(
+                // Only a verified address is found by exact match: rights given through it reach
+                // the person who owns the mailbox (decision 0011).
+                and(eq(user.email, q.toLowerCase()), eq(user.emailVerified, true)),
+                and(
+                  matches,
+                  sql`exists (
                 select 1 from ${projectMember} a join ${projectMember} b on a.project_id = b.project_id
                 where a.user_id = ${actor.id} and b.user_id = ${user.id}
                   and ${live('a')} and ${live('b')})`,
-            ),
-          ),
+                ),
+              ),
         ),
       )
       .orderBy(asc(user.name))
@@ -622,7 +774,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
       .from(invitation)
       .where(and(usable, where))
       .orderBy(asc(invitation.createdAt));
-    return { items: await Promise.all(rows.map((r) => toInvitation(r))) };
+    return { items: await toInvitations(rows, now) };
   });
 
   app.post(v1('/invitations'), async (req, reply) => {
@@ -696,12 +848,14 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
             .from(user)
             .where(eq(user.id, existing.id));
           if (!still) throw new HttpError('not_found', 'User not found.');
+          const expired = await hasExpiredMember(tx, existing.id, projectId);
           const [live] = await tx
             .select({ id: project.id })
             .from(project)
             .where(eq(project.id, projectId))
-            .for('key share');
+            .for(expired ? 'no key update' : 'share');
           if (!live) throw new HttpError('not_found', 'Project not found.');
+          if (expired) await sweepEndedMembership(tx, existing.id, projectId);
           const mine = await checkManager(tx, { ...actor, role: self.role });
           // The answer is read before the commit: their deletion may come right after it.
           const entry = () => entryFor(tx as unknown as Database, target, existing.id);
@@ -798,7 +952,7 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
           .select({ id: project.id })
           .from(project)
           .where(eq(project.id, projectId))
-          .for('key share');
+          .for('share');
         if (!live) throw new HttpError('not_found', 'Project not found.');
       }
       await checkManager(tx, { ...actor, role: self.role });

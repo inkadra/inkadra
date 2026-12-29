@@ -38,6 +38,7 @@ import {
 import { memoryMailer, noMailer } from '../mailer.ts';
 import * as notifications from '../notifications.ts';
 import { EMAIL_GROUP_DELAY_MS, sendDigests, sendImmediateEmails } from '../notifications.ts';
+import { writeBoardIndex } from '../search/index-doc.ts';
 import { clearExpiredGuestNames, DocViews, resolveLink } from '../share-links.ts';
 import { animatedVariantKey } from '../storage.ts';
 import { testDeps } from '../test-deps.ts';
@@ -194,11 +195,13 @@ describe.skipIf(!url)('guest share links (needs DATABASE_URL)', () => {
     const state = Y.encodeStateAsUpdate(doc);
     await db
       .insert(boardDoc)
-      .values({ boardId, state, schemaVersion: 3, size: state.byteLength })
+      .values({ boardId, state, schemaVersion: 3, size: state.byteLength, filesIndexed: false })
       .onConflictDoUpdate({
         target: boardDoc.boardId,
-        set: { state, size: state.byteLength, updatedAt: new Date() },
+        set: { state, size: state.byteLength, updatedAt: new Date(), filesIndexed: false },
       });
+    // Its files are recorded with the index, as for an imported project (decision 0150).
+    await db.transaction((tx) => writeBoardIndex(tx, boardId, doc));
   }
 
   async function makeAsset(projectId: string, filename: string, kind: 'image' | 'file' = 'image') {
@@ -2954,6 +2957,28 @@ describe.skipIf(!url)('guest share links (needs DATABASE_URL)', () => {
     expect(
       (await call({ cookie: anonymous }, 'POST', g(link, `/boards/${S}/review-summary`))).status,
     ).toBe(403);
+  });
+
+  it('leaves decisions on shots of omitted scenes out of the summary', async () => {
+    const S = await insertBoard(P, 'Storyboard omitted', B.R);
+    const scene = { ...el, id: 'scene1____', type: 'scene', parent: null, number: '1', title: '' };
+    const shots = [
+      { ...el, id: 'shot1_____', type: 'frame', parent: scene.id },
+      { ...el, id: 'shot2_____', type: 'frame', parent: null },
+    ];
+    await saveDoc(S, [scene, ...shots] as Element[]);
+    const link = await createLink('editor', S, { role: 'guest_approve' });
+    const guest = (await open(link, { name: 'Cliente' })).cookie;
+    const send = () => call({ cookie: guest }, 'POST', g(link, `/boards/${S}/review-summary`));
+    const approve = async (id: string) => {
+      const path = g(link, `/boards/${S}/elements/${id}/review`);
+      expect((await call({ cookie: guest }, 'PUT', path, { status: 'approved' })).status).toBe(200);
+    };
+    await approve('shot1_____');
+    await saveDoc(S, [{ ...scene, omitted: true }, ...shots] as Element[]);
+    expect((await send()).body).toEqual({ approved: 0, changesRequested: 0, sent: false });
+    await approve('shot2_____');
+    expect((await send()).body).toEqual({ approved: 1, changesRequested: 0, sent: true });
   });
 
   it('tells summaries from changes without the clock of the app server', async () => {

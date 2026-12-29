@@ -36,7 +36,9 @@ import {
   sheetPdf,
   sheetPicture,
   sheetWords,
+  storedPlanElements,
 } from '../plan-sheet.ts';
+import { writeBoardIndex } from '../search/index-doc.ts';
 import { linkElements, viewOf } from '../share-links.ts';
 import { testDeps } from '../test-deps.ts';
 import { createApp } from './app.ts';
@@ -309,6 +311,47 @@ describe('the pictures and the fonts of the PDF', () => {
     expect(checked.sort()).toEqual(['Regular', 'SemiBold']);
   });
 
+  it('migrates stored board documents before reading set plans (schema 25 -> 26)', () => {
+    const boardId = randomUUID();
+    const doc = new Y.Doc();
+    doc.getMap('meta').set('boardId', boardId);
+    doc.getMap('meta').set('schemaVersion', 25);
+    const plan = new Y.Map<unknown>([
+      ['id', 'planAAAAAAAA'],
+      ['type', 'plan'],
+      ['x', 0],
+      ['y', 0],
+      ['w', 480],
+      ['z', 'a0'],
+      ['parent', null],
+      ['createdBy', null],
+      ['createdAt', 0],
+      [
+        'icons',
+        Y.Array.from([
+          new Y.Map<unknown>([
+            ['id', 'iconAAAAAAAA'],
+            ['kind', 'actor'],
+            ['color', '#111111'],
+            ['x', 1000],
+            ['y', 1000],
+            ['steps', [{ x: 500, y: 500 }]],
+            ['note', 'Door, enters'],
+          ]),
+        ]),
+      ],
+    ]);
+    doc.getMap('elements').set('planAAAAAAAA', plan);
+    const elements = storedPlanElements(boardId, Y.encodeStateAsUpdate(doc));
+    const read = elements.find((el): el is PlanElement => el.type === 'plan');
+    expect(read?.icons?.[0]?.stepNote).toBe('Door, enters');
+    expect(read?.icons?.[0]?.note).toBeUndefined();
+
+    // A document written by a newer build still reads without failing.
+    doc.getMap('meta').set('schemaVersion', 999);
+    expect(() => storedPlanElements(boardId, Y.encodeStateAsUpdate(doc))).not.toThrow();
+  });
+
   // The measure of decision 0122: `PLAN_SHEET_BENCH=1` prints it.
   it.runIf(process.env.PLAN_SHEET_BENCH)(
     'renders a full plan of 300 icons and 3 setups with a 2048 px picture',
@@ -394,9 +437,10 @@ describe.skipIf(!url)('the sheet routes (needs DATABASE_URL)', () => {
   };
   const config = loadConfig(env);
   const log = pino({ level: 'silent' });
-  const { db, sql: client } = createDatabase(config.DATABASE_URL, 4);
-  const auth = createAuth(config, db);
-  const deps = testDeps(db, log);
+  let db: ReturnType<typeof createDatabase>['db'];
+  let client: ReturnType<typeof createDatabase>['sql'];
+  let auth: ReturnType<typeof createAuth>;
+  let deps: ReturnType<typeof testDeps>;
   let app: Awaited<ReturnType<typeof createApp>>;
   const people: Record<string, { cookie: string; id: string }> = {};
   let projectId = '';
@@ -450,11 +494,19 @@ describe.skipIf(!url)('the sheet routes (needs DATABASE_URL)', () => {
     const state = Y.encodeStateAsUpdate(doc);
     await db
       .insert(boardDoc)
-      .values({ boardId: board, state, schemaVersion: 3, size: state.byteLength })
+      .values({
+        boardId: board,
+        state,
+        schemaVersion: 3,
+        size: state.byteLength,
+        filesIndexed: false,
+      })
       .onConflictDoUpdate({
         target: boardDoc.boardId,
-        set: { state, size: state.byteLength, updatedAt: new Date() },
+        set: { state, size: state.byteLength, updatedAt: new Date(), filesIndexed: false },
       });
+    // Its files are recorded with the index, as for an imported project (decision 0150).
+    await db.transaction((tx) => writeBoardIndex(tx, board, doc));
   }
 
   /** A ready picture with a 512 and a 2048 px thumbnail, the one the sheet picks. */
@@ -498,6 +550,9 @@ describe.skipIf(!url)('the sheet routes (needs DATABASE_URL)', () => {
   }
 
   beforeAll(async () => {
+    ({ db, sql: client } = createDatabase(config.DATABASE_URL, 4));
+    auth = createAuth(config, db);
+    deps = testDeps(db, log);
     await runMigrations(config.DATABASE_URL, migrationsFolder);
     await db.execute(sql`truncate table "user", project, instance_setting cascade`);
     app = await createApp({ config, db, auth, log, ...deps });

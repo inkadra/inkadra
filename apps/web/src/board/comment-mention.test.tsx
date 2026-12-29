@@ -120,3 +120,43 @@ it('reloads the people on a new mention and says when no one matches', async () 
   expect(host.querySelector('[role="option"]')?.textContent).toBe('Giulia Bianchi');
   expect(host.textContent).not.toContain('comments.noMentionMatch');
 });
+
+it('keeps an unsent reply while the panel is away, until it is cancelled', async () => {
+  const render = (shown: boolean) =>
+    act(async () =>
+      root.render(
+        shown && (
+          <Thread
+            thread={thread}
+            writable
+            targetLabel="Card"
+            pinNumber={0}
+            showTarget={false}
+            canJump={false}
+            onJump={vi.fn()}
+          />
+        ),
+      ),
+    );
+  const press = (label: string) =>
+    act(async () =>
+      [...host.querySelectorAll('button')].find((b) => b.textContent === label)?.click(),
+    );
+  await render(true);
+  await press('comments.reply');
+  const field = host.querySelector('textarea') as HTMLTextAreaElement;
+  await act(async () => type(field, 'Quasi pronto', 12));
+  await render(false);
+  await render(true);
+  expect(host.querySelector('textarea')?.value).toBe('Quasi pronto');
+  // Only pressing Reply moves the focus into it, not the panel coming back.
+  expect(document.activeElement).not.toBe(host.querySelector('textarea'));
+  await press('comments.reply');
+  await press('comments.reply');
+  expect(document.activeElement).toBe(host.querySelector('textarea'));
+
+  await press('comments.cancel');
+  await render(false);
+  await render(true);
+  expect(host.querySelector('textarea')).toBeNull();
+});

@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { detectScreenplay, readScreenplay } from './parse.ts';
+import { detectScreenplay, ReaderMissing, readScreenplay } from './parse.ts';
 import { ScriptError } from './script.ts';
 
 const terminate = vi.fn();
 const postMessage = vi.fn();
 type FakeWorker = {
   onmessage?: (event: { data: unknown }) => void;
-  onerror?: () => void;
+  onerror?: (event: { message?: string }) => void;
   onmessageerror?: () => void;
 };
 let worker: FakeWorker;
@@ -15,7 +15,7 @@ vi.stubGlobal(
   'Worker',
   class {
     onmessage?: (event: { data: unknown }) => void;
-    onerror?: () => void;
+    onerror?: (event: { message?: string }) => void;
     constructor() {
       worker = this;
       workers.push(this);
@@ -110,4 +110,15 @@ it('runs two workers at once; a queued read starts its deadline with its own wor
   workers[2]?.onmessage?.({ data: { kind: 'screenplay', error: 'noText' } });
   expect(await Promise.all(settled)).toEqual(['empty', 'timeout', 'noText']);
   expect(terminate).toHaveBeenCalledTimes(3);
+});
+it('tells a reader that did not load from a script that cannot be read', async () => {
+  const unloaded = readScreenplay(file);
+  worker.onerror?.({});
+  await expect(unloaded).rejects.toBeInstanceOf(ReaderMissing);
+  const noPdf = readScreenplay(file);
+  worker.onmessage?.({ data: { kind: 'screenplay', error: 'missing' } });
+  await expect(noPdf).rejects.toBeInstanceOf(ReaderMissing);
+  const crashed = readScreenplay(file);
+  worker.onerror?.({ message: 'Uncaught RangeError' });
+  await expect(crashed).rejects.toThrow('invalid');
 });

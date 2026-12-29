@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api.ts';
 import {
   describeNotification,
+  EmailNotifications,
   initials,
   NotificationBell,
   NotificationList,
@@ -20,7 +21,7 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('../board/connection.ts', () => ({ useBoardConnection: vi.fn(() => null) }));
 
-vi.mock('../lib/api.ts', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
+vi.mock('../lib/api.ts', () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
 
 const baseNotification = {
   actor: { kind: 'user', user: { id: 'u1', name: 'Laura', image: null } },
@@ -134,11 +135,11 @@ describe('swiping a notification on a phone', () => {
 it('builds initials from the first two words, ignoring extra whitespace', () => {
   expect(initials('Giulia Bianchi')).toBe('GB');
   expect(initials('  Giulia   Bianchi ')).toBe('GB');
-  expect(initials('Laura')).toBe('LA');
+  expect(initials('Laura')).toBe('L');
   expect(initials(null)).toBe('IN');
   expect(initials('')).toBe('IN');
   expect(initials('Carla (cliente)')).toBe('CC');
-  expect(initials('(ospite)')).toBe('OS');
+  expect(initials('(ospite)')).toBe('O');
 });
 
 it('names an opened link by its label, with no guest or visit details', () => {
@@ -1134,6 +1135,90 @@ it('folds the in-app reports of a day into one row that unfolds (decision 0124)'
     expect(folded?.getAttribute('aria-expanded')).toBe('true');
     expect(host.querySelector('[data-notification-id="r1"]')).not.toBeNull();
     expect(host.querySelector('[data-notification-id="r2"]')).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('reverts only the failed notification preference when a concurrent change succeeds', async () => {
+  vi.mocked(api.get).mockResolvedValueOnce({
+    email: 'immediate',
+    inboxOff: [],
+    emailOff: [],
+  });
+  let rejectFirst!: (err: unknown) => void;
+  let resolveSecond!: (v: unknown) => void;
+  vi.mocked(api.patch)
+    .mockImplementationOnce(() => new Promise((_res, rej) => (rejectFirst = rej)))
+    .mockImplementationOnce(() => new Promise((res) => (resolveSecond = res)));
+
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<EmailNotifications />));
+    const checkboxes = [...host.querySelectorAll<HTMLInputElement>('table input[type="checkbox"]')];
+    const inboxBox = checkboxes.find(
+      (c) =>
+        !c.disabled && c.getAttribute('aria-label')?.endsWith(': settingsUi.notifications.inbox'),
+    )!;
+    const emailBox = checkboxes.find(
+      (c) =>
+        !c.disabled &&
+        c.getAttribute('aria-label')?.endsWith(': settingsUi.notifications.email') &&
+        c.getAttribute('aria-label')?.split(':')[0] !==
+          inboxBox.getAttribute('aria-label')?.split(':')[0],
+    )!;
+
+    await act(async () => inboxBox.click());
+    await act(async () => emailBox.click());
+
+    await act(async () => resolveSecond({}));
+    await act(async () => rejectFirst(new Error('fail')));
+
+    expect(inboxBox.checked).toBe(true);
+    expect(emailBox.checked).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('marks all read up to the newest shown notification timestamp regardless of device clock', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  // Device clock is behind the server timestamps of shown notifications.
+  const newestShown = new Date(Date.now() + 60_000).toISOString();
+  const olderShown = new Date(Date.now() + 30_000).toISOString();
+  vi.mocked(api.get).mockResolvedValue({
+    items: [
+      { ...baseNotification, id: 'n-new', createdAt: newestShown, readAt: null },
+      { ...baseNotification, id: 'n-old', createdAt: olderShown, readAt: null },
+    ],
+    nextCursor: null,
+  });
+  vi.mocked(api.post).mockResolvedValue({});
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <NotificationList
+            unread={2}
+            onClose={vi.fn()}
+            onNavigate={vi.fn()}
+            onCount={vi.fn().mockResolvedValue(undefined)}
+          />
+        </MemoryRouter>,
+      ),
+    );
+    const readAll = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === 'notifications.readAll',
+    );
+    await act(async () => readAll?.click());
+    expect(api.post).toHaveBeenCalledWith('/me/notifications/read-all', { before: newestShown });
+    expect(host.querySelectorAll('li.notification.is-unread')).toHaveLength(0);
   } finally {
     await act(async () => root.unmount());
     host.remove();

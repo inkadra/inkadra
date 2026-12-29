@@ -3,7 +3,6 @@
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { VideoRung } from '@inkadra/shared';
 import IORedis from 'ioredis';
 import pino, { type Logger } from 'pino';
 import { startInlineExpirySweep } from './access-expiry.ts';
@@ -34,7 +33,12 @@ import {
 } from './collab.ts';
 import { CollabLeaseLostError, takeCollabEpoch } from './collab-epoch.ts';
 import { type Config, loadConfig, VERSION } from './config.ts';
-import { createDatabase, runMigrations, waitForMigrations } from './db/client.ts';
+import {
+  createDatabase,
+  requireCurrentSchema,
+  runMigrations,
+  waitForMigrations,
+} from './db/client.ts';
 import { startSandboxSweep } from './demo.ts';
 import { createApp } from './http/app.ts';
 import { sweepClipTemp } from './http/clip-routes.ts';
@@ -48,7 +52,6 @@ import type { VideoEncoder } from './media/hwaccel.ts';
 import { detectVideoEncoder } from './media/hwaccel.ts';
 import { LiveSessions } from './media/live.ts';
 import { mapUserAgent } from './media/maps.ts';
-import { DEFAULT_VIDEO_QUALITY } from './media/quality.ts';
 import { sweepJobDirs } from './media/scratch.ts';
 import { mediaTools } from './media/tools.ts';
 import { checkHealth } from './monitor/health.ts';
@@ -73,7 +76,7 @@ import {
 } from './shutdown.ts';
 import { createStorage, redirectWarnings } from './storage.ts';
 import { directVersionWriter, type VersionWriter } from './versions.ts';
-import { cachedVideoSettings } from './video-settings.ts';
+import { cachedVideoSettings, envProxySettings } from './video-settings.ts';
 
 const COMMANDS = [
   'web',
@@ -158,6 +161,9 @@ async function main() {
     return;
   }
 
+  /** The worker of deploy/compose.office.yaml: no backups, video copies or recurring jobs. */
+  const officeOnly = command === 'worker' && config.WORKER_QUEUES === 'office';
+
   // Filled in once everything to close is known; a lost lease before then waits for it.
   const closers: Array<() => Promise<unknown>> = [];
   const stop = shutdownOnce(async (signal) => {
@@ -208,7 +214,7 @@ async function main() {
 
   // The roles that write backups (the one before an upgrade, nightly, manual) refuse to start
   // without a folder they can write to (#899).
-  if (['migrate', 'web', 'all', 'worker'].includes(command)) {
+  if (['migrate', 'web', 'all', 'worker'].includes(command) && !officeOnly) {
     await checkBackupDir(backupDirOf(config));
     const remote = backupRemoteLabel(config);
     if (remote && !config.BACKUP_AGE_RECIPIENT)
@@ -303,7 +309,11 @@ async function main() {
   if (sweptJobs > 0) log.info({ swept: sweptJobs }, 'removed stale media job folders');
   // The encoder of playable copies, where they are made: tried once, at start (#358).
   let encoder: VideoEncoder | undefined;
-  if (command === 'worker' || command === 'all' || (command === 'web' && !config.REDIS_URL)) {
+  if (
+    (command === 'worker' && !officeOnly) ||
+    command === 'all' ||
+    (command === 'web' && !config.REDIS_URL)
+  ) {
     if (config.VIDEO_PROXIES)
       encoder = await chooseVideoEncoder(
         db,
@@ -322,18 +332,7 @@ async function main() {
     ...(config.MAPS
       ? { maps: { tileUrl: config.MAP_TILE_URL, userAgent: mapUserAgent(config.PUBLIC_URL) } }
       : {}),
-    proxies: {
-      enabled: config.VIDEO_PROXIES,
-      maxDurationS: config.VIDEO_PROXY_MAX_DURATION,
-      maxSourceBytes: config.VIDEO_PROXY_MAX_SOURCE_SIZE,
-      resolution: config.VIDEO_PROXY_RESOLUTION ?? 1080,
-      quality: DEFAULT_VIDEO_QUALITY,
-      bitrate: config.VIDEO_PROXY_BITRATE ?? null,
-      rungs: ['480', '720', '1080'] as VideoRung[],
-      playable: 'heavy' as const,
-      threads: config.VIDEO_PROXY_THREADS,
-      ...(encoder ? { encoder } : {}),
-    },
+    proxies: { ...envProxySettings(config), ...(encoder ? { encoder } : {}) },
     // Settings → Video (decision 0128), read by every job.
     videoEnv: config,
     // Advanced → "Rifai il test di prestazioni": detection and live benchmark again, saved for
@@ -379,6 +378,7 @@ async function main() {
         recheckAccess: () => workerNotices?.recheckAccess(),
       },
       ...media,
+      officeOnly,
       proxyConcurrency:
         config.VIDEO_PROXY_CONCURRENCY ?? (encoder && encoder.backend !== 'software' ? 2 : 1),
       mailer,
@@ -531,7 +531,6 @@ async function main() {
           storage,
           tmpDir,
           encoder: hardware,
-          proxies: media.proxies,
           log,
         });
         await sessions.start();
@@ -616,6 +615,7 @@ async function main() {
     store: monitor,
     log,
     latency,
+    officeOnly,
     ...(collab
       ? { presence: collab.presence, stores: collab.stores, boardBytes: collab.boardBytes }
       : {}),
@@ -725,9 +725,9 @@ async function backupCommand(config: Config, log: Logger, args: string[]) {
   }
   if (action === 'create' && args.length === 1) {
     await checkBackupDir(dir);
-    await runMigrations(config.DATABASE_URL, migrationsFolder);
     const { db, sql } = createDatabase(config.DATABASE_URL, 2);
     try {
+      await requireCurrentSchema(sql, migrationsFolder);
       const row = await startBackup(db, 'manual', null);
       if (!row) throw new Error('A backup is already running.');
       const done = await runBackup(

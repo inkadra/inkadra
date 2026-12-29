@@ -1329,6 +1329,20 @@ describe.skipIf(!url)('team comments, reviews and notifications', () => {
     expect(
       (await db.select().from(notification).where(eq(notification.id, hidden.id)))[0]?.readAt,
     ).toBeNull();
+    // Sub-millisecond created_at echoed back at millisecond precision is still marked read.
+    const subMs = await addNotification('viewer', root);
+    await db.execute(
+      sql`update notification set created_at = '2026-01-01T13:00:00.123456Z' where id = ${subMs.id}`,
+    );
+    const laterMs = await addNotification('viewer', root, {
+      createdAt: new Date('2026-01-01T13:00:00.124Z'),
+    });
+    await call('viewer', 'POST', '/me/notifications/read-all', {
+      before: '2026-01-01T13:00:00.123Z',
+    });
+    const afterSubMs = await db.select().from(notification);
+    expect(afterSubMs.find((r) => r.id === subMs.id)?.readAt).not.toBeNull();
+    expect(afterSubMs.find((r) => r.id === laterMs.id)?.readAt).toBeNull();
     await db.update(board).set({ deletedAt: new Date() }).where(eq(board.id, root));
     expect((await call('viewer', 'POST', `/me/notifications/${old.id}/unread`)).statusCode).toBe(
       404,

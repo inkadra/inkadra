@@ -27,6 +27,7 @@ import { type BoardConnection, createSaveStore } from '../board/connection.ts';
 import { CardExtrasContext, GuestModeContext } from '../board/context.ts';
 import { NO_PEERS } from '../board/presence.ts';
 import { BoardStore } from '../board/store.ts';
+import { retryAfterMs } from '../lib/api.ts';
 import { useIsPhone } from '../lib/phone.ts';
 import { NoSessionProvider } from '../lib/session.tsx';
 import { GuestTutorial } from '../tutorial/GuestTutorial.tsx';
@@ -39,13 +40,14 @@ import { GuestViewer } from './GuestViewer.tsx';
 import { toAsset } from './guest-assets.ts';
 import { createGuestDoc, syncGuestDoc } from './guest-doc.ts';
 import {
+  drawnForGuests,
   failureOf,
   isPicture,
   needsSession,
   type Rights,
-  retryAfterMs,
   rightsOf,
   type Stop,
+  shotsToReview,
 } from './model.ts';
 import { NameDialog } from './NameDialog.tsx';
 import { createPoller, type Poller, type PollOutcome } from './poller.ts';
@@ -118,6 +120,8 @@ export function GuestBoardScreen({
   const snapshotRef = useRef<GuestBoardSnapshot | null>(null);
   const sessionAsked = useRef(Date.now());
   const poller = useRef<Poller | null>(null);
+  const boardIdRef = useRef(boardId);
+  boardIdRef.current = boardId;
   const sessionRef = useRef(session);
   sessionRef.current = session;
   // The page's callbacks change with each of its renders; polling must not restart for that.
@@ -149,7 +153,7 @@ export function GuestBoardScreen({
       try {
         const next = await guestApi.snapshot(linkId, boardId, version.current, signal);
         // A board left meanwhile: its answer must not land on the new one.
-        if (signal.aborted) return { kind: 'done' };
+        if (signal.aborted || boardIdRef.current !== boardId) return { kind: 'done' };
         setOffline(false);
         const prev = snapshotRef.current;
         if (next) {
@@ -230,13 +234,17 @@ export function GuestBoardScreen({
     };
   }, [load]);
 
+  const drawn = useMemo(
+    () => (snapshot ? drawnForGuests(snapshot.board.kind, snapshot.elements) : []),
+    [snapshot],
+  );
   // The snapshot drawn by the board's own canvas, through a doc that lives only here.
   useEffect(() => {
     if (!store || !snapshot || snapshot.board.id !== boardId) return;
     for (const a of snapshot.assets) primeAsset(toAsset(a));
-    syncGuestDoc(store.doc, snapshot.elements, snapshot.board.aspect);
+    syncGuestDoc(store.doc, drawn, snapshot.board.aspect);
     setLoaded(boardId);
-  }, [store, snapshot, boardId]);
+  }, [store, snapshot, drawn, boardId]);
 
   const assets = useMemo(() => new Map((snapshot?.assets ?? []).map((a) => [a.id, a])), [snapshot]);
   const picks = useMemo(
@@ -252,10 +260,16 @@ export function GuestBoardScreen({
     [snapshot],
   );
 
-  const withName = useCallback((action: () => unknown) => {
-    if (sessionRef.current.guest.name) void action();
-    else setNaming({ next: action });
-  }, []);
+  const withName = useCallback(
+    (action: () => unknown) => {
+      if (sessionRef.current.guest.name)
+        void Promise.resolve()
+          .then(() => action())
+          .catch((err) => setNotice(fail(err)));
+      else setNaming({ next: action });
+    },
+    [fail],
+  );
 
   const refresh = useCallback(() => poller.current?.poke({ force: true }), []);
 
@@ -263,8 +277,9 @@ export function GuestBoardScreen({
     async (elementId: string, body: SetPick) => {
       try {
         const saved = await guestApi.pick(linkId, boardId, elementId, body);
+        if (boardIdRef.current !== boardId) return;
         setSnapshot((s) =>
-          s
+          s && s.board.id === boardId
             ? {
                 ...s,
                 picks: [
@@ -276,6 +291,7 @@ export function GuestBoardScreen({
         );
         refresh();
       } catch (err) {
+        if (boardIdRef.current !== boardId) return;
         // Anything else goes back to the control, which words it with `fail` (#830).
         if (failureOf(err).kind === 'name') setNaming({ next: () => pick(elementId, body) });
         else throw err;
@@ -288,8 +304,9 @@ export function GuestBoardScreen({
     async (elementId: string, body: GuestSetElementReview) => {
       try {
         const saved = await guestApi.review(linkId, boardId, elementId, body);
+        if (boardIdRef.current !== boardId) return false;
         setSnapshot((s) =>
-          s
+          s && s.board.id === boardId
             ? {
                 ...s,
                 reviews: [
@@ -302,6 +319,7 @@ export function GuestBoardScreen({
         refresh();
         return true;
       } catch (err) {
+        if (boardIdRef.current !== boardId) return false;
         if (failureOf(err).kind === 'name') {
           setNaming({ next: () => review(elementId, body) });
           return false;
@@ -396,8 +414,8 @@ export function GuestBoardScreen({
   // On a phone a storyboard opens as a review, one shot at a time (#110, mockup screen 9).
   const phone = useIsPhone();
   const [showBoard, setShowBoard] = useState(false);
-  const canReview =
-    phone && rights.review && (snapshot?.elements.some((e) => e.type === 'frame') ?? false);
+  const hasShots = useMemo(() => shotsToReview(snapshot?.elements ?? []).length > 0, [snapshot]);
+  const canReview = phone && rights.review && hasShots;
   const reviewing = canReview && !showBoard;
 
   const crumbs = snapshot
@@ -504,13 +522,14 @@ export function GuestBoardScreen({
                   {t('guest.loading')}
                 </p>
               )}
-              {loaded === boardId && snapshot && snapshot.elements.length === 0 && (
+              {loaded === boardId && snapshot && drawn.length === 0 && (
                 <p className="guest__empty ink-muted">{t('guest.emptyBoard')}</p>
               )}
             </div>
             <GuestPanel
               session={session}
               snapshot={snapshot}
+              drawn={drawn}
               selected={selected ? (elements.get(selected) ?? null) : null}
               onOpenBoard={openBoard}
               onAskName={() => setNaming({ next: () => {} })}
@@ -527,7 +546,9 @@ export function GuestBoardScreen({
             sessionRef.current = s;
             const next = naming?.next;
             setNaming(null);
-            void next?.();
+            void Promise.resolve()
+              .then(() => next?.())
+              .catch((err) => setNotice(fail(err)));
           }}
           onCancel={() => setNaming(null)}
           onError={fail}

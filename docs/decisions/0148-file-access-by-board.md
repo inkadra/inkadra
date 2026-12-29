@@ -56,8 +56,9 @@ with grants see only the granted subtrees, and a lower grant limits what a perso
   that project keeps the rule before this decision (any role in the project reads its files), so
   nobody loses a file while the backfill runs. Documents of boards in the trash do not hold a
   project back: their files go by the project role meanwhile. A document the backfill cannot
-  read counts as done, so it never holds its project on the old rule: its board shows no files
-  until it is read (people with grants only on it do not open them), it is tried again every
+  index counts as done, so it never holds its project on the old rule. Its files are recorded as
+  stored, without the rest of the index; if the document cannot be read at all, its board shows
+  no files until it is (people with grants only on it do not open them). It is tried again every
   hour, and the Server page shows it (`board_index_failed`), as it does for a failed index at a
   store. A document that crashes the process while it is read would also crash it when the board
   is opened; it is not handled further here.
@@ -66,7 +67,10 @@ with grants see only the granted subtrees, and a lower grant limits what a perso
   server. Measured: about a quarter of a second per 100,000 boards (157 MB of documents stored
   inline); larger documents live in TOAST and are not read by the build. Migrations here have no
   step outside that transaction for a concurrent build.
-- **Guest links** are unchanged: they already serve only the files the link shows (0013).
+- **Guest links** serve a file the link shows (0013) when its creator may download it and a board
+  that shows it to guests opens it by this rule (and [0150](0150-files-approved-by-who-placed-them.md)).
+  A picture of a named version opens, for a creator who may download it, when that board still
+  shows it or it belongs to no board any more.
 
 ## Consequences
 

@@ -245,9 +245,6 @@
   line-height: 1.45;
 }
 @media (width < 768px) {
-  .space-file__open {
-    display: none;
-  }
   /* Phones: the project takes a line of its own under the name and the size, and wraps (#705). */
   .space-file.ink-row {
     display: grid;
@@ -362,9 +359,6 @@
 .space-limit .ink-input {
   width: 80px;
 }
-.space-limit__unit {
-  width: 76px;
-}
 .space-chip {
   display: inline-flex;
   align-items: center;
@@ -389,8 +383,4 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.space-link {
-  color: var(--ink-accent-soft-fg);
-  font-size: 12px;
 }

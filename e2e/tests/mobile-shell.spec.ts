@@ -94,6 +94,12 @@ test('mobile shell gives the canvas full width and keeps shell actions reachable
   expect(unsortedBounds!.y + unsortedBounds!.height).toBeLessThanOrEqual(toolbarBounds!.y);
   expect(unsortedBounds!.height).toBeGreaterThanOrEqual(44);
   await expect(page.getByRole('button', { name: /^Non ordinati/ })).toBeVisible();
+  // The header's 44 px square is the menu's button, not the entries of its menu.
+  await page.getByRole('button', { name: 'Menu della board', exact: true }).tap();
+  const versions = await page.getByRole('menuitem', { name: 'Versioni della board' }).boundingBox();
+  expect(versions!.width).toBeGreaterThan(200);
+  expect(versions!.height).toBeLessThanOrEqual(48);
+  await page.keyboard.press('Escape');
   await toolbar.getByRole('button', { name: 'Nota', exact: true }).tap();
   await expect(page.locator('[data-type="note"] [contenteditable="true"]')).toBeFocused();
   await page.keyboard.press('Escape');

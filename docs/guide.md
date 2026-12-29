@@ -17,7 +17,8 @@ colours, tables, voice notes, maps, characters, places, frames and set plans), e
 **Put in the bar**; columns and section titles start there. **Settings → Board** chooses the same.
 **Canvas** at the end of the dock creates boards: a board, a moodboard, a storyboard, one made
 from a screenplay, or the project's Production board. On a phone the dock shows the first few
-tools above the navigation bar, and the rest are under **More**.
+tools above the navigation bar, and the rest are under **More**. When the board is
+zoomed out so far that a note's text could not be read, a new note opens full screen.
 
 Select a card and a toolbar appears above it, with what that card can do: a note's text style,
 lists, links and colours while you type, a section's size and colour, a link's info and preview, or
@@ -61,6 +62,15 @@ choice on this device, and opening it opens that view. The card shows only what 
 opening the board. **Compact** in the card's bar shrinks it to its name, and **Show preview**
 brings the preview back. Guests of a share link and exports see the board's name only.
 
+### Deleted boards
+
+Deleting a board moves it, with its sub-boards, to the project's trash, where it stays until someone
+restores it. Anyone who can edit the project opens **Boards in the trash…** in the project's ⋯ menu
+and presses **Restore**: the board goes back where it was, with the sub-boards deleted with it. One
+deleted earlier on its own has its own row. If the board that held it is in the trash too, it goes
+back to the project's main board. Its share links work again as before. A card deleted from a
+canvas with its board comes back from **Trash**, in the versions of the board that held it.
+
 ## The Production board
 
 A project has one **Production** board, with **Schedule** and **Crew**: one calendar for every
@@ -88,8 +98,9 @@ adds the board, or brings back the one in the trash, with every day.
 Production, Moodboard, Client review and Set plan. The board itself (notes, images, links, files,
 to-dos, columns and comments) is always on. A module that is off leaves your menus, the dock, its
 settings, notifications, tutorials and export options; nothing is deleted. What exists stays
-visible and opens: a storyboard made by a colleague shows one line under its title, "Storyboard
-module off: you can read this board", with **Turn on**. In **Canvas**, a kind of board of a module
+visible and opens read-only, set plans included: you can look, comment and export, and a storyboard
+shows one line under its title, "Storyboard module off: read-only", with **Turn on**, which brings the
+editing back at once. Colleagues with the module on edit as before. In **Canvas**, a kind of board of a module
 that is off stays, dimmed, with **Turn on**. A screenplay dropped on a board while Storyboard is off
 brings its scenes as cards, and once a short notice says what Storyboard would do with them.
 
@@ -211,7 +222,8 @@ the drawing.
 On a phone the plan is on top, the selection in a sheet under it and the tools at the bottom; the
 library, Elements and Kit open as sheets, and **Export** is in the setup menu. In the schedule,
 **Group by: Setup** lists the shots of each scene and day under their setups. People who cannot edit a plan, guests first, can open it
-to look and zoom.
+to look and zoom. On a storyboard shared with a guest link the plans of its scenes are not shown, so
+the client sees the frames alone; one with comments or a decision stays in the guest's **Card** list.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/guide/set-plan-dark.png">
@@ -245,6 +257,19 @@ draft, so a comment reaches a guest only when you choose so each time.
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/guide/comments-dark.png">
   <img src="screenshots/guide/comments-light.png" alt="The comments panel: Show on board, the filters Open, Mentions and replies and Resolved, and two threads, one with a reply">
 </picture>
+
+## Sharing and members
+
+A project's **Share** dialog lists its members and their role (Owner, Editor, Commenter or Viewer).
+Any board inside the project can also be shared on its own, either to give a project member a
+different role on that board or to invite someone who is not a member of the project.
+
+When a member is removed from a project, leaves it, or their project access ends at its end date,
+their access on the project's single boards is removed with it (boards in the trash included), and
+any pending email invitations of that project addressed to them — or pending invitations they can
+no longer give — are withdrawn. If they should keep access to one board, share that board with
+them again afterwards. People who were invited only to single boards and are not project members
+are not affected.
 
 ## Classifications
 

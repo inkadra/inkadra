@@ -18,7 +18,7 @@ test('first visit asks to create the administrator', async ({ page }) => {
   await page.getByLabel('Password').fill(admin.password);
   await page.getByRole('button', { name: 'Crea account e accedi' }).click();
   await expect(page.getByRole('heading', { name: /Giulia$/ })).toBeVisible();
-  await expect(page.getByText('Ancora nessuna board. Creane una.')).toBeVisible();
+  await expect(page.getByText('Qui compariranno le tue board.')).toBeVisible();
 });
 
 test('the shell creates a project and lists it', async ({ page }) => {

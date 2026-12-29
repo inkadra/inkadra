@@ -6,6 +6,7 @@ import {
   DEFAULT_CLASSIFICATIONS,
   type ShotCatalogKey,
   type ShotCatalogs,
+  shotText,
   todoListLabel,
   todoListOrder,
 } from '@inkadra/shared';
@@ -19,6 +20,7 @@ export { isRenamedDefault, shotOptionLabel, shotText } from '@inkadra/shared';
 let cache = DEFAULT_CLASSIFICATIONS;
 let pending: Promise<void> | null = null;
 let lastRefresh = 0;
+let failed = false;
 /** The guest page reads its lists from the link, never from an account endpoint. */
 let guest = false;
 export function useGuestShotCatalogs(shotCatalogs: ShotCatalogs | undefined) {
@@ -44,8 +46,13 @@ export function refreshClassifications() {
   if (!pending)
     pending = api
       .get<ClassificationCatalogs>('/instance/classifications')
-      .then((value) => setClassifications(ClassificationCatalogs.parse(value)))
-      .catch(() => {})
+      .then((value) => {
+        setClassifications(ClassificationCatalogs.parse(value));
+        failed = false;
+      })
+      .catch(() => {
+        failed = true;
+      })
       .finally(() => {
         pending = null;
       });
@@ -76,15 +83,25 @@ export async function addClassification(key: 'tags' | ShotCatalogKey, label: str
   setClassifications(next);
   return next[key].find((o) => o.id === id) as ClassificationOption;
 }
-const onFocus = () => {
-  void refreshClassifications();
+const refreshIfStale = () => {
+  if (Date.now() - lastRefresh > 60_000) void refreshClassifications();
+};
+/** At most once a minute too, but a read that failed is tried again at once. */
+const refreshOrRetry = () => {
+  if (failed) void refreshClassifications();
+  else refreshIfStale();
 };
 const subscribe = (listener: () => void) => {
-  if (listeners.size === 0) window.addEventListener('focus', onFocus);
+  if (listeners.size === 0) {
+    window.addEventListener('focus', refreshOrRetry);
+    window.addEventListener('online', refreshOrRetry);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener('focus', onFocus);
+    if (listeners.size > 0) return;
+    window.removeEventListener('focus', refreshOrRetry);
+    window.removeEventListener('online', refreshOrRetry);
   };
 };
 /**
@@ -97,9 +114,7 @@ export function useShotCatalogs(): ShotCatalogs {
     () => cache,
     () => DEFAULT_CLASSIFICATIONS,
   );
-  useEffect(() => {
-    if (Date.now() - lastRefresh > 60_000) void refreshClassifications();
-  }, []);
+  useEffect(refreshIfStale, []);
   return catalogs;
 }
 export function useClassifications() {
@@ -109,9 +124,7 @@ export function useClassifications() {
     () => cache,
     () => DEFAULT_CLASSIFICATIONS,
   );
-  useEffect(() => {
-    void refreshClassifications();
-  }, []);
+  useEffect(refreshOrRetry, []);
   return useMemo(
     () => ({
       catalogs,
@@ -144,4 +157,12 @@ export function useTodoLists() {
     }),
     [catalogs, t],
   );
+}
+
+/** Text of a preset field: the name of a catalog value, or the text as typed. */
+export function usePresetText() {
+  const { t } = useTranslation();
+  const catalogs = useShotCatalogs();
+  return (catalog: ShotCatalogKey, value: string | undefined) =>
+    shotText(catalogs, catalog, value, t);
 }

@@ -4,7 +4,13 @@ import {
   HocuspocusProviderWebsocket,
   WebSocketStatus,
 } from '@hocuspocus/provider';
-import { addStroke, createElement, moveIntoParent } from '@inkadra/canvas-core';
+import {
+  addStroke,
+  canvasElements,
+  createElement,
+  listElements,
+  moveIntoParent,
+} from '@inkadra/canvas-core';
 import { boardDocName, CURRENT_SCHEMA_VERSION, roots } from '@inkadra/doc-schema';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
@@ -34,6 +40,8 @@ export interface SeedOptions {
   /** Storyboard frames with a drawing, and the range of their stroke counts. */
   drawnFrames?: number;
   strokesPerFrame?: [number, number];
+  /** Cards in the middle of the board with an open comment and a reaction each. */
+  commentedCards?: number;
 }
 
 export interface Seeded {
@@ -211,6 +219,7 @@ export async function seedPerfBoard(base: string, options: SeedOptions = {}): Pr
     account = perfUser,
     drawnFrames = 0,
     strokesPerFrame = [300, 600],
+    commentedCards = 0,
   } = options;
   const name = options.name ?? `Carico ${new Date().toISOString().slice(11, 19)}`;
   const cookie = await signIn(base, account);
@@ -331,6 +340,7 @@ export async function seedPerfBoard(base: string, options: SeedOptions = {}): Pr
   });
 
   await pushBoardDoc(base, cookie, project.rootBoardId, doc);
+  await commentCards(base, cookie, project.rootBoardId, middleCards(doc, commentedCards));
 
   return {
     projectId: project.id,
@@ -340,6 +350,41 @@ export async function seedPerfBoard(base: string, options: SeedOptions = {}): Pr
     images: assets.length > 0 ? 'uploaded' : 'unavailable',
     strokes,
   };
+}
+
+/** The `count` cards nearest the middle of the canvas, where the board opens. */
+function middleCards(doc: Y.Doc, count: number): string[] {
+  const free = canvasElements(listElements(doc));
+  const middle = (of: number[]) => (Math.min(...of) + Math.max(...of)) / 2;
+  const x = middle(free.map((e) => e.x));
+  const y = middle(free.map((e) => e.y));
+  const off = (e: { x: number; y: number }) => Math.hypot(e.x - x, e.y - y);
+  return free
+    .sort((a, b) => off(a) - off(b))
+    .slice(0, count)
+    .map((e) => e.id);
+}
+
+/** An open comment and a reaction on each card, waiting for the server to know the first ones. */
+async function commentCards(base: string, cookie: string, boardId: string, ids: string[]) {
+  const deadline = Date.now() + 60_000;
+  const send = async (method: string, path: string, body: unknown) => {
+    for (;;) {
+      const res = await fetch(`${base}/api/v1/boards/${boardId}${path}`, {
+        method,
+        headers: { cookie, 'content-type': 'application/json', origin: base },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) return;
+      if (Date.now() > deadline)
+        throw new Error(`${method} ${path} failed: ${res.status} ${await res.text()}`);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  };
+  for (const elementId of ids) {
+    await send('POST', '/comments', { body: 'Da rivedere', elementId });
+    await send('PUT', `/elements/${elementId}/reactions/${encodeURIComponent('👍')}`, {});
+  }
 }
 
 /**

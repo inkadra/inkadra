@@ -301,6 +301,21 @@ export const BoardCounts = z.object({ items: z.array(BoardCount) }).openapi('Boa
 export type BoardCounts = z.infer<typeof BoardCounts>;
 
 /**
+ * Capability: `GET /projects/{projectId}/trashed-boards` and `POST /boards/{boardId}/restore`
+ * exist (decision 0154).
+ */
+export const TRASHED_BOARDS_CAPABILITY = 'trashed-boards';
+export const TrashedBoard = Board.pick({ id: true, kind: true, title: true })
+  .extend({
+    subBoards: z.int().nonnegative().openapi({
+      description: 'Boards below it that were deleted with it and come back with it.',
+    }),
+    deletedAt: Timestamp,
+  })
+  .openapi('TrashedBoard');
+export type TrashedBoard = z.infer<typeof TrashedBoard>;
+
+/**
  * Capability: the collaboration server answers a `restoreCards` stateless message on a board's
  * connection, putting cards back only if none of them is on the board (decision 0142; messages
  * in `@inkadra/doc-schema`, `restoreElements` in `@inkadra/canvas-core`).

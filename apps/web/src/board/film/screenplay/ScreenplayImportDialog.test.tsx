@@ -24,7 +24,9 @@ vi.stubGlobal(
   'Worker',
   class {
     onmessage?: (event: { data: unknown }) => void;
+    onerror?: (event: object) => void;
     async postMessage(file: File) {
+      if (file.name === 'missing.pdf') return this.onerror?.({});
       let data: unknown;
       try {
         data = { kind: 'screenplay', script: parseScreenplay(file.name, await file.text()) };
@@ -108,6 +110,16 @@ it('says why a file cannot be read', async () => {
   );
 });
 
+it('says the reader is not there, not that the screenplay is invalid', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  await act(async () =>
+    root.render(<ScreenplayImportDialog targets={['new']} onImport={vi.fn()} onClose={vi.fn()} />),
+  );
+  await pick('x', 'missing.pdf');
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe('appError.unreachableTitle');
+  vi.restoreAllMocks();
+});
+
 it('closes without closing the dialog it was opened from', async () => {
   const outer = vi.fn();
   const inner = vi.fn();
@@ -172,4 +184,52 @@ it('updates a storyboard from a revision of its script, preselected by the title
   expect(rows.find((r) => r.sceneId === station.id)?.status).toBe('changed');
   expect(rows.find((r) => r.sceneId === gone.id)?.status).toBe('omitted');
   expect(rows.filter((r) => r.status === 'new')).toHaveLength(4);
+});
+
+it('keeps existing scene numbers in the revision comparison for an unnumbered script', async () => {
+  const doc = new Y.Doc();
+  const opts = { userId: null };
+  const s1 = addScene(
+    doc,
+    {
+      number: '11',
+      title: 'Central Station',
+      setting: 'ext',
+      location: 'CENTRAL STATION',
+      time: 'night',
+    },
+    opts,
+  );
+  const s2 = addScene(
+    doc,
+    {
+      number: '12',
+      title: 'Guard Booth',
+      setting: 'int',
+      location: 'GUARD BOOTH',
+      time: 'day',
+    },
+    opts,
+  );
+  const groups = storyboardOf(listElements(doc));
+  await act(async () =>
+    root.render(
+      <ScreenplayImportDialog
+        targets={['append', 'revise', 'new']}
+        storyboard={{ title: 'Unnumbered', groups }}
+        onImport={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    ),
+  );
+  await pick(
+    'Title: Unnumbered\n\nEXT. CENTRAL STATION - NIGHT\n\nRain.\n\nINT. GUARD BOOTH - NIGHT\n\nTea.\n',
+    'unnumbered.fountain',
+  );
+  const rows = [...document.querySelectorAll('.script-rev__row')];
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.querySelector('.script-rev__num')?.textContent).toBe('12');
+  expect(rows[0]?.textContent).not.toContain('screenplay.revision.wasScene');
+  expect(s1.number).toBe('11');
+  expect(s2.number).toBe('12');
 });

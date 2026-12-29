@@ -31,6 +31,7 @@ import {
 } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { api, RequestError } from '../lib/api.ts';
+import { CopyButton } from '../lib/CopyButton.tsx';
 import { useIsPhone } from '../lib/phone.ts';
 import { useSession } from '../lib/session.tsx';
 import { EMAIL, PeoplePicker } from '../people/PeoplePicker.tsx';
@@ -544,27 +545,6 @@ function InviteForm({
         </p>
       )}
     </form>
-  );
-}
-
-export function CopyButton({ text, label }: { text: string; label?: string }) {
-  const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      variant="secondary"
-      icon="copy"
-      aria-label={copied ? undefined : label}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        } catch {}
-      }}
-    >
-      {copied ? t('share.copied') : t('share.copy')}
-    </Button>
   );
 }
 

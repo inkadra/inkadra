@@ -6,6 +6,7 @@ import {
   localInstant,
   matchesToken,
   serializeCalendar,
+  shootingDayWrap,
   tokenHash,
 } from './calendar.ts';
 
@@ -74,5 +75,76 @@ describe('private calendars', () => {
     expect(localInstant('2026-01-01', '08:00', 'Europe/Rome').toISOString()).toBe(
       '2026-01-01T07:00:00.000Z',
     );
+  });
+  it('falls back to UTC on empty or invalid timeZone instead of throwing', () => {
+    expect(localInstant('2026-07-01', '08:00', '').toISOString()).toBe('2026-07-01T08:00:00.000Z');
+    expect(localInstant('2026-07-01', '08:00', 'Invalid/Zone').toISOString()).toBe(
+      '2026-07-01T08:00:00.000Z',
+    );
+    const ics = serializeCalendar([
+      {
+        uid: 'tz-empty',
+        title: 'Day 1',
+        description: '',
+        date: '2026-07-01',
+        time: '08:00',
+        wrap: '18:00',
+        timeZone: '',
+      },
+      {
+        uid: 'tz-bad',
+        title: 'Day 2',
+        description: '',
+        date: '2026-07-02',
+        time: '08:00',
+        wrap: '18:00',
+        timeZone: 'Invalid/Zone',
+      },
+    ]);
+    expect(ics).toContain('DTSTART:20260701T080000Z');
+    expect(ics).toContain('DTEND:20260701T180000Z');
+    expect(ics).toContain('DTSTART:20260702T080000Z');
+    expect(ics).toContain('DTEND:20260702T180000Z');
+  });
+  it('computes real DTEND durations for auto-wrap days, including overnight shoots', () => {
+    const block = (duration: number) => ({
+      id: '00000000-0000-4000-8000-000000000001',
+      type: 'shot' as const,
+      title: 'Scene 1',
+      start: null,
+      duration,
+      shotId: null,
+      cast: [],
+      departments: [],
+    });
+    const daytime = shootingDayWrap({ callTime: '08:00', wrap: null, blocks: [block(600)] });
+    expect(daytime).toEqual({ wrap: '18:00', dayOffset: 0 });
+    const overnight = shootingDayWrap({ callTime: '20:00', wrap: null, blocks: [block(390)] });
+    expect(overnight).toEqual({ wrap: '02:30', dayOffset: 1 });
+    expect(shootingDayWrap({ callTime: '08:00', wrap: null, blocks: [] })).toBeNull();
+    expect(shootingDayWrap({ callTime: '08:00', wrap: '08:00', blocks: [] })).toBeNull();
+
+    const ics = serializeCalendar([
+      {
+        uid: 'auto-day',
+        title: 'Day',
+        description: '',
+        date: '2026-07-01',
+        time: '08:00',
+        wrap: daytime?.wrap,
+        wrapDayOffset: daytime?.dayOffset,
+      },
+      {
+        uid: 'auto-night',
+        title: 'Night',
+        description: '',
+        date: '2026-07-01',
+        time: '20:00',
+        wrap: overnight?.wrap,
+        wrapDayOffset: overnight?.dayOffset,
+      },
+    ]);
+    expect(ics).toContain('DTSTART:20260701T080000Z\r\nDTEND:20260701T180000Z');
+    expect(ics).toContain('DTSTART:20260701T200000Z\r\nDTEND:20260702T023000Z');
   });
 });

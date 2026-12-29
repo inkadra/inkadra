@@ -16,10 +16,23 @@ test('longest files go to the lightest shard, with a median for unknown files', 
 
 test('every normal spec runs exactly once and CLI regexes match only its full path', () => {
   const files = specFiles();
-  const shards = assignShards(files, durations, 6);
+  const shards = assignShards(files, durations, 7);
   assert.deepEqual(shards.flat().sort(), files);
   assert.ok(shards.every((shard) => shard.length > 0));
-  assert.ok(!files.some((file) => file.includes('/perf/') || file.endsWith('/first-run.spec.ts')));
+  assert.ok(
+    !files.some(
+      (file) =>
+        file.includes('/perf/') ||
+        file.endsWith('/first-run.spec.ts') ||
+        file.endsWith('/password-reset.spec.ts') ||
+        file.endsWith('/oidc-sign-in.spec.ts'),
+    ),
+  );
+  const fileSet = new Set(files);
+  assert.deepEqual(
+    Object.keys(durations).filter((file) => !fileSet.has(file)),
+    [],
+  );
   for (const file of files) {
     const filter = new RegExp(fileFilter(file));
     assert.deepEqual(
@@ -35,9 +48,9 @@ test('every normal spec runs exactly once and CLI regexes match only its full pa
 
 test('a seed deals every spec once, the same way each time, differently from another seed', () => {
   const files = specFiles();
-  const shards = shuffledShards(files, 6, 42);
+  const shards = shuffledShards(files, 7, 42);
   assert.deepEqual(shards.flat().sort(), files);
-  assert.deepEqual(shuffledShards(files, 6, 42), shards);
-  assert.notDeepEqual(shuffledShards(files, 6, 43), shards);
+  assert.deepEqual(shuffledShards(files, 7, 42), shards);
+  assert.notDeepEqual(shuffledShards(files, 7, 43), shards);
   assert.ok(shards.every((shard) => shard.length > 0));
 });

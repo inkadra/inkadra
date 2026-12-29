@@ -16,12 +16,14 @@ import {
   FEEDBACK_RETENTION_DAYS,
   FEEDBACK_VIDEO_BYTES,
   FeedbackSettingsInput,
+  Id,
   redactFeedback,
   z,
 } from '@inkadra/shared';
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import sharp from 'sharp';
+import { recordAudit } from '../audit.ts';
 import {
   feedbackAttachment as attachment,
   instanceSetting,
@@ -51,6 +53,7 @@ import {
 } from '../feedback-relay.ts';
 import { recordDeletions } from '../file-deletions.ts';
 import { readInstanceSettings } from '../instance-settings.ts';
+import { lockRoles } from '../locks.ts';
 import { sniffImage } from '../media/heic.ts';
 import { mediaTools } from '../media/tools.ts';
 import { sniffVideo } from '../media/video.ts';
@@ -58,7 +61,7 @@ import { removeFilesLater } from '../queues.ts';
 import { RateLimiter } from '../rate-limits.ts';
 import { DocViews } from '../share-links.ts';
 import type { AppDeps } from './app.ts';
-import { requireActor } from './auth-routes.ts';
+import { requireActor, requireSession } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
 import { createGuestAuth } from './guest-context.ts';
 
@@ -132,8 +135,8 @@ export function registerFeedbackRoutes(app: FastifyInstance, deps: AppDeps) {
       tokenConfigured: !!config.FEEDBACK_GITHUB_TOKEN,
     };
   }
-  async function admin(req: Parameters<typeof requireActor>[1]) {
-    const actor = await requireActor(auth, req, db);
+  async function admin(req: Parameters<typeof requireSession>[1]) {
+    const { user: actor } = await requireSession(auth, req, db);
     if (actor.role !== 'admin') throw new HttpError('forbidden', 'Administrators only.');
     return actor;
   }
@@ -174,7 +177,7 @@ export function registerFeedbackRoutes(app: FastifyInstance, deps: AppDeps) {
     return settings();
   });
   app.put(`${API_PREFIX}/feedback/settings`, async (req) => {
-    await admin(req);
+    const actor = await admin(req);
     const value = FeedbackSettingsInput.parse(req.body);
     if (value.destination === 'relay' && !config.FEEDBACK_RELAY_URL)
       throw new HttpError('bad_request', 'FEEDBACK_RELAY_URL turns the relay off on this server.');
@@ -191,24 +194,43 @@ export function registerFeedbackRoutes(app: FastifyInstance, deps: AppDeps) {
           );
         }
     }
-    await db
-      .insert(instanceSetting)
-      .values({ key: 'feedback', value })
-      .onConflictDoUpdate({ target: instanceSetting.key, set: { value, updatedAt: new Date() } });
-    // Saving is how an administrator says the cause is fixed: refused reports go round again.
-    if (['github', 'relay'].includes(value.destination))
-      await db
-        .update(report)
-        .set({ delivery: 'pending', failure: null, nextAttemptAt: new Date() })
-        .where(
-          or(
-            eq(report.delivery, 'refused'),
-            // The relay recognises a report sent twice, so trying again can't open a second issue.
-            value.destination === 'relay'
-              ? and(eq(report.delivery, 'uncertain'), eq(report.destination, 'relay'))
-              : undefined,
-          ),
-        );
+    await db.transaction(async (tx) => {
+      await lockRoles(tx, 'shared');
+      const [still] = await tx
+        .select({ role: user.role })
+        .from(user)
+        .where(and(eq(user.id, actor.id), isNull(user.deactivatedAt)));
+      if (still?.role !== 'admin') throw new HttpError('forbidden', 'Administrators only.');
+      await tx
+        .insert(instanceSetting)
+        .values({ key: 'feedback', value })
+        .onConflictDoUpdate({
+          target: instanceSetting.key,
+          set: { value, updatedAt: new Date() },
+        });
+      // Saving is how an administrator says the cause is fixed: refused reports go round again.
+      if (['github', 'relay'].includes(value.destination))
+        await tx
+          .update(report)
+          .set({ delivery: 'pending', failure: null, nextAttemptAt: new Date() })
+          .where(
+            or(
+              eq(report.delivery, 'refused'),
+              // The relay recognises a report sent twice, so trying again can't open a second issue.
+              value.destination === 'relay'
+                ? and(eq(report.delivery, 'uncertain'), eq(report.destination, 'relay'))
+                : undefined,
+            ),
+          );
+      await recordAudit(tx, {
+        action: 'settings.changed',
+        actorId: actor.id,
+        targetType: 'settings',
+        targetId: 'feedback',
+        ip: req.ip,
+        details: { destination: value.destination, guests: value.guests },
+      });
+    });
     return settings();
   });
   // The same delivery as the sweep, sooner. Its claim keeps one sender and the relay knows requestId.
@@ -227,9 +249,15 @@ export function registerFeedbackRoutes(app: FastifyInstance, deps: AppDeps) {
   });
   // Rows first: a failure can leave a file nothing points to, never a row pointing to no file.
   app.delete(`${API_PREFIX}/feedback/reports/:id`, async (req, reply) => {
-    await admin(req);
+    const actor = await admin(req);
     const { id } = z.object({ id: z.uuid() }).parse(req.params);
     const files = await db.transaction(async (tx) => {
+      await lockRoles(tx, 'shared');
+      const [still] = await tx
+        .select({ role: user.role })
+        .from(user)
+        .where(and(eq(user.id, actor.id), isNull(user.deactivatedAt)));
+      if (still?.role !== 'admin') throw new HttpError('forbidden', 'Administrators only.');
       const removed = await tx
         .delete(attachment)
         .where(eq(attachment.reportId, id))
@@ -290,7 +318,7 @@ export function registerFeedbackRoutes(app: FastifyInstance, deps: AppDeps) {
       scope.addHook('onRequest', async (req, reply) => {
         reply.header('cache-control', 'no-store');
         if (guest) {
-          const { linkId } = req.params as { linkId: string };
+          const { linkId } = z.object({ linkId: Id }).parse(req.params);
           const ctx = await guests.requireGuest(req, reply, linkId);
           identities.set(req, {
             owner: `guest:${ctx.guest.id}`,

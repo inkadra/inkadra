@@ -175,6 +175,27 @@ export async function pendingMigrations(sql: postgres.Sql, migrationsFolder: str
 }
 
 /**
+ * Refuses to proceed unless the database is at the exact schema version of `migrationsFolder`:
+ * neither migrated by a newer Inkadra, nor missing migrations (including an uninitialised
+ * database). Used by `backup create` so taking a backup never mutates or migrates a database.
+ */
+export async function requireCurrentSchema(sql: postgres.Sql, migrationsFolder: string) {
+  await refuseNewerDatabase(sql, migrationsFolder);
+  const { applied, pending } = await pendingMigrations(sql, migrationsFolder);
+  if (applied === 0)
+    throw new Error(
+      'This database has not been initialised yet: start Inkadra once before backing it up.',
+    );
+  if (pending > 0)
+    throw new Error(
+      `This database has ${pending} pending migration${pending === 1 ? '' : 's'} from an older ` +
+        'Inkadra version. "backup create" does not migrate the database: take a backup with the ' +
+        'currently installed version first, or start this version to take its automatic ' +
+        'pre-upgrade backup and migrate.',
+    );
+}
+
+/**
  * Refuses a database that a newer Inkadra migrated (#805). Drizzle's migrator only applies what
  * is newer than the last applied migration, so an older server would otherwise start on a schema
  * it does not know. The way back is the backup taken before the upgrade (upgrades.md).

@@ -69,10 +69,19 @@ export function RevisionList({
       ].join(' · ');
     if (row.status === 'new') {
       const before = row.after === null || row.after === undefined ? null : draft[row.after];
+      const beforeRow =
+        row.after === null || row.after === undefined
+          ? null
+          : rows.find((r) => r.draft === row.after);
+      const beforeNumber =
+        before?.number ??
+        (beforeRow?.sceneId ? byId.get(beforeRow.sceneId)?.scene?.number : undefined);
       const cast = script.scenes[row.draft ?? -1]?.characters ?? [];
       return [
         before
-          ? t('screenplay.revision.after', { number: before.number ?? '' })
+          ? beforeNumber
+            ? t('screenplay.revision.after', { number: beforeNumber })
+            : null
           : t('screenplay.revision.atStart'),
         // A few names say who is in the scene; a crafted file can have thousands.
         cast.length ? cast.slice(0, 30).join(', ').toLocaleUpperCase() : null,
@@ -141,7 +150,7 @@ export function RevisionList({
             const number =
               row.status === 'omitted'
                 ? (old?.number ?? '')
-                : (draft[row.draft ?? -1]?.number ?? '–');
+                : (draft[row.draft ?? -1]?.number ?? old?.number ?? '–');
             const heading =
               row.status === 'omitted' && old
                 ? slugline(old) || old.title

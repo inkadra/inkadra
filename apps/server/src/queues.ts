@@ -35,7 +35,6 @@ import { removeDeletedFiles, sweepDeletions } from './file-deletions.ts';
 import type { Jobs } from './jobs.ts';
 import { type LoadTestDeps, runLoadTestJob, sweepLoadTests } from './loadtest/runs.ts';
 import { type Mailer, noMailer } from './mailer.ts';
-import { recipesOf } from './media/ladder.ts';
 import { officeConverterInstalled } from './media/office.ts';
 import { type MediaDeps, markFailed, processAsset, proxySettings } from './media/process.ts';
 import { markProxyFailed, runProxy } from './media/proxy.ts';
@@ -45,6 +44,11 @@ import type { MonitorStore } from './monitor/store.ts';
 import { purgeNotifications, sendDigests, sendImmediateEmails } from './notifications.ts';
 import { enqueueReleaseNews, sendReleaseNews } from './release-news.ts';
 import { withRequestId } from './request-context.ts';
+import {
+  purgeExpiredInvitations,
+  purgeExpiredSessions,
+  purgeExpiredVerifications,
+} from './retention.ts';
 import { clearExpiredGuestNames } from './share-links.ts';
 import { settledWithin } from './shutdown.ts';
 import { lockUpload, type Storage, UPLOAD_EXPIRY_MS } from './storage.ts';
@@ -156,6 +160,33 @@ export function queueErrors(log: Pick<Logger, 'warn'>) {
   };
 }
 
+/**
+ * Removes a finished or failed job with `jobId` before adding another with the same id: BullMQ
+ * keeps those around for a while and treats an add with a taken id as a no-op, while a waiting,
+ * active or delayed job stays deduplicated.
+ */
+async function clearFinishedJob(queue: Queue, jobId: string) {
+  const old = await queue.getJob(jobId);
+  if (old && ['completed', 'failed'].includes(await old.getState())) await old.remove();
+}
+
+/** Whether the job is waiting or running, a retry to come included. */
+async function isQueued(queue: Queue, jobId: string) {
+  const state = await (await queue.getJob(jobId))?.getState();
+  return ['waiting', 'active', 'delayed', 'prioritized', 'waiting-children'].includes(state ?? '');
+}
+
+/**
+ * True once BullMQ will not run the job again: its attempts are used up, or it ended before
+ * them (a timeout, or a file that crashed the worker twice).
+ */
+export function gaveUp(job: Job | undefined, err: Error): job is Job {
+  return (
+    job !== undefined &&
+    (job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof UnrecoverableError)
+  );
+}
+
 export function createQueues(
   url: string,
   opts: { prefix?: string; log?: Pick<Logger, 'warn'> } = {},
@@ -183,19 +214,21 @@ export function createQueues(
   }
   const jobs: Jobs = {
     async processAsset(assetId) {
-      // The job id makes a second enqueue of the same asset a no-op while the first is waiting.
+      const jobId = `process-${assetId}`;
+      await clearFinishedJob(media, jobId);
       await media.add('process', withRequestId({ assetId }), {
-        jobId: `process-${assetId}`,
+        jobId,
         ...ATTEMPTS,
         ...KEEP,
       });
     },
+    async processQueued(assetId) {
+      // In this order: the first job of an Office document ends once it has queued the second.
+      return (await isQueued(media, `process-${assetId}`)) || isQueued(office, `office-${assetId}`);
+    },
     async makeProxy(assetId, opts) {
-      // A finished or failed job keeps its id for a while, and an add with that id would do
-      // nothing: it goes first, so a second pass of the asset (an import, a retry) queues again.
       const jobId = `proxy-${assetId}`;
-      const old = await proxies.getJob(jobId);
-      if (old && ['completed', 'failed'].includes(await old.getState())) await old.remove();
+      await clearFinishedJob(proxies, jobId);
       // Two tries: a copy that fails twice is a source ffmpeg cannot read, not bad luck.
       await proxies.add(
         'make',
@@ -231,17 +264,11 @@ export function createQueues(
         if ((job.data as { regenerate?: boolean }).regenerate) await job.remove().catch(() => {});
     },
     async proxyQueued(assetId) {
-      const job = await proxies.getJob(`proxy-${assetId}`);
-      if (!job) return false;
-      return ['waiting', 'active', 'delayed', 'prioritized', 'waiting-children'].includes(
-        await job.getState(),
-      );
+      return isQueued(proxies, `proxy-${assetId}`);
     },
     async convertOffice(assetId) {
-      // As with playable copies: a finished job would turn a reprocess into a no-op.
       const jobId = `office-${assetId}`;
-      const old = await office.getJob(jobId);
-      if (old && ['completed', 'failed'].includes(await old.getState())) await old.remove();
+      await clearFinishedJob(office, jobId);
       await office.add('convert', withRequestId({ assetId }), { jobId, ...ATTEMPTS, ...KEEP });
     },
     async deleteFiles(keys) {
@@ -312,7 +339,12 @@ export function createQueues(
  * back (decision 0013), and count `meta.animaticAudio` as a reference: the storyboard keeps
  * its sound track although no screen plays it (decision 0047).
  */
-export async function purgeUploads(db: Database, storage: Storage, jobs: Jobs) {
+export async function purgeUploads(
+  db: Database,
+  storage: Storage,
+  jobs: Jobs,
+  log?: Pick<Logger, 'error'>,
+) {
   await db.delete(creationRequest).where(lt(creationRequest.expiresAt, new Date()));
   await purgeRevokedTokens(db);
   const cutoff = new Date(Date.now() - UPLOAD_EXPIRY_MS);
@@ -322,35 +354,37 @@ export async function purgeUploads(db: Database, storage: Storage, jobs: Jobs) {
     .where(and(eq(asset.status, 'pending'), lt(asset.createdAt, cutoff)));
   let removed = 0;
   let requeued = 0;
+  let failed = 0;
   for (const { id } of stale) {
-    // Under the lock a creation with clientAssetId takes too, and checked again: the row may
-    // be a newer upload with the same id by now (decision 0097).
-    const outcome = await db.transaction(async (tx) => {
-      await lockUpload(tx, id);
-      const [row] = await tx
-        .select({ key: asset.storageKey, size: asset.size })
-        .from(asset)
-        .where(and(eq(asset.id, id), eq(asset.status, 'pending'), lt(asset.createdAt, cutoff)));
-      if (!row) return 'skipped';
-      if ((await storage.size(row.key)) === row.size) return 'complete';
-      await storage.remove([row.key]);
-      await tx.delete(asset).where(eq(asset.id, id));
-      // Never finished: the same clientAssetId may start it again.
-      await tx.delete(clientAsset).where(eq(clientAsset.id, id));
-      return 'removed';
-    });
-    if (outcome === 'complete') {
-      await jobs.processAsset(id);
-      requeued += 1;
+    try {
+      // Under the lock a creation with clientAssetId takes too, and checked again: the row may
+      // be a newer upload with the same id by now (decision 0097).
+      const outcome = await db.transaction(async (tx) => {
+        await lockUpload(tx, id);
+        const [row] = await tx
+          .select({ key: asset.storageKey, size: asset.size })
+          .from(asset)
+          .where(and(eq(asset.id, id), eq(asset.status, 'pending'), lt(asset.createdAt, cutoff)));
+        if (!row) return 'skipped';
+        if ((await storage.size(row.key)) === row.size) return 'complete';
+        await storage.remove([row.key]);
+        await tx.delete(asset).where(eq(asset.id, id));
+        // Never finished: the same clientAssetId may start it again.
+        await tx.delete(clientAsset).where(eq(clientAsset.id, id));
+        return 'removed';
+      });
+      if (outcome === 'complete') {
+        await jobs.processAsset(id);
+        requeued += 1;
+      }
+      if (outcome === 'removed') removed += 1;
+    } catch (err) {
+      failed += 1;
+      log?.error({ err, assetId: id }, 'upload purge failed for asset, continuing');
     }
-    if (outcome === 'removed') removed += 1;
   }
-  return { removed, requeued };
+  return failed > 0 ? { removed, requeued, failed } : { removed, requeued };
 }
-
-/** The recipe copies are made with now: the regeneration redoes the others. */
-const currentRecipe = async (deps: Pick<MediaDeps, 'db' | 'proxies' | 'videoEnv'>) =>
-  recipesOf(await proxySettings(deps));
 
 /** A copy shown as queued or processing this long without a job is queued again. */
 export const STUCK_PROXY_MS = 15 * 60_000;
@@ -437,6 +471,8 @@ export async function startWorkers(
     instanceName?: string;
     /** Where failures go for the Server page (#514), as `role`. */
     monitor?: { store: MonitorStore; role: 'worker' | 'all' };
+    /** WORKER_QUEUES=office: reads the office queue and nothing else, no recurring jobs. */
+    officeOnly?: boolean;
     /** Open boards told when a regeneration remakes the copies of their files (#787). */
     notices?: BoardNotifier;
     /** Where load tests reach the instance (#908); off without it or without `monitor`. */
@@ -447,6 +483,63 @@ export async function startWorkers(
   const connection = createRedis(url);
   const queues = createQueues(url, { ...opts, log });
   const onError = queueErrors(log);
+  const monitor = deps.monitor;
+  const watch = (w: Worker) => {
+    w.on('error', onError(w.name));
+    w.on('failed', (job, err) => {
+      const requestId = (job?.data as { requestId?: string } | undefined)?.requestId;
+      log.error({ queue: w.name, job: job?.id, requestId, err }, 'job failed');
+      // Only once it gave up: a retry that works is not a problem.
+      if (monitor && gaveUp(job, err))
+        recordProblem(monitor.store, jobProblem(monitor.role, w.name, job, err), log);
+    });
+  };
+
+  // Office documents (decision 0065): with OFFICE_PREVIEWS=true they go to the `office` queue,
+  // which only a worker with LibreOffice reads; without it they are read here, grids only.
+  const officePreviews = process.env.OFFICE_PREVIEWS === 'true';
+  const converter = officePreviews && (await officeConverterInstalled());
+  if (deps.officeOnly && !converter)
+    log.error('WORKER_QUEUES=office needs OFFICE_PREVIEWS=true and the -office image: idle');
+  else if (officePreviews && !converter)
+    log.info('OFFICE_PREVIEWS is on without LibreOffice here: an -office worker converts them');
+  const enqueueProxy = (id: string) => queues.jobs.makeProxy?.(id) ?? Promise.resolve();
+  const enqueueOffice = officePreviews
+    ? (id: string) => queues.jobs.convertOffice?.(id) ?? Promise.resolve()
+    : undefined;
+  // Else the asset stays "processing" and the hourly sweep queues a file that crashes the
+  // worker again and again.
+  const markAssetFailed = (job: Job | undefined, err: Error) => {
+    if (gaveUp(job, err))
+      void markFailed(deps.db, (job.data as JobPayloads['media:process']).assetId).catch((e) =>
+        log.error({ err: e }, 'could not mark asset failed'),
+      );
+  };
+
+  // A conversion holds up to 4 GiB: one at a time.
+  const office = converter
+    ? new Worker(
+        QUEUES.office,
+        async (job) => {
+          if (job.name !== 'convert') throw new Error(`Unknown job ${job.name}`);
+          const { assetId } = job.data as JobPayloads['office:convert'];
+          return processAsset({ ...deps, log, enqueueProxy }, assetId, undefined, retried(job));
+        },
+        { connection, concurrency: 1, prefix: opts.prefix, lockDuration: 5 * 60 * 1000 },
+      )
+    : undefined;
+  office?.on('failed', markAssetFailed);
+
+  if (deps.officeOnly) {
+    if (office) watch(office);
+    return {
+      async close() {
+        await Promise.all([office?.close(), queues.close()]);
+        connection.disconnect();
+      },
+    };
+  }
+
   const backupDeps: BackupDeps | undefined = deps.transfers && {
     db: deps.db,
     storage: deps.storage,
@@ -486,27 +579,93 @@ export async function startWorkers(
         return { measured: Boolean(measure) };
       }
       if (job.name === 'video-backfill') {
-        const again = await stepBackfill(deps.db, queues.jobs, await currentRecipe(deps));
+        const again = await stepBackfill(deps.db, queues.jobs, await proxySettings(deps));
         if (again) await queues.jobs.runVideoBackfill?.(60_000);
         return { again };
       }
-      if (job.name === 'purge-uploads')
-        return {
-          ...(await purgeUploads(deps.db, deps.storage, queues.jobs)),
-          proxies: await requeueStuckProxies(deps.db, queues.jobs),
-          deletions: await sweepDeletions(deps.db, deps.storage, log),
+      if (job.name === 'purge-uploads') {
+        const errors: unknown[] = [];
+        const step = async <T>(name: string, work: () => Promise<T>, fallback: T): Promise<T> => {
+          try {
+            return await work();
+          } catch (err) {
+            log.error({ err, step: name }, 'hourly maintenance step failed');
+            errors.push(err);
+            return fallback;
+          }
         };
+        const uploads = await step(
+          'purge-uploads',
+          () => purgeUploads(deps.db, deps.storage, queues.jobs, log),
+          { removed: 0, requeued: 0 },
+        );
+        const proxies = await step(
+          'requeue-stuck-proxies',
+          () => requeueStuckProxies(deps.db, queues.jobs),
+          0,
+        );
+        const deletions = await step(
+          'sweep-deletions',
+          () => sweepDeletions(deps.db, deps.storage, log),
+          0,
+        );
+        if (errors.length === 1) throw errors[0];
+        if (errors.length > 1) throw new AggregateError(errors, 'hourly maintenance failed');
+        return { ...uploads, proxies, deletions };
+      }
       if (job.name === 'version-retention') {
         const versions = await applyVersionRetention(deps.db);
         return { ...versions, writers: (await pruneWriters(deps.db)).removed };
       }
-      if (job.name === 'purge-notifications')
-        return {
-          ...(await purgeNotifications(deps.db)),
-          audit: (await purgeAudit(deps.db)).removed,
-          storageTotals: await reconcileStorageTotals(deps.db),
+      if (job.name === 'purge-notifications') {
+        const errors: unknown[] = [];
+        const failed: string[] = [];
+        const step = async <T>(name: string, work: () => Promise<T>, fallback: T): Promise<T> => {
+          try {
+            return await work();
+          } catch (err) {
+            log.error({ err, step: name }, 'daily maintenance step failed');
+            errors.push(err);
+            failed.push(name);
+            return fallback;
+          }
         };
-      if (job.name === 'access-expiry') return sweepAccessExpiry(deps.db);
+        const notifications = await step('purge-notifications', () => purgeNotifications(deps.db), {
+          removed: 0,
+        });
+        const audit = await step('purge-audit', () => purgeAudit(deps.db), { removed: 0 });
+        const verifications = await step(
+          'purge-verifications',
+          () => purgeExpiredVerifications(deps.db),
+          { removed: 0 },
+        );
+        const sessions = await step('purge-sessions', () => purgeExpiredSessions(deps.db), {
+          removed: 0,
+        });
+        const invitations = await step(
+          'purge-invitations',
+          () => purgeExpiredInvitations(deps.db),
+          { removed: 0 },
+        );
+        const storageTotals = await step(
+          'reconcile-storage-totals',
+          () => reconcileStorageTotals(deps.db),
+          { corrected: 0 },
+        );
+        if (errors.length === 1) throw errors[0];
+        if (errors.length > 1)
+          throw new AggregateError(errors, `daily maintenance failed: ${failed.join(', ')}`);
+        return {
+          ...notifications,
+          audit: audit.removed,
+          verifications: verifications.removed,
+          sessions: sessions.removed,
+          invitations: invitations.removed,
+          storageTotals,
+        };
+      }
+      if (job.name === 'access-expiry')
+        return sweepAccessExpiry(deps.db, undefined, log, () => deps.notices?.recheckAccess());
       // Asks GitHub only when the stored answer is 6 hours old, or 15 minutes after a failure.
       if (job.name === 'update-check') return checkForUpdates(deps.db);
       if (job.name === 'anonymise-guests') return clearExpiredGuestNames(deps.db);
@@ -524,25 +683,9 @@ export async function startWorkers(
       }
       throw new Error(`Unknown job ${job.name}`);
     },
-    { connection, concurrency: 2, prefix: opts.prefix },
+    // Backups and deletion sweeps can run for minutes: keep the lock alive past the 30 s default.
+    { connection, concurrency: 2, prefix: opts.prefix, lockDuration: 5 * 60 * 1000 },
   );
-
-  // Office documents (decision 0065): with OFFICE_PREVIEWS=true they go to the `office` queue,
-  // which only a worker with LibreOffice reads; without it they are read here, grids only.
-  const officePreviews = process.env.OFFICE_PREVIEWS === 'true';
-  const converter = officePreviews && (await officeConverterInstalled());
-  if (officePreviews && !converter)
-    log.info('OFFICE_PREVIEWS is on without LibreOffice here: an -office worker converts them');
-  const enqueueProxy = (id: string) => queues.jobs.makeProxy?.(id) ?? Promise.resolve();
-  const enqueueOffice = officePreviews
-    ? (id: string) => queues.jobs.convertOffice?.(id) ?? Promise.resolve()
-    : undefined;
-  const markAssetFailed = (job: Job | undefined) => {
-    if (job && job.attemptsMade >= (job.opts.attempts ?? 1))
-      void markFailed(deps.db, (job.data as JobPayloads['media:process']).assetId).catch((e) =>
-        log.error({ err: e }, 'could not mark asset failed'),
-      );
-  };
 
   // Image work is CPU and memory heavy: two at a time keeps a small server responsive.
   const media = new Worker(
@@ -560,20 +703,6 @@ export async function startWorkers(
     { connection, concurrency: 2, prefix: opts.prefix },
   );
   media.on('failed', markAssetFailed);
-
-  // A conversion holds up to 4 GiB: one at a time.
-  const office = converter
-    ? new Worker(
-        QUEUES.office,
-        async (job) => {
-          if (job.name !== 'convert') throw new Error(`Unknown job ${job.name}`);
-          const { assetId } = job.data as JobPayloads['office:convert'];
-          return processAsset({ ...deps, log, enqueueProxy }, assetId, undefined, retried(job));
-        },
-        { connection, concurrency: 1, prefix: opts.prefix, lockDuration: 5 * 60 * 1000 },
-      )
-    : undefined;
-  office?.on('failed', markAssetFailed);
 
   // Playable copies of videos: a transcode can take as long as the video, so the lock is long
   // and progress goes to the job as well as to the asset row.
@@ -608,8 +737,7 @@ export async function startWorkers(
     },
   );
   proxies.on('failed', (job, err) => {
-    // An UnrecoverableError (a timeout) ends the job before its last attempt.
-    if (job && (job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof UnrecoverableError))
+    if (gaveUp(job, err))
       void markProxyFailed(deps.db, (job.data as JobPayloads['media-proxies:make']).assetId).catch(
         (e) => log.error({ err: e }, 'could not mark the playable copy failed'),
       );
@@ -643,8 +771,7 @@ export async function startWorkers(
   if (deps.mailer?.enabled)
     await enqueueReleaseNews(deps.db, VERSION, deps.mailer, async (version) => {
       const jobId = `release-news-${version}`;
-      const old = await mailScheduler.getJob(jobId);
-      if (old && ['completed', 'failed'].includes(await old.getState())) await old.remove();
+      await clearFinishedJob(mailScheduler, jobId);
       await mailScheduler.add(
         'release-news',
         { version },
@@ -764,7 +891,6 @@ export async function startWorkers(
     if (reaped) log.warn({ reaped }, 'backups left running by a stopped worker marked interrupted');
   }
 
-  const monitor = deps.monitor;
   for (const w of [
     maintenance,
     media,
@@ -773,18 +899,8 @@ export async function startWorkers(
     transfers,
     ...(office ? [office] : []),
     ...(loadtest ? [loadtest] : []),
-  ]) {
-    w.on('error', onError(w.name));
-    w.on('failed', (job, err) => {
-      const requestId = (job?.data as { requestId?: string } | undefined)?.requestId;
-      log.error({ queue: w.name, job: job?.id, requestId, err }, 'job failed');
-      // Only once it gave up: a retry that works is not a problem.
-      const final =
-        job && (job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof UnrecoverableError);
-      if (monitor && final)
-        recordProblem(monitor.store, jobProblem(monitor.role, w.name, job, err), log);
-    });
-  }
+  ])
+    watch(w);
   if (monitor) {
     const event = (kind: 'video_ready' | 'video_failed', job: Job) => {
       const ms = (job.finishedOn ?? Date.now()) - (job.processedOn ?? Date.now());
@@ -797,11 +913,7 @@ export async function startWorkers(
       if (!(result && typeof result === 'object' && 'skipped' in result)) event('video_ready', job);
     });
     proxies.on('failed', (job, err) => {
-      if (
-        job &&
-        (job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof UnrecoverableError)
-      )
-        event('video_failed', job);
+      if (gaveUp(job, err)) event('video_failed', job);
     });
   }
   return {
@@ -878,6 +990,32 @@ export async function removeFilesLater(
     void removeDeletedFiles(deps.db, deps.storage, keys).catch((e) =>
       log?.error({ err: e, files: keys.length }, 'Files not removed: the sweep will retry'),
     );
+  }
+}
+
+/**
+ * Queues files whose bytes are all stored for processing, never failing the request nor waiting
+ * long (#758). They leave `pending` first: they are served from now on, and the hourly sweep of
+ * files left `processing` (`sweepTransfers`) queues those the queue does not take here.
+ */
+export async function processFilesLater(
+  deps: { db: Pick<Database, 'update'>; jobs: Pick<Jobs, 'processAsset'> },
+  ids: string[],
+  log: Pick<Logger, 'error'>,
+) {
+  if (ids.length === 0) return;
+  try {
+    await deps.db
+      .update(asset)
+      .set({ status: 'processing' })
+      .where(and(inArray(asset.id, ids), eq(asset.status, 'pending')));
+    await within(
+      Promise.all(ids.map((id) => deps.jobs.processAsset(id))),
+      ENQUEUE_TIMEOUT_MS,
+      'The job queue did not answer.',
+    );
+  } catch (err) {
+    log.error({ err, ids }, 'files not queued for processing');
   }
 }
 
@@ -1162,7 +1300,7 @@ export function inlineJobs(
     async runVideoBackfill(delayMs = 0) {
       const run = () => {
         backfills.delete(timer);
-        const step = currentRecipe(deps).then((recipe) => stepBackfill(deps.db, self, recipe));
+        const step = proxySettings(deps).then((settings) => stepBackfill(deps.db, self, settings));
         track(step.then((again) => (again ? self.runVideoBackfill?.(60_000) : undefined)));
       };
       const timer = setTimeout(run, delayMs);

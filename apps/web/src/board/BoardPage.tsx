@@ -27,7 +27,6 @@ import {
 } from '@inkadra/ui';
 import {
   Fragment,
-  lazy,
   type MouseEvent,
   Suspense,
   useCallback,
@@ -45,8 +44,10 @@ import { setFeedbackConnection } from '../feedback/diagnostics.ts';
 import { openFeedback, useFeedbackStatus } from '../feedback/state.ts';
 import { api, RequestError } from '../lib/api.ts';
 import { useHeaderContent } from '../lib/header.tsx';
+import { lazyPart } from '../lib/lazy-part.tsx';
 import { MODULE_GLYPHS, setModule, useModules } from '../lib/modules.ts';
 import { useIsPhone } from '../lib/phone.ts';
+import { useRetryOnline } from '../lib/retry-online.ts';
 import { useSession } from '../lib/session.tsx';
 import { useProjects } from '../routes/AppLayout.tsx';
 import { addBoard } from '../routes/add-storyboard.ts';
@@ -79,6 +80,7 @@ import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { DeniedState, GoneState } from './DeniedState.tsx';
 import type { ExportWhat } from './export/engine.ts';
 import type { ExportSource } from './export/settings.ts';
+import { LostScenes } from './film/LostScenes.tsx';
 import { useDaysPointingAt } from './film/production-days.ts';
 import { dayElements, type ScheduleSources } from './film/schedule-sources.tsx';
 import { createScreenplayStoryboard } from './film/screenplay/new-storyboard.ts';
@@ -97,7 +99,7 @@ import {
   SyncStatus,
   sameBoardPeople,
 } from './header-status.tsx';
-import { useLiveBoardCounts } from './live-counts.ts';
+import { useLiveBoardCounts } from './live-board-counts.ts';
 import {
   keptFileMaxSize,
   keptFileUpdate,
@@ -127,6 +129,7 @@ import {
 } from './views.ts';
 import './film/film.css';
 import { CrewEditorContext } from './context.ts';
+import { ModuleOff } from './ModuleOff.tsx';
 import { NO_PEERS, type Peer, usePeerSource, usePeers } from './presence.ts';
 import { missingOwnedBoard, projectLanding } from './project-landing.ts';
 import { ShareDialog } from './ShareDialog.tsx';
@@ -136,24 +139,28 @@ import { useSceneMoveBusy } from './film/data-moves.ts';
 
 // The film views, the set plan and the export dialog (with pdf-lib) load when first shown,
 // not with the board (#827). Each waits behind its own Suspense: the rest of the page stays.
-const StoryboardView = lazy(async () => ({
+const StoryboardView = lazyPart(async () => ({
   default: (await import('./film/StoryboardView.tsx')).StoryboardView,
 }));
-const ShotList = lazy(async () => ({ default: (await import('./film/ShotList.tsx')).ShotList }));
-const ClientReviewView = lazy(async () => ({
+const ShotList = lazyPart(async () => ({
+  default: (await import('./film/ShotList.tsx')).ShotList,
+}));
+const ClientReviewView = lazyPart(async () => ({
   default: (await import('./film/ClientReviewView.tsx')).ClientReviewView,
 }));
-const MoodboardView = lazy(async () => ({
+const MoodboardView = lazyPart(async () => ({
   default: (await import('./film/MoodboardView.tsx')).MoodboardView,
 }));
-const ScheduleView = lazy(async () => ({
+const ScheduleView = lazyPart(async () => ({
   default: (await import('./film/ScheduleView.tsx')).ScheduleView,
 }));
-const TroupeView = lazy(async () => ({
+const TroupeView = lazyPart(async () => ({
   default: (await import('./film/TroupeView.tsx')).TroupeView,
 }));
-const ScenePlan = lazy(async () => ({ default: (await import('./plan/ScenePlan.tsx')).ScenePlan }));
-const ExportDialog = lazy(async () => ({
+const ScenePlan = lazyPart(async () => ({
+  default: (await import('./plan/ScenePlan.tsx')).ScenePlan,
+}));
+const ExportDialog = lazyPart(async () => ({
   default: (await import('./export/ExportDialog.tsx')).ExportDialog,
 }));
 
@@ -436,11 +443,13 @@ function BoardScreen({
   const { off: modulesOff, isOn } = useModules();
   /** The module of this board's kind, when this person turned it off (decision 0121). */
   const offModule = kind ? moduleOf('kinds', kind) : null;
-  const moduleOff = offModule && !isOn(offModule) ? offModule : null;
+  const kindOff = offModule && !isOn(offModule) ? offModule : null;
   const counts = boardCounts.get(boardId);
   // The project's Production board (decision 0123), when the person can see it.
   const production = productionOf(boards);
   const [view, setView] = useBoardView(board, counts);
+  /** The same for the open view: the Moodboard of an ordinary board belongs to its module. */
+  const moduleOff = kindOff ?? (view === 'moodboard' && !isOn('moodboard') ? 'moodboard' : null);
   // A storyboard's Schedule and Troupe are the Production board's now: old links follow them.
   const [params, setParams] = useSearchParams();
   const moved = movedView(params.get('view'), board, !!production);
@@ -638,7 +647,16 @@ function BoardScreen({
     },
     [previewStore],
   );
-  const editable = !!conn && !conn.readOnly && !conn.gone && canEdit(detail?.myRole ?? projectRole);
+  const mayEdit = !!conn && !conn.readOnly && !conn.gone && canEdit(detail?.myRole ?? projectRole);
+  // A board of a module that is off reads as it does for a viewer, until it is on (0121).
+  const editable = mayEdit && !kindOff;
+  // A view that becomes read-only starts again, so no selection, menu or field opened before still
+  // writes. Schedule and Crew stay, for their unsaved drafts, and close theirs themselves; Client
+  // review stays too: it holds only comments and reviews, which are still allowed.
+  const locked = !editable || !!moduleOff;
+  const [lock, setLock] = useState({ locked, count: 0 });
+  if (lock.locked !== locked) setLock({ locked, count: lock.count + (locked ? 1 : 0) });
+  const viewKey = preview?.version.id ?? `live-${lock.count}`;
   // The Production board's document holds nothing: no versions to offer (decision 0123).
   const versionable = editable && kind !== 'production';
   // Every view is one of the open board's: choosing one changes the address of this board only.
@@ -685,6 +703,10 @@ function BoardScreen({
   }, [kind, user, projectId, boardId]);
   /** Scenes of this board that could move to a storyboard, as the canvas counts them. */
   const [looseScenes, setLooseScenes] = useState(0);
+  /** Scenes an update from an unnumbered script took off this board (decision 0153). */
+  const [lostCount, setLostCount] = useState(0);
+  const [recovering, setRecovering] = useState(false);
+  const closeRecovering = useCallback(() => setRecovering(false), []);
   // One scene move at a time on the board, also while the canvas is not shown (0141).
   const sceneMoveBusy = useSceneMoveBusy(boardId);
   const moveScenesItem = useCallback(() => {
@@ -775,11 +797,20 @@ function BoardScreen({
     conn,
     detail ? canEdit(detail.myRole) : null,
   );
+  // Opened without a network: Share and the role come back with it. The browser can say online
+  // before the server answers, so a failed read (not a refusal) is tried again once synced.
+  const [unread, setUnread] = useState(false);
+  const online = useRetryOnline(!detail, !detail && unread && conn?.status === 'synced');
   useEffect(() => {
     let alive = true;
     void roleCheck;
+    void online;
     fetchBoard(boardId)
-      .then((d) => alive && setDetail(d))
+      .then((d) => {
+        if (!alive) return;
+        setDetail(d);
+        setUnread(false);
+      })
       .catch((err) => {
         if (!alive) return;
         // A refusal means the board is no longer ours to read; anything else (offline, a 503)
@@ -787,12 +818,13 @@ function BoardScreen({
         // again.
         const refused = err instanceof RequestError && err.status >= 400 && err.status < 500;
         setDetail((prev) => (!refused && prev?.id === boardId ? prev : null));
+        setUnread(!refused);
         if (!refused) roleCheckFailed();
       });
     return () => {
       alive = false;
     };
-  }, [boardId, roleCheck, roleCheckFailed]);
+  }, [boardId, roleCheck, roleCheckFailed, online]);
 
   // The card of a sub-board opens the view it shows (decision 0121); the board page falls back
   // to the board's first view when that one is off.
@@ -877,7 +909,6 @@ function BoardScreen({
         conn.store.undo.stopCapturing();
         applyImport(conn.store.doc, plan, { userId: user.id, origin: LOCAL });
         conn.store.undo.stopCapturing();
-        // The storyboard has no undo shortcut of its own: the toast takes the import back.
         setScriptToast(
           t('screenplay.imported', {
             scenes: t('screenplay.scenes', { count: plan.scenes.length }),
@@ -907,7 +938,7 @@ function BoardScreen({
   const deleteTarget =
     editable && boardId !== rootBoardId && canDeleteBoard(currentBoard) ? currentBoard : undefined;
   const canPresent = tabs.includes('storyboard');
-  const importable = kind === 'storyboard' && !preview;
+  const importable = kind === 'storyboard' && editable && !preview;
 
   const missing =
     conn?.status === 'denied' &&
@@ -977,7 +1008,7 @@ function BoardScreen({
           {!gone && tabs.length > 1 && (
             <ViewTabs id={tabsId} kind={kind} tabs={tabs} view={view} onChoose={chooseView} />
           )}
-          {!gone && (editable || outside > 0 || productionLink || productionMissing) && (
+          {!gone && (mayEdit || outside > 0 || productionLink || productionMissing) && (
             <div className="board-header-menu" ref={headerMenuAnchor}>
               <IconButton
                 id="board-header-menu"
@@ -1013,7 +1044,7 @@ function BoardScreen({
                     // Days or a crew but no live Production board: where they are now.
                     ...(productionMissing
                       ? [
-                          addsProduction && editable
+                          addsProduction && mayEdit
                             ? {
                                 label: t('production.storyboardMissing'),
                                 icon: 'film' as const,
@@ -1029,6 +1060,17 @@ function BoardScreen({
                                 kind: 'production' as const,
                                 disabled: true,
                               },
+                          { divider: true as const },
+                        ]
+                      : []),
+                    // Scenes to bring back (decision 0153), after the notice.
+                    ...(editable && lostCount > 0
+                      ? [
+                          {
+                            label: t('lostScenes.menu', { count: lostCount }),
+                            icon: 'undo' as const,
+                            action: () => setRecovering(true),
+                          },
                           { divider: true as const },
                         ]
                       : []),
@@ -1054,11 +1096,11 @@ function BoardScreen({
                             checked: view === 'canvas' ? true : undefined,
                             action: openOutside,
                           },
-                          ...(editable ? [{ divider: true as const }] : []),
+                          ...(mayEdit ? [{ divider: true as const }] : []),
                         ]
                       : []),
                     // Readers get only the way to the cards outside the storyboard.
-                    ...(editable
+                    ...(mayEdit
                       ? ([
                           ...(canRenameCurrent
                             ? [
@@ -1116,7 +1158,7 @@ function BoardScreen({
                               ]
                             : []),
                           // Only while the board takes edits: read-only, offline or refused, not.
-                          ...(conn?.merge && conn.status === 'synced'
+                          ...(editable && conn?.merge && conn.status === 'synced'
                             ? [
                                 {
                                   label: t('board.menu.restoreKept'),
@@ -1161,7 +1203,7 @@ function BoardScreen({
       end: (
         <>
           {conn && !missing && <BoardPresence conn={conn} selfId={selfId} />}
-          {!gone && editable && (
+          {!gone && mayEdit && (
             <>
               {versionable && (
                 <IconButton
@@ -1222,6 +1264,7 @@ function BoardScreen({
       chooseView,
       detail,
       editable,
+      mayEdit,
       headerMenu,
       reportingOn,
       isPhone,
@@ -1248,6 +1291,7 @@ function BoardScreen({
       outside,
       openOutside,
       looseScenes,
+      lostCount,
       sceneMoveBusy,
       moveScenesItem,
       versionable,
@@ -1295,7 +1339,7 @@ function BoardScreen({
   const content =
     view === 'storyboard' ? (
       <StoryboardView
-        key={preview?.version.id ?? 'live'}
+        key={viewKey}
         store={preview?.store ?? conn.store}
         projectId={projectId}
         boardId={boardId}
@@ -1309,7 +1353,7 @@ function BoardScreen({
       />
     ) : view === 'shotlist' ? (
       <ShotList
-        key={preview?.version.id ?? 'live'}
+        key={viewKey}
         store={preview?.store ?? conn.store}
         boardTitle={crumbs.at(-1)?.title ?? ''}
         projectId={projectId}
@@ -1329,11 +1373,11 @@ function BoardScreen({
       />
     ) : view === 'moodboard' ? (
       <MoodboardView
-        key={preview?.version.id ?? 'live'}
+        key={viewKey}
         store={preview?.store ?? conn.store}
         projectId={projectId}
         userId={user.id}
-        readOnly={!!preview || !editable}
+        readOnly={!!preview || !editable || !!moduleOff}
         boardTitle={crumbs.at(-1)?.title ?? detail?.title ?? ''}
         storyboards={storyboards}
         onNewStoryboard={rootBoardId ? newStoryboard : undefined}
@@ -1364,7 +1408,8 @@ function BoardScreen({
         boardId={boardId}
         userId={user.id}
         boards={boards}
-        canEdit={canEdit(detail?.myRole ?? projectRole)}
+        canEdit={canEdit(detail?.myRole ?? projectRole) && !kindOff}
+        moduleOff={mayEdit ? kindOff : null}
         onOpenBoard={openBoard}
         onLooseScenes={setLooseScenes}
       />
@@ -1373,6 +1418,8 @@ function BoardScreen({
     <div
       className={preview ? 'board-preview' : undefined}
       style={preview ? undefined : { display: 'contents' }}
+      // A tour waits for the cards before it chooses its steps (tutorial/start.ts).
+      aria-busy={(!preview && conn.status === 'connecting') || undefined}
       // The view under the header's tabs is their panel; phones pick views from a menu instead.
       {...(!isPhone && tabs.includes(view)
         ? { role: 'tabpanel', id: `${tabsId}-panel`, 'aria-labelledby': `${tabsId}-${view}` }
@@ -1492,21 +1539,34 @@ function BoardScreen({
           {t('board.contextual.updateApp')}
         </div>
       )}
+      {versionable && !preview && conn.status === 'synced' && (
+        <LostScenes
+          store={conn.store}
+          boardId={boardId}
+          userId={user.id}
+          quiet={!!(conn.sizeLimited || conn.kept || conn.schemaTooNew || conflict)}
+          open={recovering}
+          onOpen={() => setRecovering(true)}
+          onClose={closeRecovering}
+          onCount={setLostCount}
+          onRecovered={(count) => setScriptToast(t('lostScenes.done', { count }))}
+        />
+      )}
       {moduleOff && !preview && (
         <p className="board-module-off" role="note">
           <span style={MODULE_GLYPHS[moduleOff].style} aria-hidden="true">
             <Icon name={MODULE_GLYPHS[moduleOff].icon} size={14} />
           </span>
-          {t('modules.offLine', { name: t(`modules.names.${moduleOff}`) })}
-          <Button
-            variant="secondary"
-            onClick={() => void setModule(moduleOff, true).catch(() => {})}
-          >
-            {t('modules.turnOn')}
-          </Button>
+          <ModuleOff module={moduleOff} />
         </p>
       )}
       {versions}
+      {/* The tabs name the view for the eyes; a screen reader finds the page by its heading. */}
+      {['storyboard', 'shotlist', 'schedule', 'troupe'].includes(view) && (
+        <h1 className="ink-sr-only" data-feedback-secret>
+          {[t(viewLabelKey(view, kind)), projectName].filter(Boolean).join(' · ')}
+        </h1>
+      )}
       {/* Keep drafts and their saves alive while another view is selected. */}
       {(openedFilmViews.schedule || view === 'schedule' || kind === 'production') && (
         <div
@@ -1565,7 +1625,8 @@ function BoardScreen({
             projectId={projectId}
             boardId={boardId}
             userId={user.id}
-            readOnly={!editable}
+            readOnly={!editable || !isOn('plan')}
+            moduleOff={mayEdit ? (kindOff ?? (isOn('plan') ? null : 'plan')) : null}
             ready={conn.status === 'synced'}
           />
         </Suspense>
@@ -1602,11 +1663,10 @@ function BoardScreen({
       )}
       {importingScript && editable && !preview && (
         <ScreenplayImportDialog
-          // Storyboard off: this storyboard still takes the script, a new one is not offered.
           targets={[
             'append',
             ...(scriptStoryboard.groups.some((g) => g.scene) ? (['revise'] as const) : []),
-            ...(isOn('storyboard') ? (['new'] as const) : []),
+            'new',
           ]}
           storyboard={scriptStoryboard}
           onImport={importScript}
@@ -1625,7 +1685,7 @@ function BoardScreen({
         <Toast
           text={scriptToast}
           ok
-          onUndo={() => conn.store.undo.undo()}
+          onUndo={editable ? () => conn.store.undo.undo() : undefined}
           history={conn.store.undo}
           onClose={closeScriptToast}
         />

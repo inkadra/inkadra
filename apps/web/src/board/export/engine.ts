@@ -5,6 +5,7 @@ import {
   listElements,
   type Rect,
   storyboardOf,
+  withoutOmitted,
 } from '@inkadra/canvas-core';
 import { aspectValue, type Element, getBoardAspect, hiddenFromGuests } from '@inkadra/doc-schema';
 import { planSheetInput, slugline as sceneSlugline } from '@inkadra/print';
@@ -100,7 +101,7 @@ import {
 } from './planning.ts';
 import { renderImages } from './render-canvas.ts';
 import { renderPdf } from './render-pdf.ts';
-import { chosenScenes, type Department, type SceneChoice, withoutOmitted } from './scene-choice.ts';
+import { chosenScenes, type Department, type SceneChoice } from './scene-choice.ts';
 import { sceneSheetPages, sceneSheets } from './scene-sheets.ts';
 import { logoUrl, teamPdf } from './settings.ts';
 import { missingGlyphs } from './text.ts';
@@ -740,7 +741,7 @@ export async function buildPages(
     logo: logo ? { key: 'logo', width: logo.width, height: logo.height } : undefined,
     accent: req.theme ? paperAccent(req.theme.color) : undefined,
   };
-  const withTitle = req.titlePage && req.format === 'pdf';
+  const withTitle = req.titlePage && req.format === 'pdf' && content.length > 0;
   const pages = bare
     ? content
     : finish(
@@ -914,8 +915,8 @@ export async function exportFile(
   const pageProgress = (done: number) =>
     onProgress?.({ phase: 'pages', done, total: pages.length });
   try {
+    if (pages.length === 0) throw new EmptyExportError();
     if (req.format !== 'pdf') {
-      if (pages.length === 0) throw new EmptyExportError();
       const out = imagePages(pages, req.image ?? ORIGINAL_IMAGE);
       // One image per page: stacking them squeezed a long storyboard into an unreadable strip.
       const blobs = await renderImages(out.pages, out.scales, images, {
@@ -952,11 +953,4 @@ export async function exportFile(
   }
 }
 
-export function downloadBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
+export { downloadBlob } from './download.ts';

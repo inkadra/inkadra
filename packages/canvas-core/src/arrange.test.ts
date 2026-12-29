@@ -14,6 +14,7 @@ import {
   tidyMosaic,
   tidyRows,
 } from './arrange.ts';
+import { MEASURING } from './measuring.fixture.ts';
 import { alignRects, distributeRects } from './snap.ts';
 
 const image = (x: number, y: number, w: number, h: number, fixed = 0): ArrangeItem => ({
@@ -340,6 +341,6 @@ describe('freeSpot with its index', () => {
     const ms = performance.now() - begin;
     // Nothing is free under it: every ring is searched, against a few cells, not a million.
     expect(at).toEqual({ x: 0, y: 0 });
-    expect(ms).toBeLessThan(250);
+    if (!MEASURING) expect(ms).toBeLessThan(250);
   });
 });

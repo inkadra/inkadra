@@ -77,6 +77,7 @@ export function saveLastStoryboard(userId: string, projectId: string, boardId: s
 }
 
 const SCENES_NOTICE_KEY = 'inkadra.canvas.looseScenesAnswered';
+const LOST_SCENES_KEY = 'inkadra.canvas.lostScenesAnswered';
 
 /**
  * Whether this person answered the notice of the loose scenes of a board (decision 0140): it
@@ -88,4 +89,13 @@ export function loadScenesNoticeAnswered(userId: string, boardId: string): boole
 
 export function saveScenesNoticeAnswered(userId: string, boardId: string) {
   write(`${own(SCENES_NOTICE_KEY, userId)}.${boardId}`, '1');
+}
+
+/** The same for the notice of scenes a script update took off the board (decision 0153). */
+export function loadLostScenesAnswered(userId: string, boardId: string): boolean {
+  return read(`${own(LOST_SCENES_KEY, userId)}.${boardId}`) === '1';
+}
+
+export function saveLostScenesAnswered(userId: string, boardId: string) {
+  write(`${own(LOST_SCENES_KEY, userId)}.${boardId}`, '1');
 }

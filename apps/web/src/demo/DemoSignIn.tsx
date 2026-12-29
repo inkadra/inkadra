@@ -1,11 +1,10 @@
-import { type DemoInfo, type DemoSandbox, TURNSTILE_ACTION } from '@inkadra/shared';
+import { type DemoInfo, type DemoSandbox, formatBytes, TURNSTILE_ACTION } from '@inkadra/shared';
 import { Button, Icon, Logo } from '@inkadra/ui';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { api, RequestError } from '../lib/api.ts';
 import { useSession } from '../lib/session.tsx';
-import { formatStorage } from '../routes/StorageCharts.tsx';
 import { forgetSandbox, INSTALL_URL, RULES_URL, rememberSandbox } from './demo.ts';
 import './demo.css';
 
@@ -128,8 +127,8 @@ export function DemoStart({ demo }: { demo: DemoInfo }) {
           <Trans
             i18nKey="demo.ruleSpace"
             values={{
-              total: formatStorage(demo.storageBytes, i18n.language),
-              file: formatStorage(demo.fileBytes, i18n.language),
+              total: formatBytes(demo.storageBytes, i18n.language, { exact: true }),
+              file: formatBytes(demo.fileBytes, i18n.language, { exact: true }),
             }}
             components={{ b: <b /> }}
           />

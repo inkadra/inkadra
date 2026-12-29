@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import { type FrameElement, updateElement } from '@inkadra/canvas-core';
 import type { AspectRatio } from '@inkadra/doc-schema';
 import { Avatar, Icon, Select } from '@inkadra/ui';
 import { type DragEvent, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePresetText } from '../../lib/classifications.ts';
 import { useListMotion } from '../../lib/list-motion.ts';
 import { CardReview } from '../CardReview.tsx';
 import { useReviews } from '../review-store.ts';
 import { type BoardStore, LOCAL } from '../store.ts';
 import { FramePicture } from './FramePicture.tsx';
-import { StatusChip, usePresetText } from './fields.tsx';
+import { StatusChip } from './fields.tsx';
 import { getFrameKanbanColumn, type KanbanColumnKey } from './film-status.ts';
 
 const FRAME_MIME = 'application/x-inkadra-frame';

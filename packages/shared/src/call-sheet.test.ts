@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   byDepartment,
   type CallSheetCard,
+  callTimeMinutes,
   castCalls,
   castConflicts,
   castKeysOf,
@@ -11,6 +12,7 @@ import {
   dialNumber,
   isCast,
   plannedWrap,
+  withSceneCast,
 } from './call-sheet.ts';
 import type { CrewMember } from './crew.ts';
 import type { ScheduleBlock, ShootingDayInput } from './schedule.ts';
@@ -97,6 +99,44 @@ describe('plannedWrap', () => {
   it('else ends with the last block, past midnight too', () => {
     const value = day({ callTime: '22:00', blocks: [block({ duration: 90 }), block()] });
     expect(plannedWrap(value)).toBe(24 * 60);
+  });
+});
+
+describe('a scene planned as a whole (decision 0123)', () => {
+  const frame = (parent: string, cast: string[]): CallSheetCard => ({
+    type: 'frame',
+    parent,
+    cast,
+  });
+  const cards = new Map<string, CallSheetCard>([
+    ['f1', frame('s1', ['Mara'])],
+    ['f2', frame('s1', [' mara ', 'Luca'])],
+    ['f3', frame('s2', ['Elena'])],
+  ]);
+  const whole = block({ type: 'scene', sceneId: 's1', cast: ['Bruno'] });
+  const clash = block({ start: '07:00', cast: ['Mara'] });
+  const value = day({ blocks: [whole, clash] });
+
+  it('calls the cast of its frames, once each, without changing the day', () => {
+    expect(castCalls(withSceneCast(value, cards)).map((c) => c.name)).toEqual([
+      'Bruno',
+      'Luca',
+      'Mara',
+    ]);
+    expect(whole.cast).toEqual(['Bruno']);
+    const shots = day({ blocks: [clash] });
+    expect(withSceneCast(shots, cards)).toBe(shots);
+  });
+
+  it('counts them in the day crew and in the double bookings', () => {
+    const [luca, elena] = dayCrew(
+      value,
+      [member({ name: 'Luca', department: 'Cast' }), member({ name: 'Elena', department: 'Cast' })],
+      cards,
+    );
+    expect(luca).toMatchObject({ called: true, names: ['Luca'], scene: { blockId: whole.id } });
+    expect(elena).toMatchObject({ called: false, names: [] });
+    expect(castConflicts([withSceneCast(value, cards)])).toEqual(new Set([whole.id, clash.id]));
   });
 });
 
@@ -261,5 +301,37 @@ describe('castPerformer: who plays a cast name (decision 0091)', () => {
     });
     expect(castPerformer('Bruno', leo)).toEqual({ card: undefined, performer: 'Leo' });
     expect(castPerformer('Carla', undefined)).toEqual({ card: undefined, performer: '' });
+  });
+});
+
+describe('overnight individual calls', () => {
+  it('marks post-midnight calls on overnight shoots as next day while keeping pre-calls same day', () => {
+    const late = member({ name: 'Marco', department: 'Lighting' });
+    const pre = member({ name: 'Sara', department: 'Hair' });
+    const strike = member({ name: 'Leo', department: 'Grip' });
+    const overnight = day({
+      callTime: '20:00',
+      wrap: null,
+      blocks: [block({ duration: 390 })], // 20:00 -> 02:30 (+1)
+      calls: [
+        { crewMemberId: late.id, call: '01:00', pickup: null },
+        { crewMemberId: pre.id, call: '19:00', pickup: null },
+        { crewMemberId: strike.id, call: '03:00', pickup: null },
+      ],
+    });
+    const [mLate, mPre, mStrike] = dayCrew(overnight, [late, pre, strike]);
+    expect(mLate?.call).toBe(25 * 60);
+    expect(mPre?.call).toBe(19 * 60);
+    expect(mStrike?.call).toBe(27 * 60);
+
+    // Daytime shoot: an earlier call is always a same-day pre-call.
+    expect(callTimeMinutes('06:00', '07:00', 19 * 60)).toBe(6 * 60);
+    // Long day crossing midnight (09:00 -> 01:00 (+1)): 07:00 is pre-call, 00:30 is next day.
+    expect(callTimeMinutes('07:00', '09:00', 25 * 60)).toBe(7 * 60);
+    expect(callTimeMinutes('00:30', '09:00', 25 * 60)).toBe(24 * 60 + 30);
+    // An early rigging call for an evening shoot is the same morning, whatever the wrap.
+    expect(callTimeMinutes('06:00', '19:00', 24 * 60 + 30)).toBe(6 * 60);
+    expect(callTimeMinutes('06:30', '19:00', null)).toBe(6 * 60 + 30);
+    expect(callTimeMinutes('04:30', '19:00', null)).toBe(28 * 60 + 30);
   });
 });

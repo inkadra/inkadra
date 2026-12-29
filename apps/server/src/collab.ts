@@ -17,6 +17,7 @@ import {
   parseBoardDocName,
   prepareFrameMarks,
   preparePlanLists,
+  roots,
   validateBoardDoc,
 } from '@inkadra/doc-schema';
 import { COLLAB_PATH } from '@inkadra/shared';
@@ -128,6 +129,62 @@ function newItems(document: Y.Doc, update: Uint8Array): Array<[client: number, c
     .map(([client, to]) => [client, to - 1]);
 }
 const addsItems = (document: Y.Doc, update: Uint8Array) => newItems(document, update).length > 0;
+
+/** The clocks Yjs holds back, as ranges per client, adjacent ones as one. */
+function waitingRanges(document: Y.Doc) {
+  const ranges = Y.createDeleteSet();
+  const pending = document.store.pendingStructs;
+  for (const struct of pending ? Y.decodeUpdateV2(pending.update).structs : []) {
+    if (struct instanceof Y.Skip) continue;
+    const { client, clock } = struct.id;
+    const list = ranges.clients.get(client) ?? [];
+    list.push({ clock, len: struct.length });
+    ranges.clients.set(client, list);
+  }
+  return Y.mergeDeleteSets([ranges]);
+}
+
+/**
+ * Whether an update adds items that follow, or are placed by, some the document does not have, of
+ * any client. Yjs holds those back until the missing ones arrive, but applies the deletions sent
+ * with them at once: of a card moved, only the removal of its old position. Items the document
+ * already holds back, which every full sync brings again, do not count.
+ *
+ * Yjs itself tells, on an empty document with the same clocks, given only what comes after them:
+ * the cost follows the update and the number of clients, not the board.
+ */
+export function followsGap(document: Y.Doc, update: Uint8Array): boolean {
+  try {
+    const have = Y.encodeStateVector(document);
+    const added = Y.diffUpdate(update, have);
+    if (Y.parseUpdateMeta(added).to.size === 0) return false;
+    const { pendingStructs } = document.store;
+    const clocks = new Y.Doc();
+    for (const [client, clock] of Y.decodeStateVector(have))
+      clocks.store.clients.set(client, [new Y.GC(Y.createID(client, 0), clock)]);
+    if (pendingStructs)
+      clocks.store.pendingStructs = {
+        missing: new Map(pendingStructs.missing),
+        update: Y.diffUpdateV2(pendingStructs.update, have),
+      };
+    Y.applyUpdate(clocks, added);
+    const before = waitingRanges(document).clients;
+    const after = waitingRanges(clocks).clients;
+    clocks.destroy();
+    return [...after].some(([client, ranges]) =>
+      ranges.some(
+        ({ clock, len }) =>
+          !before
+            .get(client)
+            ?.some((had) => had.clock <= clock && clock + len <= had.clock + had.len),
+      ),
+    );
+  } catch {
+    // Not told: refused whole, as after a gap. Thrown from here it would close the connection, and
+    // the client would send the same again each time it came back.
+    return true;
+  }
+}
 
 /**
  * Presence client ids one connection may hold on a document for as long as it is open, so that
@@ -510,8 +567,12 @@ export async function replayUnsavedBoards(
           .for('update');
         const document = new Y.Doc();
         if (row) Y.applyUpdate(document, row.state);
+        const storedCards = roots(document).elements.size;
         Y.applyUpdate(document, kept);
         if (overDemoCaps(limits, document)) return 'capped';
+        await takeAutoVersion(tx, boardId, new Date(), storedCards).catch((err) =>
+          log.error({ err, boardId }, 'automatic board version not saved'),
+        );
         const state = Y.encodeStateAsUpdate(document);
         return storeIfBoardExists(tx, boardId, state, getSchemaVersion(document));
       });
@@ -610,6 +671,10 @@ export function createCollabServer(deps: {
     });
   /** The refusal last told to each connection: said once, and again when it changes. */
   const refusalsSent = new WeakMap<object, string>();
+  /** Connections a board at a cap refused an addition of: their client's next ones follow a gap. */
+  const refusedAdditions = new WeakSet<object>();
+  /** Connections read-only for their last message alone, refused at a cap: their role is the same. */
+  const refusedMessage = new WeakSet<object>();
   /** Boards past a cap: nobody writes to them and they are not saved (decision 0084). */
   const frozen = new WeakSet<Y.Doc>();
   /**
@@ -654,6 +719,8 @@ export function createCollabServer(deps: {
   const claims = new WeakMap<Connection<Context>, Set<number>>();
   // Seed lazily from the authoritative transaction, including after a process restart.
   const lastAutoAt = new Map<string, number>();
+  /** The cards of each open board as it is stored, for the version a store leaves behind. */
+  const storedCards = new WeakMap<Y.Doc, number>();
   const ownerKey = (documentName: string, clientId: number) => `${documentName}#${clientId}`;
   /** When each board was opened, for the people on it in the Server page (#514). */
   const openedAt = new WeakMap<object, number>();
@@ -781,8 +848,13 @@ export function createCollabServer(deps: {
               frozen.has(document) ||
               !ctx.canEdit ||
               ctx.supportedSchemaVersion < requiredSchema(ctx, document);
-            if (readOnly !== connection.readOnly) {
-              connection.readOnly = readOnly;
+            // A message being refused keeps its flag, which the next message reads anew: Hocuspocus
+            // may not have looked at it yet.
+            const refused = refusedMessage.has(connection);
+            const wasReadOnly = connection.readOnly && !refused;
+            if (readOnly) refusedMessage.delete(connection);
+            connection.readOnly = readOnly || refused;
+            if (readOnly !== wasReadOnly) {
               // Tell the client, so the editor follows instead of dropping what someone types.
               if (ctx.supportedSchemaVersion >= requiredSchema(ctx, document))
                 connection.sendStateless(
@@ -1302,14 +1374,15 @@ export function createCollabServer(deps: {
           claimed.add(clientId);
           owners.set(key, connection);
         }
+        const readOnly = connection.readOnly && !refusedMessage.has(connection);
         const stamped: PresenceState = {
           ...local.data,
           // Only someone who can write may appear to be typing.
           ...(local.data.typing !== undefined
-            ? { typing: local.data.typing && !connection.readOnly && local.data.editing !== null }
+            ? { typing: local.data.typing && !readOnly && local.data.editing !== null }
             : {}),
           user: ctx.user,
-          readOnly: connection.readOnly,
+          readOnly,
         };
         states.set(clientId, stamped);
       }
@@ -1331,6 +1404,7 @@ export function createCollabServer(deps: {
       try {
         const [row] = await db.select().from(boardDoc).where(eq(boardDoc.boardId, boardId));
         if (row) Y.applyUpdate(document, row.state);
+        storedCards.set(document, roots(document).elements.size);
         // Elsewhere the first addition measures it, after the migrations below.
         if (limits?.freeze) {
           grown.set(document, { bytes: row?.state.byteLength ?? 0, exact: false });
@@ -1421,6 +1495,7 @@ export function createCollabServer(deps: {
       }
       // A refused update only makes this message read-only. Re-evaluate on the next one,
       // so deletions can still be applied without changing the person's editing role.
+      refusedMessage.delete(connection);
       if (!limits?.freeze)
         connection.readOnly =
           !context.canEdit || context.supportedSchemaVersion < requiredSchema(context, document);
@@ -1437,9 +1512,14 @@ export function createCollabServer(deps: {
         !connection.readOnly &&
         limits &&
         !limits.freeze &&
-        !admitBoardUpdate(document, payload, limits, grown)
+        // What follows a refused addition is refused too, until its client reopens the board.
+        ((refusedAdditions.has(connection) && followsGap(document, payload)) ||
+          !admitBoardUpdate(document, payload, limits, grown))
       ) {
         connection.readOnly = true;
+        // Deletions refused alone leave no gap behind.
+        if (Y.parseUpdateMeta(payload).to.size > 0) refusedAdditions.add(connection);
+        refusedMessage.add(connection);
         connection.sendStateless(
           JSON.stringify({ type: 'writeRefused', reason: 'frozen' } satisfies WriteRefusedMessage),
         );
@@ -1580,29 +1660,48 @@ export function createCollabServer(deps: {
           const pending = new Map(pendingAssignments.get(document));
           const hiding = hidingCount.get(document);
           const state = Y.encodeStateAsUpdate(document);
+          const cards = roots(document).elements.size;
           sizes.measured(document, state.byteLength);
           if (limits?.freeze && state.byteLength > limits.stateBytes) {
             freeze(document, boardId);
             return stored(document);
           }
           const schemaVersion = document.getMap('meta').get('schemaVersion') as number;
-          const elementCount = document.getMap('elements').size;
           try {
             const asked = performance.now();
             let began = 0;
+            let versionAt: Date | null = null;
             const write = db.transaction(async (tx) => {
               began = performance.now();
               // A database that stopped answering fails the store (retried) instead of holding it.
               await tx.execute(sql.raw(`set local statement_timeout = ${STORE_TIMEOUT_MS}`));
               await fenceCollabWrite(tx, deps.fence?.epoch);
+              // Decision 0013: when the last automatic version is more than an hour old, the
+              // board as it was until now becomes one, together with the write that replaces it.
+              const now = deps.now?.() ?? new Date();
+              const last = lastAutoAt.get(boardId);
+              const elapsed = last === undefined ? Infinity : now.getTime() - last;
+              // Recheck the database if the clock moves backwards.
+              if (elapsed < 0 || elapsed >= AUTO_VERSION_EVERY_MS)
+                versionAt = await takeAutoVersion(
+                  tx,
+                  boardId,
+                  now,
+                  storedCards.get(document) ?? 0,
+                ).catch((err) => {
+                  log.error({ err, boardId }, 'automatic board version not saved');
+                  return null;
+                });
               return storeIfBoardExists(tx, boardId, state, schemaVersion);
             });
             const written = await (closing ? within(write, SHUTDOWN_STORE_MS) : write);
             storeTimes.record(began - asked, performance.now() - asked);
+            if (written && versionAt) lastAutoAt.set(boardId, (versionAt as Date).getTime());
             if (!written) {
               log.info({ boardId }, 'board deleted while open: document not stored');
               return stored(document);
             }
+            storedCards.set(document, cards);
           } catch (err) {
             if (err instanceof StaleCollabEpochError) {
               supersede(err);
@@ -1670,20 +1769,6 @@ export function createCollabServer(deps: {
             }
             // Search and file access (decision 0148) keep what was indexed before.
             reportBoard('board_index_failed', boardId, err);
-          }
-          // Decision 0013: an automatic version when the last one is more than an hour old.
-          try {
-            const now = deps.now?.() ?? new Date();
-            const last = lastAutoAt.get(boardId);
-            const elapsed = last === undefined ? Infinity : now.getTime() - last;
-            // Recheck the database if the clock moves backwards.
-            if (elapsed < 0 || elapsed >= AUTO_VERSION_EVERY_MS) {
-              const snap = { state, schemaVersion, elementCount };
-              const takenAt = await takeAutoVersion(db, boardId, snap, now);
-              lastAutoAt.set(boardId, takenAt.getTime());
-            }
-          } catch (err) {
-            log.error({ err, boardId }, 'automatic board version not saved');
           }
         })();
       } finally {

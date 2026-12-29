@@ -8,7 +8,7 @@ import {
   updateElement,
 } from '@inkadra/canvas-core';
 import { type Element, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from '@inkadra/doc-schema';
-import { Icon, type IconName } from '@inkadra/ui';
+import { Icon, type IconName, Switch } from '@inkadra/ui';
 import type { Editor } from '@tiptap/react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -169,6 +169,17 @@ export function ContextualTools({
   const [linkError, setLinkError] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [activeCell, setActiveCell] = useState<{ row: string; column: string } | null>(null);
+
+  // The buttons show the marks at the caret: only they are drawn again as it moves or types.
+  const [, setEditorVersion] = useState(0);
+  useEffect(() => {
+    if (!editor) return;
+    const update = () => setEditorVersion((n) => n + 1);
+    editor.on('transaction', update);
+    return () => {
+      editor.off('transaction', update);
+    };
+  }, [editor]);
 
   useEffect(() => {
     if (!editor) return;
@@ -641,39 +652,33 @@ export function ContextualTools({
   if (el.type === 'link')
     return (
       <>
-        <button
-          className="ctxbar__btn ctxbar__done"
-          type="button"
-          role="switch"
-          aria-checked={el.showInfo !== false}
-          onClick={() => patch({ showInfo: el.showInfo === false })}
-        >
-          {t('board.contextual.info')}
-        </button>
+        <label className="ctxbar__btn ctxbar__done ctxbar__switch">
+          <span>{t('board.contextual.info')}</span>
+          <Switch
+            checked={el.showInfo !== false}
+            onChange={(e) => patch({ showInfo: e.target.checked })}
+          />
+        </label>
         {videoEmbedUrl(el.url) && (
-          <button
-            className="ctxbar__btn ctxbar__done"
-            type="button"
-            role="switch"
-            aria-checked={el.showPreview !== false}
-            onClick={() => patch({ showPreview: el.showPreview === false })}
-          >
-            {t('board.contextual.preview')}
-          </button>
+          <label className="ctxbar__btn ctxbar__done ctxbar__switch">
+            <span>{t('board.contextual.preview')}</span>
+            <Switch
+              checked={el.showPreview !== false}
+              onChange={(e) => patch({ showPreview: e.target.checked })}
+            />
+          </label>
         )}
       </>
     );
   if (el.type === 'file' && asset && asset !== 'missing' && asset.kind === 'video')
     return (
-      <button
-        className="ctxbar__btn ctxbar__done"
-        type="button"
-        role="switch"
-        aria-checked={el.showPreview !== false}
-        onClick={() => patch({ showPreview: el.showPreview === false })}
-      >
-        {t('board.contextual.preview')}
-      </button>
+      <label className="ctxbar__btn ctxbar__done ctxbar__switch">
+        <span>{t('board.contextual.preview')}</span>
+        <Switch
+          checked={el.showPreview !== false}
+          onChange={(e) => patch({ showPreview: e.target.checked })}
+        />
+      </label>
     );
   return null;
 }

@@ -3,6 +3,7 @@ import {
   addFrame,
   addScene,
   listElements,
+  type SceneGroup,
   storyboardOf,
   updateElement,
 } from '@inkadra/canvas-core';
@@ -12,6 +13,8 @@ import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { chooseSelect } from '../../test/select.ts';
+import { CommentsButton } from '../CommentsPanel.tsx';
+import { openComments, resetReviews } from '../review-store.ts';
 import { BoardStore } from '../store.ts';
 import { FramePanel } from './FramePanel.tsx';
 import { StoryboardView } from './StoryboardView.tsx';
@@ -22,7 +25,18 @@ vi.mock('../../lib/api.ts', async (original) => {
   const real = await original<typeof import('../../lib/api.ts')>();
   return { ...real, api: { ...real.api, post } };
 });
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: { count?: number }) =>
+      key === 'film.total' ? `${key}:${options?.count}` : key,
+  }),
+}));
+// What the storyboard presents is checked by the frames it hands over.
+vi.mock('../PresentationView.tsx', () => ({
+  PresentationView: ({ groups }: { groups: SceneGroup[] }) => (
+    <div data-presented={groups.map((g) => g.frames.length).join()} />
+  ),
+}));
 vi.mock('../../lib/session.tsx', () => ({ useSession: () => ({ instance: null }) }));
 vi.mock('../uploads.ts', async (original) => ({
   ...(await original<typeof import('../uploads.ts')>()),
@@ -229,6 +243,70 @@ it('keeps an omitted scene in place, hides it on request, restores or deletes it
   }
 });
 
+it('takes back a deleted scene or frame, from the notice and from the keyboard', async () => {
+  const doc = new Y.Doc();
+  const store = new BoardStore(doc);
+  const opts = { userId: null };
+  const scene = addScene(doc, { number: '1' }, opts);
+  const frame = addFrame(doc, scene.id, null, {}, opts);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const button = (label: string) =>
+    [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find(
+      (el) => el.getAttribute('aria-label') === label || el.textContent === label,
+    );
+  const press = (target: Element, shiftKey = false) =>
+    act(async () =>
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, shiftKey, bubbles: true }),
+      ),
+    );
+  const ids = () => listElements(doc).map((e) => e.id);
+  try {
+    const render = (readOnly: boolean) =>
+      act(async () =>
+        root.render(
+          <MemoryRouter>
+            <StoryboardView
+              store={store}
+              projectId="p"
+              boardId="b"
+              userId="u"
+              readOnly={readOnly}
+              onExportFrame={() => {}}
+            />
+          </MemoryRouter>,
+        ),
+      );
+    await render(false);
+    await act(async () => button('film.scene.delete')?.click());
+    expect(ids()).toEqual([]);
+    expect(host.querySelector('.ink-toast')?.textContent).toContain('board.deleted');
+    await act(async () => button('Undo')?.click());
+    expect(ids().sort()).toEqual([scene.id, frame.id].sort());
+
+    await act(async () => button('film.frame.menu')?.click());
+    await act(async () => button('film.frame.delete')?.click());
+    expect(ids()).toEqual([scene.id]);
+    // In a text field the keys belong to the field.
+    await press(host.querySelector('.story__scene-title') as Element);
+    expect(ids()).toEqual([scene.id]);
+    await press(document.body);
+    expect(ids()).toHaveLength(2);
+    await press(document.body, true);
+    expect(ids()).toEqual([scene.id]);
+    await render(true);
+    await press(document.body);
+    expect(ids()).toEqual([scene.id]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    store.destroy();
+    doc.destroy();
+  }
+});
+
 it('leaves the frames of omitted scenes out of the sidebar total, as the shot list does', async () => {
   const doc = new Y.Doc();
   const store = new BoardStore(doc);
@@ -253,6 +331,36 @@ it('leaves the frames of omitted scenes out of the sidebar total, as the shot li
     const counts = [...host.querySelectorAll('.story__side-count')].map((el) => el.textContent);
     // All scenes, then each scene: the omitted one keeps its own count.
     expect(counts).toEqual(['1', '1', '2']);
+    expect(host.querySelector('.story__total')?.textContent).toBe('film.total:1');
+    const present = () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="film.playback.present"]');
+    await act(async () => present()?.click());
+    expect(host.querySelector('[data-presented]')?.getAttribute('data-presented')).toBe('1');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    store.destroy();
+    doc.destroy();
+  }
+});
+
+it('opens no empty presentation from the board menu when every scene is omitted', async () => {
+  const doc = new Y.Doc();
+  const store = new BoardStore(doc);
+  const scene = addScene(doc, { number: '1', omitted: true }, { userId: null });
+  addFrame(doc, scene.id, null, {}, { userId: null });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/?present=1']}>
+          <StoryboardView store={store} projectId="p" boardId="b" userId="u" readOnly ready />
+        </MemoryRouter>,
+      ),
+    );
+    expect(host.querySelector('[data-presented]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -284,6 +392,7 @@ it('subscribes the frame panel picture picker to the board store only while open
             readOnly={false}
             onClose={() => {}}
             onDraw={() => {}}
+            onDelete={() => {}}
           />
         </MemoryRouter>,
       ),
@@ -302,6 +411,137 @@ it('subscribes the frame panel picture picker to the board store only while open
     expect(spy).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
+    host.remove();
+    store.destroy();
+    doc.destroy();
+  }
+});
+
+it('shows one side panel at a time beside the storyboard, the last opened', async () => {
+  const matchMedia = window.matchMedia;
+  let wide = true;
+  window.matchMedia = ((media: string) => ({
+    matches: wide && media === '(width >= 1100px)',
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  const doc = new Y.Doc();
+  const store = new BoardStore(doc);
+  const scene = addScene(doc, { number: '1' }, { userId: null });
+  addFrame(doc, scene.id, null, {}, { userId: null });
+  resetReviews({ boardId: 'b', canvas: false, role: 'editor' });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const shot = () => document.querySelector<HTMLElement>('.film-panel');
+  const comments = () => document.querySelector<HTMLElement>('.comments-panel');
+  const render = () =>
+    act(async () =>
+      root.render(
+        <MemoryRouter key={String(wide)}>
+          <CommentsButton />
+          <StoryboardView store={store} projectId="p" boardId="b" userId="u" readOnly={false} />
+        </MemoryRouter>,
+      ),
+    );
+  const tile = () => host.querySelector<HTMLButtonElement>('.story__tile button[aria-pressed]');
+  const open = () =>
+    act(async () => {
+      tile()?.focus();
+      tile()?.click();
+    });
+  try {
+    await render();
+    await open();
+    expect(shot()).not.toBeNull();
+
+    // The comments take its place; the frame stays selected.
+    await act(async () => openComments());
+    expect(shot()).toBeNull();
+    expect(document.activeElement).toBe(comments());
+    expect(tile()?.getAttribute('aria-pressed')).toBe('true');
+
+    // Opening the frame again replaces the comments and leaves the focus on it.
+    await open();
+    expect(comments()).toBeNull();
+    expect(shot()).not.toBeNull();
+    expect(document.activeElement).toBe(tile());
+
+    // Escape closes the comments: the shot's panel is back, with the focus they had.
+    await act(async () => openComments());
+    await act(async () => {
+      comments()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(comments()).toBeNull();
+    expect(document.activeElement).toBe(shot());
+
+    // No room for one beside the other: the comments go over the shot's panel, as ever.
+    wide = false;
+    await render();
+    await open();
+    await act(async () => openComments());
+    expect(shot()).not.toBeNull();
+    expect(comments()).not.toBeNull();
+  } finally {
+    window.matchMedia = matchMedia;
+    await act(async () => root.unmount());
+    resetReviews();
+    host.remove();
+    store.destroy();
+    doc.destroy();
+  }
+});
+
+it('leaves the focus in the comments when the window gets too narrow for both panels', async () => {
+  const matchMedia = window.matchMedia;
+  let wide = true;
+  const listeners = new Set<() => void>();
+  window.matchMedia = ((media: string) => ({
+    get matches() {
+      return wide && media === '(width >= 1100px)';
+    },
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  })) as unknown as typeof window.matchMedia;
+  const doc = new Y.Doc();
+  const store = new BoardStore(doc);
+  const scene = addScene(doc, { number: '1' }, { userId: null });
+  addFrame(doc, scene.id, null, {}, { userId: null });
+  resetReviews({ boardId: 'b', canvas: false, role: 'editor' });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <CommentsButton />
+          <StoryboardView store={store} projectId="p" boardId="b" userId="u" readOnly={false} />
+        </MemoryRouter>,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('.story__tile button[aria-pressed]')?.click(),
+    );
+    await act(async () => openComments());
+    const field = document.querySelector<HTMLTextAreaElement>('.comments-panel textarea');
+    field?.focus();
+    await act(async () => {
+      wide = false;
+      for (const listener of listeners) listener();
+    });
+    expect(host.querySelector('.film-panel')).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+    await act(async () => {
+      field?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(document.querySelector('.comments-panel')).toBeNull();
+    // As ever at this width: the shot's panel does not take the focus when they close.
+    expect(document.activeElement).not.toBe(host.querySelector('.film-panel'));
+  } finally {
+    window.matchMedia = matchMedia;
+    await act(async () => root.unmount());
+    resetReviews();
     host.remove();
     store.destroy();
     doc.destroy();

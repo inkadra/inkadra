@@ -75,6 +75,17 @@ export async function lockAccount(tx: Tx | Database, ...userIds: string[]) {
 }
 
 /**
+ * Non-blocking `lockAccount` for one person: returns false when another transaction already holds
+ * the account lock, so background sweeps skip locked rows instead of waiting (decision 0134).
+ */
+export async function tryLockAccount(tx: Tx | Database, userId: string): Promise<boolean> {
+  const [row] = await tx.execute<{ ok: boolean }>(
+    sql`select pg_try_advisory_xact_lock(${CLASS.account}::int, hashtext(${userId}::text)) as ok`,
+  );
+  return row?.ok === true;
+}
+
+/**
  * `lockAccount`, then the first person read under it: still there and not deactivated, or 401
  * (their deletion or deactivation came first).
  */

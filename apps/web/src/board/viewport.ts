@@ -1,4 +1,12 @@
-import type { Viewport } from '@inkadra/canvas-core';
+import {
+  type ArrowElement,
+  type ArrowGeometry,
+  arrowBox,
+  inflate,
+  intersects,
+  type Rect,
+  type Viewport,
+} from '@inkadra/canvas-core';
 
 const key = (boardId: string) => `inkadra.viewport.${boardId}`;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -40,4 +48,14 @@ export function shiftViewport(v: Viewport, inset: { left: number; top: number },
     x: v.x + (sign * inset.left) / v.zoom,
     y: v.y + (sign * inset.top) / v.zoom,
   };
+}
+
+/** Widest a character of a label can be: enough to know when its arrow may be left out. */
+const LABEL_CHAR = 12;
+
+/** Whether any of an arrow, its curve and its label included, can show in this part of the board. */
+export function arrowInArea(arrow: ArrowElement, end: ArrowGeometry, area: Rect): boolean {
+  // A curve never leaves the triangle of its ends and its control point.
+  const box = arrowBox({ ...end, mid: end.c ?? end.mid });
+  return intersects(inflate(box, ((arrow.label?.length ?? 0) * LABEL_CHAR) / 2 + LABEL_CHAR), area);
 }

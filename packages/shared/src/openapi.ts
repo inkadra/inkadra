@@ -36,6 +36,7 @@ import {
   RecentBoardQuery,
   ScheduleSources,
   ScheduleSourcesQuery,
+  TrashedBoard,
   UnsortedSummary,
   UpdateBoard,
 } from './boards.ts';
@@ -431,6 +432,13 @@ registry.registerPath({
 
 // Schedule ------------------------------------------------------------------
 const crewPath = v1('/projects/{projectId}/crew');
+const crewInvalid = {
+  description:
+    'Invalid request; also a newly linked `userId` without access to the project (a member, or ' +
+    'a grant on one of its boards) or a character card that is not there. A link that does not ' +
+    'change is not checked again.',
+  ...json(ApiError),
+};
 registry.registerPath({
   security: secured,
   tags: ['Crew'],
@@ -459,6 +467,7 @@ registry.registerPath({
       ...json(ApiError),
     },
     ...errors,
+    400: crewInvalid,
   },
 });
 registry.registerPath({
@@ -471,6 +480,7 @@ registry.registerPath({
   responses: {
     201: { description: 'Created', ...json(Crew) },
     ...errors,
+    400: crewInvalid,
     409: {
       description:
         'Over the crew rows a demo project may hold, or a character already played by another member',
@@ -493,6 +503,7 @@ registry.registerPath({
       ...json(ApiError),
     },
     ...errors,
+    400: crewInvalid,
   },
 });
 registry.registerPath({
@@ -547,6 +558,7 @@ registry.registerPath({
       ...json(ApiError),
     },
     ...errors,
+    400: crewInvalid,
   },
 });
 registry.registerPath({
@@ -1157,7 +1169,11 @@ registry.registerPath({
   security: [{ session: [] }],
   summary: 'Create a personal token, for scripts or a self-built app.',
   request: { body: json(CreatePersonalToken) },
-  responses: { 201: { description: 'Created', ...json(CreatedPersonalToken) }, ...errors },
+  responses: {
+    201: { description: 'Created', ...json(CreatedPersonalToken) },
+    409: { description: 'Too many tokens', ...json(ApiError) },
+    ...errors,
+  },
 });
 registry.registerPath({
   method: 'delete',
@@ -1245,6 +1261,7 @@ registry.registerPath({
   responses: {
     200: { description: 'Token', ...json(AppToken) },
     400: { description: 'Unknown, used or expired code, or wrong verifier', ...json(ApiError) },
+    409: { description: 'Too many tokens', ...json(ApiError) },
     429: { description: 'Too many requests', ...json(ApiError) },
   },
 });
@@ -1263,6 +1280,7 @@ registry.registerPath({
     200: { description: 'At most 10 people', ...json(z.object({ items: z.array(Person) })) },
     401: errors[401],
     403: errors[403],
+    404: { description: 'No project `projectId` you can open', ...json(ApiError) },
     429: { description: 'Too many requests', ...json(ApiError) },
   },
 });
@@ -1828,6 +1846,7 @@ registry.registerPath({
   request: { query: PageQuery.extend({ archived: z.enum(['true', 'false']).optional() }) },
   responses: {
     200: { description: 'Projects the user can see', ...json(page(Project)) },
+    400: errors[400],
     401: errors[401],
     403: errors[403],
   },
@@ -1979,6 +1998,37 @@ registry.registerPath({
   request: { params: idParam('boardId') },
   responses: { 204: { description: 'Deleted' }, ...errors },
 });
+registry.registerPath({
+  method: 'get',
+  path: v1('/projects/{projectId}/trashed-boards'),
+  tags: ['Boards'],
+  security: secured,
+  summary: 'Boards in the trash of a project, last deleted first.',
+  description:
+    'Project editors, without the boards where a grant gives them less. Boards deleted together ' +
+    'are one item, the topmost; one deleted earlier on its own has its own. Always the whole ' +
+    'list today: follow a `nextCursor` that is not null. Servers with the capability ' +
+    '`trashed-boards` (decision 0154).',
+  request: { params: idParam('projectId') },
+  responses: {
+    200: { description: 'Boards in the trash', ...json(page(TrashedBoard)) },
+    ...errors,
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: v1('/boards/{boardId}/restore'),
+  tags: ['Boards'],
+  security: secured,
+  summary: 'Bring a board back from the trash with the sub-boards deleted together with it.',
+  description:
+    'Project editors who are editors of the board. It goes back where it was, or under the root ' +
+    'board when the board that held it is in the trash. A board that is not in the trash is ' +
+    'answered as it is. Its card on a canvas is not put back. Servers with the capability ' +
+    '`trashed-boards` (decision 0154).',
+  request: { params: idParam('boardId') },
+  responses: { 200: { description: 'Restored', ...json(Board) }, ...errors },
+});
 
 registry.registerPath({
   method: 'get',
@@ -1987,7 +2037,7 @@ registry.registerPath({
   security: secured,
   summary: 'Your confirmed clip destinations, most recently used first.',
   description:
-    'At most 20 per user. Only boards the caller can currently edit are returned, checked before limit. Deleted boards and archived projects are excluded. The first item is the last board. Independent of /me/recent-boards.',
+    'At most 20 per user. Only boards the caller can currently edit are returned, checked before limit. Deleted boards, the Production board and archived projects are excluded. The first item is the last board. Independent of /me/recent-boards.',
   request: { query: ClipBoardQuery },
   responses: { 200: { description: 'Personal clip history', ...json(ClipBoards) }, ...errors },
 });
@@ -3868,6 +3918,12 @@ registry.registerPath({
   responses: {
     201: { description: 'Card created', ...json(ClipResult) },
     ...errors,
+    400: {
+      description:
+        'Invalid request; also a board that takes no clips: the Production board, or any board ' +
+        'of an archived project',
+      ...json(ApiError),
+    },
     409: {
       description: 'The board is at its size limit (BOARD_MAX_ELEMENTS, BOARD_MAX_STATE_BYTES)',
       ...json(ApiError),

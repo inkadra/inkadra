@@ -647,8 +647,11 @@ test('distinguishes pre-write failures from ambiguous GitHub writes', async () =
 });
 
 test('sizes read in the same decimal MB as the app', () => {
-  assert.equal(formatSize(20_300_000), '20.3 MB');
-  assert.equal(formatSize(1500), '2 KB');
+  assert.equal(formatSize(0), '0 B');
+  assert.equal(formatSize(512), '512 B');
+  assert.equal(formatSize(1500), '1.5 KB');
+  assert.equal(formatSize(4_200_000), '4.2 MB');
+  assert.equal(formatSize(20_300_000), '20 MB');
 });
 
 test('an empty repository is named in the logs and still answers as any GitHub refusal', async () => {
@@ -864,4 +867,28 @@ test('keeps every field of the report the Inkadra server sends (shared fixture)'
   const { report } = JSON.parse(await readFile(new URL('./fixtures/server-report.json', import.meta.url), 'utf8'));
   const kept = sanitizeReport(report);
   for (const [key, value] of Object.entries(report)) assert.deepEqual(kept[key], value, key);
+});
+
+test('missing, null or non-object report field returns 400, not 502', async () => {
+  mockGitHub();
+  for (const [label, setup] of [
+    ['missing report', () => new FormData()],
+    ['report=null', () => { const f = new FormData(); f.set('report', 'null'); return f; }],
+    ['report=123', () => { const f = new FormData(); f.set('report', '123'); return f; }],
+    ['report=[]', () => { const f = new FormData(); f.set('report', '[]'); return f; }],
+  ]) {
+    const e = env();
+    const t = await ticketFor(e);
+    const nonce = await solve(t.seed, t.bits);
+    const res = await later(6000, () =>
+      worker.fetch(post('/report', setup(), {
+        'cf-connecting-ip': IP,
+        'x-relay-install': INSTALL,
+        'x-relay-ticket': t.ticket,
+        'x-relay-nonce': nonce,
+      }), e),
+    );
+    assert.equal(res.status, 400, `${label}: expected 400, got ${res.status}`);
+    assert.deepEqual(await res.json(), { error: 'report' }, label);
+  }
 });

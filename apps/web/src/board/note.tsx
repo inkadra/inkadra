@@ -19,10 +19,17 @@ import { listStart, plainText, useFragment } from './note-text.ts';
  * straight from the fragment, which keeps a board with hundreds of notes light.
  */
 
-export function NoteBody({ fragment }: { fragment: Y.XmlFragment }) {
+export function NoteBody({
+  fragment,
+  empty = null,
+}: {
+  fragment: Y.XmlFragment;
+  empty?: ReactNode;
+}) {
   useFragment(fragment);
   const nodes = fragment.toArray();
-  if (nodes.length === 0 || isEmpty(fragment)) return null;
+  if (nodes.length === 0) return empty;
+  if (isEmpty(fragment)) return null;
   return <div className="note-text">{nodes.map((n, i) => renderNode(n, i))}</div>;
 }
 
@@ -205,7 +212,6 @@ export function NoteEditor({
       Collaboration.configure({ fragment }),
       Placeholder.configure({ placeholder: t('board.note.placeholder') }),
     ],
-    autofocus: 'end',
     editorProps: {
       attributes: { class: 'note-text note-text--editing', 'aria-label': t('board.note.label') },
       handleKeyDown: (_view, event) => {
@@ -222,6 +228,10 @@ export function NoteEditor({
       },
     },
   });
+  // Here and once: tiptap's own autofocus comes later, and undoes a selection made meanwhile.
+  useEffect(() => {
+    editor?.commands.focus('end');
+  }, [editor]);
   useEffect(() => {
     if (editor) onReady?.(editor);
   }, [editor, onReady]);

@@ -1,15 +1,18 @@
 import { useModules } from '../lib/modules.ts';
+import { createOptimisticObject } from '../lib/optimistic.ts';
 import { updatePreferences, usePreferences } from '../lib/preferences.ts';
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
   type BoardDetail,
   type CommentThread,
+  formatBytes,
   INBOX_ALWAYS,
   type Notification,
   NotificationChannelType,
   type NotificationPreferences,
   notificationPath,
+  initials as personInitials,
   type UnreadCount,
 } from '@inkadra/shared';
 import {
@@ -45,7 +48,6 @@ import { useListMotion } from '../lib/list-motion.ts';
 import { signedInId } from '../lib/me.ts';
 import { MyTasksTab } from '../routes/MyTasks.tsx';
 import { useProjects } from '../routes/projects-context.ts';
-import { formatStorage } from '../routes/StorageCharts.tsx';
 import { trackSave } from '../routes/settings-save.ts';
 import { Card, Row } from '../routes/settings-ui.tsx';
 import { InboxDetail, InboxSkeleton } from './InboxDetail.tsx';
@@ -269,15 +271,12 @@ export function describeNotification(
   }
   if (type === 'server_alert') {
     const alert = n.serverAlert;
-    const gb = (bytes: number | null) =>
-      bytes === null ? '' : `${Math.round(bytes / 1e9).toLocaleString(me?.locale)} GB`;
-    // Storage limits (decision 0081) can be small, as on a demo: sizes as Settings shows them.
     const size = (bytes: number | null) =>
-      bytes === null ? '' : formatStorage(bytes, me?.locale ?? 'en');
+      bytes === null ? '' : formatBytes(bytes, me?.locale ?? 'en', { exact: true });
     const used = alert?.total != null && alert.free !== null ? alert.total - alert.free : null;
     return t(`notifications.type.server_alert_${alert?.kind ?? 'unknown'}`, {
-      free: gb(alert?.free ?? null),
-      total: gb(alert?.total ?? null),
+      free: size(alert?.free ?? null),
+      total: size(alert?.total ?? null),
       used: size(used),
       limit: size(alert?.total ?? null),
       percent: used !== null && alert?.total ? String(Math.floor((used / alert.total) * 100)) : '',
@@ -353,17 +352,7 @@ export function NotificationBell({
 }
 
 export function initials(name: string | null | undefined): string {
-  // Words without their leading punctuation: "Carla (cliente)" is CC, not C(.
-  const parts = (name ?? '')
-    .trim()
-    .split(/\s+/)
-    .map((word) => word.replace(/^[^\p{L}\p{N}]+/u, ''))
-    .filter(Boolean);
-  if (!parts.length) return 'IN';
-  if (parts.length >= 2) {
-    return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase();
-  }
-  return (parts[0] ?? '').slice(0, 2).toUpperCase();
+  return personInitials(name) || 'IN';
 }
 
 export function avatarBg(name: string | null | undefined): string {
@@ -435,8 +424,6 @@ export function NotificationList({
   const inPage = fixed && !mobile;
   const panel = useRef<HTMLDivElement>(null);
   useListMotion(panel, 'li.notification');
-  // Marking all as read covers what was listed when the panel opened, not what arrives later.
-  const openedAt = useRef(new Date().toISOString());
 
   // The first page reloads when the panel opens; pages already loaded with "Show more" stay.
   useEffect(() => {
@@ -518,10 +505,17 @@ export function NotificationList({
     ];
   };
 
+  // Marking all as read covers the newest notification shown (its server time), never what arrives
+  // unseen afterwards and regardless of device clock skew.
+  const latestShown = items.reduce<string | null>(
+    (max, n) => (!max || n.createdAt > max ? n.createdAt : max),
+    null,
+  );
   const markAll = async () => {
+    if (!latestShown) return;
     setActionError(false);
     try {
-      await readAll(openedAt.current);
+      await readAll(latestShown);
     } catch {
       setActionError(true);
     }
@@ -530,6 +524,7 @@ export function NotificationList({
   const filteredItems = filterNotifications(items, filter);
   const groups = groupByDay(filteredItems, (d) => dayLabel(d, new Date(), i18n.language, t));
   const anyUnread = unread > 0;
+  const canMarkAll = anyUnread && latestShown !== null;
   // Pathless notifications render disabled: they stay out of the roving tab stop.
   const tabStopId =
     [focusedId, selectedId].find(
@@ -716,14 +711,14 @@ export function NotificationList({
                 <IconButton
                   icon="check"
                   label={t('notifications.readAll')}
-                  disabled={!anyUnread}
+                  disabled={!canMarkAll}
                   onClick={() => void markAll()}
                 />
                 <IconButton icon="close" label={t('notifications.close')} onClick={onClose} />
               </div>
             ) : (
               <>
-                <Button variant="ghost" disabled={!anyUnread} onClick={() => void markAll()}>
+                <Button variant="ghost" disabled={!canMarkAll} onClick={() => void markAll()}>
                   {t('notifications.readAll')}
                 </Button>
                 <IconButton icon="close" label={t('notifications.close')} onClick={onClose} />
@@ -782,7 +777,7 @@ export function NotificationList({
                       <button
                         type="button"
                         className="review-link notifications__read-all"
-                        disabled={!anyUnread}
+                        disabled={!canMarkAll}
                         onClick={() => void markAll()}
                       >
                         {t('notifications.readAll')}
@@ -974,15 +969,22 @@ export function EmailNotifications({
   const { offers } = useModules();
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState<Required<NotificationPreferences> | null>(null);
+  const tracker = useRef(createOptimisticObject<Required<NotificationPreferences>>());
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let alive = true;
+    const since = tracker.current.version();
     api
       .get<NotificationPreferences>('/me/notification-preferences')
       .then((p) => {
         if (alive)
-          setPrefs({ email: p.email, inboxOff: p.inboxOff ?? [], emailOff: p.emailOff ?? [] });
+          setPrefs(
+            tracker.current.sync(
+              { email: p.email, inboxOff: p.inboxOff ?? [], emailOff: p.emailOff ?? [] },
+              since,
+            ),
+          );
       })
       .catch(() => {
         if (alive) setLoadError(true);
@@ -994,12 +996,13 @@ export function EmailNotifications({
 
   async function change(patch: NotificationPreferences | Partial<NotificationPreferences>) {
     if (!prefs) return;
-    const previous = prefs;
-    setPrefs({ ...prefs, ...patch });
+    const staged = tracker.current.stage(prefs, patch);
+    setPrefs(staged.next);
     try {
       await trackSave(api.patch('/me/notification-preferences', patch));
+      setPrefs(staged.commit());
     } catch {
-      setPrefs(previous);
+      setPrefs(staged.rollback());
     }
   }
 

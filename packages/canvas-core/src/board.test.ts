@@ -7,7 +7,7 @@ import {
   UNSORTED,
   validateBoardDoc,
 } from '@inkadra/doc-schema';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   addTodoItem,
@@ -23,9 +23,12 @@ import {
   moveToCanvas,
   pasteElements,
   sectionMembers,
+  setElementView,
   updateElement,
+  updateElements,
   updateTodoItem,
 } from './board.ts';
+import { unsortedFixture } from './unsorted.fixture.ts';
 
 const boardId = '0193f0a4-6c1e-7b9a-9c51-2b1f6f5f2a10';
 const opts = { userId: null };
@@ -33,6 +36,31 @@ const setup = () => createBoardDoc(boardId);
 const ids = (els: { id: string }[]) => els.map((e) => e.id);
 
 describe('board operations', () => {
+  it('lists a card in Unsorted when its column is deleted while it moves in', () => {
+    const a = setup();
+    const column = createElement(a, 'column', { x: 0, y: 0 }, { title: '' }, opts);
+    const card = createElement(a, 'note', { x: 900, y: 0 }, {}, opts);
+    const first = createElement(a, 'note', { x: 900, y: 0 }, { parent: UNSORTED }, opts);
+    const other = createElement(a, 'note', { x: 900, y: 0 }, { parent: UNSORTED }, opts);
+    deleteElements(a, [first.id]);
+    const b = new Y.Doc();
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    deleteElements(a, [column.id]);
+    moveIntoParent(b, [card.id], column.id, 0);
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+    expect(roots(a).elements.get(card.id)?.get('parent')).toBe(column.id);
+    expect(ids(childrenOf(listElements(a), UNSORTED))).toEqual([card.id, other.id]);
+    // A copy lands right below it, in Unsorted too.
+    const [copy] = duplicateElements(a, [card.id], { x: 0, y: 0 }, opts);
+    expect(ids(childrenOf(listElements(a), UNSORTED))).toEqual([card.id, copy, other.id]);
+    expect(roots(a).elements.get(copy!)?.get('parent')).toBe(UNSORTED);
+  });
+
+  it('lists in Unsorted what the shared examples say', () => {
+    const { doc, unsorted } = unsortedFixture();
+    expect(ids(childrenOf(listElements(doc), UNSORTED)).sort()).toEqual(unsorted);
+  });
+
   it('creates elements on top, with defaults', () => {
     const doc = setup();
     const a = createElement(doc, 'note', { x: 10.4, y: 20 }, {}, opts);
@@ -126,6 +154,83 @@ describe('board operations', () => {
     expect(validateBoardDoc(doc)).toEqual([]);
   });
 
+  it('puts each copy of many column cards right below its original, reading the board once', () => {
+    const doc = setup();
+    const col = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'A' }, opts);
+    const kids = Array.from({ length: 5 }, () =>
+      createElement(doc, 'note', { x: 0, y: 0 }, { parent: col.id }, opts),
+    ).map((e) => e.id);
+    const view = vi.fn(() => listElements(doc));
+    setElementView(doc, view);
+    // Out of order: the document's order decides, not the selection's.
+    const copies = duplicateElements(doc, [kids[3]!, kids[0]!, kids[1]!], { x: 0, y: 0 }, opts);
+    expect(view).toHaveBeenCalledTimes(1);
+    expect(childrenOf(listElements(doc), col.id).map((e) => e.id)).toEqual([
+      kids[0],
+      copies[0],
+      kids[1],
+      copies[1],
+      kids[2],
+      kids[3],
+      copies[2],
+      kids[4],
+    ]);
+  });
+
+  describe('cards two people added at once, with the same order key', () => {
+    const tied = () => {
+      const doc = setup();
+      const col = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'A' }, opts);
+      const other = new Y.Doc();
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+      const add = (d: Y.Doc) => createElement(d, 'note', { x: 0, y: 0 }, { parent: col.id }, opts);
+      add(doc);
+      add(other);
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+      const last = add(doc);
+      const kids = childrenOf(listElements(doc), col.id);
+      expect(kids[0]?.z).toBe(kids[1]?.z);
+      expect(kids[2]?.id).toBe(last.id);
+      return { doc, col, kids: ids(kids) };
+    };
+
+    it('takes a card dropped between them right after the two', () => {
+      const { doc, col, kids } = tied();
+      const loose = createElement(doc, 'note', { x: 900, y: 0 }, {}, opts);
+      moveIntoParent(doc, [loose.id], col.id, 1);
+      expect(ids(childrenOf(listElements(doc), col.id))).toEqual([
+        kids[0],
+        kids[1],
+        loose.id,
+        kids[2],
+      ]);
+    });
+
+    it('duplicates the first of them', () => {
+      const { doc, col, kids } = tied();
+      const [copy] = duplicateElements(doc, [kids[0]!], { x: 0, y: 0 }, opts);
+      expect(ids(childrenOf(listElements(doc), col.id))).toEqual([kids[0], kids[1], copy, kids[2]]);
+    });
+  });
+
+  it('counts a sibling whose order key is not valid when it places a card', () => {
+    const doc = setup();
+    const col = createElement(doc, 'column', { x: 0, y: 0 }, { title: 'A' }, opts);
+    const kids = [0, 1, 2].map(
+      () => createElement(doc, 'note', { x: 0, y: 0 }, { parent: col.id }, opts).id,
+    );
+    // Sorts before every valid key.
+    updateElement(doc, kids[0]!, { z: '!' });
+    const loose = createElement(doc, 'note', { x: 900, y: 0 }, {}, opts);
+    moveIntoParent(doc, [loose.id], col.id, 2);
+    expect(ids(childrenOf(listElements(doc), col.id))).toEqual([
+      kids[0],
+      kids[1],
+      loose.id,
+      kids[2],
+    ]);
+  });
+
   it('copies and pastes across documents', () => {
     const doc = setup();
     const a = createElement(doc, 'todo', { x: 100, y: 100 }, { items: [] }, opts);
@@ -182,6 +287,36 @@ describe('board operations', () => {
     const el = listElements(doc)[0]!;
     expect(el.type === 'todo' && el.items[0]?.done).toBe(true);
     expect(el.type === 'todo' && el.title).toBe('Prima del 22');
+  });
+
+  it('refuses to delete required fields through updateElement(s) without mutating the document', () => {
+    const doc = setup();
+    const scene = createElement(
+      doc,
+      'scene',
+      { x: 0, y: 0 },
+      { number: '1', title: 'Station', location: 'STATION' },
+      opts,
+    );
+    const todo = createElement(doc, 'todo', { x: 0, y: 0 }, { title: 'Props', items: [] }, opts);
+    expect(() => updateElement(doc, scene.id, { number: undefined })).toThrow(RangeError);
+    expect(() => updateElement(doc, scene.id, { title: undefined })).toThrow(RangeError);
+    expect(() => updateElement(doc, scene.id, { parent: undefined })).toThrow(RangeError);
+    expect(() =>
+      updateElements(doc, [
+        { id: todo.id, patch: { title: 'Changed' } },
+        { id: scene.id, patch: { number: undefined } },
+      ]),
+    ).toThrow(RangeError);
+    // The failed batch wrote nothing, and optional fields can still be cleared.
+    expect(listElements(doc).find((e) => e.id === todo.id)).toMatchObject({ title: 'Props' });
+    updateElement(doc, scene.id, { location: undefined });
+    updateElement(doc, todo.id, { title: undefined });
+    expect(listElements(doc).find((e) => e.id === scene.id)).toMatchObject({
+      number: '1',
+      title: 'Station',
+    });
+    expect(validateBoardDoc(doc)).toEqual([]);
   });
 });
 

@@ -211,21 +211,23 @@ async function toggleBoard(board: BoardOption) {
 }
 
 search.addEventListener('input', () => {
-  renderBoards();
   clearTimeout(searchTimer);
+  const run = ++searchRun;
   const query = search.value.trim();
   if (query.length < 2) {
     found = [];
+    renderBoards();
     return;
   }
+  renderBoards();
   searchTimer = setTimeout(async () => {
-    const run = ++searchRun;
     try {
       const boards = await send('boards', { query });
       if (run !== searchRun) return;
       found = boards;
       renderBoards();
     } catch (err) {
+      if (run !== searchRun) return;
       showError(err);
     }
   }, 250);
@@ -438,8 +440,11 @@ async function start() {
     if (selected === initialSelection) {
       selected = fresh.lastBoard;
       // The same board keeps the column the person may have chosen meanwhile.
-      if (selected && selected.id !== initialSelection?.id)
+      if (!selected) {
+        if (initialSelection) columns.reset();
+      } else if (selected.id !== initialSelection?.id) {
         void columns.select(selected.id).catch(showError);
+      }
       updateSelection();
     }
   } catch (err) {

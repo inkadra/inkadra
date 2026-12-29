@@ -62,6 +62,7 @@ export function FramePanel({
   dropping = false,
   onClose,
   onDraw,
+  onDelete,
   onInserted,
 }: {
   store: BoardStore;
@@ -79,6 +80,7 @@ export function FramePanel({
   dropping?: boolean;
   onClose: () => void;
   onDraw: () => void;
+  onDelete: () => void;
   /** A picture has just become the frame's; `kept` when its card stayed on the board. */
   onInserted?: (result: 'moved' | 'kept') => void;
 }) {
@@ -362,8 +364,7 @@ export function FramePanel({
             variant="danger"
             className="film-panel__delete"
             onClick={() => {
-              store.undo.stopCapturing();
-              deleteElements(store.doc, [frame.id], LOCAL);
+              onDelete();
               onClose();
             }}
           >
@@ -442,7 +443,7 @@ function BoardPicture({
     (asset && asset !== 'missing' ? asset.filename : '') ||
     t('board.types.image');
   return (
-    <button type="button" className="ink-btn ink-btn--ghost" onClick={onPick}>
+    <Button variant="ghost" onClick={onPick}>
       <FramePicture
         aspect={undefined}
         strokes={undefined}
@@ -451,7 +452,7 @@ function BoardPicture({
         pixels={160}
       />
       <span>{name}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -600,9 +601,8 @@ export function CastPerformers({
               <>
                 <span className="film-performers__none">{t('film.frame.noPerformer')}</span>
                 {canLink && (
-                  <button
-                    type="button"
-                    className="ink-btn ink-btn--ghost"
+                  <Button
+                    variant="ghost"
                     aria-label={t('film.frame.linkPerformer', { name })}
                     aria-haspopup="menu"
                     aria-expanded={picking?.name === name}
@@ -618,7 +618,7 @@ export function CastPerformers({
                     }}
                   >
                     {t('film.frame.link')}
-                  </button>
+                  </Button>
                 )}
               </>
             )}

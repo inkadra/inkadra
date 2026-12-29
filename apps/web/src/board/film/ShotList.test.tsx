@@ -171,6 +171,13 @@ it('supports row multi-selection and bulk actions (change status and delete)', a
 
   expect(elementsMap.has(f1.id)).toBe(false);
   expect(elementsMap.has(f2.id)).toBe(false);
+
+  // One notice takes them all back.
+  const notice = host.querySelector('.ink-toast');
+  expect(notice?.textContent).toContain('Deleted 2 items');
+  await act(async () => notice?.querySelector<HTMLButtonElement>('.ink-toast__action')?.click());
+  expect(elementsMap.has(f1.id)).toBe(true);
+  expect(elementsMap.has(f2.id)).toBe(true);
 });
 
 it('applies bulk actions only to visible rows, prunes selection on filter change, and shows affected count', async () => {
@@ -596,8 +603,8 @@ it('counts drafts as the rows and the filter do: apart in the table, to shoot in
   const texts = (selector: string) =>
     [...host.querySelectorAll(selector)].map((d) => d.textContent?.trim());
   const total = () => host.querySelector('.shots__footer b')?.textContent;
-  expect(texts('.shots__group-pill')).toEqual(['2 draft', '1 to shoot']);
-  expect(texts('.shots__footer-dot-item')).toEqual(['2 draft', '1 to shoot']);
+  expect(texts('.shots__group-pill')).toEqual(['2 drafts', '1 to shoot']);
+  expect(texts('.shots__footer-dot-item')).toEqual(['2 drafts', '1 to shoot']);
   await filterBy(host, 'Production status', 'todo');
   expect(total()).toBe('1 of 3 shots');
 
@@ -640,4 +647,78 @@ it('keeps the approved mark when one status changes; the bulk choice replaces it
   expect(saved()).toEqual({ status: 'ready', approved: false });
   // The client's decision is another record: neither way touches it.
   expect(reviews.get(frame.id)).toEqual({ status: 'approved' });
+});
+
+it('exports CSV using active filters, sort order, and the Setup column when setups exist', async () => {
+  const { doc, store } = board();
+  const o = { userId: null };
+  const s1 = addScene(doc, { number: '1', title: 'Track' }, o);
+  const f1 = addFrame(doc, s1.id, null, { label: '1B', location: 'Track 21', cast: ['Mara'] }, o);
+  const f2 = addFrame(doc, s1.id, null, { label: '1A', location: 'Track 21', cast: ['Mara'] }, o);
+  addFrame(doc, s1.id, null, { label: '1C', location: 'Studio', cast: ['Luca'] }, o);
+  createElement(
+    doc,
+    'plan',
+    { x: 0, y: 0 },
+    {
+      title: 'Track plan',
+      variant: 'Master',
+      icons: [
+        { id: 'camAAAAAAAAAA', kind: 'camera', color: '#9DB8F2', x: 10, y: 10, frameId: f1.id },
+        { id: 'camBBBBBBBBBB', kind: 'camera', color: '#9DB8F2', x: 20, y: 10, frameId: f2.id },
+      ],
+    },
+    o,
+  );
+
+  let exported = '';
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const origClick = HTMLAnchorElement.prototype.click;
+  URL.createObjectURL = vi.fn((blob: Blob) => {
+    void blob.text().then((text) => {
+      exported = text;
+    });
+    return 'blob:csv';
+  });
+  URL.revokeObjectURL = vi.fn();
+  HTMLAnchorElement.prototype.click = vi.fn();
+  disposals.push(() => {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+    HTMLAnchorElement.prototype.click = origClick;
+  });
+
+  const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
+  // Filter to Location "Track 21" and sort by Shot number (1A before 1B).
+  await filterBy(host, 'Location', 'Track 21');
+  HTMLElement.prototype.showPopover ??= () => {};
+  HTMLElement.prototype.hidePopover ??= () => {};
+  const viewBtn = host.querySelector<HTMLButtonElement>('.filter-bar__menu-button');
+  expect(viewBtn).not.toBeNull();
+  await act(async () => viewBtn?.click());
+  const sortLabel = [...host.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) =>
+    el.textContent?.includes('Shot number'),
+  );
+  expect(sortLabel).toBeDefined();
+  await act(async () => sortLabel?.click());
+
+  const exportBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+    b.textContent?.includes('Export'),
+  );
+  expect(exportBtn).toBeDefined();
+  await act(async () => exportBtn?.click());
+  const csvItem = [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) =>
+    el.textContent?.includes('CSV'),
+  );
+  expect(csvItem).toBeDefined();
+  await act(async () => csvItem?.click());
+  await act(async () => Promise.resolve());
+
+  const lines = exported.replace(/^\uFEFF/, '').split('\r\n');
+  expect(lines).toHaveLength(3);
+  expect(lines[0]).toContain('"Scene","Number","Setup",');
+  expect(lines[1]).toContain(',"1A","1 · Master",');
+  expect(lines[2]).toContain(',"1B","1 · Master",');
+  expect(exported).not.toContain('"1C"');
 });

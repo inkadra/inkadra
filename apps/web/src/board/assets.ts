@@ -1,18 +1,35 @@
 import { ASSET_LOOKUP_MAX, type Asset, type AssetLookup, Id } from '@inkadra/shared';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { retryAfterMs } from '../guest/model.ts';
 import { createPoller, type Poller, type PollOutcome } from '../guest/poller.ts';
-import { api, RequestError } from '../lib/api.ts';
+import { api, RequestError, retryAfterMs } from '../lib/api.ts';
 
 /**
  * Asset metadata shared by every card that shows the same file. Assets still being processed
  * by the worker are polled until they are ready or failed.
  */
 const cache = new Map<string, Asset | 'missing'>();
+const ASSET_CACHE_MAX = 2000;
 const listeners = new Map<string, Set<() => void>>();
 const inflight = new Map<string, Promise<PollOutcome>>();
 const pollers = new Map<string, Poller>();
 const POLL_MS = 2000;
+
+function touchCached(id: string) {
+  const value = cache.get(id);
+  if (value === undefined) return;
+  cache.delete(id);
+  cache.set(id, value);
+}
+
+function putCached(id: string, value: Asset | 'missing') {
+  cache.delete(id);
+  cache.set(id, value);
+  if (cache.size <= ASSET_CACHE_MAX) return;
+  for (const key of cache.keys()) {
+    if (cache.size <= ASSET_CACHE_MAX) break;
+    if (key !== id && !listeners.has(key) && !pollers.has(key)) cache.delete(key);
+  }
+}
 
 function notify(id: string) {
   for (const l of listeners.get(id) ?? []) l();
@@ -154,7 +171,7 @@ async function load(id: string): Promise<PollOutcome> {
   }
   if (at !== generation) return { kind: 'done' };
   const value = result ?? 'missing';
-  cache.set(id, value);
+  putCached(id, value);
   notify(id);
   return { kind: needsPolling(id) ? 'ok' : 'done' };
 }
@@ -269,6 +286,7 @@ function subscribe(id: string, listener: () => void) {
     listeners.set(id, set);
   }
   set.add(listener);
+  touchCached(id);
   startPolling(id);
   return () => {
     set.delete(listener);
@@ -285,7 +303,7 @@ function subscribe(id: string, listener: () => void) {
 }
 
 export function primeAsset(asset: Asset) {
-  cache.set(asset.id, asset);
+  putCached(asset.id, asset);
   notify(asset.id);
   pollers.get(asset.id)?.stop();
   pollers.delete(asset.id);
@@ -293,7 +311,9 @@ export function primeAsset(asset: Asset) {
 }
 
 export function getCachedAsset(id: string): Asset | 'missing' | undefined {
-  return cache.get(id);
+  const value = cache.get(id);
+  if (value !== undefined) touchCached(id);
+  return value;
 }
 
 export { fetchOnce as fetchAsset, load as loadAsset };
@@ -303,6 +323,22 @@ export function useAsset(id: string | undefined): Asset | 'missing' | undefined 
     useCallback((listener) => (id ? subscribe(id, listener) : () => {}), [id]),
     () => (id ? cache.get(id) : undefined),
   );
+}
+
+/**
+ * Calls `then` once the server has made pictures of this asset, asking until it has; never for a
+ * file that settles without any.
+ */
+export function whenPictured(id: string, then: () => void) {
+  const check = () => {
+    const asset = cache.get(id);
+    const pictured =
+      !!asset && asset !== 'missing' && asset.status === 'ready' && asset.variants.length > 0;
+    if (pictured || !needsPolling(id)) stop();
+    if (pictured) then();
+  };
+  const stop = subscribe(id, check);
+  check();
 }
 
 /** Subscribes to every asset of a space-separated key, for the hooks over many assets. */
@@ -331,6 +367,20 @@ export function useAnimatedAssets(ids: readonly string[]): ReadonlySet<string> {
       .join(' '),
   );
   return useMemo(() => new Set(joined ? joined.split(' ') : []), [joined]);
+}
+
+/** The file name of each of these assets, once loaded. */
+export function useAssetNames(ids: readonly string[]): ReadonlyMap<string, string> {
+  const key = [...new Set(ids)].join(' ');
+  const joined = useSyncExternalStore(useSubscribeAll(key), () =>
+    JSON.stringify(
+      (key ? key.split(' ') : []).flatMap((id) => {
+        const asset = cache.get(id);
+        return asset && asset !== 'missing' ? [[id, asset.filename]] : [];
+      }),
+    ),
+  );
+  return useMemo(() => new Map(JSON.parse(joined) as Array<[string, string]>), [joined]);
 }
 
 /** The palette the media worker found in each of these pictures; empty until it has. */

@@ -70,6 +70,7 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(() => {
+  document.documentElement.lang = '';
   act(() => root.unmount());
   host.remove();
   vi.useRealTimers();
@@ -99,6 +100,32 @@ it('shows clean empty states and no Today card without data', async () => {
   );
 });
 
+it('opens the search from the top of Home on a phone only', async () => {
+  const openSearch = vi.fn();
+  context({ openSearch });
+  respond({});
+  await render();
+  expect(host.querySelector('.home__search')).toBeNull();
+  act(() => root.unmount());
+
+  const original = window.matchMedia;
+  window.matchMedia = vi.fn().mockReturnValue({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }) as unknown as typeof matchMedia;
+  try {
+    root = createRoot(host);
+    await render();
+    const search = host.querySelector<HTMLButtonElement>('.home__search');
+    expect(search?.textContent).toBe('nav.search');
+    act(() => search?.click());
+    expect(openSearch).toHaveBeenCalledOnce();
+  } finally {
+    window.matchMedia = original;
+  }
+});
+
 it('offers no templates to people who cannot create projects', async () => {
   context({ canCreateProjects: false });
   respond({});
@@ -108,6 +135,8 @@ it('offers no templates to people who cannot create projects', async () => {
 });
 
 it('shows today’s shooting day, recent boards and the last day of activity', async () => {
+  // An American English page: the clock of the language is 12 h (Automatic).
+  document.documentElement.lang = 'en-US';
   vi.useFakeTimers({ now: new Date(2026, 9, 26, 9, 0), toFake: ['Date'] });
   const openInbox = vi.fn();
   context({ unread: 2, openInbox });
@@ -182,10 +211,10 @@ it('shows today’s shooting day, recent boards and the last day of activity', a
   const text = host.textContent ?? '';
   expect(api.get).toHaveBeenCalledWith('/me/shooting-days?from=2026-10-26&to=2026-10-26');
   // The first part of the sentence starts with a capital letter.
-  expect(text).toContain('Home.summary.shootingAt {"location":"Central station","time":"18:30"}');
+  expect(text).toContain('Home.summary.shootingAt {"location":"Central station","time":"6:30 PM"}');
   expect(text).toContain('home.summary.unread {"count":2}');
   const today = host.querySelector('[aria-labelledby="home-today"]');
-  expect(today?.textContent).toContain('18:30');
+  expect(today?.textContent).toContain('6:30 PM');
   expect(today?.querySelector('a')?.getAttribute('href')).toBe('/p/p1/b/plan?view=schedule');
   const board = host.querySelector<HTMLAnchorElement>('.home__boards a');
   expect(board?.getAttribute('href')).toBe('/p/p1/b/storyboard1');
@@ -247,6 +276,9 @@ it('keeps the empty Home greeting without a redundant projects section', async (
   const tips = host.querySelector('.project-tips');
   expect(tips?.textContent).toContain('onboarding.tips.search');
   expect(tips?.querySelector('button')?.textContent).toBe('projectTips.create');
+  // Without a project there is no board to create yet: the line must not ask for one.
+  expect(host.textContent).toContain('home.noBoardsYet');
+  expect(host.textContent).not.toContain('home.noRecentBoards');
 });
 
 it('shows root boards among the four recent boards without guessing kinds from titles', async () => {

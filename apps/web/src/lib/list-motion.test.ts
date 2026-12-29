@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 
+import { act, createElement, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { easeList, type Spot } from './list-motion.ts';
+import { easeList, type Spot, useListMotion } from './list-motion.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -76,4 +78,45 @@ it('drops the copies of an earlier change when the list changes again', () => {
     ]),
   );
   expect(root.querySelector('.ink-motion-exit')).toBeNull();
+});
+
+function List() {
+  const root = useRef<HTMLUListElement>(null);
+  useListMotion(root, 'li');
+  return createElement('ul', { ref: root }, createElement('li'));
+}
+
+it('starts no new ease when the list renders again while a row is still easing', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  window.matchMedia = (() => ({ matches: false })) as unknown as typeof window.matchMedia;
+  let top = 0;
+  let translate = 'none';
+  const animate = vi.fn(([from]: Keyframe[]) => {
+    translate = String(from?.translate);
+  });
+  HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate;
+  const styleOf = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el) =>
+    el.tagName === 'LI' ? ({ translate } as CSSStyleDeclaration) : styleOf(el),
+  );
+  // As in a browser, the measured box includes the running translate.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const y =
+      this.tagName === 'LI' ? top + (Number.parseFloat(translate.split(' ')[1] ?? '') || 0) : 0;
+    return new DOMRect(0, y, 100, 20);
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = () => act(() => root.render(createElement(List)));
+  render();
+  top = 107;
+  render();
+  expect(animate).toHaveBeenCalledTimes(1);
+  render();
+  render();
+  expect(animate).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
 });

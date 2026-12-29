@@ -1,6 +1,9 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "types": ["node"] },
+  "compilerOptions": {
+    "types": ["node"],
+    "tsBuildInfoFile": "${configDir}/.turbo/tsconfig.test.tsbuildinfo"
+  },
   "include": ["src/**/*.test.ts"],
   "exclude": []
 }

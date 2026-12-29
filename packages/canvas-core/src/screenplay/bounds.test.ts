@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { describe, expect, it, vi } from 'vitest';
 import type { SceneElement } from '../film.ts';
+import { MEASURING } from '../measuring.fixture.ts';
 import { parseFdx } from './fdx.ts';
 import { parseFountain } from './fountain.ts';
 import { type PdfPage, pdfPagesToFountain } from './pdf-text.ts';
@@ -111,6 +112,7 @@ const growth = <T>(
   run(small);
   // The warm-up of the large input is also the guard against a hang.
   expect(timed(() => run(large))).toBeLessThan(HANG);
+  if (MEASURING) return 0;
   const a: number[] = [];
   const b: number[] = [];
   for (let i = 0; i < RUNS; i++) {

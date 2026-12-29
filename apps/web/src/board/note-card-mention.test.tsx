@@ -42,12 +42,10 @@ it('lists people on @ in a note edited on the board, and Enter writes a real men
   const context = {
     store,
     readOnly: false,
-    editing: note.id,
     setEditing: vi.fn(),
     setNoteEditor: (next: Editor | null) => {
       editor = next;
     },
-    scale: 1,
   } as unknown as BoardContextValue;
   const host = document.createElement('div');
   host.className = 'canvas';
@@ -56,7 +54,11 @@ it('lists people on @ in a note edited on the board, and Enter writes a real men
   await act(async () =>
     root.render(
       <BoardContext.Provider value={context}>
-        <Card element={readElement(roots(doc).elements.get(note.id)!) as Element} selected />
+        <Card
+          element={readElement(roots(doc).elements.get(note.id)!) as Element}
+          selected
+          editing={note.id}
+        />
       </BoardContext.Provider>,
     ),
   );

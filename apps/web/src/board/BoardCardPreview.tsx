@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import type { Element } from '@inkadra/doc-schema';
 import type { Board, BoardCount, BoardPreview } from '@inkadra/shared';
 import { Avatar, Icon, kindStyle, ProjectGlyph, Tabs, useTabPanelFade } from '@inkadra/ui';
 import type { TFunction } from 'i18next';
-import { type CSSProperties, type ReactNode, useId, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useContext, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePresetText } from '../lib/classifications.ts';
+import { formatClock } from '../lib/datetime.ts';
 import { pickVariant, useAsset } from './assets.ts';
-import { type PreviewEntry, useBoardPreview } from './board-previews.ts';
+import { type PreviewEntry, useBoardPreview, useEmptyPreviewRetry } from './board-previews.ts';
 import { loadCardView, saveCardView } from './canvas-prefs.ts';
-import { useBoard } from './context.ts';
-import { usePresetText } from './film/fields.tsx';
+import { ScaleContext, useBoard } from './context.ts';
 import { SourceDot, storyboardDots, UNAVAILABLE_DOT } from './film/schedule-sources.tsx';
 import { type BoardView, boardViews, kindIcon, viewIcon, viewLabelKey } from './views.ts';
 
@@ -76,6 +78,14 @@ export function BoardCardPreview({
     saveCardView(userId, element.id, v);
   };
   const preview = entry && 'preview' in entry ? entry.preview : undefined;
+  const awaited = useEmptyPreviewRetry(
+    board.id,
+    version,
+    (view === 'storyboard' || view === 'shotlist') &&
+      !!preview &&
+      !preview.frames?.length &&
+      frameTotal(counts, preview) > 0,
+  );
   return (
     <div className="board-card">
       <div className="board-card__head">
@@ -110,7 +120,7 @@ export function BoardCardPreview({
           ? { role: 'tabpanel', id: `${tabsId}-panel`, 'aria-labelledby': `${tabsId}-${view}` }
           : {})}
       >
-        <ViewPreview view={view} entry={entry} counts={counts} />
+        <ViewPreview view={view} entry={entry} counts={counts} awaited={awaited} />
       </div>
     </div>
   );
@@ -164,15 +174,18 @@ function ViewPreview({
   view,
   entry,
   counts,
+  awaited,
 }: {
   view: BoardView;
   entry: PreviewEntry | undefined;
   counts: BoardCount | undefined;
+  /** The count has frames the preview does not show yet. */
+  awaited: boolean;
 }) {
   const { t } = useTranslation();
   const preview = entry && 'preview' in entry ? entry.preview : undefined;
-  if (!preview) {
-    if (entry?.status === 'denied' || entry?.status === 'error')
+  if (!preview || awaited) {
+    if (!preview && (entry?.status === 'denied' || entry?.status === 'error'))
       return <p className="board-card__note">{t('board.board.unavailable')}</p>;
     return (
       <p className="board-card__note" aria-busy="true">
@@ -223,7 +236,7 @@ function Empty({ children }: { children: ReactNode }) {
 
 /** A picture of the board, sized for the card at the current zoom. */
 function Picture({ id, width }: { id: string; width: number }) {
-  const { scale } = useBoard();
+  const scale = useContext(ScaleContext);
   const asset = useAsset(id);
   const src =
     asset && asset !== 'missing'
@@ -413,7 +426,9 @@ function DayPreview({ day, more }: { day: NonNullable<BoardPreview['nextDay']>; 
       <div className="board-card__day">
         <b>{[t('schedule.dayNumber', { n: day.number }), date].join(' · ')}</b>
         <span>
-          {[day.location, t('schedule.callAt', { time: day.callTime })].filter(Boolean).join(' · ')}
+          {[day.location, t('schedule.callAt', { time: formatClock(day.callTime) })]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
       </div>
       {day.blocks.length > 0 && (
@@ -429,7 +444,7 @@ function DayPreview({ day, more }: { day: NonNullable<BoardPreview['nextDay']>; 
               // Blocks carry no id in the preview: their order is their key.
               // biome-ignore lint/suspicious/noArrayIndexKey: the bounded list is never reordered
               <li key={i} className="board-card__block">
-                <span className="board-card__time">{block.start}</span>
+                <span className="board-card__time">{formatClock(block.start)}</span>
                 {block.boardId && (
                   <SourceDot
                     color={(source && dots.get(source.id)) || UNAVAILABLE_DOT}

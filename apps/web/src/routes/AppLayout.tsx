@@ -1,4 +1,4 @@
-import type { Board, BoardCount, BoardKind, Project } from '@inkadra/shared';
+import type { Board, BoardCount, BoardKind, Project, User } from '@inkadra/shared';
 import {
   AppShell,
   Avatar,
@@ -15,11 +15,15 @@ import {
   SidebarSection,
 } from '@inkadra/ui';
 import {
+  type ComponentProps,
+  type ComponentType,
   createContext,
   type FocusEvent,
+  lazy,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -68,10 +72,13 @@ import {
 } from '../board/views.ts';
 import { appActions } from '../commands/app-actions.ts';
 import { DemoBar } from '../demo/DemoPill.tsx';
-import { FeedbackLauncher } from '../feedback/Feedback.tsx';
 import { FeedbackEntry } from '../feedback/FeedbackEntry.tsx';
+import { FeedbackLauncher } from '../feedback/LazyFeedback.tsx';
 import { canCreateProjects } from '../lib/access.ts';
 import { HeaderContext, type HeaderParts } from '../lib/header.tsx';
+import { lazyPart } from '../lib/lazy-part.tsx';
+import { useMissingPart, useRetryPage } from '../lib/missing-part.ts';
+import { Loading, PartBoundary, PartError } from '../lib/Part.tsx';
 import { useIsPhone } from '../lib/phone.ts';
 import { usePreferences } from '../lib/preferences.ts';
 import { useSignOut } from '../lib/SignOut.tsx';
@@ -84,13 +91,14 @@ import {
   useNotificationFeed,
   useUnreadCount,
 } from '../notifications/Notifications.tsx';
-import { TutorialHost } from '../tutorial/TutorialHost.tsx';
+import type { TutorialHost as Host } from '../tutorial/TutorialHost.tsx';
 import { addBoardItems } from './add-storyboard.ts';
 import { editableProjects } from './home-data.ts';
 import { useInstanceSetup } from './InstanceSetup.tsx';
 import { MobileNavigation } from './MobileNavigation.tsx';
 import { NewBoardDialog } from './NewBoardDialog.tsx';
 import { NewProjectDialog } from './NewProjectDialog.tsx';
+import { usePendingPage } from './PendingPage.tsx';
 import { ProjectNavItem, useMenu } from './ProjectAppearance.tsx';
 import { GroupSaveError, SidebarGroup, useDropTarget } from './ProjectGroups.tsx';
 import { ImportProjectDialog } from './ProjectTransfer.tsx';
@@ -103,7 +111,6 @@ import {
 import { getCachedProjects, refreshProjects, subscribeProjects } from './projects.ts';
 import { ProjectsContext } from './projects-context.ts';
 import { SearchDialog } from './SearchDialog.tsx';
-import { SettingsWindow } from './SettingsWindow.tsx';
 import { SeedQueue } from './seed-queue.tsx';
 import { isSettingsPath } from './settings-sections.ts';
 import { UpdatePopup } from './UpdatePopup.tsx';
@@ -112,6 +119,17 @@ import './mobile-shell.css';
 // The shell's state lives in its own module, so a list rendered by the shell (the Inbox) does
 // not import the shell.
 export { useProjects } from './projects-context.ts';
+
+const SettingsWindow = lazyPart(async () => ({
+  default: (await import('./SettingsWindow.tsx')).SettingsWindow,
+}));
+// Like the feedback launcher: without its file there are no tours, and the app stays.
+const TutorialHost = lazy<ComponentType<ComponentProps<typeof Host>>>(() =>
+  import('../tutorial/TutorialHost.tsx').then(
+    (m) => ({ default: m.TutorialHost }),
+    () => ({ default: () => null }),
+  ),
+);
 
 const InstanceSetupContext = createContext<ReturnType<typeof useInstanceSetup>>({
   checks: null,
@@ -219,10 +237,39 @@ function UnderlayNavigation({ open, children }: { open: boolean; children: React
   );
 }
 
+/** The window did not load, and often the page in it neither: Retry asks for both. */
+function SettingsMissing({ onRetry, onClose }: { onRetry: () => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const retryPage = useRetryPage();
+  const [failure] = useState(() => ({}));
+  const retry = useCallback(() => {
+    retryPage();
+    onRetry();
+  }, [retryPage, onRetry]);
+  const why = useMissingPart(failure, retry);
+  return (
+    <Dialog open title={t('nav.settings')} onClose={onClose}>
+      {why ? <PartError why={why} onRetry={retry} /> : <Loading />}
+    </Dialog>
+  );
+}
+
 export function AppLayout({ home }: { home?: ReactNode }) {
+  const { user } = useSession();
+  const url = useLocation();
+  if (!user) {
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    return (
+      <Navigate to={next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`} replace />
+    );
+  }
+  return <SignedInLayout home={home} user={user} />;
+}
+
+function SignedInLayout({ home, user }: { home?: ReactNode; user: User }) {
   const setup = useInstanceSetup();
   const { t } = useTranslation();
-  const { user, instance } = useSession();
+  const { instance } = useSession();
   const { modulesOff } = usePreferences();
   const canCreate = canCreateProjects(user);
   const { theme, toggle } = useTheme();
@@ -259,6 +306,9 @@ export function AppLayout({ home }: { home?: ReactNode }) {
   const [headerContent, setHeaderContent] = useState<HeaderParts | null>(null);
   const [searching, setSearching] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const pending = usePendingPage();
+  // Settings open over the page underneath, which stays in sight while they load.
+  const pendingPage = pending !== null && !isSettingsPath(pending);
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
   // On a desktop the Inbox is a page of the shell; a phone keeps its own layout.
   const phone = useIsPhone();
@@ -379,14 +429,6 @@ export function AppLayout({ home }: { home?: ReactNode }) {
       document.title = instance?.name ?? 'Inkadra';
     };
   }, [pageTitle, instance?.name]);
-
-  if (!user)
-    return (
-      <Navigate
-        to={url.pathname === '/' ? '/login' : `/login?next=${encodeURIComponent(url.pathname)}`}
-        replace
-      />
-    );
 
   // A row of the navigation leaves the Inbox even when it leads to the page already underneath.
   const leaveInbox = () => {
@@ -646,17 +688,15 @@ export function AppLayout({ home }: { home?: ReactNode }) {
         </p>
       )}
       <div className="ink-sidebar__user">
-        <button
-          type="button"
-          className="ink-btn ink-btn--ghost"
+        <Button
+          variant="ghost"
           aria-label={t('admin.account')}
           onClick={go('/settings?section=account')}
         >
           <Avatar image={user.image} name={user.name} />
-        </button>
+        </Button>
         <span className="ink-sidebar__who">
           <span>{user.name}</span>
-          <small>{instance?.name}</small>
         </span>
         <span className="ink-sidebar__user-actions">
           <span className={setupPending ? 'instance-setup-reminder' : undefined}>
@@ -869,17 +909,27 @@ export function AppLayout({ home }: { home?: ReactNode }) {
               inert={inboxOpen}
               aria-hidden={inboxOpen || undefined}
               style={{
-                visibility: inboxOpen ? 'hidden' : 'visible',
+                visibility: inboxOpen || pendingPage ? 'hidden' : 'visible',
                 position: 'relative',
                 height: '100%',
               }}
             >
+              {pendingPage && !inboxOpen && (
+                <div style={{ visibility: 'visible', position: 'absolute', inset: 0 }}>
+                  <Loading late />
+                </div>
+              )}
               <UnderlayNavigation open={overlay.open}>
                 <LocationContext.Provider value={underlayLocation}>
                   {overlay.content}
                 </LocationContext.Provider>
               </UnderlayNavigation>
             </div>
+            {pending !== null && !pendingPage && (
+              <p className="ink-sr-only" role="status">
+                {t('comments.loading')}
+              </p>
+            )}
             {inboxOpen && (
               <NotificationList
                 fixed
@@ -930,15 +980,21 @@ export function AppLayout({ home }: { home?: ReactNode }) {
           }}
         />
         {overlay.settings && (
-          <SettingsWindow
-            setup={setup}
-            onClose={closeSettings}
-            onBack={() =>
-              overlay.depth > 1 ? navigate(-1) : navigate('/settings', { replace: true })
-            }
+          <PartBoundary
+            fallback={(retry) => <SettingsMissing onRetry={retry} onClose={closeSettings} />}
           >
-            {overlay.settings}
-          </SettingsWindow>
+            <Suspense fallback={<Loading />}>
+              <SettingsWindow
+                setup={setup}
+                onClose={closeSettings}
+                onBack={() =>
+                  overlay.depth > 1 ? navigate(-1) : navigate('/settings', { replace: true })
+                }
+              >
+                {overlay.settings}
+              </SettingsWindow>
+            </Suspense>
+          </PartBoundary>
         )}
         {drawerOpen && (
           <div className="mobile-drawer">
@@ -1045,19 +1101,21 @@ export function AppLayout({ home }: { home?: ReactNode }) {
         />
         {canCreate && importing && <ImportProjectDialog onClose={() => setImporting(false)} />}
         <SeedQueue />
-        <TutorialHost
-          admin={user.role === 'admin'}
-          ready={
-            user.role !== 'admin' ||
-            (!setup.error && !!setup.checks && setup.checks.every((c) => c.ok))
-          }
-          pathname={pathname}
-          search={search}
-          firstProject={projects?.[0]?.id}
-          settingsOpen={overlay.open}
-          closeSettings={closeSettings}
-          closeInbox={closeInbox}
-        />
+        <Suspense fallback={null}>
+          <TutorialHost
+            admin={user.role === 'admin'}
+            ready={
+              user.role !== 'admin' ||
+              (!setup.error && !!setup.checks && setup.checks.every((c) => c.ok))
+            }
+            pathname={pathname}
+            search={search}
+            firstProject={projects?.[0]?.id}
+            settingsOpen={overlay.open}
+            closeSettings={closeSettings}
+            closeInbox={closeInbox}
+          />
+        </Suspense>
       </ProjectsContext.Provider>
     </InstanceSetupContext.Provider>
   );

@@ -19,10 +19,9 @@ import { HttpError } from './http/errors.ts';
 import type { Jobs } from './jobs.ts';
 import { readVideoEncoder } from './media/encoder-setting.ts';
 import type { VideoEncoder } from './media/hwaccel.ts';
-import type { Recipes } from './media/ladder.ts';
 import { liveEligible } from './media/live.ts';
 import { QUALITY_VALUES, rungRate, VIDEO_QUALITIES } from './media/quality.ts';
-import type { ProxySettings } from './media/video.ts';
+import { DEFAULT_PROXY_SETTINGS, type ProxySettings } from './media/video.ts';
 import { countNeeding, readBackfill } from './video-backfill.ts';
 
 type Reader = Pick<Database, 'select' | 'execute'>;
@@ -43,6 +42,16 @@ const KEY = 'video';
 export type VideoEnv = Pick<
   Config,
   'VIDEO_QUALITY' | 'VIDEO_RENDITIONS' | 'VIDEO_LIVE' | 'VIDEO_LIVE_MAX_SESSIONS' | 'VIDEO_PROXIES'
+>;
+
+type ProxyEnv = Pick<
+  Config,
+  | 'VIDEO_PROXIES'
+  | 'VIDEO_PROXY_MAX_DURATION'
+  | 'VIDEO_PROXY_MAX_SOURCE_SIZE'
+  | 'VIDEO_PROXY_RESOLUTION'
+  | 'VIDEO_PROXY_BITRATE'
+  | 'VIDEO_PROXY_THREADS'
 >;
 
 /** The rungs VIDEO_RENDITIONS names as stored, every other off. */
@@ -261,6 +270,17 @@ export function presetValues(backend: VideoEncoder['backend'] | undefined) {
   return { qualityParam, values };
 }
 
+/** The copies settings the server environment gives, before the choices of the Video page. */
+export const envProxySettings = (config: ProxyEnv): ProxySettings => ({
+  ...DEFAULT_PROXY_SETTINGS,
+  enabled: config.VIDEO_PROXIES,
+  maxDurationS: config.VIDEO_PROXY_MAX_DURATION,
+  maxSourceBytes: config.VIDEO_PROXY_MAX_SOURCE_SIZE,
+  resolution: config.VIDEO_PROXY_RESOLUTION ?? DEFAULT_PROXY_SETTINGS.resolution,
+  bitrate: config.VIDEO_PROXY_BITRATE ?? null,
+  threads: config.VIDEO_PROXY_THREADS,
+});
+
 /** The copies settings of the worker, with the choices of the Video page applied. */
 export function applyVideoSettings(base: ProxySettings, settings: VideoSettings): ProxySettings {
   return {
@@ -329,10 +349,9 @@ export async function videoLibrary(
  */
 export async function videoSettingsView(
   db: Reader,
-  config: VideoEnv & Pick<Config, 'VIDEO_PROXY_CONCURRENCY'>,
+  config: VideoEnv & ProxyEnv & Pick<Config, 'VIDEO_PROXY_CONCURRENCY'>,
   extra: {
     freeBytes: number | null;
-    recipe: (settings: VideoSettings) => Recipes;
     jobs?: Jobs;
   },
 ): Promise<VideoSettingsView> {
@@ -352,8 +371,6 @@ export async function videoSettingsView(
         from asset_rendition r join asset a on a.id = r.asset_id
         where r.status = 'ready' and r.encode_ms > 0 and a.duration_ms > 0
           and r.created_at > now() - interval '30 days') as speed`);
-  const recipe = extra.recipe(settings);
-
   const hardware = saved && saved.backend !== 'software';
   return {
     settings,
@@ -371,7 +388,11 @@ export async function videoSettingsView(
     library: await videoLibrary(db, saved?.backend ? saved : undefined),
     copiesBytes: Number(counts?.copies ?? 0),
     freeBytes: extra.freeBytes,
-    outdated: await countNeeding(db, 'outdated', recipe),
+    outdated: await countNeeding(
+      db,
+      'outdated',
+      applyVideoSettings(envProxySettings(config), settings),
+    ),
     speed: counts?.speed ? Number(counts.speed) : null,
     backfill: await readBackfill(db, extra.jobs),
     liveStatus: live,

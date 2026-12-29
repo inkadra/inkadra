@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import type { PlanElement } from '@inkadra/canvas-core';
 import type { PlanSheetFixture } from '@inkadra/canvas-core/fixtures/plan-sheet';
 import i18next, { type TFunction } from 'i18next';
-import { withManyForms } from '../../i18n/backend.ts';
+import { withPluralForms } from '../../i18n/backend.ts';
 import en from '../../i18n/en.json';
 import it from '../../i18n/it.json';
 import { planSheetEnv, planSheetRequest } from '../plan/PlanExport.tsx';
@@ -53,7 +53,7 @@ export const fileFetch: typeof fetch = async (input) => {
 async function words(lng: 'en' | 'it'): Promise<TFunction> {
   const i18n = i18next.createInstance();
   await i18n.init({
-    resources: { en: { translation: en }, it: { translation: withManyForms(it) } },
+    resources: { en: { translation: en }, it: { translation: withPluralForms(it) } },
     lng,
     fallbackLng: 'en',
     interpolation: { escapeValue: false },

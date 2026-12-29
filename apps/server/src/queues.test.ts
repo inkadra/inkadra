@@ -9,6 +9,7 @@ import type { Storage } from './storage.ts';
 
 const harness = vi.hoisted(() => ({
   processors: new Map<string, (job: { name: string }) => Promise<unknown>>(),
+  workerOpts: new Map<string, Record<string, unknown>>(),
   schedule: vi.fn(),
   add: vi.fn(),
 }));
@@ -23,8 +24,13 @@ vi.mock('bullmq', () => ({
     close = vi.fn();
   },
   Worker: class {
-    constructor(name: string, process: (job: { name: string }) => Promise<unknown>) {
+    constructor(
+      name: string,
+      process: (job: { name: string }) => Promise<unknown>,
+      opts?: Record<string, unknown>,
+    ) {
       harness.processors.set(name, process);
+      if (opts) harness.workerOpts.set(name, opts);
     }
     on = vi.fn();
     close = vi.fn();
@@ -52,26 +58,32 @@ afterEach(() => {
 
 it('schedules anonymisation separately and isolates it from upload purge failures', async () => {
   const pendingUploads = vi.fn().mockResolvedValue([]);
+  const laterStepQueries = vi.fn().mockResolvedValue([]);
   const db = {
     // The stuck copies of videos are read with `.limit()` too (decision 0128): none here.
     select: () => ({
       from: () => ({
         where: (...args: unknown[]) =>
           Object.assign(pendingUploads(...args), {
-            limit: async () => [],
-            orderBy: () => ({ limit: async () => [] }),
+            limit: async () => laterStepQueries(),
+            orderBy: () => ({ limit: async () => laterStepQueries() }),
           }),
       }),
     }),
     delete: () => ({ where: vi.fn().mockResolvedValue(undefined) }),
   } as unknown as Database;
-  const workers = await startWorkers('redis://unused', pino({ level: 'silent' }), {
+  const log = pino({ level: 'silent' });
+  const logError = vi.spyOn(log, 'error');
+  const workers = await startWorkers('redis://unused', log, {
     db,
     storage: {} as Storage,
     tmpDir: '/unused',
     heic: false,
   });
   try {
+    expect(harness.workerOpts.get('maintenance')).toMatchObject({
+      lockDuration: 5 * 60 * 1000,
+    });
     expect(harness.schedule).toHaveBeenCalledWith(
       'anonymise-guests',
       { every: 3600_000 },
@@ -92,8 +104,17 @@ it('schedules anonymisation separately and isolates it from upload purge failure
       proxies: 0,
       deletions: 0,
     });
+    // A failure in purgeUploads still lets requeueStuckProxies and sweepDeletions run, then
+    // logs and surfaces the error.
+    laterStepQueries.mockClear();
+    logError.mockClear();
     pendingUploads.mockRejectedValueOnce(new Error('Purge failed'));
     await expect(run({ name: 'purge-uploads' })).rejects.toThrow('Purge failed');
+    expect(laterStepQueries).toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'purge-uploads' }),
+      'hourly maintenance step failed',
+    );
     vi.mocked(clearExpiredGuestNames).mockResolvedValueOnce(undefined);
     await expect(run({ name: 'anonymise-guests' })).resolves.toBeUndefined();
     expect(clearExpiredGuestNames).toHaveBeenCalledTimes(2);
@@ -177,4 +198,69 @@ it('routes Office documents to the office queue, read only by workers with Libre
     true,
   );
   await workers.close();
+});
+
+it('reads only the office queue with WORKER_QUEUES=office, and schedules nothing', async () => {
+  const deps = { db: {} as Database, storage: {} as Storage, tmpDir: '/unused', heic: false };
+  harness.processors.clear();
+  harness.schedule.mockClear();
+  vi.stubEnv('OFFICE_PREVIEWS', 'true');
+  vi.mocked(officeConverterInstalled).mockResolvedValue(true);
+  const log = pino({ level: 'silent' });
+  const workers = await startWorkers('redis://unused', log, { ...deps, officeOnly: true });
+  expect([...harness.processors.keys()]).toEqual(['office']);
+  expect(harness.schedule).not.toHaveBeenCalled();
+  await workers.close();
+});
+
+it('isolates daily maintenance step failures and names failed steps in aggregate errors', async () => {
+  let deleteCalls = 0;
+  let failOn = new Set([1]);
+  const db = {
+    select: () => ({
+      from: () => ({
+        where: () => ({ limit: () => ({}) }),
+      }),
+    }),
+    delete: () => ({
+      where: async () => {
+        deleteCalls += 1;
+        if (failOn.has(deleteCalls)) throw new Error(`Step ${deleteCalls} failed`);
+        return { count: 0 };
+      },
+    }),
+    execute: vi.fn().mockResolvedValue([]),
+  } as unknown as Database;
+  const log = pino({ level: 'silent' });
+  const logError = vi.spyOn(log, 'error');
+  const workers = await startWorkers('redis://unused', log, {
+    db,
+    storage: {} as Storage,
+    tmpDir: '/unused',
+    heic: false,
+  });
+  try {
+    const run = harness.processors.get('maintenance');
+    if (!run) throw new Error('Maintenance worker missing');
+    // One failing step still runs the remaining steps and rethrows that error.
+    await expect(run({ name: 'purge-notifications' })).rejects.toThrow('Step 1 failed');
+    expect(deleteCalls).toBe(5);
+    expect(db.execute).toHaveBeenCalledTimes(1);
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'purge-notifications' }),
+      'daily maintenance step failed',
+    );
+    // Two or more failing steps name each failed step in the AggregateError message.
+    deleteCalls = 0;
+    failOn = new Set([1, 4]);
+    logError.mockClear();
+    vi.mocked(db.execute).mockClear();
+    await expect(run({ name: 'purge-notifications' })).rejects.toThrow(
+      'daily maintenance failed: purge-notifications, purge-sessions',
+    );
+    expect(deleteCalls).toBe(5);
+    expect(db.execute).toHaveBeenCalledTimes(1);
+  } finally {
+    await workers.close();
+  }
 });

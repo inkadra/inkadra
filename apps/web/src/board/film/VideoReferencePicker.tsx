@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Element } from '@inkadra/doc-schema';
-import { Icon } from '@inkadra/ui';
+import { Button, Icon } from '@inkadra/ui';
 import { useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -37,15 +37,10 @@ export function VideoReferencePicker({
   if (readOnly) return null;
   return (
     <>
-      <button
-        type="button"
-        className="ink-btn ink-btn--ghost"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
+      <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="film" size={16} />
         {t('film.frame.fromBoardVideo')}
-      </button>
+      </Button>
       {open && (
         <div className="film-panel__video-picker">
           <p className="ink-muted">{t('frameGrab.pickVideo')}</p>
@@ -84,12 +79,12 @@ function VideoOption({ element, onPick }: { element: Media; onPick: () => void }
   if (element.type === 'file' && (!asset || asset === 'missing' || asset.kind !== 'video'))
     return null;
   return (
-    <button type="button" className="ink-btn ink-btn--secondary" onClick={onPick}>
+    <Button variant="secondary" onClick={onPick}>
       {element.type === 'link'
         ? element.title || element.url
         : asset && asset !== 'missing'
           ? asset.filename
           : ''}
-    </button>
+    </Button>
   );
 }

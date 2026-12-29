@@ -1,0 +1,62 @@
+/* Scenes brought back after an update from a script without numbers (decision 0153). */
+.lost-scenes__lead {
+  margin: 0 0 8px;
+  color: var(--ink-text-secondary);
+  font-size: 13px;
+}
+.lost-scenes__list {
+  max-height: min(360px, 40vh);
+  overflow: auto;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ink-border-default);
+  border-radius: var(--ink-radius-md);
+  background: var(--ink-surface-1);
+}
+.lost-scenes__list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  color: var(--ink-text-primary);
+  font-size: 13px;
+}
+.lost-scenes__list li + li {
+  border-top: 1px solid var(--ink-border-subtle);
+}
+.lost-scenes__number {
+  flex: 0 0 auto;
+  min-width: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lost-scenes__heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lost-scenes__heading b {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lost-scenes__heading small,
+.lost-scenes__frames {
+  color: var(--ink-text-secondary);
+  font-size: 12px;
+}
+.lost-scenes__frames {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.lost-scenes__error {
+  margin: 0 0 8px;
+  color: var(--ink-danger-fg);
+  font-size: 13px;
+}

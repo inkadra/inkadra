@@ -40,15 +40,21 @@ export function wrapText(
       }
       if (line) lines.push(line);
       line = '';
-      let rest = word;
-      // A word wider than the line is cut where it stops fitting.
-      while (!fits(rest)) {
-        let n = rest.length - 1;
-        while (n > 1 && !fits(rest.slice(0, n))) n -= 1;
-        lines.push(rest.slice(0, n));
-        rest = rest.slice(n);
+      let rest = [...word];
+      // A word wider than the line is cut where it stops fitting, by code point so surrogate pairs
+      // stay intact and every iteration advances by at least one code point.
+      while (rest.length > 1 && !fits(rest.join(''))) {
+        let lo = 1;
+        let hi = rest.length - 1;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          if (fits(rest.slice(0, mid).join(''))) lo = mid;
+          else hi = mid - 1;
+        }
+        lines.push(rest.slice(0, lo).join(''));
+        rest = rest.slice(lo);
       }
-      line = rest;
+      line = rest.join('');
     }
     lines.push(line);
   }
@@ -69,11 +75,15 @@ export function ellipsize(
   measure: Measure,
 ): string {
   if (measure(text, size, weight) <= width) return text;
-  let base = text.endsWith(ELLIPSIS) ? text.slice(0, -1) : text;
-  while (base.length > 0 && measure(`${base.trimEnd()}${ELLIPSIS}`, size, weight) > width) {
-    base = base.slice(0, -1);
+  const chars = [...(text.endsWith(ELLIPSIS) ? text.slice(0, -1) : text)];
+  while (
+    chars.length > 0 &&
+    measure(`${chars.join('').trimEnd()}${ELLIPSIS}`, size, weight) > width
+  ) {
+    chars.pop();
   }
-  return base ? `${base.trimEnd()}${ELLIPSIS}` : '';
+  const kept = chars.join('').trimEnd();
+  return kept ? `${kept}${ELLIPSIS}` : '';
 }
 
 /**

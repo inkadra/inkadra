@@ -274,12 +274,16 @@ function CommentsPanel() {
   // when the panel closes; not when it closes to place a pin, which takes focus itself.
   useEffect(() => {
     const previous = document.activeElement;
+    const panel = ref.current;
     const composer = getReviews().target?.pin
       ? ref.current?.querySelector<HTMLTextAreaElement>('.comments-panel__composer textarea')
       : null;
     (composer ?? ref.current)?.focus();
     return () => {
       if (getReviews().pinTarget) return;
+      // Closed by opening a shot: the focus is already where the person clicked.
+      const active = document.activeElement;
+      if (active && active !== document.body && !panel?.contains(active)) return;
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
@@ -732,7 +736,11 @@ export const Thread = memo(function Thread({
   onJump: (thread: CommentThread) => void;
 }) {
   const { t } = useTranslation();
-  const [replying, setReplying] = useState(false);
+  // Replies and edits keep their text like a new thread does, under a scope of their own.
+  const replyScope = `reply:${thread.id}`;
+  const [replying, setReplying] = useState(() => getDraft(replyScope) !== null);
+  // A kept draft comes back without taking the focus: only pressing Reply does.
+  const [replyPressed, setReplyPressed] = useState(false);
   // Older replies fetched by a notification link or by paging here, kept and refreshed in the store.
   const older = useReviews((s) => s.olderReplies.get(thread.id));
   const [busy, setBusy] = useState(false);
@@ -842,7 +850,14 @@ export const Thread = memo(function Thread({
       <div className="review-row comment-thread__foot">
         {writable && (
           <>
-            <Button variant="ghost" aria-expanded={replying} onClick={() => setReplying((v) => !v)}>
+            <Button
+              variant="ghost"
+              aria-expanded={replying}
+              onClick={() => {
+                setReplyPressed(true);
+                setReplying((v) => !v);
+              }}
+            >
               {t('comments.reply')}
             </Button>
             {!thread.deletedAt && (
@@ -894,9 +909,13 @@ export const Thread = memo(function Thread({
           )}
           <Composer
             publicAudience={thread.visibility !== 'team'}
-            autoFocus
+            autoFocus={replyPressed}
+            draft={{ elementId: replyScope, visibility: 'team' }}
             submitLabel={t('comments.sendReply')}
-            onCancel={() => setReplying(false)}
+            onCancel={() => {
+              saveDraft(null, replyScope);
+              setReplying(false);
+            }}
             onSend={async (body) => {
               const { boardId } = getReviews();
               await api.post(`/boards/${boardId}/comments`, { body, parentId: thread.id });
@@ -991,7 +1010,9 @@ function CommentItem({
 }) {
   const { t } = useTranslation();
   const { user } = useSession();
-  const [editing, setEditing] = useState(false);
+  const editScope = `edit:${comment.id}`;
+  const [editing, setEditing] = useState(() => getDraft(editScope) !== null);
+  const [editPressed, setEditPressed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -1008,11 +1029,15 @@ function CommentItem({
       <AuthorLine author={comment.author} at={comment.createdAt} edited={!!comment.editedAt} />
       {editing ? (
         <Composer
-          autoFocus
+          autoFocus={editPressed}
           initial={comment}
           publicAudience={!!audience}
           submitLabel={t('comments.save')}
-          onCancel={() => setEditing(false)}
+          draft={{ elementId: editScope, visibility: 'team' }}
+          onCancel={() => {
+            saveDraft(null, editScope);
+            setEditing(false);
+          }}
           onSend={async (body) => {
             await api.patch(`/comments/${comment.id}`, { body });
             setEditing(false);
@@ -1064,7 +1089,15 @@ function CommentItem({
               thread={comment}
               items={[
                 ...(writable && !comment.deletedAt && comment.canEdit
-                  ? [{ label: t('comments.edit'), action: () => setEditing(true) }]
+                  ? [
+                      {
+                        label: t('comments.edit'),
+                        action: () => {
+                          setEditPressed(true);
+                          setEditing(true);
+                        },
+                      },
+                    ]
                   : []),
                 ...(writable && !comment.deletedAt && comment.canDelete
                   ? [
@@ -1156,7 +1189,7 @@ export function Composer({
   submitLabel: string;
   placeholder?: string;
   initial?: Comment;
-  /** Keeps the text of a new thread while the panel closes or switches scope. */
+  /** Keeps the unsent text while the panel closes or switches scope. */
   draft?: { elementId: string | null; visibility: CommentVisibility };
   onCancel?: () => void;
   autoFocus?: boolean;
@@ -1179,14 +1212,17 @@ export function Composer({
 
   const [armed, setArmed] = useState(false);
   const draftScope = draft?.elementId;
+  const unchanged = initial ? editableText(initial) : '';
   const draftVisibility = draft?.visibility;
   useEffect(() => {
     if (draftVisibility === undefined || draftScope === undefined) return;
     saveDraft(
-      text ? { elementId: draftScope, text, picked, visibility: draftVisibility } : null,
+      text && text !== unchanged
+        ? { elementId: draftScope, text, picked, visibility: draftVisibility }
+        : null,
       draftScope,
     );
-  }, [text, picked, draftScope, draftVisibility]);
+  }, [text, unchanged, picked, draftScope, draftVisibility]);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
@@ -1281,7 +1317,7 @@ export function Composer({
 
   return (
     <form
-      className={`comment-composer${publicAudience ? ' is-public' : ''}${draft ? ' comment-composer--new' : ''}${focused || text || pinned ? ' is-open' : ''}`}
+      className={`comment-composer${publicAudience ? ' is-public' : ''}${draft && !onCancel ? ' comment-composer--new' : ''}${focused || text || pinned ? ' is-open' : ''}`}
       onFocus={() => {
         clearTimeout(collapseTimer.current);
         setFocused(true);

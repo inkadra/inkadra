@@ -22,7 +22,9 @@ test('same-build updates survive updatefound delivered after installation', asyn
           ? 'application/javascript'
           : file.endsWith('.css')
             ? 'text/css'
-            : 'text/html',
+            : file.endsWith('.woff2')
+              ? 'font/woff2'
+              : 'text/html',
       );
       res.end(file === '/sw.js' ? worker : readFileSync(fileURLToPath(new URL(`.${file}`, dist))));
     } catch {

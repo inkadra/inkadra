@@ -122,9 +122,9 @@ function Card() {
         </p>
       )}
       <footer className="update-popup__actions">
-        <button type="button" className="ink-btn ink-btn--ghost" onClick={() => seen(true)}>
+        <Button variant="ghost" onClick={() => seen(true)}>
           {t('updates.skip')}
-        </button>
+        </Button>
         <span className="update-popup__go">
           <Button
             href={release.url}
@@ -134,16 +134,15 @@ function Card() {
           >
             {t('updates.github')}
           </Button>
-          <button
-            type="button"
-            className="ink-btn ink-btn--primary"
+          <Button
+            variant="primary"
             onClick={() => {
               seen();
               navigate('/settings?section=updates');
             }}
           >
             {t('updates.seeNews')}
-          </button>
+          </Button>
         </span>
       </footer>
     </section>

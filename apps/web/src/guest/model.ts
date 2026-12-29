@@ -61,18 +61,6 @@ export function failureOf(err: unknown): Failure {
   return { kind: 'other' };
 }
 
-/** Milliseconds a `Retry-After` header asks to wait (seconds or an HTTP date), if any. */
-export function retryAfterMs(
-  header: string | null | undefined,
-  now = Date.now(),
-): number | undefined {
-  if (!header) return undefined;
-  const value = header.trim();
-  if (/^\d+$/.test(value)) return Number(value) * 1000;
-  const at = Date.parse(value);
-  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
-}
-
 /** How long after reopening the link a new `no_session` means the cookie was not kept. */
 export const COOKIE_CHECK_MS = 60_000;
 
@@ -229,6 +217,8 @@ export function cardLabel(el: Record<string, unknown>, max = 60): string | null 
     pick('caption') ??
     pick('title') ??
     pick('label') ??
+    // A setup of a set plan is often named only by its variant.
+    pick('variant') ??
     (el.type === 'note' ? proseText(el.body).trim() || null : null) ??
     pick('url');
   if (!text) return null;
@@ -293,6 +283,50 @@ export function storyboardOrder<T extends GuestElement>(
   const frames = cards.filter((c) => position.has(c.id));
   frames.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0));
   return [...frames, ...cards.filter((c) => !position.has(c.id))];
+}
+
+/**
+ * What the guest page draws. On a storyboard, the client reviews the frames: a set plan attached
+ * to a scene stays with the team, as do its setups and the arrows that end on one of them. Plans
+ * on other boards, and plans of no scene, are drawn.
+ */
+export function drawnForGuests(
+  kind: GuestBoard['kind'],
+  elements: readonly GuestElement[],
+): readonly GuestElement[] {
+  if (kind !== 'storyboard') return elements;
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const ofScene = (e: GuestElement | undefined) =>
+    e?.type === 'plan' && Array.isArray(e.sceneIds) && e.sceneIds.length > 0;
+  const hidden = new Set(
+    elements
+      // A setup without scenes of its own serves those of its base plan (decision 0117). One whose
+      // base the team hid is left out too: what it serves cannot be known here.
+      .filter((e) => {
+        if (e.type !== 'plan' || !e.variantOf) return ofScene(e);
+        const base = byId.get(String(e.variantOf));
+        return !base || ofScene(e) || ofScene(base);
+      })
+      .map((e) => e.id),
+  );
+  if (hidden.size === 0) return elements;
+  const endsOnHidden = (end: unknown) =>
+    hidden.has((end as { elementId?: string } | undefined)?.elementId ?? '');
+  return elements.filter(
+    (e) =>
+      !hidden.has(e.id) && !(e.type === 'arrow' && (endsOnHidden(e.from) || endsOnHidden(e.to))),
+  );
+}
+
+/** The shots a guest goes through on a phone, without those of omitted scenes (decision 0082). */
+export function shotsToReview(elements: readonly GuestElement[]): GuestElement[] {
+  const omitted = new Set(
+    elements.filter((e) => e.type === 'scene' && e.omitted === true).map((e) => e.id),
+  );
+  return storyboardOrder(
+    elements.filter((e) => e.type === 'frame' && !omitted.has(String(e.parent))),
+    elements,
+  );
 }
 
 /** Decisions this link made on the given cards: what "Send review" sums up (decision 0074). */

@@ -11,8 +11,7 @@
   "app": {
     "publicFooter": "Inkadra · AGPL-3.0",
     "name": "Inkadra",
-    "tagline": "De l’idée au cadre.",
-    "footer": "Open source · AGPL-3.0 · v{{version}}"
+    "tagline": "De l’idée au cadre."
   },
   "auth": {
     "subtitle": "Connectez-vous à l’espace de votre studio",
@@ -106,7 +105,6 @@
     "closeSheet": "Fermer"
   },
   "nav": {
-    "modules": "Modules",
     "navigation": "Navigation",
     "home": "Accueil",
     "board": "Tableaux",
@@ -115,14 +113,10 @@
     "inbox": "Réception",
     "search": "Rechercher",
     "settings": "Paramètres",
-    "assigned": "Attribués à moi",
     "unsorted": "Non triés",
     "projects": "Projets",
-    "pinned": "Épinglés",
-    "archive": "Archives",
     "newProject": "Nouveau projet",
     "breadcrumb": "Fil d’Ariane",
-    "synced": "Synchronisé",
     "theme": {
       "toDark": "Passer au thème sombre",
       "toLight": "Passer au thème clair"
@@ -150,8 +144,6 @@
     },
     "recent": "Projets récents",
     "noProjects": "Aucun projet",
-    "noProjectsBody": "Créez votre premier projet : un film, un tournage, un client.",
-    "noPinned": "Rien d’épinglé",
     "shared": "Partagés avec vous",
     "summary": {
       "shootingAt": "tournage aujourd’hui à {{location}}, convocation à {{time}}",
@@ -175,9 +167,7 @@
     "continue": "Continuer",
     "recentBoardsHint": "par dernière modification",
     "noRecentBoards": "Aucun tableau pour l’instant. Créez-en un.",
-    "kind": {
-      "project": "Tableau du projet"
-    },
+    "noBoardsYet": "Vos tableaux apparaîtront ici.",
     "activity": {
       "title": "Activité",
       "hint": "dernières 24 heures",
@@ -214,7 +204,6 @@
   "project": {
     "dialogTitle": "Nouveau projet",
     "name": "Nom du projet",
-    "namePlaceholder": "Dernière course",
     "create": "Créer le projet",
     "cancel": "Annuler"
   },
@@ -403,9 +392,9 @@
       }
     },
     "locked": "Verrouillé",
-    "deleted_one": "1 élément supprimé",
+    "deleted_one": "{{count}} élément supprimé",
     "deleted_other": "{{count}} éléments supprimés",
-    "selected_one": "1 sélectionné",
+    "selected_one": "{{count}} sélectionné",
     "selected_other": "{{count}} sélectionnés",
     "empty": {
       "title": "Par où commencer ?",
@@ -737,7 +726,7 @@
       "retry": "Réessayer",
       "offline": "En attente du réseau",
       "reconnecting": "Reconnexion…",
-      "transfer": "{{speed}} Mo/s · {{seconds}} s restantes"
+      "transfer": "{{speed}}/s · {{seconds}} s restantes"
     },
     "palette": {
       "title": "Commandes",
@@ -775,7 +764,7 @@
       "deletedTitle": "Ce tableau a été supprimé",
       "deletedBody": "Le tableau ou son projet a été supprimé pendant qu’il était ouvert.",
       "trashTitle": "Ce tableau est dans la corbeille",
-      "trashBody": "Il a été mis à la corbeille pendant qu’il était ouvert. Les responsables du projet peuvent le restaurer.",
+      "trashBody": "Il a été mis à la corbeille pendant qu’il était ouvert. Toute personne qui peut modifier le projet peut le restaurer depuis le menu ⋯ du projet, « Tableaux dans la corbeille ».",
       "kept": "Les modifications faites ici et pas encore enregistrées restent sur cet appareil.",
       "back": "Retour aux projets"
     },
@@ -783,7 +772,7 @@
       "boardCreate": "Impossible de créer le tableau.",
       "upload": "Échec de l’envoi de {{name}}.",
       "tooBig": "{{name}} dépasse la taille maximale autorisée.",
-      "pasteSkipped_one": "1 élément n’a pas été collé : il n’est pas valide.",
+      "pasteSkipped_one": "{{count}} élément n’a pas été collé : il n’est pas valide.",
       "pasteSkipped_other": "{{count}} éléments n’ont pas été collés : ils ne sont pas valides.",
       "pasteNewer": "Ces éléments viennent d’une version plus récente. Mettez à jour l’application pour les coller ici.",
       "pasteInvalid": "Le contenu du presse-papiers n’est pas valide : rien n’a été collé."
@@ -2317,6 +2306,20 @@
       "retake": "À refaire",
       "approved": "Approuvé"
     },
+    "statusCount": {
+      "draft_one": "{{count}} brouillon",
+      "draft_other": "{{count}} brouillons",
+      "todo_one": "{{count}} à tourner",
+      "todo_other": "{{count}} à tourner",
+      "ready_one": "{{count}} prêt",
+      "ready_other": "{{count}} prêts",
+      "shot_one": "{{count}} tourné",
+      "shot_other": "{{count}} tournés",
+      "retake_one": "{{count}} à refaire",
+      "retake_other": "{{count}} à refaire",
+      "approved_one": "{{count}} approuvé",
+      "approved_other": "{{count}} approuvés"
+    },
     "pen": {
       "title": "Dessin · {{label}}",
       "pencil": "Crayon",
@@ -2761,7 +2764,7 @@
       "star_other": "{{count}} étoiles",
       "picked": "Choisir",
       "rejected": "Rejeter",
-      "summary": "Vous avez choisi {{picked}} images et rejeté {{rejected}} images de ce tableau."
+      "summary": "Images choisies dans ce tableau : {{picked}}, rejetées : {{rejected}}."
     },
     "review": {
       "title": "Approbation",
@@ -3279,31 +3282,11 @@
     "noteWords_one": "{{count}} mot",
     "noteWords_other": "{{count}} mots",
     "editOnCanvas": "Modifier sur le tableau",
-    "demo": "Démo · non enregistré",
     "callSheet": "Feuille de service",
-    "scheduleUnavailable": "La planification n’est pas encore reliée à un service d’enregistrement. Les essais de glissement sont locaux et perdus à la fermeture de cette vue. Aucune date n’a été planifiée.",
     "noShots": "Aucun plan sur ce tableau.",
-    "draftSlot": "Essai de planification local",
-    "reviewUnavailable": "Démo : l’envoi, les décisions et les commentaires ne sont pas encore disponibles. Aucune révision n’est enregistrée.",
     "approve": "Approuver",
     "requestChanges": "Demander des modifications",
-    "comments": "Commentaires",
-    "noComments": "Aucun commentaire disponible.",
-    "noReferences": "Aucune référence disponible.",
-    "referencesUnavailable": "La vue des références arrive bientôt. Les images du tableau restent accessibles sur le canevas.",
-    "print": "Imprimer / exporter",
-    "matrix": "Matrice des autorisations des rôles",
-    "role": "Rôle",
-    "view": "Consulter",
-    "comment": "Commenter",
-    "edit": "Modifier",
-    "share": "Partager",
-    "download": "Télécharger",
-    "owner": "Propriétaire",
-    "editor": "Éditeur",
-    "commenter": "Commentateur",
-    "viewer": "Lecteur",
-    "guest": "Invité"
+    "print": "Imprimer / exporter"
   },
   "schedule": {
     "addDay": "Ajouter une journée de tournage",
@@ -3523,7 +3506,6 @@
     "open": "Ouvrir {{name}}",
     "unavailable": "Aperçu indisponible",
     "loading": "Chargement de l’aperçu…",
-    "navigation": "Navigation de la galerie",
     "previous": "Précédent",
     "next": "Suivant",
     "usedIn": "Utilisé dans · ce tableau",
@@ -3844,15 +3826,29 @@
     "action": "Supprimer le tableau…",
     "options": "Options du tableau : {{name}}",
     "title": "Supprimer « {{name}} » ?",
-    "body": "Ce tableau sera retiré du projet.",
-    "bodyWithChildren_one": "Ce tableau et son sous-tableau seront retirés du projet.",
-    "bodyWithChildren_other": "Ce tableau et ses {{count}} sous-tableaux seront retirés du projet.",
+    "body": "Ce tableau va dans la corbeille du projet. Toute personne qui peut modifier le projet peut le restaurer depuis le menu ⋯ du projet, « Tableaux dans la corbeille ».",
+    "bodyWithChildren_one": "Ce tableau et son sous-tableau vont dans la corbeille du projet. Toute personne qui peut modifier le projet peut les restaurer ensemble depuis le menu ⋯ du projet, « Tableaux dans la corbeille ».",
+    "bodyWithChildren_other": "Ce tableau et ses {{count}} sous-tableaux vont dans la corbeille du projet. Toute personne qui peut modifier le projet peut les restaurer ensemble depuis le menu ⋯ du projet, « Tableaux dans la corbeille ».",
     "productionNote": "Les jours de tournage et l’équipe restent dans la corbeille ; ajouter Production à nouveau les ramène.",
     "cardHint": "Ou retirez uniquement la carte de ce canevas pour garder le tableau dans la barre latérale.",
     "cardOnly": "Retirer seulement la carte",
     "confirm": "Supprimer le tableau",
     "deleted": "« {{name}} » supprimé",
     "error": "Impossible de supprimer le tableau. Réessayez."
+  },
+  "boardTrash": {
+    "menu": "Tableaux dans la corbeille…",
+    "title": "Tableaux dans la corbeille",
+    "lead": "Un tableau revient là où il était, avec les sous-tableaux supprimés en même temps. Si le tableau qui le contenait n’existe plus, il revient dans le tableau principal du projet.",
+    "subBoards_one": "avec {{count}} sous-tableau",
+    "subBoards_other": "avec {{count}} sous-tableaux",
+    "since": "Dans la corbeille depuis le {{date}}",
+    "restore": "Restaurer",
+    "restoreNamed": "Restaurer « {{name}} »",
+    "restored": "« {{name}} » restauré.",
+    "restoreError": "Impossible de restaurer « {{name}} ». Réessayez.",
+    "loadError": "Impossible de charger les tableaux de la corbeille.",
+    "empty": "Aucun tableau dans la corbeille"
   },
   "groups": {
     "new": "Nouveau groupe",
@@ -3963,7 +3959,7 @@
       "server": "Comment va le serveur : ressources, services, tâches, problèmes et alertes.",
       "serverSimple": "Comment va le serveur, en mots simples : espace, sauvegarde, vitesse et problèmes à regarder.",
       "updates": "La version utilisée, les nouveautés et un avis quand une nouvelle sort. Inkadra ne se met pas à jour tout seul : c’est à vous de le mettre à jour, sur le serveur.",
-      "modules": "Choisissez les parties d’Inkadra que vous utilisez. Un module désactivé disparaît de vos menus, de la barre, des notifications et des tutoriels. Cela ne vaut que pour vous et ne supprime rien : ce qui existe reste visible, et en le réactivant vous retrouvez tout.",
+      "modules": "Choisissez les parties d’Inkadra que vous utilisez. Un module désactivé disparaît de vos menus, de la barre, des notifications et des tutoriels. Cela ne vaut que pour vous et ne supprime rien : ce qui existe reste visible en lecture seule, et en le réactivant vous retrouvez tout.",
       "board": "Le comportement de vos tableaux et les outils de la barre du bas. Cela ne vaut que pour vous, sur chaque appareil.",
       "apps": "Ce qui se connecte à votre compte depuis l’extérieur : calendrier, extension du navigateur, jetons.",
       "instance": "Le nom de l’instance et ce qu’il reste pour terminer la configuration.",
@@ -4291,7 +4287,7 @@
     "error": "Impossible de terminer la récupération. La liste est peut-être partielle : réessayez.",
     "restored": "Élément restauré. Vous pouvez annuler cette opération.",
     "boardLinkOnly": "Restaurer une carte de tableau ne récupère que le lien, pas un sous-tableau supprimé.",
-    "restoreElement": "Restaurer {{type}} {{id}}"
+    "restoreElement": "Restaurer {{name}}"
   },
   "present": {
     "title": "Présenter",
@@ -4437,10 +4433,12 @@
     "comments_one": "{{count}} commentaire",
     "comments_other": "{{count}} commentaires",
     "summary": "$t(transfer.boards, {\"count\": {{boards}} }) · $t(transfer.files, {\"count\": {{files}} }) · $t(transfer.comments, {\"count\": {{comments}} })",
-    "remappedPeople_one": "1 auteur de l’autre serveur est affiché par son nom ; son travail est maintenant le vôtre.",
+    "remappedPeople_one": "{{count}} auteur de l’autre serveur est affiché par son nom ; son travail est maintenant le vôtre.",
     "remappedPeople_other": "{{count}} auteurs de l’autre serveur sont affichés par leur nom ; leur travail est maintenant le vôtre.",
-    "skippedFiles_one": "1 fichier manquait ou était endommagé : sa carte est vide.",
+    "skippedFiles_one": "{{count}} fichier manquait ou était endommagé : sa carte est vide.",
     "skippedFiles_other": "{{count}} fichiers manquaient ou étaient endommagés : leurs cartes sont vides.",
+    "unreadableCards_one": "1 carte n’a pas pu être lue. Elle n’est pas affichée, mais ses données sont conservées dans le projet :",
+    "unreadableCards_other": "{{count}} cartes n’ont pas pu être lues. Elles ne sont pas affichées, mais leurs données sont conservées dans le projet :",
     "openProject": "Ouvrir le projet",
     "chooseAnother": "Choisir un autre fichier",
     "import": "Importer",
@@ -4956,9 +4954,7 @@
     "off": "Sur cette instance, seules les personnes autorisées par un administrateur créent des projets. Vous travaillez dans les projets auxquels vous êtes invité.",
     "emptyBody": "Quand quelqu’un vous invite à un projet, vous le trouvez ici.",
     "settings": {
-      "title": "Projets",
-      "label": "Les membres peuvent créer des projets",
-      "help": "Si cette option est désactivée, seuls les administrateurs créent et importent des projets ; les autres travaillent dans ceux auxquels ils sont invités. Vous pouvez faire des exceptions pour certaines personnes ci-dessous."
+      "label": "Les membres peuvent créer des projets"
     },
     "column": "Crée des projets",
     "always": "Toujours",
@@ -5228,10 +5224,10 @@
     "attachedFiles": "Fichiers joints",
     "removeFile": "Retirer {{name}}",
     "dropHere": "Déposez les fichiers ici",
-    "dropLimits": "Jusqu’à 5 fichiers : 25 Mo chacun, 100 Mo pour une vidéo",
+    "dropLimits": "Jusqu’à 5 fichiers : {{file}} chacun, {{video}} pour une vidéo",
     "typeRefused": "Type de fichier non autorisé.",
-    "fileTooBig": "{{size}} : trop lourd, un fichier peut aller jusqu’à 25 Mo.",
-    "videoTooBig": "{{size}} : trop lourd, une vidéo peut aller jusqu’à 100 Mo.",
+    "fileTooBig": "{{size}} : trop lourd, un fichier peut aller jusqu’à {{limit}}.",
+    "videoTooBig": "{{size}} : trop lourd, une vidéo peut aller jusqu’à {{limit}}.",
     "oneVideo": "Vous ne pouvez joindre qu’une seule vidéo.",
     "tooMany": "Vous pouvez joindre 5 fichiers au maximum.",
     "refused": "{{name}} n’a pas été accepté : son type réel n’est pas autorisé. Le reste peut partir.",
@@ -5363,8 +5359,8 @@
     "shotPrivacy": "La capture automatique exclut la barre latérale, le compte, les tâches, ainsi que les noms de projets et de personnes dans l’activité. Le reste de la page part tel quel : couvrez-le à la main si besoin.",
     "privacyRelay": "Le signalement va aux développeurs d’Inkadra, dans le dépôt GitHub privé inkadra/inkadra-feedback, via le relais sur Cloudflare, qui voit l’adresse IP de ce serveur. Le texte, les captures d’écran, les vidéos, les fichiers et les journaux sélectionnés quittent ce serveur et sont lus par l’équipe Inkadra. Nous n’ajoutons ni nom, ni e-mail, ni URL de l’instance. Nous retirons le GPS et les autres métadonnées des photos et vidéos de l’appareil ; les PDF partent entiers, avec leurs métadonnées. Vérifiez l’aperçu. Les pièces jointes sur GitHub restent jusqu’à leur suppression par l’équipe ; la conservation locale ne les supprime pas.",
     "relayNote": "Destination : les développeurs d’Inkadra. Le texte, les captures d’écran et les journaux sélectionnés quittent ce serveur. Tous les détails dans l’aperçu.",
-    "relayLimits": "Relais : 10 Mo par image ou fichier, 25 Mo par vidéo, 32 Mo au total.",
-    "relayFileTooBig": "{{size}} : le relais accepte les images et fichiers jusqu’à 10 Mo.",
+    "relayLimits": "Relais : {{file}} par image ou fichier, {{video}} par vidéo, {{total}} au total.",
+    "relayFileTooBig": "{{size}} : le relais accepte les images et fichiers jusqu’à {{limit}}.",
     "relayNoDeviceVideo": "Ce serveur ne peut pas retirer le GPS et les autres métadonnées des vidéos de l’appareil : elles ne peuvent donc pas partir. Enregistrez depuis cette fenêtre.",
     "destinationChanged": "Un administrateur a changé la destination des signalements. Relisez où il va maintenant, puis réessayez : rien n’est parti.",
     "relayUncertainBanner_one": "Le relais n’a pas confirmé {{count}} signalement : il est peut-être arrivé, peut-être pas. Le dépôt est privé et ne peut pas être vérifié d’ici, mais réessayer est sans risque : le relais reconnaît un signalement déjà arrivé.",
@@ -5372,12 +5368,12 @@
     "relayUncertain_one": "{{count}} sans confirmation du relais",
     "relayUncertain_other": "{{count}} sans confirmation du relais",
     "relayUncertainBadge": "Sans confirmation du relais",
-    "relayRecordLimit": "60 secondes et 25 Mo au maximum ; l’enregistrement s’arrête automatiquement.",
-    "relayVideoTooBig": "{{size}} : le relais accepte les vidéos jusqu’à 25 Mo.",
+    "relayRecordLimit": "60 secondes et {{limit}} au maximum ; l’enregistrement s’arrête automatiquement.",
+    "relayVideoTooBig": "{{size}} : le relais accepte les vidéos jusqu’à {{limit}}.",
     "relayUnavailable": "Le relais n’a pas confirmé l’envoi et nous ne savons pas si le signalement est arrivé. Il est enregistré sur ce serveur : un administrateur peut réessayer depuis Paramètres, sans risque de doublon.",
     "relayPending": "Pas encore parti. Le signalement est enregistré sur ce serveur et sera renvoyé automatiquement : vous n’avez rien d’autre à faire.",
     "relayRefused": "Le relais a refusé le signalement. Il est enregistré sur ce serveur : un administrateur peut réessayer depuis Paramètres.",
-    "relayTotalTooBig": "Les pièces jointes dépassent les 32 Mo acceptés au total par le relais : retirez-en pour continuer.",
+    "relayTotalTooBig": "Les pièces jointes dépassent les {{limit}} acceptés au total par le relais : retirez-en pour continuer.",
     "relayWaitingBanner_one": "{{count}} signalement n’est pas encore parti : il est conservé ici et sera renvoyé automatiquement.",
     "relayWaitingBanner_other": "{{count}} signalements ne sont pas encore partis : ils sont conservés ici et seront renvoyés automatiquement.",
     "relayRefusedBanner_one": "Le relais a refusé {{count}} signalement ({{reason}}) : pas de nouvel essai automatique. Il est conservé ici. Réessayez après avoir mis à jour Inkadra, ou choisissez une autre destination.",
@@ -5896,6 +5892,14 @@
           "4": {
             "title": "Depuis un fichier téléchargé",
             "text": "Vous avez téléchargé les modifications ? Dans le menu du tableau, Restaurer des modifications depuis un fichier… les ramène dans le même tableau. Les télécharger ne les retire pas de cet appareil."
+          },
+          "5": {
+            "title": "Scènes disparues",
+            "text": "Si une mise à jour depuis un scénario sans numéros a retiré des scènes, voyez-les et récupérez-les ici."
+          },
+          "6": {
+            "title": "Récupérer un tableau",
+            "text": "Un tableau supprimé revient depuis le menu ⋯ du projet, « Tableaux dans la corbeille », avec ses sous-tableaux."
           }
         },
         "where": "Ouvrez les versions (l’horloge en haut à droite du tableau) et relancez la visite de là."
@@ -6188,7 +6192,7 @@
           },
           "1": {
             "title": "Rien ne se perd",
-            "text": "Ce qui existe reste visible et s’ouvre. Réactivez le module et tout est là."
+            "text": "Ses tableaux et les plans de plateau s’ouvrent en lecture seule. Réactivez le module et tout est là."
           }
         }
       },
@@ -6288,7 +6292,7 @@
         "running": "sauvegarde en cours",
         "none": "pas encore de sauvegarde"
       },
-      "problems_one": "1 problème à regarder",
+      "problems_one": "{{count}} problème à regarder",
       "problems_other": "{{count}} problèmes à regarder",
       "noProblems": "aucun problème",
       "seeProblem_one": "Voir le problème",
@@ -6316,7 +6320,7 @@
       "storage": {
         "name": "Espace",
         "years": "Suffisant pour des années",
-        "months_one": "Suffisant pour environ 1 mois",
+        "months_one": "Suffisant pour environ {{count}} mois",
         "months_other": "Suffisant pour environ {{count}} mois",
         "almostFull": "Presque plein",
         "split": "Originaux {{originals}} · copies et aperçus {{derived}}",
@@ -6395,7 +6399,7 @@
         "7d": "il y a 3 jours et demi"
       },
       "now": "maintenant",
-      "videos_one": "1 vidéo convertie",
+      "videos_one": "{{count}} vidéo convertie",
       "videos_other": "{{count}} vidéos converties",
       "backup": "Sauvegarde",
       "backupFailed": "Sauvegarde échouée",
@@ -6410,9 +6414,9 @@
     "people": {
       "title": "Qui est connecté maintenant",
       "meta": "{{people}} sur {{boards}}",
-      "people_one": "1 personne",
+      "people_one": "{{count}} personne",
       "people_other": "{{count}} personnes",
-      "boards_one": "1 tableau",
+      "boards_one": "{{count}} tableau",
       "boards_other": "{{count}} tableaux",
       "peak": "pic {{value}}",
       "empty": "Personne n’est connecté pour le moment.",
@@ -6546,7 +6550,7 @@
         "7d": "7 j"
       },
       "cpu": "CPU",
-      "cores_one": "1 cœur",
+      "cores_one": "{{count}} cœur",
       "cores_other": "{{count}} cœurs",
       "memory": "Mémoire",
       "limit": "limite {{size}}",
@@ -6734,8 +6738,6 @@
   },
   "updates": {
     "loadError": "Impossible de charger les mises à jour. Réessayez plus tard.",
-    "newTitle": "Nouvelle version",
-    "versionTitle": "Votre version",
     "checking": "Vérification…",
     "checkNow": "Vérifier maintenant",
     "offTitle": "La vérification des mises à jour est désactivée",
@@ -6801,7 +6803,7 @@
     "largestTitle": "Vos plus gros fichiers",
     "noFiles": "Aucun fichier envoyé.",
     "file": "Fichier",
-    "hidden_one": "1 fichier dans un projet que vous ne pouvez pas ouvrir : {{size}}.",
+    "hidden_one": "{{count}} fichier dans un projet que vous ne pouvez pas ouvrir : {{size}}.",
     "hidden_other": "{{count}} fichiers dans des projets que vous ne pouvez pas ouvrir : {{size}}.",
     "filesHelp": "Les fichiers retirés des tableaux comptent aussi : ils restent dans le projet, car une version peut les ramener. L’espace revient quand le projet est supprimé.",
     "filesSub_one": "Le fichier qui prend le plus de place parmi ceux que vous avez importés.",
@@ -6862,9 +6864,9 @@
     "ofLimit": "sur une limite de {{limit}}",
     "disk": "disque {{size}}",
     "usedDetail": "Originaux {{originals}} · copies et aperçus {{derived}}. La limite ne peut pas dépasser l’espace libre du disque : s’il se remplit, État du serveur le signale.",
-    "lastsMonths_one": "Suffit pour environ 1 mois",
+    "lastsMonths_one": "Suffit pour environ {{count}} mois",
     "lastsMonths_other": "Suffit pour environ {{count}} mois",
-    "lastsWeeks_one": "Suffit pour environ 1 semaine",
+    "lastsWeeks_one": "Suffit pour environ {{count}} semaine",
     "lastsWeeks_other": "Suffit pour environ {{count}} semaines",
     "title": "Limites d’espace",
     "locked": "Fixées par l’hébergeur du serveur",
@@ -6886,9 +6888,9 @@
     "brand": "Inkadra · Démo",
     "title": "Essayez Inkadra sans compte",
     "lead": "Vous recevez deux projets d’exemple : « Last Train », un court métrage avec moodboard, storyboard, liste de plans et plan de tournage, et « Low Tide », une séance photo avec la sélection du client. Modifiez, importez et dessinez ce que vous voulez.",
-    "hours_one": "1 heure",
+    "hours_one": "{{count}} heure",
     "hours_other": "{{count}} heures",
-    "minutes_one": "1 minute",
+    "minutes_one": "{{count}} minute",
     "minutes_other": "{{count}} minutes",
     "ruleTime": "<b>Elle dure {{duration}}</b>, puis votre démo est supprimée avec tous ses fichiers.",
     "ruleSpace": "Jusqu’à <b>{{total}}</b> de fichiers, {{file}} chacun.",
@@ -7064,9 +7066,10 @@
     "off": "Module désactivé.",
     "kindOff": "{{name}} : module désactivé, activer",
     "notice": {
-      "storyboard": "{{scenes}} sur le tableau. Activez Storyboard et elles vont dans un storyboard à elles."
+      "storyboard": "{{scenes}} sur le tableau. Activez Storyboard et elles vont dans un storyboard à elles.",
+      "plan": "Les plans de plateau ne sont pas copiés tant que Plan de plateau est désactivé."
     },
-    "offLine": "Module {{name}} désactivé : vous pouvez lire ce tableau."
+    "offLine": "Module {{name}} désactivé : lecture seule."
   },
   "production": {
     "storyboardLink_one": "Jours de tournage : {{count}} · Ouvrir la Production",
@@ -7152,7 +7155,7 @@
       "help": "Les copies actuelles restent jusqu’à ce que les nouvelles soient prêtes.",
       "noRoom": "Il faut environ {{size}} de plus : libérez de la place avant de régénérer.",
       "regenerate": "Régénérer les copies…",
-      "progress": "{{done}} sur {{total}} vidéos refaites",
+      "progress": "Vidéos refaites : {{done}} sur {{total}}",
       "running_one": "une en cours",
       "running_other": "{{count}} en cours",
       "stop": "Arrêter",
@@ -7294,20 +7297,20 @@
     }
   },
   "scenesMove": {
-    "notice_one": "Sur ce tableau, 1 scène est hors d’un storyboard.",
+    "notice_one": "Sur ce tableau, {{count}} scène est hors d’un storyboard.",
     "notice_other": "Sur ce tableau, {{count}} scènes sont hors d’un storyboard.",
     "move": "Déplacer dans un storyboard",
     "later": "Pas maintenant",
     "menu_one": "Déplacer les scènes dans un storyboard ({{count}})",
     "menu_other": "Déplacer les scènes dans un storyboard ({{count}})",
-    "title_one": "Déplacer 1 scène dans un storyboard",
+    "title_one": "Déplacer {{count}} scène dans un storyboard",
     "title_other": "Déplacer {{count}} scènes dans un storyboard",
     "lead": "Dans le storyboard, elles ont la Liste de plans, le Plan de travail et la Révision. La carte du storyboard prend leur place.",
-    "stay_one": "1 scène reste ici : des commentaires, des révisions, des jours de tournage ou des liens de ce tableau pointent vers elle.",
+    "stay_one": "{{count}} scène reste ici : des commentaires, des révisions, des jours de tournage ou des liens de ce tableau pointent vers elle.",
     "stay_other": "{{count}} scènes restent ici : des commentaires, des révisions, des jours de tournage ou des liens de ce tableau pointent vers elles.",
     "none_one": "La scène reste ici : des commentaires, des révisions, des jours de tournage ou des liens de ce tableau pointent vers elle.",
     "none_other": "Les {{count}} scènes restent ici : des commentaires, des révisions, des jours de tournage ou des liens de ce tableau pointent vers elles.",
-    "stayTied_one": "1 scène reste ici : un lien avec ce tableau, le jour de tournage d’un de ses plans ou une carte que cette version ne sait pas lire la retient ici.",
+    "stayTied_one": "{{count}} scène reste ici : un lien avec ce tableau, le jour de tournage d’un de ses plans ou une carte que cette version ne sait pas lire la retient ici.",
     "stayTied_other": "{{count}} scènes restent ici : des liens avec ce tableau, les jours de tournage de leurs plans ou des cartes que cette version ne sait pas lire les retiennent ici.",
     "noneTied_one": "La scène reste ici : un lien avec ce tableau, le jour de tournage d’un de ses plans ou une carte que cette version ne sait pas lire la retient ici.",
     "noneTied_other": "Les {{count}} scènes restent ici : des liens avec ce tableau, les jours de tournage de leurs plans ou des cartes que cette version ne sait pas lire les retiennent ici.",
@@ -7334,19 +7337,42 @@
     "newSceneHint": "Un nouveau storyboard, sa carte ici",
     "frameHint": "Une carte seule, comme référence",
     "newSceneFailed": "Impossible d’ajouter la scène au storyboard.",
-    "changed_one": "1 scène a changé pendant le déplacement et reste ici : réessayez.",
+    "changed_one": "{{count}} scène a changé pendant le déplacement et reste ici : réessayez.",
     "changed_other": "{{count}} scènes ont changé pendant le déplacement et restent ici : réessayez.",
     "copiesKept_one": "Sa copie a été modifiée dans le storyboard entre-temps et y reste aussi.",
     "copiesKept_other": "{{count}} de leurs copies ont été modifiées dans le storyboard entre-temps et y restent aussi.",
-    "undoPartial_one": "1 scène reste dans « {{title}} » : elle y a été modifiée ou a des commentaires.",
+    "undoPartial_one": "{{count}} scène reste dans « {{title}} » : elle y a été modifiée ou a des commentaires.",
     "undoPartial_other": "{{count}} scènes restent dans « {{title}} » : elles y ont été modifiées ou ont des commentaires.",
-    "undoChanged_one": "1 scène reste dans « {{title}} » : elle y a été modifiée.",
+    "undoChanged_one": "{{count}} scène reste dans « {{title}} » : elle y a été modifiée.",
     "undoChanged_other": "{{count}} scènes restent dans « {{title}} » : elles y ont été modifiées.",
-    "late_one": "Quelqu’un a modifié 1 scène pendant son déplacement : la modification l’a suivie.",
+    "late_one": "Quelqu’un a modifié {{count}} scène pendant son déplacement : la modification l’a suivie.",
     "late_other": "Quelqu’un a modifié {{count}} scènes pendant leur déplacement : les modifications les ont suivies.",
     "lateLost_one": "Une partie n’a pas pu suivre : vérifiez cette scène.",
     "lateLost_other": "Certaines parties n’ont pas pu suivre : vérifiez ces {{count}} scènes.",
     "empty": "« {{title}} » est maintenant vide : vous pouvez le supprimer."
+  },
+  "lostScenes": {
+    "notice_one": "1 scène a disparu de ce tableau après une mise à jour depuis un scénario sans numéros. Elle peut être récupérée.",
+    "notice_other": "{{count}} scènes ont disparu de ce tableau après une mise à jour depuis un scénario sans numéros. Elles peuvent être récupérées.",
+    "open": "Voir et récupérer…",
+    "menu_one": "Récupérer la scène disparue ({{count}})",
+    "menu_other": "Récupérer les scènes disparues ({{count}})",
+    "title_one": "Récupérer 1 scène",
+    "title_other": "Récupérer {{count}} scènes",
+    "lead_one": "Elle revient à sa place avec les plans qu’elle contient encore. Le reste du tableau ne change pas.",
+    "lead_other": "Elles reviennent à leur place avec les plans qu’elles contiennent encore. Le reste du tableau ne change pas.",
+    "list": "Scènes à récupérer",
+    "looking": "Recherche des numéros de scène dans les versions enregistrées…",
+    "undo": "Vous pourrez annuler la récupération.",
+    "newNumber": "Nouveau numéro : l’ancien n’est pas dans les versions enregistrées lisibles",
+    "sameNumber": "Une autre scène du tableau a déjà ce numéro",
+    "omitted": "Reste omise",
+    "failed": "Impossible de lire les versions enregistrées.",
+    "retry": "Réessayer",
+    "confirm_one": "Récupérer la scène",
+    "confirm_other": "Récupérer les scènes",
+    "done_one": "1 scène récupérée",
+    "done_other": "{{count}} scènes récupérées"
   },
   "filterBar": {
     "filters": "Filtres",

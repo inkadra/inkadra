@@ -4,6 +4,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isChunkError, partErrorKey } from '../lib/chunks.ts';
 
 /** Render one bounded-size page at a time, without annotations or executable PDF actions. */
 export function PdfReader({ url, name }: { url: string; name: string }) {
@@ -12,19 +13,19 @@ export function PdfReader({ url, name }: { url: string; name: string }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(1);
   const [rendered, setRendered] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     let timedOut = false;
     let task: ReturnType<typeof import('pdfjs-dist')['getDocument']> | undefined;
     const timer = setTimeout(() => {
       timedOut = true;
-      if (alive) setError(true);
+      if (alive) setError('viewer.pdfError');
       void task?.destroy().catch(() => {});
     }, 15_000);
     setPdf(null);
     setPage(1);
-    setError(false);
+    setError(null);
     void import('pdfjs-dist')
       .then(async ({ GlobalWorkerOptions, getDocument }) => {
         if (!alive || timedOut) return;
@@ -38,7 +39,7 @@ export function PdfReader({ url, name }: { url: string; name: string }) {
         const document = await task.promise;
         if (alive) setPdf(document);
       })
-      .catch(() => alive && setError(true))
+      .catch((e) => alive && setError(isChunkError(e) ? partErrorKey() : 'viewer.pdfError'))
       .finally(() => clearTimeout(timer));
     return () => {
       alive = false;
@@ -67,7 +68,7 @@ export function PdfReader({ url, name }: { url: string; name: string }) {
         await render.promise;
         if (alive) setRendered(true);
       })
-      .catch(() => alive && setError(true));
+      .catch(() => alive && setError('viewer.pdfError'));
     return () => {
       alive = false;
       render?.cancel();
@@ -76,7 +77,7 @@ export function PdfReader({ url, name }: { url: string; name: string }) {
   return (
     <>
       {error ? (
-        <p role="alert">{t('viewer.pdfError')}</p>
+        <p role="alert">{t(error)}</p>
       ) : (
         !rendered && <p role="status">{t('viewer.pdfLoading')}</p>
       )}
@@ -85,7 +86,7 @@ export function PdfReader({ url, name }: { url: string; name: string }) {
         ref={canvas}
         className="viewer__media viewer__media--contain viewer__pdf-page"
         aria-label={t('viewer.pdfPage', { name, page, total: pdf?.numPages ?? 0 })}
-        hidden={!rendered || error}
+        hidden={!rendered || !!error}
       />
       {pdf && !error && (
         <div className="viewer__pdf-bar">

@@ -13,7 +13,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatClock } from '../../lib/datetime.ts';
+import { formatClock, uses12h } from '../../lib/datetime.ts';
 import { ContextMenu } from '../chrome.tsx';
 import { focusBack, insideDialog, isMac, isTyping } from '../shortcuts.ts';
 import {
@@ -277,6 +277,8 @@ export function ScheduleCalendar({
     new Intl.DateTimeFormat(i18n.language, { ...options, timeZone: 'UTC' }).format(
       Date.parse(`${date}T00:00:00Z`),
     );
+  const longDate = (date: string) =>
+    dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long' });
 
   // The edit a drag would make, drawn live: the blocks after it move as they will.
   const preview = (() => {
@@ -1158,7 +1160,7 @@ export function ScheduleCalendar({
       aria-label={t('schedule.calendarLabel')}
       // Takes the focus back from the New block menu when nothing else can.
       tabIndex={-1}
-      className="schedule__calendar"
+      className={`schedule__calendar${uses12h() ? ' schedule__calendar--12h' : ''}`}
       onPointerMove={move}
       onPointerUp={finish}
       onPointerCancel={cancel}
@@ -1266,7 +1268,7 @@ export function ScheduleCalendar({
               return (
                 <section
                   key={date}
-                  aria-label={t('schedule.day', { date })}
+                  aria-label={t('schedule.day', { date: longDate(date) })}
                   className={`schedule__column is-free${narrow(column) ? ' is-narrow' : ''}${dayTarget === date || under === date ? ' is-drop' : ''}`}
                   data-day-drop={date}
                   onPointerDown={(event) => beginDraw(event, column)}
@@ -1378,7 +1380,9 @@ export function ScheduleCalendar({
                   else columnRefs.current.delete(entry.day.id);
                 }}
                 className={`schedule__column schedule__day${entry.stale ? ' is-stale' : ''}${isTarget || dropAt?.day === entry.day.id || dayTarget === date ? ' is-drop' : ''}${dayTarget === date ? ' is-day-drop' : ''}`}
-                aria-label={t('schedule.day', { date: draft.date })}
+                aria-label={t('schedule.day', {
+                  date: `${entry.index + 1} (${longDate(draft.date)})`,
+                })}
                 data-day-drop={date}
                 onPointerDown={(event) => beginDraw(event, column)}
                 onDragOver={(event) => {

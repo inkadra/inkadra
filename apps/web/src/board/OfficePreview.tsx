@@ -1,9 +1,10 @@
 /* biome-ignore-all lint/suspicious/noArrayIndexKey: immutable worker grids use stable cell/page coordinates */
 // SPDX-License-Identifier: AGPL-3.0-only
-import { type Asset, OfficePreview as OfficePreviewSchema } from '@inkadra/shared';
+import { type Asset, formatBytes, OfficePreview as OfficePreviewSchema } from '@inkadra/shared';
 import { Button, Tabs, useTabPanelFade } from '@inkadra/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '../lib/datetime.ts';
 import { fileBadge, fileFamily } from './file-kinds.ts';
 import { isNumeric, type OfficePreview, officeUrl, SHEET_PREVIEW, tableable } from './office.ts';
 
@@ -236,7 +237,7 @@ export function OfficeInfo({
   data: OfficePreview | null | undefined;
   onTable?: (() => void) | undefined;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const first = data?.sheets[0];
   return (
     <section className="office-info">
@@ -245,7 +246,7 @@ export function OfficeInfo({
         <dt>{t('office.type')}</dt>
         <dd>{t(`office.types.${asset.filename.split('.').at(-1)?.toLowerCase()}`)}</dd>
         <dt>{t('office.size')}</dt>
-        <dd>{Math.ceil(asset.size / 1024)} KB</dd>
+        <dd>{formatBytes(asset.size, i18n.language)}</dd>
         {!!data?.pageCount && (
           <>
             <dt>{t('office.pages')}</dt>
@@ -263,9 +264,7 @@ export function OfficeInfo({
             <dt>{t('office.uploaded')}</dt>
             <dd>
               {data.uploadedBy ? `${data.uploadedBy} · ` : ''}
-              {new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(
-                new Date(data.uploadedAt),
-              )}
+              {formatDateTime(data.uploadedAt, { day: 'numeric', month: 'short' })}
             </dd>
           </>
         )}

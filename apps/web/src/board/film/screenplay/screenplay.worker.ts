@@ -3,6 +3,7 @@ import { parseScreenplay } from '@inkadra/canvas-core/screenplay/parse';
 import { type PdfPage, pdfPagesToFountain } from '@inkadra/canvas-core/screenplay/pdf-text';
 import { MAX_SCRIPT_BYTES, ScriptError } from '@inkadra/canvas-core/screenplay/script';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { isChunkError } from '../../../lib/chunk-error.ts';
 
 // Every screenplay (Fountain, FDX, PDF) is parsed in this disposable worker, so a crafted or huge
 // script can't freeze the page: `readScreenplay` terminates it at its deadline.
@@ -61,6 +62,7 @@ self.onmessage = async (event: MessageEvent<File>) => {
                   x: item.transform[4] ?? 0,
                   y: item.transform[5] ?? 0,
                   height: item.height,
+                  width: item.width,
                 },
               ]
             : [],
@@ -75,7 +77,14 @@ self.onmessage = async (event: MessageEvent<File>) => {
   } catch (error) {
     self.postMessage({
       kind: 'screenplay',
-      error: error instanceof ScriptError ? error.code : error === UNREADABLE ? 'read' : 'invalid',
+      error:
+        error instanceof ScriptError
+          ? error.code
+          : error === UNREADABLE
+            ? 'read'
+            : isChunkError(error)
+              ? 'missing'
+              : 'invalid',
     });
   }
 };

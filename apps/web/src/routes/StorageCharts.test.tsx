@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import type { StorageUsage } from '@inkadra/shared';
+import { formatBytes, type StorageUsage } from '@inkadra/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
-import { formatStorage, projectSwatch, StorageCharts, storagePercent } from './StorageCharts.tsx';
+import { projectSwatch, StorageCharts, storagePercent } from './StorageCharts.tsx';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
@@ -22,10 +22,10 @@ const show = (view: 'project' | 'user' | 'type') =>
   );
 
 it('formats human units and meaningful shares, including very small nonzero usage', () => {
-  expect(formatStorage(0, 'en')).toBe('0 B');
-  expect(formatStorage(1_500_000_000, 'en')).toBe('1.5 GB');
-  expect(formatStorage(2_000_000_000_000, 'en')).toBe('2 TB');
-  expect(formatStorage(1_500_000, 'it')).toBe('1,5 MB');
+  expect(formatBytes(0, 'en')).toBe('0 B');
+  expect(formatBytes(1_500_000_000, 'en')).toBe('1.5 GB');
+  expect(formatBytes(2_000_000_000_000, 'en')).toBe('2 TB');
+  expect(formatBytes(1_500_000, 'it')).toBe('1,5 MB');
   expect(storagePercent(1, 100000, 'en')).toBe('<0.1%');
   expect(storagePercent(0, 0, 'en')).toBe('0%');
   expect(storagePercent(300, 400, 'en')).toBe('75%');

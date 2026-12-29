@@ -2,7 +2,7 @@
 
 `pnpm test:perf` (after `pnpm build`, with Postgres and Valkey as for the end-to-end tests) runs
 `e2e/tests/perf/canvas-perf.spec.ts` in headless Chromium. CI runs it on every pull request (job
-**Canvas performance** of `ci.yml`) and keeps `e2e/perf-results.json` as an artifact. Two
+**Canvas performance** of `ci.yml`) and keeps `e2e/perf-results.json` as an artifact. Three
 measurements, each on a board seeded through the API and the collaboration server
 (`e2e/tests/perf/seed.ts`):
 
@@ -10,13 +10,14 @@ measurements, each on a board seeded through the API and the collaboration serve
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
 | Gate 0.2    | 1000 cards: 20 columns of notes, about 520 images (50 pictures), notes, to-dos, links                                       | nobody                                   | 2500 · 40 · 70 ms                            |
 | Dense       | the same 1000 cards, 8 of them storyboard frames drawn with 300 to 600 pencil strokes each (about 3600 strokes, fixed seed) | 3 peers moving their cursors every 50 ms | 4000 · 60 · 120 ms                           |
+| Commented   | the 1000 cards of the gate, 30 of them in the middle of the board with an open comment and a reaction                       | nobody                                   | 2500 · 40 · 70 ms, reported only             |
 
 Each opens the board four times (the first, cold, is recorded but not judged; the best of the
 other three is, and their median is recorded), then times frames while panning over the whole
 board, zooming, and panning at 100 %. Frames are drawn on the CPU (no GPU on a runner), so the bars
 catch regressions, not the 60 fps of a real browser. The gate also records the same series with the
 floating glass's blur on, not judged. The job summary shows the best and the median warm open and
-the cold one for both measurements. The comments in the spec say where its bars come from.
+the cold one for every measurement. The comments in the spec say where its bars come from.
 
 The dense measurement times four rounds of that series on the same page and board, the peers
 joining and leaving between them: without peers, with three, without, with three. The peers join
@@ -35,6 +36,11 @@ makes the bars fail the test; turn it on in CI once about ten runs of `main` in 
 them. The bars can be moved with `PERF_DENSE_OPEN_LIMIT_MS`, `PERF_DENSE_FRAME_AVG_LIMIT_MS` and
 `PERF_DENSE_FRAME_P95_LIMIT_MS`, and the peers with `PERF_DENSE_PEERS`; the gate's with
 `PERF_OPEN_LIMIT_MS`, `PERF_FRAME_AVG_LIMIT_MS` and `PERF_FRAME_P95_LIMIT_MS`.
+
+The commented measurement fails on one thing only: the animation frames the page asks for in a
+second at rest, first with nothing moving and then with the pointer on a card, must stay under
+10. The bubbles and reactions follow their cards when something changes, never in a loop
+(`apps/web/src/board/follow-cards.ts`). Its times go in the job summary next to the gate's.
 
 ## Measured
 
@@ -71,8 +77,24 @@ without peers): numbers from a busy machine do not tell the peers' cost.
 What they say: the drawings (3654 strokes) add about 300 ms to the open. With three moving cursors,
 the mean zoom frame time showed an observed increase of about 2 to 8 ms over the rounds without
 them on the same page, on CI and on the quiet dev machine, after that change; there is no
-systematic difference in pan. Why the zoom still pays for them is not pinned down. Three runs are too few for bars that gate merges,
+systematic difference in pan. Part of the zoom's cost was the pointers moving inside
+the layer the zoom scales; they have since had a layer of their own, and the table has not been
+measured again. Three runs are too few for bars that gate merges,
 which is why the measurement only reports.
 
 The load on the server of many people on one heavy board is the load test's `dense` scenario
 ([Capacity](../self-hosting/capacity.md#dense-one-heavy-board)).
+
+## Layers while the view moves
+
+While the view moves, `will-change` gives the world a compositor layer, and Chromium gives every
+card that clips its content another one, unless an area as large as all the cards lies under them.
+With 2000 mixed cards in view (1092 layers) sorting them took about 40 ms of every frame, against
+4 ms of script. From 500 cards drawn at once the canvas lays that area (`.canvas__ground`) and
+about 20 layers are left. Below that, separate layers cost little and zoom a bit faster (at 100 %,
+23 ms a frame against 27), so they stay.
+
+Writing the view's transform straight to the page and rendering React ten times a second was tried
+on top of it: 1.5 ms a frame less in a zoom, within the spread of the runs, and none in a pan.
+What is left of a zoom is mostly rasterising: the dots, whose spacing changes at every step, are
+about half of it at 100 %.

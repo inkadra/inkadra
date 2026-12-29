@@ -1,13 +1,25 @@
 import {
   atLeast,
   CAPABILITY_ROLE,
+  Id,
   type ProjectRole,
   PROJECT_ROLE_RANK as rank,
 } from '@inkadra/shared';
 import { and, eq, gt, inArray, isNotNull, isNull, or, type SQLWrapper, sql } from 'drizzle-orm';
 import { visibleBoardCard } from './board-content.ts';
 import type { Database } from './db/client.ts';
-import { asset, board, boardGrant, notification, projectMember, user } from './db/schema.ts';
+import {
+  asset,
+  board,
+  boardAsset,
+  boardAssetApproval,
+  boardDoc,
+  boardGrant,
+  notification,
+  projectExportSettings,
+  projectMember,
+  user,
+} from './db/schema.ts';
 import { HttpError } from './http/errors.ts';
 
 export interface Actor {
@@ -26,11 +38,30 @@ export { atLeast, type GuestAction, guestCan } from '@inkadra/shared';
  */
 export const activeMember = () =>
   or(isNull(projectMember.expiresAt), gt(projectMember.expiresAt, sql`now()`));
+/**
+ * Active board grants: the grant itself has not ended, and the person does not hold an expired
+ * (unswept) project membership on that board's project (decision 0156).
+ */
 export const activeGrant = () =>
-  or(isNull(boardGrant.expiresAt), gt(boardGrant.expiresAt, sql`now()`));
-/** The same conditions for raw SQL, on the given table alias (`m`, `g`, …). */
+  and(
+    or(isNull(boardGrant.expiresAt), gt(boardGrant.expiresAt, sql`now()`)),
+    sql`not exists (
+      select 1 from ${board} _b
+      join ${projectMember} _m on _m.project_id = _b.project_id
+      where _b.id = ${boardGrant.boardId}
+        and _m.user_id = ${boardGrant.userId}
+        and _m.expires_at is not null
+        and _m.expires_at <= now()
+    )`,
+  );
+/** The same condition for raw SQL on a `project_member` alias (`m`, `a`, `b`, …). */
 export const live = (alias: string) =>
   sql.raw(`(${alias}.expires_at is null or ${alias}.expires_at > now())`);
+/** Raw SQL equivalent of `activeGrant()` for a `board_grant` alias (`g`, …) (decision 0156). */
+export const liveGrant = (alias: string) =>
+  sql.raw(
+    `((${alias}.expires_at is null or ${alias}.expires_at > now()) and not exists (select 1 from board _b join project_member _m on _m.project_id = _b.project_id where _b.id = ${alias}.board_id and _m.user_id = ${alias}.user_id and _m.expires_at is not null and _m.expires_at <= now()))`,
+  );
 
 export function higher(a: ProjectRole, b: ProjectRole): boolean {
   return rank[a] > rank[b];
@@ -68,9 +99,13 @@ export function effectiveRoles(
 ): Map<string, Effective> {
   const parent = new Map(boards.map((b) => [b.id, b.parentBoardId]));
   const out = new Map<string, Effective>();
+  // Boards that hold each other in the data have no root above them: theirs is the project's.
+  const root = boards.find((b) => b.parentBoardId === null)?.id;
+  const top = effectiveRole(root ? [root] : [], grants, projectRole);
   const resolve = (id: string): Effective => {
     const known = out.get(id);
     if (known) return known;
+    out.set(id, top);
     const own = grants.get(id);
     const up = parent.get(id);
     const result: Effective = own
@@ -211,21 +246,46 @@ export async function touchesProject(
   actor: Pick<Actor, 'id'>,
   projectId: string,
 ): Promise<boolean> {
-  if (await projectRole(db, actor, projectId)) return true;
-  const [row] = await db
-    .select({ id: boardGrant.boardId })
-    .from(boardGrant)
-    .innerJoin(board, eq(board.id, boardGrant.boardId))
+  return (await touchedProjects(db, actor, [projectId])).has(projectId);
+}
+
+/** Subset of `projectIds` the person has a role on or an active grant on a live board of. */
+export async function touchedProjects(
+  db: Pick<Database, 'select'>,
+  actor: Pick<Actor, 'id'>,
+  projectIds: readonly string[],
+): Promise<Set<string>> {
+  const ids = [...new Set(projectIds)];
+  if (ids.length === 0) return new Set();
+  const members = await db
+    .select({ projectId: projectMember.projectId })
+    .from(projectMember)
     .where(
       and(
-        eq(boardGrant.userId, actor.id),
-        eq(board.projectId, projectId),
-        isNull(board.deletedAt),
-        activeGrant(),
+        eq(projectMember.userId, actor.id),
+        anyUuid(projectMember.projectId, ids),
+        activeMember(),
       ),
-    )
-    .limit(1);
-  return Boolean(row);
+    );
+  const touched = new Set(members.map((m) => m.projectId));
+  const remaining = ids.filter((id) => !touched.has(id));
+  if (remaining.length > 0) {
+    const granted = await db
+      .select({ projectId: board.projectId })
+      .from(boardGrant)
+      .innerJoin(board, eq(board.id, boardGrant.boardId))
+      .where(
+        and(
+          eq(boardGrant.userId, actor.id),
+          anyUuid(board.projectId, remaining),
+          isNull(board.deletedAt),
+          activeGrant(),
+        ),
+      )
+      .groupBy(board.projectId);
+    for (const g of granted) touched.add(g.projectId);
+  }
+  return touched;
 }
 
 /**
@@ -274,6 +334,211 @@ export async function requireWriteAccess(
   return access.role;
 }
 
+/** What decides who opens a file: its role for the person and the boards it was read from. */
+interface AssetAccessRow {
+  asset: typeof asset.$inferSelect;
+  role: ProjectRole | null;
+  shownOn: string[];
+  uploadedTo: string | null;
+  trashedOn: string[];
+  projectWide: boolean;
+}
+
+/** Single-parameter `col = any($1::uuid[])` avoids large `IN ($1, $2, …)` parameter lists. */
+export const anyUuid = (col: SQLWrapper, ids: readonly string[]) =>
+  sql`${col} = any(${`{${ids.join(',')}}`}::uuid[])`;
+
+/** Single-parameter `$1::text[]` literal for variable-length text lists. */
+export const textArr = (values: readonly string[]) =>
+  sql`${`{${values.map((v) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',')}}`}::text[]`;
+
+/** Single-parameter `col = any($1::text[])` avoids large `IN ($1, $2, …)` parameter lists. */
+export const anyText = (col: SQLWrapper, values: readonly string[]) =>
+  sql`${col} = any(${textArr(values)})`;
+
+async function loadAssetRoles(
+  db: Pick<Database, 'select' | 'execute'>,
+  actor: Pick<Actor, 'id'>,
+  ids: readonly string[],
+): Promise<Map<string, AssetAccessRow>> {
+  const out = new Map<string, AssetAccessRow>();
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return out;
+  const assets = await db.select().from(asset).where(anyUuid(asset.id, uniqueIds));
+  if (assets.length === 0) return out;
+  const assetIds = assets.map((a) => a.id);
+  const projectIds = [...new Set(assets.map((a) => a.projectId))];
+  const uploadBoardIds = [...new Set(assets.flatMap((a) => (a.boardId ? [a.boardId] : [])))];
+
+  const [placements, boardRefs, logos, unindexedProjects, members] = await Promise.all([
+    db
+      .select({
+        assetId: boardAsset.assetId,
+        boardId: boardAsset.boardId,
+        projectId: board.projectId,
+        deletedAt: board.deletedAt,
+      })
+      .from(boardAsset)
+      .innerJoin(board, eq(board.id, boardAsset.boardId))
+      .where(and(anyUuid(boardAsset.assetId, assetIds), anyUuid(board.projectId, projectIds))),
+    db
+      .select({
+        id: board.id,
+        projectId: board.projectId,
+        coverAssetId: board.coverAssetId,
+        deletedAt: board.deletedAt,
+      })
+      .from(board)
+      .where(
+        and(
+          anyUuid(board.projectId, projectIds),
+          uploadBoardIds.length > 0
+            ? or(anyUuid(board.coverAssetId, assetIds), anyUuid(board.id, uploadBoardIds))
+            : anyUuid(board.coverAssetId, assetIds),
+        ),
+      ),
+    db
+      .select({
+        projectId: projectExportSettings.projectId,
+        logoAssetId: projectExportSettings.logoAssetId,
+      })
+      .from(projectExportSettings)
+      .where(
+        and(
+          anyUuid(projectExportSettings.projectId, projectIds),
+          anyUuid(projectExportSettings.logoAssetId, assetIds),
+        ),
+      ),
+    db
+      .select({ projectId: board.projectId })
+      .from(boardDoc)
+      .innerJoin(board, eq(board.id, boardDoc.boardId))
+      .where(
+        and(
+          eq(boardDoc.filesIndexed, false),
+          anyUuid(board.projectId, projectIds),
+          isNull(board.deletedAt),
+        ),
+      )
+      .groupBy(board.projectId),
+    db
+      .select({ projectId: projectMember.projectId, role: projectMember.role })
+      .from(projectMember)
+      .where(
+        and(
+          eq(projectMember.userId, actor.id),
+          anyUuid(projectMember.projectId, projectIds),
+          activeMember(),
+        ),
+      ),
+  ]);
+
+  const shownMap = new Map<string, Set<string>>();
+  const trashedMap = new Map<string, Set<string>>();
+  const addTo = (map: Map<string, Set<string>>, key: string, val: string) => {
+    const set = map.get(key);
+    if (set) set.add(val);
+    else map.set(key, new Set([val]));
+  };
+  for (const p of placements) {
+    const key = `${p.projectId}:${p.assetId}`;
+    addTo(p.deletedAt === null ? shownMap : trashedMap, key, p.boardId);
+  }
+  const boardById = new Map<string, (typeof boardRefs)[number]>();
+  for (const b of boardRefs) {
+    boardById.set(b.id, b);
+    if (b.coverAssetId) {
+      const key = `${b.projectId}:${b.coverAssetId}`;
+      addTo(b.deletedAt === null ? shownMap : trashedMap, key, b.id);
+    }
+  }
+  const logoKeys = new Set(logos.map((l) => `${l.projectId}:${l.logoAssetId}`));
+  const unindexed = new Set(unindexedProjects.map((p) => p.projectId));
+  const memberRole = new Map(members.map((m) => [m.projectId, m.role]));
+
+  const rows = assets.map((a) => {
+    const key = `${a.projectId}:${a.id}`;
+    const shownOn = [...(shownMap.get(key) ?? [])];
+    const up = a.boardId ? boardById.get(a.boardId) : undefined;
+    const uploadedTo = up && up.projectId === a.projectId && up.deletedAt === null ? up.id : null;
+    const trashedSet = new Set(trashedMap.get(key));
+    if (up && up.projectId === a.projectId && up.deletedAt !== null) trashedSet.add(up.id);
+    const trashedOn = [...trashedSet];
+    const projectWide = logoKeys.has(key) || unindexed.has(a.projectId);
+    return {
+      asset: a,
+      shownOn,
+      uploadedTo,
+      trashedOn,
+      member: memberRole.get(a.projectId) ?? null,
+      projectWide,
+    };
+  });
+
+  const wideProjectIds = [
+    ...new Set(rows.filter((r) => r.projectWide).map((r) => r.asset.projectId)),
+  ];
+  const onLive = (r: (typeof rows)[number]) =>
+    r.projectWide
+      ? []
+      : r.shownOn.length > 0
+        ? r.shownOn
+        : // A board in the trash that shows it restricts it before the upload board does.
+          r.uploadedTo && r.trashedOn.length === 0
+          ? [r.uploadedTo]
+          : [];
+  const trashed = (r: (typeof rows)[number]) =>
+    r.projectWide || onLive(r).length > 0 ? [] : r.trashedOn;
+  const [roles, trashedRoles, wideGrants] = await Promise.all([
+    boardRoles(db, actor, rows.flatMap(onLive)),
+    boardRoles(db, actor, rows.flatMap(trashed), { trashed: true }),
+    wideProjectIds.length > 0
+      ? db
+          .select({ projectId: board.projectId, role: boardGrant.role })
+          .from(boardGrant)
+          .innerJoin(board, eq(board.id, boardGrant.boardId))
+          .where(
+            and(
+              anyUuid(board.projectId, wideProjectIds),
+              isNull(board.deletedAt),
+              eq(boardGrant.userId, actor.id),
+              activeGrant(),
+            ),
+          )
+      : [],
+  ]);
+  const grantsByProject = new Map<string, ProjectRole[]>();
+  for (const g of wideGrants) {
+    const list = grantsByProject.get(g.projectId);
+    if (list) list.push(g.role);
+    else grantsByProject.set(g.projectId, [g.role]);
+  }
+  for (const r of rows) {
+    const on = onLive(r);
+    const inTrash = trashed(r);
+    let role: ProjectRole | null;
+    if (r.projectWide)
+      role = best([
+        ...(r.member ? [r.member] : []),
+        ...(grantsByProject.get(r.asset.projectId) ?? []),
+      ]);
+    else if (on.length > 0) role = best(on.flatMap((id) => roles.get(id) ?? []));
+    else if (inTrash.length > 0) {
+      const there = best(inTrash.flatMap((id) => trashedRoles.get(id) ?? []));
+      role = r.member && there ? lowest([r.member, there]) : null;
+    } else role = r.member;
+    out.set(r.asset.id, {
+      asset: r.asset,
+      role,
+      shownOn: r.shownOn,
+      uploadedTo: r.uploadedTo,
+      trashedOn: r.trashedOn,
+      projectWide: r.projectWide,
+    });
+  }
+  return out;
+}
+
 /**
  * The role of a person on each of the given files that exists (decision 0148), null for none.
  * A file is opened through the boards of its project that show it (`board_asset`, a board
@@ -290,74 +555,80 @@ export async function assetRoles(
   actor: Pick<Actor, 'id'>,
   ids: readonly string[],
 ): Promise<Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>> {
+  const loaded = await loadAssetRoles(db, actor, ids);
   const out = new Map<string, { asset: typeof asset.$inferSelect; role: ProjectRole | null }>();
-  if (ids.length === 0) return out;
-  // Qualified by hand: Drizzle leaves the table out of a one-table select, and a bare column
-  // would bind to the subquery's own table.
-  const assetId = sql.raw('"asset"."id"');
-  const projectId = sql.raw('"asset"."project_id"');
-  const boardId = sql.raw('"asset"."board_id"');
-  const projectWide = sql`(exists (select 1 from project_export_settings s
-      where s.project_id = ${projectId} and s.logo_asset_id = ${assetId})
-    or exists (select 1 from board_doc d join board b on b.id = d.board_id
-      where not d.files_indexed and b.project_id = ${projectId} and b.deleted_at is null))`;
-  const rows = await db
-    .select({
-      asset,
-      shownOn: sql<string[]>`array(
-        select ba.board_id from board_asset ba join board b on b.id = ba.board_id
-        where ba.asset_id = ${assetId} and b.project_id = ${projectId}
-          and b.deleted_at is null
-        union
-        select b.id from board b where b.cover_asset_id = ${assetId}
-          and b.project_id = ${projectId} and b.deleted_at is null)::text[]`,
-      uploadedTo: sql<string | null>`(select b.id::text from board b where b.id = ${boardId}
-        and b.project_id = ${projectId} and b.deleted_at is null)`,
-      // The same boards and the upload board, in the trash.
-      trashedOn: sql<string[]>`array(
-        select ba.board_id from board_asset ba join board b on b.id = ba.board_id
-        where ba.asset_id = ${assetId} and b.project_id = ${projectId}
-          and b.deleted_at is not null
-        union
-        select b.id from board b where (b.cover_asset_id = ${assetId} or b.id = ${boardId})
-          and b.project_id = ${projectId} and b.deleted_at is not null)::text[]`,
-      member: sql<ProjectRole | null>`(select m.role from project_member m
-        where m.project_id = ${projectId} and m.user_id = ${actor.id} and ${live('m')})`,
-      projectWide: sql<boolean>`${projectWide}`,
-      // Only for a project-wide file: the person's grants on the project's boards.
-      grants: sql<ProjectRole[]>`array(select g.role from board_grant g
-        join board b on b.id = g.board_id
-        where ${projectWide} and b.project_id = ${projectId} and b.deleted_at is null
-          and g.user_id = ${actor.id} and ${live('g')})::text[]`,
-    })
-    .from(asset)
-    .where(inArray(asset.id, [...ids]));
-  const onLive = (r: (typeof rows)[number]) =>
-    r.projectWide
-      ? []
-      : r.shownOn.length > 0
-        ? r.shownOn
-        : // A board in the trash that shows it restricts it before the upload board does.
-          r.uploadedTo && r.trashedOn.length === 0
-          ? [r.uploadedTo]
-          : [];
-  const trashed = (r: (typeof rows)[number]) =>
-    r.projectWide || onLive(r).length > 0 ? [] : r.trashedOn;
-  const [roles, trashedRoles] = await Promise.all([
-    boardRoles(db, actor, rows.flatMap(onLive)),
-    boardRoles(db, actor, rows.flatMap(trashed), { trashed: true }),
-  ]);
-  for (const r of rows) {
-    const on = onLive(r);
-    const inTrash = trashed(r);
-    let role: ProjectRole | null;
-    if (r.projectWide) role = best([...(r.member ? [r.member] : []), ...r.grants]);
-    else if (on.length > 0) role = best(on.flatMap((id) => roles.get(id) ?? []));
-    else if (inTrash.length > 0) {
-      const there = best(inTrash.flatMap((id) => trashedRoles.get(id) ?? []));
-      role = r.member && there ? lowest([r.member, there]) : null;
-    } else role = r.member;
-    out.set(r.asset.id, { asset: r.asset, role });
+  for (const [id, r] of loaded) out.set(id, { asset: r.asset, role: r.role });
+  return out;
+}
+
+/**
+ * For each file guests of a link see (`placed`: the link's boards that show it to them), the
+ * boards among those that open it (decisions 0013, 0148, 0150). The link's creator must be able
+ * to download it under `assetRoles`; then a board opens it when `board_asset` or its cover holds
+ * it, when it is approved there, or when it was uploaded there and no board shows it yet. Every
+ * board opens it while the project keeps the rule before 0148. `missing`: ids that are no file
+ * yet (an upload on its way).
+ */
+export async function linkFileBoards(
+  db: Pick<Database, 'select' | 'execute'>,
+  creatorId: string,
+  projectId: string,
+  placed: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<{ opened: Map<string, Set<string>>; missing: string[] }> {
+  const ids = [...placed.keys()].filter((id) => Id.safeParse(id).success);
+  const loaded = await loadAssetRoles(db, { id: creatorId }, ids);
+  const opened = new Map<string, Set<string>>();
+  const waiting: string[] = [];
+  for (const [id, r] of loaded) {
+    if (r.asset.projectId !== projectId || !atLeast(r.role, CAPABILITY_ROLE.download)) continue;
+    const on = [...(placed.get(id) ?? [])];
+    const unclaimed = r.shownOn.length === 0 && r.trashedOn.length === 0;
+    const opens = on.filter(
+      (b) => r.projectWide || r.shownOn.includes(b) || (unclaimed && r.uploadedTo === b),
+    );
+    opened.set(id, new Set(opens));
+    if (opens.length < on.length) waiting.push(id);
+  }
+  if (waiting.length > 0) {
+    const approvals = await db
+      .select({ boardId: boardAssetApproval.boardId, assetId: boardAssetApproval.assetId })
+      .from(boardAssetApproval)
+      .where(
+        and(
+          inArray(boardAssetApproval.boardId, [
+            ...new Set(waiting.flatMap((id) => [...(placed.get(id) ?? [])])),
+          ]),
+          inArray(boardAssetApproval.assetId, waiting),
+        ),
+      );
+    for (const a of approvals)
+      if (placed.get(a.assetId)?.has(a.boardId)) opened.get(a.assetId)?.add(a.boardId);
+  }
+  return { opened, missing: ids.filter((id) => !loaded.has(id)) };
+}
+
+/**
+ * The files of named versions of `boardId` that a link serves for its creator, in lower case:
+ * those the creator may download that this board still shows, or that belong to no board any
+ * more (a picture replaced since). A file of other boards only opens through those (0148).
+ */
+export async function versionAssetIds(
+  db: Pick<Database, 'select' | 'execute'>,
+  creatorId: string,
+  projectId: string,
+  boardId: string,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const loaded = await loadAssetRoles(
+    db,
+    { id: creatorId },
+    ids.filter((id) => Id.safeParse(id).success),
+  );
+  const out = new Set<string>();
+  for (const [id, r] of loaded) {
+    if (r.asset.projectId !== projectId || !atLeast(r.role, CAPABILITY_ROLE.download)) continue;
+    const boards = [...r.shownOn, ...r.trashedOn, ...(r.uploadedTo ? [r.uploadedTo] : [])];
+    if (r.projectWide || boards.length === 0 || boards.includes(boardId)) out.add(id);
   }
   return out;
 }
@@ -486,17 +757,14 @@ export async function boardChains(
     with recursive up as (
       select b.id as start, b.id, b.parent_board_id, b.project_id, 0 as depth
       from board b
-      where b.id in (${sql.join(
-        ids.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )}) and ${sql.raw(trashed ? 'b.deleted_at is not null' : 'b.deleted_at is null')}
+      where b.id = any(${`{${ids.join(',')}}`}::uuid[]) and ${sql.raw(trashed ? 'b.deleted_at is not null' : 'b.deleted_at is null')}
       union all
       select up.start, p.id, p.parent_board_id, up.project_id, up.depth + 1
       from board p join up on p.id = up.parent_board_id
     )
     select up.start, up.id, g.role as grant_role, m.role as project_role
     from up
-    left join board_grant g on g.board_id = up.id and g.user_id = ${actor.id} and ${live('g')}
+    left join board_grant g on g.board_id = up.id and g.user_id = ${actor.id} and ${liveGrant('g')}
     left join project_member m on m.project_id = up.project_id and m.user_id = ${actor.id}
       and ${live('m')}
     order by up.start, up.depth`);
@@ -529,7 +797,7 @@ export function boardReadable(boardId: SQLWrapper, userId: string) {
       )
       select 1 from up where
         exists (select 1 from board_grant g where g.board_id = up.id and g.user_id = ${userId}
-          and ${live('g')})
+          and ${liveGrant('g')})
         or exists (select 1 from project_member m
           where m.project_id = up.project_id and m.user_id = ${userId} and ${live('m')})
     )`;
@@ -546,7 +814,7 @@ export function notificationAccess(userId: string) {
         where m.project_id = ${notification.projectId} and m.user_id = ${userId} and ${live('m')})
       or exists (select 1 from board_grant g join board b on b.id = g.board_id
         where b.project_id = ${notification.projectId} and b.deleted_at is null
-          and g.user_id = ${userId} and ${live('g')})
+          and g.user_id = ${userId} and ${liveGrant('g')})
     ))
   )`;
 }
@@ -567,15 +835,12 @@ export async function boardRolesForPeople(
       select p.id, p.parent_board_id, up.project_id, up.depth + 1
       from board p join up on p.id = up.parent_board_id
     ), people as (
-      select unnest(array[${sql.join(
-        ids.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )}]) as id
+      select unnest(${`{${ids.join(',')}}`}::uuid[]) as id
     )
     select people.id as user_id,
       coalesce(
         (select g.role from up join board_grant g on g.board_id = up.id
-         where g.user_id = people.id and ${live('g')} order by up.depth limit 1),
+         where g.user_id = people.id and ${liveGrant('g')} order by up.depth limit 1),
         (select m.role from project_member m where m.user_id = people.id and ${live('m')}
          and m.project_id = (select project_id from up limit 1))
       ) as role
@@ -632,7 +897,11 @@ export async function rolesOnProjectBoards(
   db: Pick<Database, 'select' | 'execute'>,
   userId: string,
   projectId: string,
-): Promise<{ boards: Array<typeof board.$inferSelect>; roles: Map<string, Effective> }> {
+): Promise<{
+  boards: Array<typeof board.$inferSelect>;
+  roles: Map<string, Effective>;
+  projectRole: ProjectRole | null;
+}> {
   // A deactivated person has no role here, like one who is gone: both role queries leave out
   // their rows.
   const [boards, grants, [member]] = await Promise.all([
@@ -673,5 +942,6 @@ export async function rolesOnProjectBoards(
   return {
     boards: boards.filter((b) => b.deletedAt === null),
     roles,
+    projectRole: member?.role ?? null,
   };
 }

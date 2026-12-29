@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import IORedis from 'ioredis';
 import { describe, expect, it, vi } from 'vitest';
 import { tempDir } from '../test-tmpdir.ts';
-import { beatStatus, repeating } from './health.ts';
+import { beatStatus, lastBeat, repeating } from './health.ts';
 import { jobProblem, technicalText } from './problems.ts';
 import {
   GpuWindow,
@@ -325,6 +325,13 @@ describe('problems', () => {
     expect(text).not.toMatch(/Project|Notte|bianca|anna|Budget|Copione|Mix|Logo/);
     expect(text).toContain('Invalid data');
     expect(text).toContain('main.js');
+  });
+
+  it('does not take a worker of Office documents alone for the one that does the rest', () => {
+    const beat = { role: 'worker' as const, host: 'a', startedAt: 0, at: 1, cpu: 0, memory: 0 };
+    const office = { ...beat, host: 'b', at: 2, officeOnly: true };
+    expect(lastBeat([beat, office], 'worker')).toBe(beat);
+    expect(lastBeat([office], 'worker')).toBeNull();
   });
 
   it('groups failures of one file, and names the queue of the others', () => {

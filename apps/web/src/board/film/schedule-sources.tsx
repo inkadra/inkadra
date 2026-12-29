@@ -25,7 +25,6 @@ import {
 } from '@inkadra/shared';
 import { type GlyphColor, glyphColor } from '@inkadra/ui';
 import {
-  lazy,
   type ReactNode,
   useCallback,
   useEffect,
@@ -35,6 +34,7 @@ import {
   useState,
 } from 'react';
 import { api } from '../../lib/api.ts';
+import { lazyPart } from '../../lib/lazy-part.tsx';
 import { treeOrder } from '../boards.ts';
 import type { BoardConnection } from '../connection.ts';
 import { BoardStore, type Snapshot } from '../store.ts';
@@ -237,7 +237,7 @@ export function plannedKeys(
 }
 
 // The connections load with the Production board only: a storyboard's schedule opens none.
-const SourceDoc = lazy(() => import('./schedule-doc.tsx'));
+const SourceDoc = lazyPart(() => import('./schedule-doc.tsx'));
 
 /** Follows every store and returns their snapshots: the same list until one of them changes. */
 function useSnapshots(stores: readonly BoardStore[]): readonly Snapshot[] {

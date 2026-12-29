@@ -14,6 +14,7 @@ import {
 } from '@inkadra/shared';
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { requireProjectRole } from '../access.ts';
 import { requireProjectCreation } from '../access-expiry.ts';
 import { changes, recordAudit } from '../audit.ts';
 import type { Auth } from '../auth.ts';
@@ -99,6 +100,7 @@ export function registerTransferRoutes(app: FastifyInstance, deps: Deps) {
     const actor = await requireActor(auth, req, db);
     if (!jobs.runTransfer) throw new HttpError('internal', 'Exports are not available.');
     const { projectId } = z.object({ projectId: Id }).parse(req.params);
+    await requireProjectRole(db, actor, projectId, 'viewer');
     const [p] = await db.select().from(project).where(eq(project.id, projectId));
     if (!p) throw new HttpError('not_found', 'Project not found.');
     const refusal = await exportRefusal(db, actor.id, projectId);

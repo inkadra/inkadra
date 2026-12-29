@@ -1,7 +1,6 @@
 import {
   type ArrangeItem,
   type ArrowElement,
-  type ArrowGeometry,
   addScene,
   addVariant,
   alignRects,
@@ -12,6 +11,7 @@ import {
   boundsOf,
   boundViewport,
   bringToFront,
+  type ClipboardData,
   centerOn,
   claimSpot,
   clampZoom,
@@ -28,7 +28,6 @@ import {
   fitRect,
   frameLabels,
   freeSpot,
-  freeSpots,
   GRID,
   type GroupResizeItem,
   type Guide,
@@ -98,10 +97,12 @@ import type { Editor } from '@tiptap/react';
 import {
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -123,7 +124,7 @@ import { useSession } from '../lib/session.tsx';
 import { ProjectAppearanceDialog } from '../routes/ProjectAppearance.tsx';
 import { accessNotices } from './access-notices.ts';
 import { addedSummary } from './added-summary.ts';
-import { ArrowLayer, ArrowStyleButtons, onArrowStyleButton } from './arrows.tsx';
+import { ArrowLayer, ArrowStyleButtons } from './arrows.tsx';
 import { getCachedAsset, useAnimatedAssets } from './assets.ts';
 import { BOARD_CARD_SIZE, showsPreview } from './BoardCardPreview.tsx';
 import {
@@ -176,15 +177,17 @@ import type { BoardConnection } from './connection.ts';
 import {
   BoardContext,
   type BoardContextValue,
+  BoardCountsContext,
   GuestModeContext,
   LARGE_BOARD,
   PlayingContext,
+  ScaleContext,
 } from './context.ts';
 import { DeleteBoardDialog } from './DeleteBoardDialog.tsx';
 import { isDoubleTap, stayedStill, type Tap } from './double-tap.ts';
 import { EmptyBoardStart } from './EmptyBoardStart.tsx';
 import { easeCards } from './ease-cards.ts';
-import { isContextualFocus, restoreEditingFocus } from './editing-focus.ts';
+import { isContextualFocus, isPressable, restoreEditingFocus } from './editing-focus.ts';
 import { isDesignFile } from './file-kinds.ts';
 import { frameRatio, useBoardAspect } from './film/aspect.ts';
 import { DrawingEditor } from './film/DrawingEditor.tsx';
@@ -211,21 +214,23 @@ import { detectScreenplay } from './film/screenplay/parse.ts';
 import { applyImport, type ImportPlan } from './film/screenplay/plan.ts';
 import { ScreenplayImportDialog } from './film/screenplay/ScreenplayImportDialog.tsx';
 import type { Script } from './film/screenplay/script.ts';
+import { deleteStep } from './film/undoable-delete.tsx';
 import { viewableInOrder } from './gallery.ts';
 import { toggleGuestHidden } from './guest-visibility.tsx';
 import { ImageCropToolbar, restoreOriginalImage } from './ImageCropEditor.tsx';
 import { hasImageTransform } from './image-crop.ts';
 import { useInlineActive } from './inline-player.ts';
-import { fillLinkPreview, webUrl } from './links.ts';
+import { fillLinkPreview, typedUrl, webUrl } from './links.ts';
 import { useBoardCounts } from './live-counts.ts';
 import { MapDraft, type MapSource } from './MapDraft.tsx';
 import { MapDialog } from './MapExplore.tsx';
+import { ModuleOff } from './ModuleOff.tsx';
 import { fillMapPreview } from './maps.ts';
 import { playingPictures, usePrefersReducedMotion } from './moving.tsx';
 import { NoteSideSheet } from './NoteSideSheet.tsx';
 import { fillFragment, isEmpty } from './note.tsx';
 import { selectedBlocks } from './note-format.ts';
-import { PresenceLayer } from './PresenceLayer.tsx';
+import { PeerCursors, PeerOutlines } from './PresenceLayer.tsx';
 import { PlanEditor } from './plan/PlanEditor.tsx';
 import { PlanViewer } from './plan/PlanViewer.tsx';
 import { useOtherKits } from './plan/project-kit.ts';
@@ -236,7 +241,7 @@ import {
   usePlanNav,
   useTakeParam,
 } from './plan/scenes.tsx';
-import { type PeerSource, useLocalPresence } from './presence.ts';
+import { type PeerSource, sameList, useLocalPresence } from './presence.ts';
 import { canvasElementId, ResizeHandles } from './ResizeHandles.tsx';
 import { openComments } from './review-store.ts';
 import {
@@ -251,19 +256,28 @@ import {
 import { LOCAL } from './store.ts';
 import { clipboardGrid, tableMenu } from './table.ts';
 import { TagPopover } from './tags.tsx';
+import { cardHeights, groupSpots, NEW_HEIGHT } from './upload-spots.ts';
 import { startUpload } from './uploads.ts';
 import { canRecord, VoiceNoteRecorder } from './VoiceNote.tsx';
 import { MediaViewer } from './viewer.tsx';
-import { loadViewport, saveViewport, shiftViewport } from './viewport.ts';
+import { arrowInArea, loadViewport, saveViewport, shiftViewport } from './viewport.ts';
 import { easeZoom, wheelZoomFactor } from './wheel-zoom.ts';
 import { isVideoLink } from './youtube.ts';
 
+/** The size of a note's text at 100% (`.card` in board.css). */
+const NOTE_TEXT_PX = 13;
+/** Smaller than this on a phone's screen (a zoom under 69%), a new note opens full screen. */
+const READABLE_PX = 9;
+
 const DRAG_THRESHOLD = 3;
+/** The copy without its set plans; the same object when it has none. */
+function withoutPlans(data: ClipboardData): ClipboardData {
+  const elements = data.elements.filter((el) => el?.type !== 'plan');
+  return elements.length === data.elements.length ? data : { ...data, elements };
+}
 /** Controls inside cards, which take the pointer instead of the canvas. */
 const INTERACTIVE = 'input, textarea, select, button, a, [contenteditable="true"], [data-no-drag]';
 const SNAP_PX = 6;
-/** Room kept for a new card while its height is unknown: a link, an image or a map end up so tall. */
-const NEW_HEIGHT = 240;
 /** New cards that stay shorter, so they still fit between others. */
 const NEW_SHORT: Partial<Record<string, number>> = {
   board: 66,
@@ -390,6 +404,13 @@ const REFIT_MS = 2000;
 /** How long the world stays on its own compositor layer after the viewport last moved. */
 const SETTLE_MS = 160;
 
+/**
+ * Cards drawn at once from which they share the world's layer while the view moves
+ * (`.canvas__ground`). With fewer, a layer each costs little and zooms a bit faster:
+ * docs/testing/canvas-performance.md.
+ */
+const GROUND_FROM = 500;
+
 type Gesture =
   | { kind: 'pan'; last: Point; raw: Viewport }
   | {
@@ -465,6 +486,8 @@ export interface CanvasProps {
   userId: string;
   boards: Board[] | null;
   canEdit: boolean;
+  /** The module of this board when it is off, for someone who may edit it (decision 0121). */
+  moduleOff?: ModuleId | null;
   preview?: boolean;
   initialSelection?: ReadonlySet<string>;
   /** Other people on the board; read only by the parts that draw them. */
@@ -503,6 +526,7 @@ export function Canvas({
   userId,
   boards,
   canEdit,
+  moduleOff = null,
   preview = false,
   initialSelection = EMPTY_SET,
   peers,
@@ -590,7 +614,9 @@ export function Canvas({
   const [appearance, setAppearance] = useState<string | null>(null);
   const [tool, setTool] = useState<CanvasTool>('select');
   const prefs = usePreferences();
-  const { offers } = useModules();
+  const { offers, isOn } = useModules();
+  /** Set plan off (decision 0121): the plans here open to read, as for a viewer. */
+  const plansOff = !isOn('plan');
   /** Snap to grid (#296): this person's preference (#302), so the magnet follows them. */
   const magnet = prefs.snapToGrid;
   const magnetRef = useRef(magnet);
@@ -614,6 +640,9 @@ export function Canvas({
   const [storyPanel, setStoryPanel] = useState<string | null>(null);
   const [mapSheet, setMapSheet] = useState<string | null>(null);
   const [noteSheet, setNoteSheet] = useState<string | null>(null);
+  const isPhone = useIsPhone();
+  /** The new note whose full screen opened by itself: left empty, it disappears on closing. */
+  const newNote = useRef<string | null>(null);
   const [drawing, setDrawing] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   /** The set plan open for who cannot edit it (a guest, a viewer). */
@@ -894,12 +923,14 @@ export function Canvas({
     noteEditor.current = editor;
     setEditorVersion((n) => n + 1);
     if (!editor) return;
-    editor.on('transaction', () => setEditorVersion((n) => n + 1));
-    // Focus now rather than on the editor's own deferred autofocus, so no key falls in between.
-    editor.commands.focus('end');
     if (pendingText.current) editor.commands.insertContent(pendingText.current);
     pendingText.current = null;
   }, []);
+
+  // Only the first closing of a new note deletes it when empty.
+  useEffect(() => {
+    if (!noteSheet) newNote.current = null;
+  }, [noteSheet]);
 
   // Container size ------------------------------------------------------------
   useEffect(() => {
@@ -1064,6 +1095,18 @@ export function Canvas({
       setAppearance(null);
     if (noteSheet && !snap.byId.has(noteSheet)) setNoteSheet(null);
   }, [snap, editing, setEditing, cropping, readOnly, selection, noteSheet, appearance]);
+  // What was open to edit closes when the board becomes read-only.
+  useEffect(() => {
+    if (!readOnly) return;
+    setTagging(null);
+    setIconBoard(null);
+    setDeletingBoardCard(null);
+    setLinkDraft(null);
+    setMoveChoice(null);
+    setImportingScript(false);
+    setRecording(null);
+    setMenu(null);
+  }, [readOnly]);
 
   const toWorld = useCallback((clientX: number, clientY: number): Point => {
     const r = rootRef.current?.getBoundingClientRect();
@@ -1630,7 +1673,12 @@ export function Canvas({
       }
       if (created) {
         select([created.id]);
-        setEditing(created.id);
+        if (type === 'note' && isPhone && NOTE_TEXT_PX * vp.current.zoom < READABLE_PX) {
+          setEditing(null);
+          pendingText.current = null;
+          newNote.current = created.id;
+          setNoteSheet(created.id);
+        } else setEditing(created.id);
       }
     },
     [
@@ -1647,11 +1695,29 @@ export function Canvas({
       storyboards,
       size,
       newSceneIn,
+      isPhone,
     ],
   );
 
+  /** Read after a wait: the role may have changed meanwhile. */
+  const viewer = useRef(readOnly);
+  viewer.current = readOnly;
+  /** Heights of the cards made by uploads, by id: until its file is read a card shows as 4:3. */
+  const uploadHeights = useRef(new Map<string, number>());
+  /** A card and its rect, with the height it will have if its file is still being read. */
+  const futureRect = useCallback(
+    (el: Element) => {
+      const asset = 'assetId' in el && el.assetId ? getCachedAsset(el.assetId) : 'missing';
+      const reading =
+        !asset || (asset !== 'missing' && ['pending', 'processing'].includes(asset.status));
+      const rect = liveRect(el);
+      return { ...rect, h: (reading && uploadHeights.current.get(el.id)) || rect.h, id: el.id };
+    },
+    [liveRect],
+  );
+
   const uploadFiles = useCallback(
-    (files: File[], at: Point, verb?: 'added' | 'pasted') => {
+    async (files: File[], at: Point, verb?: 'added' | 'pasted', dropped = false) => {
       if (readOnly) return;
       const max = instance?.limits.uploadMaxBytes ?? 0;
       const tooBig = max > 0 ? files.filter((f) => f.size > max) : [];
@@ -1668,27 +1734,28 @@ export function Canvas({
       const created: string[] = [];
       let pending = accepted.length > 1 ? accepted.length : 0;
       const settled = () => {
-        if (--pending !== 0 || created.length === 0) return;
+        if (--pending !== 0 || created.length === 0 || viewer.current) return;
         summarize(created, verb, () => {
           store.undo.stopCapturing();
           deleteElements(doc, created, LOCAL);
           store.undo.stopCapturing();
         });
       };
-      // Several files: each card gets its own free spot near the first, never on another card.
+      const heights = await cardHeights(accepted);
+      // The board closed or the role changed meanwhile. Another view of the same board keeps the
+      // document open: the files still go in.
+      const closed = () => doc.isDestroyed || viewer.current;
+      if (closed()) return;
+      // Dropped at a point, they start there; added otherwise, they come into view.
+      const area = dropped ? undefined : onScreen();
       const spots =
         accepted.length > 1
-          ? freeSpots(
-              at,
-              accepted.map(() => ({ w: DEFAULT_WIDTH.image, h: NEW_HEIGHT })),
-              store.getSnapshot().canvas.map(liveRect),
-              onScreen(),
-            )
-          : [at];
+          ? groupSpots(at, heights, store.getSnapshot().canvas.map(futureRect), area, place)
+          : [place(at)];
       // The cards on the board now: a card made later in a planned spot is checked against them.
       const before = new Set(store.getSnapshot().canvas.map((el) => el.id));
       accepted.forEach((file, i) => {
-        const pos = place(spots[i] ?? at);
+        const pos = spots[i] ?? at;
         const type = file.type.startsWith('image/') && !isDesignFile(file.name) ? 'image' : 'file';
         const detection = type === 'file' ? detectScreenplay(file) : Promise.resolve(null);
         const rememberScript = (id: string) => {
@@ -1703,6 +1770,7 @@ export function Canvas({
           projectId,
           boardId,
           onAsset: (assetId) => {
+            if (closed()) return settled();
             // Resuming an upload from an earlier attempt: its card is already on the board.
             const card = listElements(doc).find(
               (e) => (e.type === 'image' || e.type === 'file') && e.assetId === assetId,
@@ -1714,10 +1782,8 @@ export function Canvas({
               return;
             }
             // Another upload or a collaborator may have taken the spot since it was planned.
-            const cards = store
-              .getSnapshot()
-              .canvas.map((card) => ({ ...liveRect(card), id: card.id }));
-            const size = { w: DEFAULT_WIDTH[type], h: NEW_HEIGHT };
+            const cards = store.getSnapshot().canvas.map(futureRect);
+            const size = { w: DEFAULT_WIDTH[type], h: heights[i] ?? NEW_HEIGHT };
             const spot = claimSpot(pos, size, cards, before, onScreen());
             const el = createElement(
               doc,
@@ -1729,6 +1795,7 @@ export function Canvas({
             store.undo.stopCapturing();
             if (i === 0) select([el.id]);
             created.push(el.id);
+            uploadHeights.current.set(el.id, size.h);
             rememberScript(el.id);
             settled();
           },
@@ -1765,7 +1832,7 @@ export function Canvas({
       instance,
       place,
       summarize,
-      liveRect,
+      futureRect,
       onScreen,
     ],
   );
@@ -1831,20 +1898,16 @@ export function Canvas({
   const deleteCards = useCallback(
     (ids: ReadonlySet<string>) => {
       if (readOnly || ids.size === 0) return;
-      const count = ids.size;
-      store.undo.stopCapturing();
-      const stayed = deleteElements(doc, ids, LOCAL);
-      store.undo.stopCapturing();
-      // A set plan whose setup keeps a list this client may not write: nothing was deleted at all
-      // (canvas-core), the selection stays, and the toast says why.
-      if (stayed.length) {
+      const count = deleteStep(store, ids);
+      // A set plan kept them all: the selection stays, and the toast says why.
+      if (count === null) {
         notify(t('board.planBaseKept'));
         return;
       }
       setSelection(EMPTY_SET);
-      setToast({ text: t('board.deleted', { count }), undo: true });
+      if (count > 0) setToast({ text: t('board.deleted', { count }), undo: true });
     },
-    [readOnly, store, doc, t, notify],
+    [readOnly, store, t, notify],
   );
 
   const removeSelection = useCallback(() => {
@@ -1863,10 +1926,39 @@ export function Canvas({
     deleteCards(selection);
   }, [readOnly, selection, snap.byId, boards, deleteCards]);
 
+  /** Set plan off (decision 0121): plans are not copied, said with Turn on once per person. */
+  const plansNotCopied = useCallback(
+    (undo = false) => {
+      if (!takeModuleNotice('plan')) {
+        setToast({ text: t('modules.offLine', { name: t('modules.names.plan') }), undo });
+        return;
+      }
+      setToast({
+        text: t('modules.notice.plan'),
+        undo,
+        action: { label: t('modules.turnOn'), run: () => turnOnModule('plan') },
+      });
+    },
+    [t, turnOnModule],
+  );
   const duplicate = useCallback(() => {
     if (readOnly || selection.size === 0) return;
-    select(duplicateInStore(store, selection, userId));
-  }, [readOnly, selection, store, userId, select]);
+    const ids = [...selection].filter((id) => !plansOff || snap.byId.get(id)?.type !== 'plan');
+    const data = plansOff ? copyElements(doc, ids) : null;
+    // A column holding a plan is copied without it.
+    const rest = data && withoutPlans(data);
+    if (data && rest !== data) {
+      const free = rest?.elements.filter((el) => el.parent === null) ?? [];
+      const at = {
+        x: Math.min(...free.map((el) => el.x)) + 24,
+        y: Math.min(...free.map((el) => el.y)) + 24,
+      };
+      store.undo.stopCapturing();
+      if (rest) select(pasteElements(doc, rest, at, { userId, origin: LOCAL }).ids);
+      store.undo.stopCapturing();
+    } else if (ids.length > 0) select(duplicateInStore(store, ids, userId));
+    if (ids.length < selection.size || rest !== data) plansNotCopied(ids.length > 0);
+  }, [readOnly, selection, snap, store, userId, select, plansOff, doc, plansNotCopied]);
 
   const onlySelected = selection.size === 1 ? [...selection][0] : undefined;
   /** Cards the Arrange commands can move: on the canvas, unlocked, not arrows. */
@@ -2576,7 +2668,10 @@ export function Canvas({
       const rect = rectFromPoints(g.start, screenToWorld(v, p));
       const hit = new Set(g.base);
       for (const el of snap.canvas) if (intersects(rect, liveRect(el))) hit.add(el.id);
-      setSelection(hit);
+      // Unchanged while the rectangle crosses no card: nothing that shows the selection redraws.
+      setSelection((prev) =>
+        prev.size === hit.size && [...hit].every((id) => prev.has(id)) ? prev : hit,
+      );
       const a = worldToScreen(v, { x: rect.x, y: rect.y });
       setOverlay({ marquee: { x: a.x, y: a.y, w: rect.w * v.zoom, h: rect.h * v.zoom } });
       return;
@@ -3153,13 +3248,8 @@ export function Canvas({
     if (e.type !== 'keydown' || isTyping(e.target) || palette) return;
     const cmd = commandFor(e);
     if (!cmd) return;
-    // Enter on the toast's buttons, a colour's copy button and a play button presses them (#310, #308).
-    const presses =
-      e.target instanceof HTMLElement &&
-      !!e.target.closest(
-        '.ink-toast, .card__copy, .screenplay-hint, .frame-upload, [data-play-link]',
-      );
-    if (cmd.kind === 'edit' && (onArrowStyleButton(e.target) || presses)) return;
+    // Enter belongs to the button or link that has the focus, wherever it is on the page.
+    if (cmd.kind === 'edit' && isPressable(e.target)) return;
     const single = selection.size === 1 ? snap.byId.get([...selection][0] ?? '') : undefined;
     switch (cmd.kind) {
       case 'tool':
@@ -3316,6 +3406,12 @@ export function Canvas({
         return;
       }
       const data = copyElements(doc, [...selection], { instance: window.location.origin });
+      // A plan cut now could not be pasted: it stays.
+      if (e.type === 'cut' && !readOnly && plansOff && withoutPlans(data) !== data) {
+        e.preventDefault();
+        plansNotCopied();
+        return;
+      }
       encodeClipboard(e.clipboardData, data);
       e.preventDefault();
       if (e.type === 'cut' && !readOnly) deleteElements(doc, selection, LOCAL);
@@ -3324,9 +3420,15 @@ export function Canvas({
     if (readOnly) return;
     const p = lastPointer.current ?? { x: size.w / 2, y: size.h / 2 };
     const at = place(screenToWorld(vp.current, p));
-    const data = decodeClipboard(e.clipboardData);
+    const copied = decodeClipboard(e.clipboardData);
+    const data = copied && plansOff ? withoutPlans(copied) : copied;
     e.preventDefault();
     if (data) {
+      const plansLeft = data !== copied;
+      if (plansLeft && data.elements.length === 0) {
+        plansNotCopied();
+        return;
+      }
       store.undo.stopCapturing();
       let result: ReturnType<typeof pasteElements>;
       try {
@@ -3354,12 +3456,13 @@ export function Canvas({
           undo: skipped.undo,
           error: true,
         });
+      else if (plansLeft) plansNotCopied(true);
       else if (ids.length > 1) summarize(ids, 'pasted');
       return;
     }
     const files = [...e.clipboardData.files];
     if (files.length > 0) {
-      uploadFiles(files, at, 'pasted');
+      void uploadFiles(files, at, 'pasted');
       return;
     }
     const grid = clipboardGrid(
@@ -3434,7 +3537,7 @@ export function Canvas({
           boardId,
           onInserted: () => frameInserted(frame.id, 'moved'),
         });
-      } else uploadFiles(files, at);
+      } else void uploadFiles(files, at, undefined, true);
       return;
     }
     const uri = e.dataTransfer
@@ -3465,14 +3568,15 @@ export function Canvas({
   // planListsReady): a client never converts or makes them.
   const planNotReady =
     editedEl?.type === 'plan' && !readOnly ? planListsReason(doc, editedEl.id) : null;
-  const editedPlan = editedEl?.type === 'plan' && !readOnly && !planNotReady ? editedEl : null;
+  const planToEdit = editedEl?.type === 'plan' && !readOnly ? editedEl : null;
+  const editedPlan = planNotReady || plansOff ? null : planToEdit;
   useEffect(() => {
-    if (!planNotReady || !editedEl) return;
+    if (!planToEdit || (!planNotReady && !plansOff)) return;
     setEditing(null);
-    setViewedPlanId(editedEl.id);
-    notify(t(planNotReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady'));
-  }, [planNotReady, editedEl, setEditing, notify, t]);
-  const isPhone = useIsPhone();
+    setViewedPlanId(planToEdit.id);
+    if (planNotReady)
+      notify(t(planNotReady === 'stuck' ? 'board.planListsStuck' : 'board.planListsNotReady'));
+  }, [planNotReady, plansOff, planToEdit, setEditing, notify, t]);
   const { openScene } = usePlanNav();
   const boardScenes = useMemo(
     () => storyboardOf([...snap.byId.values()]).flatMap((g) => (g.scene ? [g.scene] : [])),
@@ -3490,6 +3594,7 @@ export function Canvas({
     else setEditing(el.id);
   }, [planParam, takePlanParam, conn.status, snap, select, setEditing, readOnly]);
   const viewedPlan = viewedPlanId ? snap.byId.get(viewedPlanId) : undefined;
+  const planModuleOff = moduleOff ?? (plansOff && !readOnly ? 'plan' : null);
   const viewedBase =
     viewedPlan?.type === 'plan' && viewedPlan.variantOf
       ? snap.byId.get(viewedPlan.variantOf)
@@ -3533,9 +3638,7 @@ export function Canvas({
       ),
     [snap],
   );
-  const closePicker = useCallback(() => setEditing(null), [setEditing]);
-  // Guests have no project to count in; versions show the counts of today.
-  const boardCounts = useBoardCounts(guest ? undefined : projectId, boards);
+  const stopEditing = useCallback(() => setEditing(null), [setEditing]);
   const ctx = useMemo<BoardContextValue>(
     () => ({
       store,
@@ -3544,11 +3647,7 @@ export function Canvas({
       boardId,
       userId,
       boards,
-      boardCounts,
-      scale,
-      editing,
       setEditing,
-      cropping,
       setCropping,
       openBoard: onOpenBoard,
       openElement,
@@ -3571,27 +3670,35 @@ export function Canvas({
       boardId,
       userId,
       boards,
-      boardCounts,
-      scale,
-      editing,
       setEditing,
-      cropping,
       onOpenBoard,
       setNoteEditor,
       openElement,
     ],
   );
 
+  /** The part of the board that is drawn: what is on screen and some more around it. */
+  const drawnArea = useMemo(
+    () =>
+      size.w === 0
+        ? null
+        : inflate(visibleWorld(viewport, size.w, size.h), OVERSCAN_PX / viewport.zoom),
+    [viewport, size],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
   const visible = useMemo(() => {
-    if (size.w === 0) return [];
-    const area = inflate(visibleWorld(viewport, size.w, size.h), OVERSCAN_PX / viewport.zoom);
+    if (!drawnArea) return [];
     return snap.canvas.filter(
       (el) =>
         el.type !== 'arrow' &&
-        (selection.has(el.id) || editing === el.id || intersects(store.rectOf(el), area)),
+        (selection.has(el.id) || editing === el.id || intersects(store.rectOf(el), drawnArea)),
     );
-  }, [snap, viewport, size, selection, editing, store, sizeVersion]);
+  }, [snap, drawnArea, selection, editing, store, sizeVersion]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
+  const ground = useMemo(
+    () => (visible.length < GROUND_FROM ? null : boundsOf(visible.map((el) => store.rectOf(el)))),
+    [visible, store, sizeVersion],
+  );
 
   // shortcut: only pictures placed on the canvas autoplay on a large board, not those inside a
   // column or group (no canvas rect without measuring the DOM); they still play on hover.
@@ -3643,12 +3750,23 @@ export function Canvas({
     () => snap.canvas.filter((e): e is ArrowElement => e.type === 'arrow'),
     [snap],
   );
-  // Where each arrow is drawn now, following the cards being dragged or resized.
+  // Where each arrow is with nothing being dragged or resized.
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizeVersion invalidates measured heights
+  const restingEnds = useMemo(
+    () => new Map(arrows.map((arrow) => [arrow.id, arrowGeometry(arrow, cardRect)])),
+    [arrows, cardRect, sizeVersion],
+  );
+  // Where each arrow is drawn now, following the cards being dragged or resized; the same map
+  // while no arrow does, so the arrows are not drawn again.
+  const { moving, offset, resize } = overlay;
   const arrowEndsById = useMemo(() => {
-    const out = new Map<string, ArrowGeometry>();
-    if (arrows.length === 0) return out;
-    const { moving, offset, resize } = overlay;
+    const changes = (id: string | undefined) =>
+      !!id && ((offset && moving?.has(id)) || resize?.has(id));
+    const following = arrows.filter(
+      (a) => changes(a.id) || changes(a.from.elementId) || changes(a.to.elementId),
+    );
+    if (following.length === 0) return restingEnds;
+    const out = new Map(restingEnds);
     const shifted = (id: string) => {
       if (resize?.has(id)) {
         const el = snap.byId.get(id);
@@ -3657,7 +3775,7 @@ export function Canvas({
       const r = cardRect(id);
       return r && offset && moving?.has(id) ? { ...r, x: r.x + offset.dx, y: r.y + offset.dy } : r;
     };
-    for (const arrow of arrows) {
+    for (const arrow of following) {
       const moved = offset && moving?.has(arrow.id);
       const shift = (end: ArrowElement['from']) =>
         moved && !(end.elementId && cardRect(end.elementId))
@@ -3669,7 +3787,32 @@ export function Canvas({
       );
     }
     return out;
-  }, [arrows, overlay, cardRect, snap.byId, shownRect, sizeVersion]);
+  }, [arrows, restingEnds, moving, offset, resize, cardRect, snap.byId, shownRect]);
+  // Dragged cards follow the pointer by their nodes alone, so a move draws none of them again.
+  // Again when `visible` changes: a card may have come into the document during the drag.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: visible and moving say which nodes
+  useLayoutEffect(() => {
+    if (!offset) return;
+    const nodes = rootRef.current?.querySelectorAll<HTMLElement>(
+      '.canvas__world > .card.is-moving',
+    );
+    for (const node of nodes ?? [])
+      node.style.transform = `translate(${offset.dx}px, ${offset.dy}px)`;
+    return () => {
+      for (const node of nodes ?? []) node.style.transform = '';
+    };
+  }, [offset, moving, visible]);
+  // Only the arrows near the view are drawn, as the cards; the same list while they are the same.
+  const shownArrowsRef = useRef<readonly ArrowElement[]>([]);
+  const shownArrows = useMemo(() => {
+    const next = arrows.filter((arrow) => {
+      if (selection.has(arrow.id) || editing === arrow.id || moving?.has(arrow.id)) return true;
+      const end = arrowEndsById.get(arrow.id);
+      return !!end && !!drawnArea && arrowInArea(arrow, end, drawnArea);
+    });
+    if (!sameList(shownArrowsRef.current, next, Object.is)) shownArrowsRef.current = next;
+    return shownArrowsRef.current;
+  }, [arrows, arrowEndsById, drawnArea, selection, editing, moving]);
 
   const selectedEls = useMemo(
     () => [...selection].map((id) => snap.byId.get(id)).filter((e): e is Element => !!e),
@@ -3979,7 +4122,7 @@ export function Canvas({
           ...(single?.type === 'frame'
             ? [{ label: t('board.menu.details'), action: () => openElement(single) }]
             : []),
-          ...(single?.type === 'plan' && !readOnly
+          ...(single?.type === 'plan' && !readOnly && !plansOff
             ? [{ label: t('board.plan.edit'), shortcut: '↵', action: () => openElement(single) }]
             : []),
           ...(single?.type === 'plan'
@@ -4158,7 +4301,7 @@ export function Canvas({
           ...(single?.type === 'table' && !readOnly && !single.locked
             ? tableMenu(doc, single, menu.cell, t)
             : []),
-          ...(single?.type === 'plan' && !readOnly
+          ...(single?.type === 'plan' && !readOnly && !plansOff
             ? [
                 {
                   label: t('board.plan.linkSceneMenu'),
@@ -4316,6 +4459,7 @@ export function Canvas({
     snap,
     openScene,
     newVariant,
+    plansOff,
     detectedScripts,
     openDetectedScript,
     offers,
@@ -4384,7 +4528,8 @@ export function Canvas({
   const rectOf = useCallback((el: Element) => store.rectOf(el), [store, sizeVersion]);
   // The free part of the canvas, as the bounds of a board kept around its content use it (#324).
   const freeArea = freeSize(size, freeInset.current);
-  const draggingNested = overlay.ghost ? new Set([overlay.ghost.element.id]) : undefined;
+  const ghostId = overlay.ghost?.element.id;
+  const draggingNested = useMemo(() => (ghostId ? new Set([ghostId]) : undefined), [ghostId]);
   /** Cards with a selection outline or handles, their own or a nested card's. */
   /** Where a card someone else selected sits on the board; nested cards show their column. */
   const peerRect = (id: string) => {
@@ -4392,6 +4537,29 @@ export function Canvas({
     if (el?.parent) el = snap.byId.get(el.parent);
     return el ? store.rectOf(el) : null;
   };
+
+  const worldTransform = `translate(${-viewport.x * viewport.zoom}px, ${-viewport.y * viewport.zoom}px) scale(${viewport.zoom})`;
+
+  // Kept the same while the view moves, so the bars around the board are not drawn again.
+  const jumpTo = useCallback(
+    (p: Point) => setViewport(centerOn(vp.current, p, size.w, size.h)),
+    [setViewport, size],
+  );
+  const snapControl = useMemo(
+    () => (readOnly ? undefined : { on: magnet, onToggle: toggleMagnet }),
+    [readOnly, magnet, toggleMagnet],
+  );
+  const productionId = production?.id;
+  const dockActions = useMemo(
+    () => ({
+      onAdd: (type: ToolType) => void add(type),
+      onCanvas: (kind?: BoardKind) => void insertCanvas(kind),
+      onProduction: productionId ? () => onOpenBoard(productionId) : undefined,
+      onScreenplay: () => setImportingScript(true),
+      onVoiceNote: canRecord() ? () => setRecording(center()) : undefined,
+    }),
+    [add, insertCanvas, productionId, onOpenBoard, center],
+  );
 
   // Roving focus (#825): Tab reaches one card, the focused, the selected or the first one.
   const focusBoxes = () =>
@@ -4404,6 +4572,10 @@ export function Canvas({
     (cardFocus && visible.some((el) => el.id === cardFocus) && cardFocus) ||
     (selection.size === 1 && visible.find((el) => selection.has(el.id))?.id) ||
     firstCard(focusBoxes());
+
+  /** Whether a card, or one inside it, is the one being edited or cropped. */
+  const holds = (el: Element, id: string | null): id is string =>
+    id !== null && (el.id === id || snap.byId.get(id)?.parent === el.id);
 
   // The card playing a video gets the zoom too: its controls keep their screen size.
   const drawsOutline = (el: Element) =>
@@ -4425,7 +4597,7 @@ export function Canvas({
       : null;
 
   return (
-    <BoardContext.Provider value={ctx}>
+    <CardContexts value={ctx} scale={scale}>
       <div
         ref={rootRef}
         tabIndex={-1}
@@ -4483,21 +4655,28 @@ export function Canvas({
           className={
             viewport.zoom < FAR_ZOOM ? 'canvas__world canvas__world--far' : 'canvas__world'
           }
-          style={{
-            transform: `translate(${-viewport.x * viewport.zoom}px, ${-viewport.y * viewport.zoom}px) scale(${viewport.zoom})`,
-          }}
+          style={{ transform: worldTransform }}
         >
+          {ground && (
+            <div
+              className="canvas__ground"
+              aria-hidden="true"
+              style={{ left: ground.x, top: ground.y, width: ground.w, height: ground.h }}
+            />
+          )}
           <PlayingContext.Provider value={playing}>
             {visible.map((el) => (
               <Card
                 key={el.id}
                 element={el}
                 selected={selection.has(el.id)}
-                offset={overlay.moving?.has(el.id) ? overlay.offset : undefined}
+                moving={!!offset && !!moving?.has(el.id)}
                 resize={overlay.resize?.get(el.id)}
                 childrenOf={isContainer(el) ? snap.columns.get(el.id) : undefined}
                 selection={isContainer(el) ? selection : undefined}
                 draggingIds={isContainer(el) ? draggingNested : undefined}
+                editing={holds(el, editing) ? editing : undefined}
+                cropping={holds(el, cropping) ? cropping : undefined}
                 zoom={drawsOutline(el) ? viewport.zoom : undefined}
                 tabStop={el.id === tabStop}
               />
@@ -4532,7 +4711,7 @@ export function Canvas({
                     );
                   })()
                 : null)}
-          <PresenceLayer peers={peers} zoom={viewport.zoom} rectOf={peerRect} />
+          <PeerOutlines peers={peers} zoom={viewport.zoom} rectOf={peerRect} />
           {overlay.ghost && (
             <div
               className="canvas__ghost"
@@ -4549,12 +4728,12 @@ export function Canvas({
           {(arrows.length > 0 || overlay.arrow) && (
             <ArrowLayer
               doc={doc}
-              arrows={arrows}
+              arrows={shownArrows}
               ends={arrowEndsById}
               selection={selection}
               editing={editing}
               draft={overlay.arrow}
-              onDone={() => setEditing(null)}
+              onDone={stopEditing}
             />
           )}
           {overlay.guides?.map((g) => (
@@ -4578,6 +4757,9 @@ export function Canvas({
               }
             />
           ))}
+        </div>
+        <div className="canvas__peers" style={{ transform: worldTransform }}>
+          <PeerCursors peers={peers} zoom={viewport.zoom} />
         </div>
 
         {overlay.marquee && (
@@ -4920,7 +5102,17 @@ export function Canvas({
                 ? undefined
                 : { peers, presence, saves: conn.saves, status: conn.status, projectId, boardId }
             }
-            onClose={() => setNoteSheet(null)}
+            onClose={() => {
+              const body = store.map(noteSheet)?.get('body');
+              if (
+                newNote.current === noteSheet &&
+                !readOnly &&
+                body instanceof Y.XmlFragment &&
+                isEmpty(body)
+              )
+                deleteElements(doc, [noteSheet]);
+              setNoteSheet(null);
+            }}
             onEditOnCanvas={() => {
               setEditing(noteSheet);
               setNoteSheet(null);
@@ -4941,6 +5133,7 @@ export function Canvas({
               readOnly={readOnly}
               onClose={() => setFramePanel(null)}
               onDraw={() => setDrawing(panelFrame.id)}
+              onDelete={() => deleteCards(new Set([panelFrame.id]))}
               onInserted={(result) => frameInserted(panelFrame.id, result)}
             />
           </div>
@@ -5000,9 +5193,20 @@ export function Canvas({
             scope={guest || preview ? undefined : { projectId, boardId }}
             onSwitch={setViewedPlanId}
             onClose={() => setViewedPlanId(null)}
+            notice={
+              planModuleOff ? (
+                <ModuleOff
+                  module={planModuleOff}
+                  onTurnOn={() => {
+                    setViewedPlanId(null);
+                    setEditing(viewedPlan.id);
+                  }}
+                />
+              ) : undefined
+            }
           />
         )}
-        {pickingScenes?.type === 'plan' && scenePicker && (
+        {pickingScenes?.type === 'plan' && scenePicker && !readOnly && !plansOff && (
           <ScenePicker
             store={store}
             plan={pickingScenes}
@@ -5096,7 +5300,7 @@ export function Canvas({
             used={usedColors}
             onChange={(hex) => updateElement(doc, pickingColor.id, { hex }, LOCAL)}
             onCopied={notify}
-            onClose={closePicker}
+            onClose={stopEditing}
           />
         )}
         {menu &&
@@ -5134,7 +5338,7 @@ export function Canvas({
             rectOf={rectOf}
             viewport={viewport}
             size={size}
-            onJump={(p) => setViewport(centerOn(vp.current, p, size.w, size.h))}
+            onJump={jumpTo}
           />
           <ZoomControls
             zoom={viewport.zoom}
@@ -5145,7 +5349,7 @@ export function Canvas({
               viewport.zoom <=
                 minZoomFor(panArea(content, freeArea.w, freeArea.h), freeArea.w, freeArea.h) + 1e-3
             }
-            snap={readOnly ? undefined : { on: magnet, onToggle: toggleMagnet }}
+            snap={snapControl}
           />
         </div>
         {!readOnly && (
@@ -5154,19 +5358,15 @@ export function Canvas({
             <Toolbar
               tool={tool}
               onTool={setTool}
-              onAdd={(type) => void add(type)}
-              onCanvas={(kind) => void insertCanvas(kind)}
-              onProduction={production ? () => onOpenBoard(production.id) : undefined}
-              onScreenplay={() => setImportingScript(true)}
+              {...dockActions}
               onModuleOn={turnOnModule}
-              onVoiceNote={canRecord() ? () => setRecording(center()) : undefined}
               phone={isPhone}
             />
           </div>
         )}
         {recording && !readOnly && (
           <VoiceNoteRecorder
-            onSave={(file) => uploadFiles([file], recording)}
+            onSave={(file) => void uploadFiles([file], recording)}
             onClose={() => setRecording(null)}
           />
         )}
@@ -5187,6 +5387,8 @@ export function Canvas({
                 dropping={overlay.drop?.kind === 'unsorted'}
                 dragging={overlay.moving !== undefined}
                 draggingIds={draggingNested}
+                editing={editing}
+                cropping={cropping}
               />
             </PlayingContext.Provider>
           )}
@@ -5275,7 +5477,11 @@ export function Canvas({
             }
             showLabel={toast.action?.label}
             onUndo={
-              toast.undo === true ? () => store.undo.undo() : toast.undo ? toast.undo : undefined
+              !toast.undo || readOnly
+                ? undefined
+                : toast.undo === true
+                  ? () => store.undo.undo()
+                  : toast.undo
             }
             history={store.undo}
             onClose={closeToast}
@@ -5289,10 +5495,35 @@ export function Canvas({
           onChange={(e) => {
             const files = [...(e.target.files ?? [])];
             e.target.value = '';
-            uploadFiles(files, pendingImageAt.current ?? center());
+            void uploadFiles(files, pendingImageAt.current ?? center());
           }}
         />
       </div>
+    </CardContexts>
+  );
+}
+
+/**
+ * What the cards read, beside their props. The boards' counts are asked for here, not in the
+ * canvas: they change with every card added, and only the board cards show them.
+ */
+function CardContexts({
+  value,
+  scale,
+  children,
+}: {
+  value: BoardContextValue;
+  scale: number;
+  children: ReactNode;
+}) {
+  // Guests have no project to count in; versions show the counts of today.
+  const guest = useContext(GuestModeContext);
+  const counts = useBoardCounts(guest ? undefined : value.projectId, value.boards);
+  return (
+    <BoardContext.Provider value={value}>
+      <ScaleContext.Provider value={scale}>
+        <BoardCountsContext.Provider value={counts}>{children}</BoardCountsContext.Provider>
+      </ScaleContext.Provider>
     </BoardContext.Provider>
   );
 }
@@ -5329,6 +5560,7 @@ function LinkDraft({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const id = useId();
   const [value, setValue] = useState('');
   const [error, setError] = useState(false);
   return (
@@ -5338,9 +5570,7 @@ function LinkDraft({
       data-chrome
       onSubmit={(e) => {
         e.preventDefault();
-        const text = value.trim();
-        const url = /^[a-z]+:\/\//i.test(text) ? text : `https://${text}`;
-        const href = webUrl(url);
+        const href = typedUrl(value);
         if (href) onSubmit(href);
         else setError(true);
       }}
@@ -5351,6 +5581,7 @@ function LinkDraft({
         placeholder={t('board.link.placeholder')}
         aria-label={t('board.link.label')}
         aria-invalid={error || undefined}
+        aria-describedby={id}
         onChange={(e) => {
           setValue(e.target.value);
           setError(false);
@@ -5358,6 +5589,9 @@ function LinkDraft({
         onKeyDown={(e) => e.key === 'Escape' && onCancel()}
         onBlur={() => !value && onCancel()}
       />
+      <p id={id} role="alert">
+        {error && t('board.contextual.invalidLink')}
+      </p>
     </form>
   );
 }

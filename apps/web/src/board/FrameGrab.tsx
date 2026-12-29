@@ -406,14 +406,9 @@ export function FrameGrab({
                   ? t('frameGrab.tabTitle')
                   : t('frameGrab.destination')}
             </h2>
-            <button
-              type="button"
-              className="ink-btn ink-btn--ghost"
-              aria-label={t('viewer.close')}
-              onClick={closePanel}
-            >
+            <Button variant="ghost" aria-label={t('viewer.close')} onClick={closePanel}>
               <Icon name="close" size={18} />
-            </button>
+            </Button>
           </div>
           {error && (
             <div className="viewer__grab-call is-danger" role="alert">
@@ -578,22 +573,20 @@ export function FrameGrab({
                 <p className="ink-muted">{t('frameGrab.hiddenDestination')}</p>
               )}
               {!frames.length && <p className="ink-muted">{t('frameGrab.noFrames')}</p>}
-              <button
-                type="button"
-                className={`ink-btn ${target ? 'ink-btn--primary' : 'ink-btn--secondary'}`}
+              <Button
+                variant={target ? 'primary' : 'secondary'}
                 disabled={busy || !frames.some((f) => f.id === target)}
                 onClick={() => void save(target)}
               >
                 {t('frameGrab.useFrame')}
-              </button>
-              <button
-                type="button"
-                className={`ink-btn ${target ? 'ink-btn--secondary' : 'ink-btn--primary'}`}
+              </Button>
+              <Button
+                variant={target ? 'secondary' : 'primary'}
                 disabled={busy}
                 onClick={() => void save(null)}
               >
                 {t('frameGrab.addBoard')}
-              </button>
+              </Button>
               {shot && (
                 <Button variant="ghost" disabled={busy} onClick={() => void captureTab()}>
                   {t('frameGrab.tabAgain')}

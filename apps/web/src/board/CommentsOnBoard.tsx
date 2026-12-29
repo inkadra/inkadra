@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api.ts';
 import { Thread, useCardLabel } from './CommentsPanel.tsx';
-import { bubbleLayout, popoverPosition, type Rect } from './comments-on-board-model.ts';
+import { followCards } from './follow-cards.ts';
 import { ReactionBar } from './ReactionBar.tsx';
 import {
   canComment,
@@ -69,75 +69,19 @@ export function CommentsOnBoard() {
     if (popover && !ids.includes(popover)) closePopover();
   }, [popover, ids]);
 
-  // Place everything every frame from the cards as drawn: no coordinates are stored.
+  // Everything follows the cards as drawn: no coordinates are stored.
+  const follow = useRef<ReturnType<typeof followCards> | null>(null);
   useEffect(() => {
-    if (!shown) return;
-    let frame = 0;
-    const place = () => {
-      const root = layer.current;
-      const canvas = document.querySelector<HTMLElement>('[data-testid="canvas"]');
-      if (root && canvas) {
-        const area = canvas.getBoundingClientRect();
-        root.style.left = `${area.left}px`;
-        root.style.top = `${area.top}px`;
-        root.style.width = `${area.width}px`;
-        root.style.height = `${area.height}px`;
-        for (const node of root.querySelectorAll<HTMLElement>('[data-reactions]')) {
-          const card = document.querySelector<HTMLElement>(
-            `.card[data-el="${CSS.escape(node.dataset.reactions ?? '')}"]`,
-          );
-          const rect = card?.getBoundingClientRect();
-          const layout =
-            card && rect
-              ? bubbleLayout(toRect(rect, area), card.offsetWidth, {
-                  w: area.width,
-                  h: area.height,
-                })
-              : null;
-          node.hidden = !layout;
-          if (layout && rect)
-            node.style.transform = `translate(${rect.left - area.left}px, ${rect.bottom - area.top + 6}px) scale(${layout.scale})`;
-        }
-        const line = root.querySelector<SVGLineElement>('[data-link]');
-        line?.setAttribute('visibility', 'hidden');
-        for (const bubble of root.querySelectorAll<HTMLElement>('[data-bubble]')) {
-          const card = document.querySelector<HTMLElement>(
-            `.card[data-el="${CSS.escape(bubble.dataset.bubble ?? '')}"]`,
-          );
-          const rect = card?.getBoundingClientRect();
-          const layout =
-            card && rect
-              ? bubbleLayout(toRect(rect, area), card.offsetWidth, {
-                  w: area.width,
-                  h: area.height,
-                })
-              : null;
-          bubble.hidden = !layout;
-          if (!layout) continue;
-          bubble.style.transform = `translate(${layout.x}px, ${layout.y}px) translate(-20%, -50%) scale(${layout.scale})`;
-          if (bubble.dataset.bubble !== getReviews().popover) continue;
-          const pop = root.querySelector<HTMLElement>('[data-popover]');
-          if (!pop || !rect) continue;
-          const at = popoverPosition(
-            toRect(rect, area),
-            { w: pop.offsetWidth, h: pop.offsetHeight },
-            { w: area.width, h: area.height },
-          );
-          pop.style.transform = `translate(${at.x}px, ${at.y}px)`;
-          if (line) {
-            line.setAttribute('x1', String(layout.x));
-            line.setAttribute('y1', String(layout.y));
-            line.setAttribute('x2', String(at.side === 'right' ? at.x : at.x + pop.offsetWidth));
-            line.setAttribute('y2', String(at.y + Math.min(24, pop.offsetHeight / 2)));
-            line.setAttribute('visibility', 'visible');
-          }
-        }
-      }
-      frame = requestAnimationFrame(place);
+    if (!shown || !layer.current) return;
+    const following = followCards(layer.current, () => getReviews().popover);
+    follow.current = following;
+    return () => {
+      follow.current = null;
+      following.stop();
     };
-    place();
-    return () => cancelAnimationFrame(frame);
   }, [shown]);
+  // A bubble, chips or a popover just drawn wait for their place.
+  useEffect(() => follow.current?.schedule());
 
   // The CSS hides the count badge of the cards while the bubbles stand in for it, and every
   // marker (badges and pins) while "Show on board" is off (review.css).
@@ -178,14 +122,6 @@ export function CommentsOnBoard() {
     document.body,
   );
 }
-
-const toRect = (r: DOMRect, area: DOMRect): Rect => ({
-  left: r.left - area.left,
-  right: r.right - area.left,
-  top: r.top - area.top,
-  bottom: r.bottom - area.top,
-  width: r.width,
-});
 
 function BubbleButton({ elementId, open }: { elementId: string; open: number }) {
   const { t } = useTranslation();

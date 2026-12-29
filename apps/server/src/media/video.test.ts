@@ -1,10 +1,16 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { tempDir } from '../test-tmpdir.ts';
 import {
   copiesVideo,
   DEFAULT_PROXY_SETTINGS,
   decodesOnGpu,
+  extractVideoFrame,
   liveDecodable,
   MAX_INT32,
+  mediaTools,
   parseProbe,
   proxyArgs,
   proxyMaxBytes,
@@ -13,10 +19,12 @@ import {
   safeInput,
   shortCopy,
   sniffAudio,
+  sniffVideo,
   type VideoInfo,
   webPlayable,
 } from './video.ts';
 
+const tools = await mediaTools();
 const info = (over: Partial<VideoInfo> = {}): VideoInfo => ({
   durationMs: 10_000,
   width: 1920,
@@ -120,6 +128,95 @@ describe('parseProbe', () => {
     expect(claim('2147484')).toBeNull();
     expect(claim('1e300')).toBeNull();
     expect(claim('Infinity')).toBeNull();
+  });
+});
+
+describe('sniffVideo', () => {
+  it('takes a text that starts like an old QuickTime file for a text', () => {
+    for (const text of [
+      'The free plan of the scene',
+      'the mdat file is plain text',
+      'var mdat = 1',
+      '\n   free beer',
+      'più mdat, perché no',
+      `1234G${'a'.repeat(191)}G`,
+      `G${'a'.repeat(187)}G`,
+    ])
+      expect(sniffVideo(Buffer.from(text)), text).toBeNull();
+    // An atom needs a size that holds its own header; a packet, a header that can be read.
+    expect(sniffVideo(Buffer.from('\0\0\0\x04mdat\0\0'))).toBeNull();
+    expect(sniffVideo(Buffer.from('\0\0\0\x10wide\0\0'))).toBeNull();
+    expect(sniffVideo(Buffer.alloc(400).fill(0x47, 4, 5).fill(0x47, 196, 197))).toBeNull();
+  });
+
+  it('takes every size an old QuickTime file starts with', () => {
+    const head = (size: number, atom: string) => {
+      const bytes = Buffer.alloc(256);
+      bytes.writeUInt32BE(size);
+      bytes.write(atom, 4, 'latin1');
+      return bytes;
+    };
+    // 0: up to the end of the file; 1: a 64-bit size follows; the last one reads "aaaa".
+    for (const size of [0, 1, 8, 5_000_000, 0x61616161])
+      for (const atom of ['mdat', 'moov', 'free', 'skip'])
+        expect(sniffVideo(head(size, atom)), `${size} ${atom}`).toBe('video/quicktime');
+    expect(sniffVideo(head(8, 'wide'))).toBe('video/quicktime');
+  });
+
+  it.skipIf(!tools.ffmpeg)('names containers ffmpeg reads a frame from', async () => {
+    const dir = tempDir('inkadra-sniff-');
+    const ffmpeg = tools.ffmpeg ?? 'ffmpeg';
+    const make = (name: string, ...args: string[]) => {
+      const out = join(dir, name);
+      execFileSync(ffmpeg, [
+        ...['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x36:r=12:d=0.5'],
+        ...args,
+        out,
+      ]);
+      return out;
+    };
+    // An old QuickTime file: the `ftyp` atom of a new one turned into free space.
+    const old = make('old.mov', '-c:v', 'mpeg4');
+    const bytes = readFileSync(old);
+    bytes.write('free', 4, 'latin1');
+    writeFileSync(old, bytes);
+    // The same without any `ftyp`: the media first, with a size of 32 and of 64 bits. Its data
+    // stays where the index says, the header grows over the atoms before it.
+    const plain = readFileSync(make('new.mov', '-c:v', 'mpeg4'));
+    const end = plain.indexOf('mdat') - 4 + plain.readUInt32BE(plain.indexOf('mdat') - 4);
+    const short = Buffer.from(plain);
+    short.writeUInt32BE(end, 0);
+    short.write('mdat', 4, 'latin1');
+    const long = Buffer.from(plain);
+    long.writeUInt32BE(1, 0);
+    long.write('mdat', 4, 'latin1');
+    long.writeBigUInt64BE(BigInt(end), 8);
+    // The index first: `ftyp` moves after it, as free space.
+    const fast = readFileSync(make('fast.mov', '-c:v', 'mpeg4', '-movflags', 'faststart'));
+    const ftyp = fast.readUInt32BE(0);
+    const moov = ftyp + fast.readUInt32BE(ftyp);
+    expect(fast.toString('latin1', ftyp + 4, ftyp + 8)).toBe('moov');
+    const space = Buffer.from(fast.subarray(0, ftyp));
+    space.write('free', 4, 'latin1');
+    const first = Buffer.concat([fast.subarray(ftyp, moov), space, fast.subarray(moov)]);
+    const written = [short, long, first].map((body, i) => {
+      const path = join(dir, `atoms-${i}.mov`);
+      writeFileSync(path, body);
+      return [path, 'video/quicktime'] as const;
+    });
+    const avchd = make('clip.m2ts', '-c:v', 'mpeg2video', '-mpegts_m2ts_mode', '1');
+    for (const [file, container] of [
+      [old, 'video/quicktime'],
+      ...written,
+      [avchd, 'video/mp2t'],
+      [make('h264.m2ts', '-c:v', 'libx264', '-mpegts_m2ts_mode', '1'), 'video/mp2t'],
+      [make('clip.ts', '-c:v', 'libx264'), 'video/mp2t'],
+    ] as const) {
+      expect(sniffVideo(readFileSync(file).subarray(0, 256))).toBe(container);
+      const out = join(dir, `${container.slice(6)}.png`);
+      await extractVideoFrame(ffmpeg, file, out, 0, container);
+      expect(readFileSync(out).subarray(1, 4).toString()).toBe('PNG');
+    }
   });
 });
 

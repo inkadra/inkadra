@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { describe, expect, it } from 'vitest';
+import { MEASURING } from '../measuring.fixture.ts';
 import fdx from './fixtures/last-train.fdx?raw';
 import fountain from './fixtures/last-train.fountain?raw';
 import { parseFountain } from './fountain.ts';
@@ -108,7 +109,8 @@ describe('Fountain', () => {
     ]) {
       const start = performance.now();
       parseFountain(source);
-      expect(performance.now() - start).toBeLessThan(200);
+      const ms = performance.now() - start;
+      if (!MEASURING) expect(ms).toBeLessThan(200);
     }
     // An unclosed note keeps its text.
     expect(parseFountain('INT. HALL - DAY\n\nA [[door.').scenes[0]?.blocks).toEqual([

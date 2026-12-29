@@ -27,6 +27,7 @@ import {
   checkBackupDir,
   copyReadable,
   copyWritable,
+  MEDIA_BYTES,
   nextBackupAt,
   reapStaleBackups,
   restoreBackup,
@@ -862,12 +863,21 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
     const [p] = await admin`insert into project (name, position) values ('Rushes', 'a0')
       returning id`;
     const [a] = await admin`insert into asset (project_id, kind, mime, filename, size,
-      storage_key, status) values (${p?.id}, 'image', 'image/png', 'still.png',
-      ${original.length}, 'originals/still', 'ready') returning id`;
-    await admin`insert into asset_variant (asset_id, size, width, height, storage_key, bytes)
-      values (${a?.id}, '256', 256, 144, ${`variants/${a?.id}/256.webp`}, ${thumb.length})`;
+      storage_key, status, animated) values (${p?.id}, 'image', 'image/gif', 'loop.gif',
+      ${original.length}, 'originals/still', 'ready', true) returning id`;
+    // Moving thumbnails stop at 1024 px and have no rows.
+    for (const [size, height] of [
+      ['256', 144],
+      ['2048', 1152],
+    ] as const)
+      await admin`insert into asset_variant (asset_id, size, width, height, storage_key, bytes)
+        values (${a?.id}, ${size}, ${Number(size)}, ${height},
+          ${`variants/${a?.id}/${size}.webp`}, ${thumb.length})`;
+    const moving = Buffer.from('a small moving picture');
     await files.write('originals/still', original, 'image/png');
     await files.write(`variants/${a?.id}/256.webp`, thumb, 'image/webp');
+    await files.write(`variants/${a?.id}/2048.webp`, thumb, 'image/webp');
+    await files.write(`variants/${a?.id}/256-animated.webp`, moving, 'image/webp');
     await admin`insert into instance_setting (key, value)
       values ('backup', ${admin.json({ includeMedia: true })})`;
     const client = postgres(fresh, { max: 2, onnotice: () => {} });
@@ -879,11 +889,12 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
         { ...backupDeps(), db: other, databaseUrl: fresh, storage: files, backupDir },
         row?.id as string,
       );
-      expect(done).toMatchObject({ status: 'ready', mediaCount: 2, verifyComplete: true });
-      expect(done?.mediaBytes).toBe(original.length + thumb.length);
+      expect(done).toMatchObject({ status: 'ready', mediaCount: 4, verifyComplete: true });
+      const mediaBytes = original.length + 2 * thumb.length + moving.length;
+      expect(done?.mediaBytes).toBe(mediaBytes);
       expect(toBackup(done as NonNullable<typeof done>).media).toEqual({
-        count: 2,
-        bytes: original.length + thumb.length,
+        count: 4,
+        bytes: mediaBytes,
       });
       const file = join(backupDir, done?.fileName as string);
 
@@ -921,8 +932,11 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
         tmpDir: join(deps.root, 'tmp'),
         log,
       });
-      expect(report.files).toMatchObject({ listed: 2, restored: 2, failed: 0, missing: 0 });
+      expect(report.files).toMatchObject({ listed: 4, restored: 4, failed: 0, missing: 0 });
       expect(await readAll(await empty.read('originals/still'))).toEqual(original);
+      expect(await readAll(await empty.read(`variants/${a?.id}/256-animated.webp`))).toEqual(
+        moving,
+      );
       expect(await readAll(await empty.read(`variants/${a?.id}/256.webp`))).toEqual(thumb);
 
       // A damaged archive is read back whole first: it never touches the database.
@@ -971,26 +985,35 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
       );
       expect(partial).toMatchObject({
         status: 'ready',
-        mediaCount: 1,
+        mediaCount: 3,
         verifyComplete: true,
         missingFiles: 1,
       });
-      expect(partial?.mediaBytes).toBe('a rewritten picture'.length);
+      expect(partial?.mediaBytes).toBe(3 * 'a rewritten picture'.length);
 
-      // More files than a restore can read: refused before anything is written.
-      const many = await startBackup(other, 'manual', null);
-      const refused = await runBackup(
-        {
-          ...backupDeps(),
-          db: other,
-          databaseUrl: fresh,
-          storage: files,
-          backupDir,
-          mediaFilesMax: 1,
-        },
-        many?.id as string,
-      );
-      expect(refused).toMatchObject({ status: 'failed', failure: 'internal' });
+      // More files than a restore can read: refused before anything is written. Every file of
+      // the archive counts, the moving thumbnail too.
+      const limited = async (mediaFilesMax: number) => {
+        const next = await startBackup(other, 'manual', null);
+        return runBackup(
+          {
+            ...backupDeps(),
+            db: other,
+            databaseUrl: fresh,
+            storage: files,
+            backupDir,
+            mediaFilesMax,
+          },
+          next?.id as string,
+        );
+      };
+      expect(await limited(3)).toMatchObject({ status: 'failed', failure: 'internal' });
+      expect(await limited(4)).toMatchObject({ status: 'ready', mediaCount: 4 });
+      const [estimate] = await admin.unsafe(MEDIA_BYTES);
+      expect(estimate).toEqual({
+        files: 4,
+        n: String(original.length + 2 * thumb.length + 512 * 1024),
+      });
       expect((await readdir(backupDir)).filter((n) => n.endsWith('.partial'))).toEqual([]);
     } finally {
       await admin.end({ timeout: 1 });
@@ -1315,6 +1338,105 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
     }
   });
 
+  it('never overwrites a takeover run or orphans its archive', async () => {
+    const at = await smallInstance('takeover_race');
+    try {
+      const storage = localStorage(join(tempDir('bucket-'), 'files'));
+      const remote: BackupRemote = {
+        storage,
+        prefix: BUCKET_PREFIX,
+        label: 'test',
+        destination: 'test',
+      };
+      // Keep 2 backups so a follow-up run does not evict Run 2's archive while retrying orphans.
+      await at.db
+        .update(instanceSetting)
+        .set({ value: { retention: 2 } })
+        .where(eq(instanceSetting.key, 'backup'));
+      const row = await startBackup(at.db, 'manual', null);
+      const id = row?.id as string;
+
+      let releaseRun1!: () => void;
+      const run1Paused = new Promise<void>((resolve) => {
+        releaseRun1 = resolve;
+      });
+      let signalEntered!: () => void;
+      const enteredBucket = new Promise<void>((resolve) => {
+        signalEntered = resolve;
+      });
+      let run1Key = '';
+      // Bucket refuses Run 1's immediate cleanup so the orphan fallback is exercised too.
+      const slowAndRefusing = {
+        ...storage,
+        async writeStream(key: string, body: Readable, contentType: string) {
+          run1Key = key;
+          signalEntered();
+          await run1Paused;
+          return storage.writeStream(key, body, contentType);
+        },
+        remove: () => Promise.reject(new Error('503 Slow Down')),
+      };
+
+      const run1 = runBackup(
+        {
+          db: at.db,
+          storage: at.storage,
+          backupDir: at.backupDir,
+          migrationsFolder: migrations,
+          remote: { ...remote, storage: slowAndRefusing },
+          databaseUrl: at.databaseUrl,
+          log: at.log,
+        },
+        id,
+      );
+      await enteredBucket;
+
+      // Heartbeat goes stale past TAKEOVER_MS, so Run 2 takes over and finishes first.
+      await at.db
+        .update(instanceBackup)
+        .set({ heartbeatAt: new Date(Date.now() - 120_000) })
+        .where(eq(instanceBackup.id, id));
+      await new Promise((r) => setTimeout(r, 1100));
+      const run2 = await runBackup(
+        {
+          db: at.db,
+          storage: at.storage,
+          backupDir: at.backupDir,
+          migrationsFolder: migrations,
+          remote,
+          databaseUrl: at.databaseUrl,
+          log: at.log,
+        },
+        id,
+      );
+      expect(run2).toMatchObject({ status: 'ready', copiedToBucket: true, removedAt: null });
+      const run2File = run2?.fileName as string;
+
+      releaseRun1();
+      expect(await run1).toBeNull();
+
+      // Run 2's row and archive on disk + in bucket stay intact; Run 1's local file is gone.
+      const after = await at.read(id);
+      expect(after).toMatchObject({ status: 'ready', fileName: run2File, removedAt: null });
+      const filesOnDisk = await readdir(at.backupDir);
+      expect(filesOnDisk).toEqual([run2File]);
+      expect(await storage.size(`${BUCKET_PREFIX}${run2File}`)).toBeGreaterThan(0);
+      expect(await storage.size(run1Key)).toBeGreaterThan(0);
+
+      // Next backup's retention cleans up Run 1's orphaned bucket copy without touching Run 2.
+      await at.run(remote);
+      expect(await storage.size(run1Key)).toBeNull();
+      expect(await storage.size(`${BUCKET_PREFIX}${run2File}`)).toBeGreaterThan(0);
+      expect(await at.read(id)).toMatchObject({
+        status: 'ready',
+        fileName: run2File,
+        removedAt: null,
+      });
+    } finally {
+      await at.close();
+    }
+  }, 60_000);
+
   it('keeps listing an archive it cannot remove, and goes on with the others', async () => {
     const at = await smallInstance('stuck_archive');
     try {
@@ -1355,6 +1477,25 @@ describe.skipIf(!url)('instance backups (needs DATABASE_URL)', () => {
         log,
       });
     await expect(restore(config.DATABASE_URL)).rejects.toThrow(/not empty/);
+
+    // A freshly started database with no users (only startup rows like videoEncoder) is also
+    // refused before anything is written instead of failing mid-COPY with a duplicate key error.
+    const started = await freshDatabase(config.DATABASE_URL, 'restore_started');
+    await runMigrations(started, migrations);
+    const { db: startedDb, sql: startedSql } = createDatabase(started, 1);
+    try {
+      await startedDb.insert(instanceSetting).values({
+        key: 'videoEncoder',
+        value: { backend: 'software', label: 'Software (libx264)' },
+      });
+      await expect(restore(started)).rejects.toThrow(/not empty/);
+      const [people] = await startedSql<{ n: number }[]>`select count(*)::int as n from "user"`;
+      expect(people?.n).toBe(0);
+      const settings = await startedDb.select().from(instanceSetting);
+      expect(settings.map((s) => s.key)).toEqual(['videoEncoder']);
+    } finally {
+      await startedSql.end({ timeout: 1 });
+    }
 
     const fresh = await freshDatabase(config.DATABASE_URL, 'restore');
     const report = await restore(fresh);

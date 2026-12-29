@@ -27,8 +27,9 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { refetchVideosWithoutCopy } from '../board/assets.ts';
 import { api } from '../lib/api.ts';
+import { formatDateTime } from '../lib/datetime.ts';
 import { trackSave } from './settings-save.ts';
-import { Badge, Card, Row, Segmented, Summary, Tile } from './settings-ui.tsx';
+import { Badge, Card, Row, Segmented, Summary, Tile, useDraft } from './settings-ui.tsx';
 import './video-settings.css';
 
 const QUALITIES: VideoQuality[] = ['light', 'balanced', 'high'];
@@ -116,7 +117,7 @@ export function useVideoSettings() {
     try {
       setView(await trackSave(api.patch<VideoSettingsView>('/instance/video-settings', patch)));
     } catch {
-      setError(true);
+      // The window's header says it was not saved; the page stays, to try again.
     }
   }, []);
   const running = view?.backfill?.status === 'running' || view?.benchmark?.running === true;
@@ -468,7 +469,7 @@ function RungValues({
   preset: { target: number; peak: number; quality: number };
   own: VideoRungCustom | undefined;
   qualityLabel: string;
-  onSave: (value: VideoRungCustom | null) => void;
+  onSave: (value: VideoRungCustom | null) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const value = {
@@ -476,20 +477,14 @@ function RungValues({
     peak: (own?.peak ?? preset.peak) / 1000,
     quality: own?.quality ?? preset.quality,
   };
-  const [draft, setDraft] = useState(() => ({
-    target: String(value.target),
-    peak: String(value.peak),
-    quality: String(value.quality),
-  }));
-  const key = `${value.target}/${value.peak}/${value.quality}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new saved value resets the fields
-  useEffect(() => {
-    setDraft({
+  const { draft, setDraft, settle } = useDraft(
+    {
       target: String(value.target),
       peak: String(value.peak),
       quality: String(value.quality),
-    });
-  }, [key]);
+    },
+    `${value.target}/${value.peak}/${value.quality}`,
+  );
   const read = (s: string) => (s.trim() === '' ? Number.NaN : Number(s.replace(',', '.')));
   const n = { target: read(draft.target), peak: read(draft.peak), quality: read(draft.quality) };
   const problems = rungProblems(n.target, n.peak, n.quality);
@@ -503,7 +498,7 @@ function RungValues({
     if (target !== preset.target) next.target = target;
     if (peak !== preset.peak) next.peak = peak;
     if (n.quality !== preset.quality) next.quality = n.quality;
-    onSave(Object.keys(next).length > 0 ? next : null);
+    void settle(draft, onSave(Object.keys(next).length > 0 ? next : null));
   };
   const changed = own !== undefined && Object.keys(own).length > 0;
   const name = t(`videoSettings.rungs.${rung}`);
@@ -554,7 +549,7 @@ function RungValues({
       {cell('quality', qualityLabel)}
       <td>
         {changed && (
-          <button type="button" className="video-link" onClick={() => onSave(null)}>
+          <button type="button" className="video-link" onClick={() => void onSave(null)}>
             {t('videoSettings.advanced.reset')}
           </button>
         )}
@@ -569,21 +564,20 @@ function SessionsField({
   patch,
 }: {
   view: VideoSettingsView;
-  patch: (body: UpdateVideoSettings) => Promise<void>;
+  patch: (body: UpdateVideoSettings) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const status = view.liveStatus;
   const measured = status?.measured ?? null;
   const sessions = view.settings.live.maxSessions;
-  const [draft, setDraft] = useState(String(sessions));
-  useEffect(() => setDraft(String(sessions)), [sessions]);
+  const { draft, setDraft, settle } = useDraft(String(sessions), sessions);
   const commit = () => {
     const n = Math.round(Number(draft));
     if (draft.trim() === '' || !Number.isFinite(n)) return setDraft(String(sessions));
     const next = Math.max(0, Math.min(VIDEO_LIVE_SESSIONS_MAX, n));
     setDraft(String(next));
     if (next === sessions) return;
-    void patch({ live: { maxSessions: next === measured ? null : next } });
+    void settle(String(next), patch({ live: { maxSessions: next === measured ? null : next } }));
   };
   return (
     <Card title={t('videoSettings.advanced.sessions')}>
@@ -686,9 +680,11 @@ function AdvancedCard({
     setProblem(null);
     try {
       setView(await trackSave(api.patch<VideoSettingsView>('/instance/video-settings', body)));
+      return true;
     } catch (err) {
       // The server checks every value: its reason is shown under the table.
       setProblem(err instanceof Error && err.message ? err.message : t('auth.errors.generic'));
+      return false;
     }
   };
   const benchmark = async () => {
@@ -728,7 +724,7 @@ function AdvancedCard({
             speed: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(
               status.speed,
             ),
-            time: new Date(status.measuredAt).toLocaleString(i18n.language, {
+            time: formatDateTime(status.measuredAt, {
               dateStyle: 'short',
               timeStyle: 'short',
             }),
@@ -821,7 +817,7 @@ function AdvancedCard({
                         preset={presets[rung]}
                         own={settings.custom?.[rung]}
                         qualityLabel={qualityLabel}
-                        onSave={(value) => void patch({ custom: { [rung]: value } })}
+                        onSave={(value) => patch({ custom: { [rung]: value } })}
                       />
                     ))}
                   </tbody>

@@ -12,7 +12,7 @@
 # and installed without install scripts; actions are pinned by commit.
 name: Report relay
 
-# Pull requests run the relay's tests in ci.yml (job "Report relay tests"), so they report on
+# Pull requests run the relay's tests in ci.yml (step "Report relay tests" of quick), so they report on
 # every pull request; this workflow tests again before it deploys.
 on:
   workflow_dispatch:

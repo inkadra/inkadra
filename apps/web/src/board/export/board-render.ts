@@ -927,22 +927,19 @@ function shapeOps(shape: FrameShape, box: Rect): Op[] {
         { kind: 'polyline', points: [x0, y0, x1, y1], color: shape.color, width },
         head(x0, y0, x1, y1, Math.max(width * 3, 6), shape.color),
       ];
-    case 'text': {
-      const size = width;
-      const lines = (shape.text ?? '').split('\n');
-      return lines.map(
-        (text, i) =>
-          ({
-            kind: 'text',
-            x: x0,
-            y: y0 + size * (0.9 + i * 1.25),
-            text,
-            size,
-            weight: 500,
-            color: shape.color,
-          }) satisfies Op,
-      );
-    }
+    case 'text':
+      // As the editor's SVG text (film/shapes.tsx): on its baseline, line breaks as spaces.
+      return [
+        {
+          kind: 'text',
+          x: x0,
+          y: y0,
+          text: (shape.text ?? '').replace(/\s+/g, ' ').trim(),
+          size: width,
+          weight: 400,
+          color: shape.color,
+        },
+      ];
   }
 }
 

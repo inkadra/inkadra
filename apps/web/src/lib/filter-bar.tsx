@@ -110,14 +110,10 @@ export function FilterButton({
   );
   return (
     <>
-      <button
+      <Button
         ref={button}
-        type="button"
-        className={[
-          'ink-btn ink-btn--secondary filter-bar__button',
-          count ? 'is-active' : '',
-          className ?? '',
-        ]
+        variant="secondary"
+        className={['filter-bar__button', count ? 'is-active' : '', className ?? '']
           .filter(Boolean)
           .join(' ')}
         aria-haspopup="dialog"
@@ -134,7 +130,7 @@ export function FilterButton({
             {count}
           </span>
         )}
-      </button>
+      </Button>
       {open && phone && (
         <div className="phone-sheet">
           <Dialog open title={t('filterBar.filters')} onClose={() => close(true)}>
@@ -249,14 +245,10 @@ export function MenuButton({
   };
   return (
     <>
-      <button
+      <Button
         ref={button}
-        type="button"
-        className={[
-          `ink-btn ink-btn--${variant} filter-bar__menu-button`,
-          open ? 'is-open' : '',
-          className ?? '',
-        ]
+        variant={variant}
+        className={['filter-bar__menu-button', open ? 'is-open' : '', className ?? '']
           .filter(Boolean)
           .join(' ')}
         aria-haspopup="menu"
@@ -269,7 +261,7 @@ export function MenuButton({
         <Icon name={icon} size={14} />
         <span className="filter-bar__menu-label">{label}</span>
         <Icon name="chevronDown" size={14} />
-      </button>
+      </Button>
       {open && (
         <div ref={layer} popover="manual" className="filter-bar__layer filter-bar__layer--menu">
           <Menu

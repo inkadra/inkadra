@@ -44,10 +44,15 @@ export async function growthPerMonth(db: Database, now = Date.now()): Promise<nu
   return Number(row?.bytes ?? 0);
 }
 
-/** The newest process of each role, or of the all-in-one process that plays it. */
+/**
+ * The newest process of each role, or of the all-in-one process that plays it. A worker of
+ * Office documents alone does not stand in for the one that does everything else.
+ */
 export function lastBeat(beats: Beat[], role: 'web' | 'collab' | 'worker'): Beat | null {
   return (
-    beats.filter((b) => b.role === role || b.role === 'all').sort((a, b) => b.at - a.at)[0] ?? null
+    beats
+      .filter((b) => (b.role === role && !b.officeOnly) || b.role === 'all')
+      .sort((a, b) => b.at - a.at)[0] ?? null
   );
 }
 

@@ -93,4 +93,27 @@ describe('columns', () => {
     await third;
     expect(picker.loading).toBe(false);
   });
+
+  it('clears columns and ignores an in-flight answer on reset', async () => {
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const api = client(fetch);
+    const picker = new ColumnPicker(
+      () => {},
+      (id) => api.columns(id),
+    );
+    const pending = picker.select('first');
+    expect(picker.loading).toBe(true);
+    picker.reset();
+    expect(picker.loading).toBe(false);
+    expect(picker.items).toEqual([]);
+    finish(response(200, { items: [{ id: 'old', title: 'Old' }] }));
+    await pending;
+    expect(picker.items).toEqual([]);
+  });
 });

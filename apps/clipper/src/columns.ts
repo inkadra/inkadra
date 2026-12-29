@@ -12,6 +12,13 @@ export class ColumnPicker {
     private readonly load: (boardId: string) => Promise<BoardColumn[]>,
   ) {}
 
+  reset(): void {
+    this.run++;
+    this.items = [];
+    this.loading = false;
+    this.changed(this);
+  }
+
   async select(boardId: string): Promise<void> {
     const run = ++this.run;
     this.items = [];

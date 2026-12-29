@@ -8,7 +8,7 @@ import multipart from '@fastify/multipart';
 import { MAX_TAGS } from '@inkadra/doc-schema';
 import { API_PREFIX, ClipRequest, type ClipResult, type OutcomeUnknown } from '@inkadra/shared';
 import { Upload } from '@tus/utils';
-import { inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { type Actor, requireBoardRole } from '../access.ts';
@@ -22,11 +22,11 @@ import {
 import { rememberClipBoard } from '../clip-board-history.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/client.ts';
-import { asset } from '../db/schema.ts';
+import { asset, project } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
 import type { Jobs } from '../jobs.ts';
 import { sniffImage } from '../media/heic.ts';
-import { ENQUEUE_TIMEOUT_MS, removeFilesLater, within } from '../queues.ts';
+import { processFilesLater, removeFilesLater } from '../queues.ts';
 import { FetchRefused, type SafeResponse, safeFetch } from '../safe-fetch.ts';
 import { originalKey, type Storage } from '../storage.ts';
 import { reserveSpace } from '../storage-limits.ts';
@@ -39,6 +39,7 @@ import {
   RateLimiter,
   saveFetchedImage,
 } from './link-previews.ts';
+import { containsNul } from './nul-char.ts';
 import { cleanMime, kindOf } from './uploads.ts';
 
 interface Deps {
@@ -153,6 +154,10 @@ async function readForm(
         part.file.resume();
         throw new HttpError('bad_request', 'Send the boardId field before the file.');
       }
+      if (containsNul(part.filename)) {
+        part.file.resume();
+        throw new HttpError('bad_request', 'Text cannot contain a NUL character.');
+      }
       try {
         await check(fields.boardId);
       } catch (err) {
@@ -169,6 +174,8 @@ async function readForm(
       continue;
     }
     const value = typeof part.value === 'string' ? part.value : '';
+    if (containsNul(value))
+      throw new HttpError('bad_request', 'Text cannot contain a NUL character.');
     // Forms send empty fields for inputs left blank: they count as missing.
     if (value === '') continue;
     if (part.fieldname === 'tags' || part.fieldname === 'tags[]') tags.push(value);
@@ -312,19 +319,9 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
     };
   }
 
-  /**
-   * Assets of a clip whose card is (or may be) on the board. Never fails and never waits more
-   * than a moment: if the queue is down, the upload purge queues assets still pending a day
-   * later, and an add that lands late is a no-op thanks to the job id.
-   */
-  async function process(ids: string[], log: FastifyBaseLogger) {
-    if (ids.length === 0) return;
-    await within(
-      Promise.all(ids.map((id) => jobs.processAsset(id))),
-      ENQUEUE_TIMEOUT_MS,
-      'The job queue did not answer.',
-    ).catch((err) => log.error({ err, ids }, 'clip assets not queued'));
-  }
+  /** Assets of a clip whose card is (or may be) on the board. */
+  const process = (ids: string[], log: FastifyBaseLogger) =>
+    processFilesLater({ db, jobs }, ids, log);
 
   /**
    * Assets of a clip that did not make it onto the board. With no rows left, nothing would find
@@ -369,7 +366,16 @@ export async function registerClipRoutes(app: FastifyInstance, deps: Deps) {
       const check = (boardId: string) => {
         let access = checked.get(boardId);
         if (!access) {
-          access = requireBoardRole(db, actor, boardId, 'editor');
+          access = requireBoardRole(db, actor, boardId, 'editor').then(async (a) => {
+            if (a.board.kind === 'production')
+              throw new HttpError('bad_request', 'Cannot clip to the Production board.');
+            const [active] = await db
+              .select({ id: project.id })
+              .from(project)
+              .where(and(eq(project.id, a.board.projectId), isNull(project.archivedAt)));
+            if (!active) throw new HttpError('bad_request', 'Cannot clip to an archived project.');
+            return a;
+          });
           checked.set(boardId, access);
         }
         return access;

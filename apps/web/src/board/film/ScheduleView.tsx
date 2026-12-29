@@ -11,6 +11,7 @@ import {
   type ScheduleBlock,
   type ShootingDay,
   type ShootingDayInput,
+  withSceneCast,
 } from '@inkadra/shared';
 import {
   Button,
@@ -301,6 +302,12 @@ export function ScheduleView({
   const [pendingDelete, setPendingDelete] = useState<
     { kind: 'day'; id: string } | { kind: 'block'; day: string; id: string } | null
   >(null);
+  // What was open to edit closes when the board becomes read-only; the drafts of the days stay.
+  useEffect(() => {
+    if (!readOnly) return;
+    setMovingDay(null);
+    setPendingDelete(null);
+  }, [readOnly]);
   const path = `/boards/${boardId}/schedule`;
   const daysRef = useRef(days);
   daysRef.current = days;
@@ -475,7 +482,12 @@ export function ScheduleView({
         }),
     [days, drafts],
   );
-  const conflicts = useMemo(() => castConflicts(drafted.map((d) => d.draft)), [drafted]);
+  // With the cast of each scene block's scene, as the call sheet reads them (decision 0123).
+  const withCast = useMemo(
+    () => drafted.map((d) => withSceneCast(d.draft, sources.byId)),
+    [drafted, sources.byId],
+  );
+  const conflicts = useMemo(() => castConflicts(withCast), [withCast]);
   // Frames and scenes already planned, by board and id (decision 0123).
   const scheduled = plannedKeys(
     drafted.flatMap((d) => d.draft.blocks),
@@ -526,6 +538,8 @@ export function ScheduleView({
       ? date
       : new Intl.DateTimeFormat(i18n.language, { ...options, timeZone: 'UTC' }).format(time);
   };
+  const pendingEntry =
+    pendingDelete?.kind === 'day' && drafted.find((d) => d.day.id === pendingDelete.id);
   const dayName = (entry: CalendarDay) =>
     `${t('schedule.dayNumber', { n: entry.index + 1 })} · ${dayLong(entry.draft.date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
 
@@ -1217,19 +1231,24 @@ export function ScheduleView({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [active]);
-  const rangeTitle = (() => {
+  const rangeText = (month: 'long' | 'short', year: { year?: 'numeric' }) => {
     if (view === 'day')
-      return dayLong(focusDate, {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      });
+      return dayLong(focusDate, { weekday: month, day: 'numeric', month, ...year });
     const first = dates[0] ?? focusDate;
     const last = dates.at(-1) ?? focusDate;
     const sameMonth = first.slice(0, 7) === last.slice(0, 7);
-    return `${dayLong(first, sameMonth ? { day: 'numeric' } : { day: 'numeric', month: 'long' })} – ${dayLong(last, { day: 'numeric', month: 'long', year: 'numeric' })}`;
-  })();
+    return `${dayLong(first, sameMonth ? { day: 'numeric' } : { day: 'numeric', month })} – ${dayLong(last, { day: 'numeric', month, ...year })}`;
+  };
+  const rangeTitle = rangeText('long', { year: 'numeric' });
+  // A narrow bar shows the days as the calendar's labels write them; the full title stays its name.
+  const range = (
+    <>
+      <span className="schedule__range-long">{rangeTitle}</span>
+      <span className="schedule__range-short" aria-hidden="true">
+        {rangeText('short', {})}
+      </span>
+    </>
+  );
   const openDay = (entry: CalendarDay | null, date: string) => {
     setSelection({ day: entry?.day.id ?? null, block: null });
     setFocus(date);
@@ -1299,10 +1318,9 @@ export function ScheduleView({
   if (hotDay && !drafted.some((d) => d.day.id === hotDay && conflictCount(d) > 0)) setHotDay(null);
   const notesOf = (entry: CalendarDay) =>
     conflictNotes(
-      conflictGroups(
-        drafted.map((d) => d.draft),
-        entry.draft.date,
-      ).filter((group) => group.blocks.some((b) => entry.draft.blocks.some((c) => c.id === b.id))),
+      conflictGroups(withCast, entry.draft.date).filter((group) =>
+        group.blocks.some((b) => entry.draft.blocks.some((c) => c.id === b.id)),
+      ),
       blockTitle,
       t,
       i18n.language,
@@ -1531,7 +1549,7 @@ export function ScheduleView({
             </span>
             <h2 className="schedule__range">
               {side ? (
-                rangeTitle
+                range
               ) : (
                 // With the column folded the title opens the month (option 2).
                 <button
@@ -1545,7 +1563,7 @@ export function ScheduleView({
                     setMonthOpen(monthOpen ? null : event.currentTarget.getBoundingClientRect())
                   }
                 >
-                  {rangeTitle}
+                  {range}
                   <Icon name="chevronDown" size={14} />
                 </button>
               )}
@@ -1578,12 +1596,16 @@ export function ScheduleView({
               <span
                 role="status"
                 className={`schedule__status${staleCount ? ' is-warn' : failedAny ? ' is-alert' : ''}`}
+                // Without a label to compare: the layer cannot tell that the text wrapped away.
+                data-ink-tooltip={staleCount || failedAny ? undefined : statusText}
               >
-                {!staleCount && !failedAny && !savingAny && !unsaved && (
+                {/* Saved or saving, its mark is what stays when the text does not fit (schedule.css). */}
+                {staleCount || failedAny || savingAny || unsaved ? (
+                  <span aria-hidden="true">●</span>
+                ) : (
                   <Icon name="check" size={14} />
                 )}
-                {!staleCount && failedAny && <span aria-hidden="true">●</span>}
-                {statusText}
+                <span className="schedule__status-text">{statusText}</span>
               </span>
             )}
             {!readOnly && (
@@ -1912,7 +1934,7 @@ export function ScheduleView({
           </Dialog>
         </div>
       )}
-      {movingEntry && (
+      {movingEntry && !readOnly && (
         <MoveDayDialog
           entry={movingEntry}
           days={drafted}
@@ -1926,7 +1948,7 @@ export function ScheduleView({
         />
       )}
       <Dialog
-        open={pendingDelete !== null}
+        open={pendingDelete !== null && !readOnly}
         title={t(
           pendingDelete?.kind === 'block' ? 'schedule.removeBlockTitle' : 'schedule.deleteDayTitle',
         )}
@@ -1936,7 +1958,9 @@ export function ScheduleView({
           {pendingDelete?.kind === 'block'
             ? t('schedule.removeBlockBody')
             : t('schedule.deleteDayBody', {
-                date: days.find((d) => d.id === pendingDelete?.id)?.date ?? '',
+                date: pendingEntry
+                  ? `${pendingEntry.index + 1} (${dayLong(pendingEntry.draft.date, { weekday: 'long', day: 'numeric', month: 'long' })})`
+                  : '',
               })}
         </p>
         <DialogActions>

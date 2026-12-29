@@ -11,6 +11,7 @@ import {
   bodyAssetIds,
   DocViews,
   guestElement,
+  type LoadedLink,
   linkElements,
   pictureAssetId,
   viewOf,
@@ -319,6 +320,43 @@ describe('guest view of a board document', () => {
     expect(reads).toBe(3);
     stamp = new Date(2000);
     expect(await docs.get(fake, 'b')).not.toBe(first);
+  });
+
+  it('reads what a link shows once per key, and again once a missing file is there', async () => {
+    const docs = new DocViews();
+    let loads = 0;
+    let arrived = false;
+    const read = () =>
+      docs.linkContents(
+        'key',
+        async () => {
+          loads++;
+          return { missing: arrived ? [] : ['upload'] } as unknown as LoadedLink;
+        },
+        async (known) => arrived && known.missing.length > 0,
+      );
+    await Promise.all([read(), read(), read()]);
+    // A file that never comes (deleted) keeps what was read.
+    await read();
+    expect(loads).toBe(1);
+    arrived = true;
+    await Promise.all([read(), read(), read()]);
+    expect(loads).toBe(2);
+    await expect(
+      docs.linkContents(
+        'failed',
+        () => Promise.reject(new Error('down')),
+        async () => false,
+      ),
+    ).rejects.toThrow('down');
+    const later = { missing: [] } as unknown as LoadedLink;
+    expect(
+      await docs.linkContents(
+        'failed',
+        async () => later,
+        async () => false,
+      ),
+    ).toBe(later);
   });
 });
 

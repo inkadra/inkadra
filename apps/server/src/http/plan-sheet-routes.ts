@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { buffer } from 'node:stream/consumers';
-import { listElements, type ScheduledDay } from '@inkadra/canvas-core';
+import type { ScheduledDay } from '@inkadra/canvas-core';
 import type { Element } from '@inkadra/doc-schema';
 import type { PdfImage } from '@inkadra/print/pdf';
 import {
@@ -13,8 +13,7 @@ import {
 } from '@inkadra/shared';
 import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import * as Y from 'yjs';
-import { requireBoardRole } from '../access.ts';
+import { type Actor, assetRoles, atLeast, requireBoardRole } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import { VERSION } from '../config.ts';
 import type { Database } from '../db/client.ts';
@@ -31,6 +30,7 @@ import {
   sheetLanguage,
   sheetPdf,
   sheetPicture,
+  storedPlanElements,
 } from '../plan-sheet.ts';
 import { daysOfBoard } from '../production.ts';
 import type { Storage } from '../storage.ts';
@@ -82,22 +82,37 @@ export function createPlanSheets(deps: Deps) {
 
   /**
    * The thumbnails of the pictures on the sheet, as the web picks them (`variantFor`): the
-   * smallest at least 2048 px wide, else the largest, of ready files of the project only; a
-   * guest's only among those the link shows.
+   * smallest at least 2048 px wide, else the largest, of ready files the caller may open
+   * (`assetRoles` for members, the link's allowed files for guests).
    */
   async function pictures(
     ids: readonly string[],
     projectId: string,
     allowed: ReadonlySet<string> | null,
+    actor: Pick<Actor, 'id'> | null,
   ): Promise<Picture[]> {
     const wanted = ids.filter((id) => Id.safeParse(id).success && (!allowed || allowed.has(id)));
     if (wanted.length === 0) return [];
-    const rows = await db
-      .select({ id: asset.id, kind: asset.kind, track: asset.track })
-      .from(asset)
-      .where(
-        and(inArray(asset.id, wanted), eq(asset.projectId, projectId), eq(asset.status, 'ready')),
-      );
+    let rows: Array<{ id: string; kind: string; track: unknown }>;
+    if (actor) {
+      const roles = await assetRoles(db, actor, wanted);
+      rows = wanted.flatMap((id) => {
+        const found = roles.get(id.toLowerCase());
+        return found &&
+          found.asset.projectId === projectId &&
+          found.asset.status === 'ready' &&
+          atLeast(found.role, 'viewer')
+          ? [found.asset]
+          : [];
+      });
+    } else {
+      rows = await db
+        .select({ id: asset.id, kind: asset.kind, track: asset.track })
+        .from(asset)
+        .where(
+          and(inArray(asset.id, wanted), eq(asset.projectId, projectId), eq(asset.status, 'ready')),
+        );
+    }
     if (rows.length === 0) return [];
     const variants = await db
       .select({ ...getTableColumns(assetVariant), revision: sql<string>`xmin::text` })
@@ -140,6 +155,8 @@ export function createPlanSheets(deps: Deps) {
       versions: unknown[];
       /** For guests: the files the link shows. */
       allowed: ReadonlySet<string> | null;
+      /** For members: checked against `assetRoles` (decisions 0148, 0150). */
+      actor: Pick<Actor, 'id'> | null;
     },
   ) {
     // No such plan, a card that is not one, or one this audience cannot see: 404, before limits.
@@ -158,7 +175,7 @@ export function createPlanSheets(deps: Deps) {
     try {
       const { measure } = await sheetFonts();
       const layout = planSheetLayout(sheet.source, sheet.ask, measure);
-      const chosen = await pictures(layout.pictures, sheet.projectId, sheet.allowed);
+      const chosen = await pictures(layout.pictures, sheet.projectId, sheet.allowed, sheet.actor);
       const { ask } = sheet;
       const etag = createHash('sha256')
         .update(
@@ -237,16 +254,7 @@ export function createPlanSheets(deps: Deps) {
         .select({ state: boardDoc.state, updatedAt: boardDoc.updatedAt })
         .from(boardDoc)
         .where(eq(boardDoc.boardId, boardId));
-      let elements: Element[] = [];
-      if (row) {
-        const doc = new Y.Doc();
-        try {
-          Y.applyUpdate(doc, row.state);
-          elements = listElements(doc);
-        } finally {
-          doc.destroy();
-        }
-      }
+      const elements: Element[] = row ? storedPlanElements(boardId, row.state) : [];
       const team = query.audience === 'team';
       // The schedule's days as it shows them to this member (decision 0092): dates and blocks,
       // the Production board's when the project has one (decision 0123).
@@ -267,6 +275,7 @@ export function createPlanSheets(deps: Deps) {
         },
         versions: [row?.updatedAt.getTime() ?? null],
         allowed: null,
+        actor,
       });
     },
 
@@ -297,6 +306,7 @@ export function createPlanSheets(deps: Deps) {
         },
         versions: [await docStamp(boardId), ctx.link.updatedAt.getTime()],
         allowed: ctx.assets.shown,
+        actor: null,
       });
     },
   };

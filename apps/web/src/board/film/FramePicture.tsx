@@ -43,7 +43,7 @@ export const FramePicture = memo(function FramePicture({
   const height = VIEW_W / ratio;
   const asset = useAsset(assetId);
   const ready = asset && asset !== 'missing' ? asset : null;
-  const src = (assetId && localPreview(assetId)) || (ready ? pickVariant(ready, pixels) : '');
+  const src = (ready ? pickVariant(ready, pixels) : '') || (assetId && localPreview(assetId));
   const empty = !src && (strokes?.length ?? 0) === 0 && (shapes?.length ?? 0) === 0 && !under;
   return (
     <div

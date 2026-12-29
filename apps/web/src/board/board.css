@@ -117,7 +117,8 @@
   cursor: default;
 }
 
-.canvas__world {
+.canvas__world,
+.canvas__peers {
   position: absolute;
   left: 0;
   top: 0;
@@ -126,6 +127,14 @@
 .canvas--moving .canvas__dots,
 .canvas--moving .canvas__world {
   will-change: transform;
+}
+/* Nothing to see: an area under all the cards drawn, when they are many. While the world has a
+   layer of its own, Chromium merges the cards that clip their content into it only when they lie
+   on something as large as all of them. Otherwise each has its own layer, and sorting a thousand
+   takes most of every frame. */
+.canvas__ground {
+  position: absolute;
+  pointer-events: none;
 }
 
 /* Cards ------------------------------------------------------------------------ */
@@ -630,7 +639,7 @@
 }
 .fbadge--doc {
   background: var(--ink-tag-red-bg);
-  color: var(--ink-tag-red);
+  color: var(--ink-danger-fg);
 }
 .fbadge--text {
   background: var(--ink-accent-soft-bg);
@@ -646,7 +655,8 @@
 }
 .fbadge--image {
   background: var(--ink-tag-teal-bg);
-  color: var(--ink-tag-teal);
+  /* The plain tag is under 4.5:1 on its light background (teal-text.test.ts). */
+  color: color-mix(in srgb, var(--ink-tag-teal) 90%, var(--ink-text-primary));
 }
 .fbadge--design {
   background: var(--ink-tag-orange-bg);
@@ -1610,7 +1620,8 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
 }
 .board-card__time {
   flex: none;
-  width: 3em;
+  min-width: 3em;
+  white-space: nowrap;
   color: var(--ink-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1761,12 +1772,6 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
     linear-gradient(var(--ink-accent-primary), var(--ink-accent-primary)) center / 1px 100%
     no-repeat;
 }
-.tcard__add {
-  display: flex;
-  gap: 4px;
-  padding: 4px 6px;
-  border-top: 1px solid var(--ink-border-default);
-}
 @media (pointer: coarse) {
   .tcard__grid td,
   .tcard__grid th {
@@ -1896,6 +1901,20 @@ body:is(:has(.colorpicker), :has(.unsorted__panel)) .card-reactions {
   background: var(--fcard-bg);
   font: inherit;
   animation: mcard-live-in var(--ink-dur-base) var(--ink-ease-out);
+}
+/* Over the picture of the card, which stays under it. */
+.mcard__failed {
+  height: 100%;
+  overflow: auto;
+  border-radius: var(--ink-radius-xs);
+  background: var(--fcard-bg);
+}
+.mcard__failed .app-error {
+  padding: 8px;
+}
+.mcard__failed .ink-empty {
+  padding: 0;
+  border: 0;
 }
 @keyframes mcard-live-in {
   from {
@@ -5657,25 +5676,11 @@ button.card__play {
   color: var(--ink-text-secondary);
   font-size: 11px;
 }
-.ctxbar__btn[role="switch"] {
+.ctxbar__switch {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.ctxbar__btn[role="switch"]::after {
-  content: "";
-  width: 24px;
-  height: 14px;
-  flex: none;
-  border: 1px solid var(--ink-border-strong);
-  border-radius: var(--ink-radius-full);
-  background: radial-gradient(circle at 6px 6px, var(--ink-text-secondary) 4px, transparent 5px)
-    var(--ink-surface-3);
-}
-.ctxbar__btn[role="switch"][aria-checked="true"]::after {
-  background: radial-gradient(circle at 16px 6px, var(--ink-on-accent) 4px, transparent 5px)
-    var(--ink-accent-primary);
-  border-color: var(--ink-accent-primary);
+  cursor: pointer;
 }
 
 /*
@@ -5721,6 +5726,19 @@ button.card__play {
   .board-module-off {
     margin: 8px 12px;
   }
+  /* In the flow here: a view that fills the page takes the room below the line, not over it. */
+  .view-stage:has(.board-module-off):not(:has(.moodboard, .canvas)) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .board-module-off ~ :is(.story, .shots, .client-review),
+  .board-module-off ~ div > :is(.schedule, .troupe) {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
+  }
 }
 .board-update-notice {
   position: fixed;
@@ -5764,6 +5782,10 @@ button.card__play {
 }
 .mcard__static {
   pointer-events: none;
+}
+/* A map that did not load is asked for again from the card. */
+.mcard__static .ink-btn {
+  pointer-events: auto;
 }
 .mcard__satellite-credit ~ .mcard__credit {
   display: none;

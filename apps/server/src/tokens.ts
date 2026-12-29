@@ -1,13 +1,14 @@
 import type { AppClient, InvalidTokenReason, PersonalToken } from '@inkadra/shared';
-import { and, eq, gt, isNull, lt, or, type SQL } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { Actor } from './access.ts';
 import type { Database } from './db/client.ts';
-import { personalToken, revokedToken, user } from './db/schema.ts';
+import { personalToken, revokedToken, user, verification } from './db/schema.ts';
 import { newSecret, sha256 } from './secrets.ts';
 import { scopeFor, type TokenScope } from './token-scope.ts';
 
 type RevokedToken = typeof revokedToken.$inferSelect;
 export const TOKEN_PREFIX = 'ink_';
+export const MAX_TOKENS_PER_ACCOUNT = 100;
 
 export function isToken(value: string): boolean {
   return value.startsWith(TOKEN_PREFIX) && value.length > TOKEN_PREFIX.length + 20;
@@ -157,8 +158,29 @@ export async function invalidTokenReason(
   return undefined;
 }
 
-export async function purgeRevokedTokens(db: Pick<Database, 'delete'>) {
+const REVOKED_TOKEN_BATCH = 1000;
+
+export async function purgeRevokedTokens(db: Pick<Database, 'delete'>, now = new Date()) {
+  const cutoff = new Date(+now - TOKEN_REASON_RETENTION_MS);
+  let removed = 0;
+  let count: number;
+  do {
+    const result = await db
+      .delete(revokedToken)
+      .where(
+        sql`${revokedToken.tokenHash} in (select token_hash from revoked_token where revoked_at < ${cutoff.toISOString()}::timestamptz limit ${REVOKED_TOKEN_BATCH})`,
+      );
+    count = result?.count ?? 0;
+    removed += count;
+  } while (count === REVOKED_TOKEN_BATCH);
+  return { removed };
+}
+
+/** Clears pending app authorization codes for an account when its stored tokens are revoked. */
+export async function revokeAppAuthorizations(db: Pick<Database, 'delete'>, userId: string) {
   await db
-    .delete(revokedToken)
-    .where(lt(revokedToken.revokedAt, new Date(Date.now() - TOKEN_REASON_RETENTION_MS)));
+    .delete(verification)
+    .where(
+      sql`case when ${verification.identifier} like 'app-code:%' then (${verification.value})::jsonb ->> 'userId' = ${userId} else false end`,
+    );
 }

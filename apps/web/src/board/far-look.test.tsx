@@ -195,9 +195,7 @@ async function renderFar(c: Case) {
     projectId: 'project',
     boardId: 'boardAAAAAAAA',
     userId: 'user',
-    editing: null,
     setEditing: vi.fn(),
-    scale: 1,
     frameLabels: new Map(),
   } as unknown as BoardContextValue;
   const world = document.createElement('div');

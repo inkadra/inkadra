@@ -1,8 +1,15 @@
-import { addFrame, addScene, createElement } from '@inkadra/canvas-core';
-import { roots } from '@inkadra/doc-schema';
+import { addFrame, addScene, createElement, updateElement } from '@inkadra/canvas-core';
+import { unsortedFixture } from '@inkadra/canvas-core/fixtures/unsorted';
+import { readElement, roots } from '@inkadra/doc-schema';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { boardCounts, projectBoard, projectPreview, unsortedOf } from './board-preview.ts';
+import {
+  boardCounts,
+  projectBoard,
+  projectPreview,
+  unsortedInDoc,
+  unsortedOf,
+} from './board-preview.ts';
 
 describe('persisted board preview', () => {
   it('handles empty boards and rejects corrupt persisted state', () => {
@@ -126,6 +133,24 @@ describe('the preview of a board card (decision 0121)', () => {
     expect(reviewable).toHaveLength(6);
     doc.destroy();
   });
+  it('leaves the frames of omitted scenes out of the review until they are restored', () => {
+    const doc = new Y.Doc();
+    const opts = { userId: null };
+    const kept = addScene(doc, { number: '1' }, opts);
+    const omitted = addScene(doc, { number: '2', omitted: true }, opts);
+    const a = addFrame(doc, kept.id, null, {}, opts).id;
+    const b = addFrame(doc, omitted.id, null, {}, opts).id;
+    const left = projectBoard(Y.encodeStateAsUpdate(doc));
+    expect(left.reviewable).toEqual([a]);
+    expect(left.preview.frames?.map((f) => f.label)).toEqual(['1A']);
+    updateElement(doc, omitted.id, { omitted: undefined });
+    expect(projectBoard(Y.encodeStateAsUpdate(doc)).reviewable).toEqual([a, b]);
+    // With every scene omitted there is nothing to review: the note does not take the shots' place.
+    createElement(doc, 'note', { x: 0, y: 0 }, {}, opts);
+    for (const { id } of [kept, omitted]) updateElement(doc, id, { omitted: true });
+    expect(projectBoard(Y.encodeStateAsUpdate(doc)).reviewable).toEqual([]);
+    doc.destroy();
+  });
   it('lists the cards for review when a board has no frames, and no frames field', () => {
     const doc = new Y.Doc();
     const opts = { userId: null };
@@ -196,20 +221,12 @@ describe('board counts for the navigation', () => {
   it('counts the cards directly in the unsorted tray', () => {
     expect(unsortedOf()).toEqual({ count: 0, assetIds: [] });
     expect(unsortedOf(new Uint8Array([255]))).toEqual({ count: 0, assetIds: [] });
-    const doc = new Y.Doc();
-    const { elements } = roots(doc);
-    const add = (id: string, parent: string | null, assetId?: string) => {
-      const map = new Y.Map<unknown>();
-      elements.set(id, map);
-      map.set('type', assetId ? 'image' : 'note');
-      map.set('parent', parent);
-      if (assetId) map.set('assetId', assetId);
-    };
-    add('a', 'unsorted', 'asset-a');
-    add('b', 'unsorted');
-    add('c', null, 'asset-c');
-    add('d', 'column-1');
-    expect(unsortedOf(Y.encodeStateAsUpdate(doc))).toEqual({ count: 2, assetIds: ['asset-a'] });
+    // The examples the web app follows too.
+    const { doc, unsorted } = unsortedFixture();
+    const expected = { count: unsorted.length, assetIds: ['asset-1'] };
+    expect(unsortedOf(Y.encodeStateAsUpdate(doc))).toEqual(expected);
+    const valid = [...roots(doc).elements.values()].flatMap((map) => readElement(map) ?? []);
+    expect(unsortedInDoc(doc, valid)).toEqual(expected);
     doc.destroy();
   });
 });

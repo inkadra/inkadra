@@ -13,7 +13,7 @@ import {
 import { neededForDay } from './needed.ts';
 import { clockMinutes, scheduleTimes } from './schedule.ts';
 
-export { castCalls, plannedWrap } from '@inkadra/shared';
+export { blockCast, castCalls, plannedWrap, withSceneCast } from '@inkadra/shared';
 
 /** The person's first call of the day through the cast names linked to them. */
 export function personalCall(
@@ -102,21 +102,6 @@ export function sheetShot(block: Planned, elements: ReadonlyMap<string, Element>
 
 export function hasSceneNumbers(day: ShootingDayInput, elements: ReadonlyMap<string, Element>) {
   return day.blocks.some((block) => !!sheetShot(block, elements).scene?.number?.trim());
-}
-
-/**
- * The cast a sheet prints for a block: its own list, and for a scene block also the cast of the
- * scene's frames, if it has any (decision 0123). Each name once.
- */
-export function blockCast(
-  block: Planned & Pick<ScheduleBlock, 'cast'>,
-  elements: ReadonlyMap<string, Element>,
-): string[] {
-  const names = [...block.cast];
-  if (block.type === 'scene' && block.sceneId)
-    for (const el of elements.values())
-      if (el.type === 'frame' && el.parent === block.sceneId) names.push(...(el.cast ?? []));
-  return [...new Map(names.map((n) => [castNameKey(n), n.trim()])).values()].filter(Boolean);
 }
 
 /** The scene locations of the day, in shooting order, each once. */

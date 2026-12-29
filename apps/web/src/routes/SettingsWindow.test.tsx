@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
+import type { InstanceMember } from '@inkadra/shared';
 import { act, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
+import { countMembers } from './member-count.ts';
 import { SettingsWindow } from './SettingsWindow.tsx';
 
 const session = vi.hoisted(() => ({
@@ -76,6 +78,9 @@ it('keeps one size on Members and counts the active ones', async () => {
   const dialog = await render('/settings/team');
   expect(dialog.className).toBe('settings-window ink-motion-dialog');
   expect(dialog.querySelector('[aria-current="page"] .settings-nav__count')?.textContent).toBe('2');
+  // Someone deactivated on the page.
+  await act(async () => countMembers([{ deactivatedAt: null } as InstanceMember]));
+  expect(dialog.querySelector('[aria-current="page"] .settings-nav__count')?.textContent).toBe('1');
 });
 
 it('closes on Escape, the close button and a backdrop click, never from inside', async () => {

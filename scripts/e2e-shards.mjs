@@ -1,13 +1,18 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { durations } from './e2e-durations.mjs';
+
+const chromiumIgnored = new Set([
+  'first-run.spec.ts',
+  ...JSON.parse(readFileSync(new URL('../e2e/auth-provider-specs.json', import.meta.url), 'utf8')),
+]);
 
 export function specFiles() {
   return readdirSync(new URL('../e2e/tests/', import.meta.url), { recursive: true })
     .map((file) => file.replaceAll('\\', '/'))
     .filter(
       (file) =>
-        file.endsWith('.spec.ts') && !file.startsWith('perf/') && file !== 'first-run.spec.ts',
+        file.endsWith('.spec.ts') && !file.startsWith('perf/') && !chromiumIgnored.has(file),
     )
     .map((file) => `tests/${file}`)
     .sort();

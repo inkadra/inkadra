@@ -49,7 +49,9 @@ const STATUSES = new Set([
   'refused',
   'interrupted',
 ]);
-const tomorrow = () => localDate(new Date(Date.now() + 86_400_000));
+/** Tomorrow on the calendar: a day the clocks go back is longer than 24 hours. */
+export const tomorrow = (now = new Date()) =>
+  localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
 
 /**
  * Settings → Server: the load test of #902 run by the instance on itself (#908), with its

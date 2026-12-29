@@ -11,7 +11,11 @@ vi.mock('react-i18next', () => ({
       o?.count === undefined ? key : `${key}:${o.count}`,
   }),
 }));
-vi.mock('./cards.tsx', () => ({ Card: () => null }));
+vi.mock('./cards.tsx', () => ({
+  Card: (p: { element: Element; editing?: string; cropping?: string }) => (
+    <i data-card={p.element.id} data-editing={p.editing} data-cropping={p.cropping} />
+  ),
+}));
 vi.mock('./assets.ts', () => ({ useAsset: () => undefined, pickVariant: () => '' }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,7 +26,12 @@ function mount() {
   const host = document.createElement('div');
   const root = createRoot(host);
   const onPlaceAll = vi.fn();
-  const render = (items: Element[], open = false, dragging = false) =>
+  const render = (
+    items: Element[],
+    open = false,
+    dragging = false,
+    cropping: string | null = null,
+  ) =>
     act(() =>
       root.render(
         <UnsortedDrawer
@@ -35,6 +44,8 @@ function mount() {
           dropping={false}
           dragging={dragging}
           draggingIds={undefined}
+          editing={null}
+          cropping={cropping}
         />,
       ),
     );
@@ -95,4 +106,11 @@ it('puts every item on the board from the open tray', () => {
   );
   act(() => (host.querySelector('.unsorted__place') as HTMLButtonElement).click());
   expect(onPlaceAll).toHaveBeenCalledOnce();
+});
+
+it('crops the image it holds, and no other', () => {
+  const { host, render } = mount();
+  render([note('a'), note('b')], true, false, 'b');
+  const cropped = [...host.querySelectorAll('[data-cropping]')];
+  expect(cropped.map((el) => el.getAttribute('data-card'))).toEqual(['b']);
 });

@@ -11,8 +11,7 @@
   "app": {
     "publicFooter": "Inkadra · AGPL-3.0",
     "name": "Inkadra",
-    "tagline": "From idea to frame.",
-    "footer": "Open source · AGPL-3.0 · v{{version}}"
+    "tagline": "From idea to frame."
   },
   "auth": {
     "subtitle": "Sign in to your studio’s space",
@@ -106,7 +105,6 @@
     "closeSheet": "Close"
   },
   "nav": {
-    "modules": "Modules",
     "navigation": "Navigation",
     "home": "Home",
     "board": "Boards",
@@ -115,14 +113,10 @@
     "inbox": "Inbox",
     "search": "Search",
     "settings": "Settings",
-    "assigned": "Assigned to me",
     "unsorted": "Unsorted",
     "projects": "Projects",
-    "pinned": "Pinned",
-    "archive": "Archive",
     "newProject": "New project",
     "breadcrumb": "Breadcrumb",
-    "synced": "Synced",
     "theme": {
       "toDark": "Switch to dark theme",
       "toLight": "Switch to light theme"
@@ -150,8 +144,6 @@
     },
     "recent": "Recent projects",
     "noProjects": "No projects yet",
-    "noProjectsBody": "Create your first project: a film, a shoot, a client.",
-    "noPinned": "Nothing pinned",
     "shared": "Shared with you",
     "summary": {
       "shootingAt": "shooting today at {{location}}, call at {{time}}",
@@ -175,9 +167,7 @@
     "continue": "Continue",
     "recentBoardsHint": "by last edit",
     "noRecentBoards": "No boards yet. Create one.",
-    "kind": {
-      "project": "Project board"
-    },
+    "noBoardsYet": "Your boards will appear here.",
     "activity": {
       "title": "Activity",
       "hint": "last 24 hours",
@@ -214,7 +204,6 @@
   "project": {
     "dialogTitle": "New project",
     "name": "Project name",
-    "namePlaceholder": "Last run",
     "create": "Create project",
     "cancel": "Cancel"
   },
@@ -403,9 +392,9 @@
       }
     },
     "locked": "Locked",
-    "deleted_one": "Deleted 1 item",
+    "deleted_one": "Deleted {{count}} item",
     "deleted_other": "Deleted {{count}} items",
-    "selected_one": "1 selected",
+    "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
     "empty": {
       "title": "Where do we start?",
@@ -737,7 +726,7 @@
       "retry": "Retry",
       "offline": "Waiting for network",
       "reconnecting": "Reconnecting…",
-      "transfer": "{{speed}} MB/s · {{seconds}} s remaining"
+      "transfer": "{{speed}}/s · {{seconds}} s remaining"
     },
     "palette": {
       "title": "Commands",
@@ -775,7 +764,7 @@
       "deletedTitle": "This board was deleted",
       "deletedBody": "The board or its project was deleted while it was open.",
       "trashTitle": "This board is in the trash",
-      "trashBody": "It was moved to the trash while it was open. The project’s managers can restore it.",
+      "trashBody": "It was moved to the trash while it was open. Anyone who can edit the project can restore it from the project’s ⋯ menu, “Boards in the trash”.",
       "kept": "Changes made here that were not saved yet are kept on this device.",
       "back": "Back to projects"
     },
@@ -783,7 +772,7 @@
       "boardCreate": "The board could not be created.",
       "upload": "Uploading {{name}} failed.",
       "tooBig": "{{name}} is larger than the allowed maximum.",
-      "pasteSkipped_one": "1 item was not pasted: it is not valid.",
+      "pasteSkipped_one": "{{count}} item was not pasted: it is not valid.",
       "pasteSkipped_other": "{{count}} items were not pasted: they are not valid.",
       "pasteNewer": "These items come from a newer version. Update the app to paste them here.",
       "pasteInvalid": "The clipboard content is not valid: nothing was pasted."
@@ -2317,6 +2306,20 @@
       "retake": "Retake",
       "approved": "Approved"
     },
+    "statusCount": {
+      "draft_one": "{{count}} draft",
+      "draft_other": "{{count}} drafts",
+      "todo_one": "{{count}} to shoot",
+      "todo_other": "{{count}} to shoot",
+      "ready_one": "{{count}} ready",
+      "ready_other": "{{count}} ready",
+      "shot_one": "{{count}} shot",
+      "shot_other": "{{count}} shot",
+      "retake_one": "{{count}} retake",
+      "retake_other": "{{count}} retakes",
+      "approved_one": "{{count}} approved",
+      "approved_other": "{{count}} approved"
+    },
     "pen": {
       "title": "Drawing · {{label}}",
       "pencil": "Pencil",
@@ -2761,7 +2764,7 @@
       "star_other": "{{count}} stars",
       "picked": "Pick",
       "rejected": "Reject",
-      "summary": "You picked {{picked}} and rejected {{rejected}} pictures on this board."
+      "summary": "Pictures picked on this board: {{picked}}, rejected: {{rejected}}."
     },
     "review": {
       "title": "Approval",
@@ -3279,31 +3282,11 @@
     "noteWords_one": "{{count}} word",
     "noteWords_other": "{{count}} words",
     "editOnCanvas": "Edit on board",
-    "demo": "Demo · not saved",
     "callSheet": "Call sheet",
-    "scheduleUnavailable": "Scheduling is not connected to a save service yet. Drag previews are local and lost when this view closes. No dates have been scheduled.",
     "noShots": "No shots on this board.",
-    "draftSlot": "Local scheduling preview",
-    "reviewUnavailable": "Demo: submission, decisions and comments are not available yet. No review is saved.",
     "approve": "Approve",
     "requestChanges": "Request changes",
-    "comments": "Comments",
-    "noComments": "No comments available.",
-    "noReferences": "No references available.",
-    "referencesUnavailable": "The reference view is coming soon. Board images remain available on the canvas.",
-    "print": "Print / export",
-    "matrix": "Role permissions matrix",
-    "role": "Role",
-    "view": "View",
-    "comment": "Comment",
-    "edit": "Edit",
-    "share": "Share",
-    "download": "Download",
-    "owner": "Owner",
-    "editor": "Editor",
-    "commenter": "Commenter",
-    "viewer": "Viewer",
-    "guest": "Guest"
+    "print": "Print / export"
   },
   "schedule": {
     "addDay": "Add shooting day",
@@ -3523,7 +3506,6 @@
     "open": "Open {{name}}",
     "unavailable": "Preview unavailable",
     "loading": "Loading preview…",
-    "navigation": "Gallery navigation",
     "previous": "Previous",
     "next": "Next",
     "usedIn": "Used in · this board",
@@ -3844,15 +3826,29 @@
     "action": "Delete board…",
     "options": "Board options: {{name}}",
     "title": "Delete “{{name}}”?",
-    "body": "This board will be removed from the project.",
-    "bodyWithChildren_one": "This board and its sub-board will be removed from the project.",
-    "bodyWithChildren_other": "This board and its {{count}} sub-boards will be removed from the project.",
+    "body": "This board goes to the project’s trash. Anyone who can edit the project can restore it from the project’s ⋯ menu, “Boards in the trash”.",
+    "bodyWithChildren_one": "This board and its sub-board go to the project’s trash. Anyone who can edit the project can restore them together from the project’s ⋯ menu, “Boards in the trash”.",
+    "bodyWithChildren_other": "This board and its {{count}} sub-boards go to the project’s trash. Anyone who can edit the project can restore them together from the project’s ⋯ menu, “Boards in the trash”.",
     "productionNote": "Shooting days and crew stay in the trash; adding Production again brings them back.",
     "cardHint": "Or remove only the card from this canvas to keep the board in the sidebar.",
     "cardOnly": "Remove card only",
     "confirm": "Delete board",
     "deleted": "Deleted “{{name}}”",
     "error": "The board could not be deleted. Try again."
+  },
+  "boardTrash": {
+    "menu": "Boards in the trash…",
+    "title": "Boards in the trash",
+    "lead": "A board goes back where it was, with the sub-boards deleted with it. If the board that held it is gone, it goes back to the project’s main board.",
+    "subBoards_one": "with {{count}} sub-board",
+    "subBoards_other": "with {{count}} sub-boards",
+    "since": "In the trash since {{date}}",
+    "restore": "Restore",
+    "restoreNamed": "Restore “{{name}}”",
+    "restored": "“{{name}}” restored.",
+    "restoreError": "“{{name}}” could not be restored. Try again.",
+    "loadError": "The boards in the trash could not be loaded.",
+    "empty": "No boards in the trash"
   },
   "groups": {
     "new": "New group",
@@ -3963,7 +3959,7 @@
       "server": "How the server is doing: resources, services, jobs, problems and alerts.",
       "serverSimple": "How the server is doing, in plain words: space, backup, speed and problems to look at.",
       "updates": "The version in use, what’s new and a notice when a new one is out. Inkadra doesn’t update itself: you update it, on the server.",
-      "modules": "Choose the parts of Inkadra you use. A module that is off leaves your menus, the bar, notifications and tutorials. It applies to you only and deletes nothing: what exists stays visible, and turning it back on brings everything back.",
+      "modules": "Choose the parts of Inkadra you use. A module that is off leaves your menus, the bar, notifications and tutorials. It applies to you only and deletes nothing: what exists stays visible, read-only, and turning it back on brings everything back.",
       "board": "How your boards behave and which tools you have in the bottom bar. It applies to you only, on every device.",
       "apps": "What connects to your account from outside: calendar, browser extension, tokens.",
       "instance": "The instance name and what is left to finish the setup.",
@@ -4291,7 +4287,7 @@
     "error": "Could not complete recovery. The list may be partial: try again.",
     "restored": "Element restored. You can undo this action.",
     "boardLinkOnly": "Restoring a board card recovers its link only, not a deleted sub-board.",
-    "restoreElement": "Restore {{type}} {{id}}"
+    "restoreElement": "Restore {{name}}"
   },
   "present": {
     "title": "Present",
@@ -4437,10 +4433,12 @@
     "comments_one": "{{count}} comment",
     "comments_other": "{{count}} comments",
     "summary": "$t(transfer.boards, {\"count\": {{boards}} }) · $t(transfer.files, {\"count\": {{files}} }) · $t(transfer.comments, {\"count\": {{comments}} })",
-    "remappedPeople_one": "1 author from the other server is shown by name; their work now belongs to you.",
+    "remappedPeople_one": "{{count}} author from the other server is shown by name; their work now belongs to you.",
     "remappedPeople_other": "{{count}} authors from the other server are shown by name; their work now belongs to you.",
-    "skippedFiles_one": "1 file was missing or damaged: its card is empty.",
+    "skippedFiles_one": "{{count}} file was missing or damaged: its card is empty.",
     "skippedFiles_other": "{{count}} files were missing or damaged: their cards are empty.",
+    "unreadableCards_one": "1 card could not be read. It is not shown, but its data is kept in the project:",
+    "unreadableCards_other": "{{count}} cards could not be read. They are not shown, but their data is kept in the project:",
     "openProject": "Open project",
     "chooseAnother": "Choose another file",
     "import": "Import",
@@ -4956,9 +4954,7 @@
     "off": "On this instance, only people an administrator allows create projects. You work in the projects you are invited to.",
     "emptyBody": "When someone invites you to a project, you find it here.",
     "settings": {
-      "title": "Projects",
-      "label": "Members can create projects",
-      "help": "When off, only administrators create and import projects; everyone else works in the projects they are invited to. You can make exceptions for single people below."
+      "label": "Members can create projects"
     },
     "column": "Creates projects",
     "always": "Always",
@@ -5228,10 +5224,10 @@
     "attachedFiles": "Attached files",
     "removeFile": "Remove {{name}}",
     "dropHere": "Drop the files here",
-    "dropLimits": "Up to 5 files: 25 MB each, 100 MB for a video",
+    "dropLimits": "Up to 5 files: {{file}} each, {{video}} for a video",
     "typeRefused": "File type not allowed.",
-    "fileTooBig": "{{size}}: too large, a file can be up to 25 MB.",
-    "videoTooBig": "{{size}}: too large, a video can be up to 100 MB.",
+    "fileTooBig": "{{size}}: too large, a file can be up to {{limit}}.",
+    "videoTooBig": "{{size}}: too large, a video can be up to {{limit}}.",
     "oneVideo": "You can attach one video only.",
     "tooMany": "You can attach 5 files at most.",
     "refused": "{{name}} was not accepted: its real type is not allowed. The rest can go.",
@@ -5363,8 +5359,8 @@
     "shotPrivacy": "The automatic screenshot leaves out the sidebar, the account, tasks, and project and people names in activity. The rest of the page leaves as it is: cover it by hand if needed.",
     "privacyRelay": "This report goes to the Inkadra developers in the private GitHub repository inkadra/inkadra-feedback through the relay on Cloudflare, which sees this server’s IP address. Selected text, screenshots, videos, files and logs leave this server and are read by the Inkadra team. We add no name, email or instance URL. We remove GPS and other metadata from photos and videos from the device; PDFs leave whole, with their metadata. Check the preview. GitHub attachments remain until removed by the team; local retention does not delete them.",
     "relayNote": "This goes to the Inkadra developers: selected text, screenshots and logs leave this server. Full details in the preview.",
-    "relayLimits": "Relay: 10 MB per image or file, 25 MB per video, 32 MB total.",
-    "relayFileTooBig": "{{size}}: the relay accepts images and files up to 10 MB.",
+    "relayLimits": "Relay: {{file}} per image or file, {{video}} per video, {{total}} total.",
+    "relayFileTooBig": "{{size}}: the relay accepts images and files up to {{limit}}.",
     "relayNoDeviceVideo": "This server can’t remove GPS and other metadata from videos from the device, so they can’t leave: record from this dialog.",
     "destinationChanged": "An administrator changed where reports go. Read where it goes now, then try again: nothing was sent.",
     "relayUncertainBanner_one": "The relay did not confirm {{count}} report: it may or may not have arrived. The repository is private and can’t be checked from here, but trying again is safe: the relay recognizes a report that already arrived.",
@@ -5372,12 +5368,12 @@
     "relayUncertain_one": "{{count}} not confirmed by the relay",
     "relayUncertain_other": "{{count}} not confirmed by the relay",
     "relayUncertainBadge": "Not confirmed by the relay",
-    "relayRecordLimit": "Up to 60 seconds and 25 MB; recording stops automatically.",
-    "relayVideoTooBig": "{{size}}: the relay accepts videos up to 25 MB.",
+    "relayRecordLimit": "Up to 60 seconds and {{limit}}; recording stops automatically.",
+    "relayVideoTooBig": "{{size}}: the relay accepts videos up to {{limit}}.",
     "relayUnavailable": "The relay did not confirm delivery and we don’t know whether it arrived. Your report is saved on this server: an administrator can try again from Settings, with no risk of a duplicate.",
     "relayPending": "It has not gone out yet. Your report is saved on this server and I will retry by myself: nothing else to do.",
     "relayRefused": "The relay refused this report. It is saved on this server: an administrator can try again from Settings.",
-    "relayTotalTooBig": "Attachments exceed the relay’s 32 MB total: remove some to continue.",
+    "relayTotalTooBig": "Attachments exceed the relay’s {{limit}} total: remove some to continue.",
     "relayWaitingBanner_one": "{{count}} report has not gone out yet: it is saved here and I will retry by myself.",
     "relayWaitingBanner_other": "{{count}} reports have not gone out yet: they are saved here and I will retry by myself.",
     "relayRefusedBanner_one": "The relay refused {{count}} report ({{reason}}): I am not retrying by myself. It is safe here. Try again after updating Inkadra, or choose another destination.",
@@ -5896,6 +5892,14 @@
           "4": {
             "title": "From a downloaded file",
             "text": "Downloaded the changes? In the board menu, Restore changes from file… brings them back into the same board. Downloading doesn’t remove them from this device."
+          },
+          "5": {
+            "title": "Lost scenes",
+            "text": "If an update from a script without numbers took scenes off the board, see and recover them here."
+          },
+          "6": {
+            "title": "Bring a board back",
+            "text": "A deleted board comes back from the project’s ⋯ menu, “Boards in the trash”, with its sub-boards."
           }
         },
         "where": "Open the versions (the clock at the top right of the board) and play the tour again from there."
@@ -6188,7 +6192,7 @@
           },
           "1": {
             "title": "Nothing is lost",
-            "text": "What exists stays visible and opens. Turn the module back on and everything is there."
+            "text": "Its boards and set plans open read-only. Turn the module back on and everything is there."
           }
         }
       },
@@ -6288,7 +6292,7 @@
         "running": "backup running",
         "none": "no backup yet"
       },
-      "problems_one": "1 problem to look at",
+      "problems_one": "{{count}} problem to look at",
       "problems_other": "{{count}} problems to look at",
       "noProblems": "no problems",
       "seeProblem_one": "See the problem",
@@ -6316,7 +6320,7 @@
       "storage": {
         "name": "Space",
         "years": "Enough for years",
-        "months_one": "Enough for about 1 month",
+        "months_one": "Enough for about {{count}} month",
         "months_other": "Enough for about {{count}} months",
         "almostFull": "Almost full",
         "split": "Originals {{originals}} · copies and previews {{derived}}",
@@ -6395,7 +6399,7 @@
         "7d": "3½ days ago"
       },
       "now": "now",
-      "videos_one": "1 video converted",
+      "videos_one": "{{count}} video converted",
       "videos_other": "{{count}} videos converted",
       "backup": "Backup",
       "backupFailed": "Backup failed",
@@ -6410,9 +6414,9 @@
     "people": {
       "title": "Who is connected now",
       "meta": "{{people}} on {{boards}}",
-      "people_one": "1 person",
+      "people_one": "{{count}} person",
       "people_other": "{{count}} people",
-      "boards_one": "1 board",
+      "boards_one": "{{count}} board",
       "boards_other": "{{count}} boards",
       "peak": "peak {{value}}",
       "empty": "Nobody is connected now.",
@@ -6546,7 +6550,7 @@
         "7d": "7 d"
       },
       "cpu": "CPU",
-      "cores_one": "1 core",
+      "cores_one": "{{count}} core",
       "cores_other": "{{count}} cores",
       "memory": "Memory",
       "limit": "limit {{size}}",
@@ -6734,8 +6738,6 @@
   },
   "updates": {
     "loadError": "Couldn’t load the updates. Try again later.",
-    "newTitle": "New version",
-    "versionTitle": "Your version",
     "checking": "Checking…",
     "checkNow": "Check now",
     "offTitle": "The update check is off",
@@ -6801,7 +6803,7 @@
     "largestTitle": "Your largest files",
     "noFiles": "No files uploaded.",
     "file": "File",
-    "hidden_one": "1 file in a project you cannot open: {{size}}.",
+    "hidden_one": "{{count}} file in a project you cannot open: {{size}}.",
     "hidden_other": "{{count}} files in projects you cannot open: {{size}}.",
     "filesHelp": "Files removed from boards count too: they stay in the project, because a version can bring them back. The space comes back when the project is deleted.",
     "filesSub_one": "The file that takes the most space among those you uploaded.",
@@ -6862,9 +6864,9 @@
     "ofLimit": "of a {{limit}} limit",
     "disk": "disk {{size}}",
     "usedDetail": "Originals {{originals}} · copies and previews {{derived}}. The limit cannot go beyond the free disk space: if the disk fills up, Server status says so.",
-    "lastsMonths_one": "Lasts about 1 month",
+    "lastsMonths_one": "Lasts about {{count}} month",
     "lastsMonths_other": "Lasts about {{count}} months",
-    "lastsWeeks_one": "Lasts about 1 week",
+    "lastsWeeks_one": "Lasts about {{count}} week",
     "lastsWeeks_other": "Lasts about {{count}} weeks",
     "title": "Space limits",
     "locked": "Set by the server operator",
@@ -6886,9 +6888,9 @@
     "brand": "Inkadra · Demo",
     "title": "Try Inkadra without an account",
     "lead": "You get two sample projects: “Last Train”, a short film with a moodboard, a storyboard, a shot list and a shooting schedule, and “Low Tide”, a photo shoot with the client’s picks. Change, upload and draw whatever you like.",
-    "hours_one": "1 hour",
+    "hours_one": "{{count}} hour",
     "hours_other": "{{count}} hours",
-    "minutes_one": "1 minute",
+    "minutes_one": "{{count}} minute",
     "minutes_other": "{{count}} minutes",
     "ruleTime": "<b>It lasts {{duration}}</b>, then your demo is deleted with all its files.",
     "ruleSpace": "Up to <b>{{total}}</b> of files, {{file}} each.",
@@ -7064,9 +7066,10 @@
     "off": "Module off.",
     "kindOff": "{{name}}: module off, turn on",
     "notice": {
-      "storyboard": "{{scenes}} on the board. Turn on Storyboard and they move into a storyboard of their own."
+      "storyboard": "{{scenes}} on the board. Turn on Storyboard and they move into a storyboard of their own.",
+      "plan": "Set plans are not copied while Set plan is off."
     },
-    "offLine": "{{name}} module off: you can read this board."
+    "offLine": "{{name}} module off: read-only."
   },
   "production": {
     "storyboardLink_one": "Shooting days: {{count}} · Open Production",
@@ -7152,7 +7155,7 @@
       "help": "Current copies stay until the new ones are ready.",
       "noRoom": "About {{size}} more is needed: free some space before regenerating.",
       "regenerate": "Regenerate copies…",
-      "progress": "{{done}} of {{total}} videos redone",
+      "progress": "Videos redone: {{done}} of {{total}}",
       "running_one": "one in progress",
       "running_other": "{{count}} in progress",
       "stop": "Stop",
@@ -7294,20 +7297,20 @@
     }
   },
   "scenesMove": {
-    "notice_one": "There is 1 scene outside a storyboard on this board.",
+    "notice_one": "There is {{count}} scene outside a storyboard on this board.",
     "notice_other": "There are {{count}} scenes outside a storyboard on this board.",
     "move": "Move to a storyboard",
     "later": "Not now",
     "menu_one": "Move scenes to a storyboard ({{count}})",
     "menu_other": "Move scenes to a storyboard ({{count}})",
-    "title_one": "Move 1 scene to a storyboard",
+    "title_one": "Move {{count}} scene to a storyboard",
     "title_other": "Move {{count}} scenes to a storyboard",
     "lead": "In the storyboard they get the Shot list, the Schedule and Review. The storyboard’s card takes their place.",
-    "stay_one": "1 scene stays here: comments, reviews, shooting days or links on this board point at it.",
+    "stay_one": "{{count}} scene stays here: comments, reviews, shooting days or links on this board point at it.",
     "stay_other": "{{count}} scenes stay here: comments, reviews, shooting days or links on this board point at them.",
     "none_one": "The scene stays here: comments, reviews, shooting days or links on this board point at it.",
     "none_other": "The {{count}} scenes stay here: comments, reviews, shooting days or links on this board point at them.",
-    "stayTied_one": "1 scene stays here: a link to this board, the shooting day of one of its plans or a card this version cannot read keeps it here.",
+    "stayTied_one": "{{count}} scene stays here: a link to this board, the shooting day of one of its plans or a card this version cannot read keeps it here.",
     "stayTied_other": "{{count}} scenes stay here: links to this board, shooting days of their plans or cards this version cannot read keep them here.",
     "noneTied_one": "The scene stays here: a link to this board, the shooting day of one of its plans or a card this version cannot read keeps it here.",
     "noneTied_other": "The {{count}} scenes stay here: links to this board, shooting days of their plans or cards this version cannot read keep them here.",
@@ -7334,19 +7337,42 @@
     "newSceneHint": "A new storyboard, its card here",
     "frameHint": "A single card, as a reference",
     "newSceneFailed": "The scene could not be added to the storyboard.",
-    "changed_one": "1 scene changed while it was moving and stays here: try again.",
+    "changed_one": "{{count}} scene changed while it was moving and stays here: try again.",
     "changed_other": "{{count}} scenes changed while they were moving and stay here: try again.",
     "copiesKept_one": "Its copy was changed in the storyboard meanwhile and stays there too.",
     "copiesKept_other": "{{count}} of their copies were changed in the storyboard meanwhile and stay there too.",
-    "undoPartial_one": "1 scene stays in “{{title}}”: it was changed there or has comments.",
+    "undoPartial_one": "{{count}} scene stays in “{{title}}”: it was changed there or has comments.",
     "undoPartial_other": "{{count}} scenes stay in “{{title}}”: they were changed there or have comments.",
-    "undoChanged_one": "1 scene stays in “{{title}}”: it was changed there.",
+    "undoChanged_one": "{{count}} scene stays in “{{title}}”: it was changed there.",
     "undoChanged_other": "{{count}} scenes stay in “{{title}}”: they were changed there.",
-    "late_one": "A colleague changed 1 scene while it moved: the change went with it.",
+    "late_one": "A colleague changed {{count}} scene while it moved: the change went with it.",
     "late_other": "A colleague changed {{count}} scenes while they moved: the changes went with them.",
     "lateLost_one": "Part of it could not follow: check that scene.",
     "lateLost_other": "Parts of them could not follow: check those {{count}} scenes.",
     "empty": "“{{title}}” is now empty: you can delete it."
+  },
+  "lostScenes": {
+    "notice_one": "1 scene disappeared from this board after an update from a script without numbers. It can be recovered.",
+    "notice_other": "{{count}} scenes disappeared from this board after an update from a script without numbers. They can be recovered.",
+    "open": "See and recover…",
+    "menu_one": "Recover the lost scene ({{count}})",
+    "menu_other": "Recover the lost scenes ({{count}})",
+    "title_one": "Recover 1 scene",
+    "title_other": "Recover {{count}} scenes",
+    "lead_one": "It returns to its place with the frames still inside it. The rest of the board doesn’t change.",
+    "lead_other": "They return to their place with the frames still inside them. The rest of the board doesn’t change.",
+    "list": "Scenes to recover",
+    "looking": "Looking for the scene numbers in the saved versions…",
+    "undo": "You can undo the recovery afterwards.",
+    "newNumber": "New number: the old one is not in the saved versions that can be read",
+    "sameNumber": "Another scene on the board already has this number",
+    "omitted": "Stays omitted",
+    "failed": "The saved versions can’t be read.",
+    "retry": "Try again",
+    "confirm_one": "Recover scene",
+    "confirm_other": "Recover scenes",
+    "done_one": "1 scene recovered",
+    "done_other": "{{count}} scenes recovered"
   },
   "filterBar": {
     "filters": "Filters",

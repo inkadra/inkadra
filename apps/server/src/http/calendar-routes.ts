@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { API_PREFIX, Id, offered, readUserPreferences } from '@inkadra/shared';
-import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import * as Y from 'yjs';
-import { activeMember, boardRoles } from '../access.ts';
+import { activeMember, anyUuid, boardRoles } from '../access.ts';
+import type { OpenTask } from '../board-preview.ts';
 import {
   type CalendarEvent,
   calendarToken,
   matchesToken,
   serializeCalendar,
+  shootingDayWrap,
   tokenHash,
 } from '../calendar.ts';
 import {
@@ -35,7 +37,7 @@ const FEED_FUTURE_DAYS = 365;
 const FEED_MAX_EVENTS = 2000;
 const FEED_DOC_BATCH = 25;
 /** Bump when the body changes for the same data, so clients do not keep a stale validator. */
-const FEED_VERSION = 2;
+const FEED_VERSION = 3;
 
 export function registerCalendarRoutes(
   app: FastifyInstance,
@@ -158,16 +160,14 @@ export function registerCalendarRoutes(
               date: shootingDay.date,
               callTime: shootingDay.callTime,
               wrap: shootingDay.wrap,
+              blocks: shootingDay.blocks,
               location: shootingDay.location,
               updatedAt: shootingDay.updatedAt,
             })
             .from(shootingDay)
             .where(
               and(
-                inArray(
-                  shootingDay.boardId,
-                  boards.map((r) => r.board.id),
-                ),
+                sql`${shootingDay.boardId} = any(${`{${boards.map((r) => r.board.id).join(',')}}`}::uuid[])`,
                 gte(shootingDay.date, from),
                 lte(shootingDay.date, to),
               ),
@@ -220,14 +220,22 @@ export function registerCalendarRoutes(
     for (const d of days) {
       const row = byId.get(d.boardId);
       if (!row) continue;
+      const computed = shootingDayWrap(d);
+      const effectiveWrap = computed?.wrap ?? null;
       events.push({
         uid: `shooting-${d.id}`,
         title: `${row.board.title} · ${row.name}`,
         description: times
-          ? `${texts.call(d.callTime, d.location, d.wrap === d.callTime ? null : d.wrap)}\n${link(row.board)}`
+          ? `${texts.call(d.callTime, d.location, effectiveWrap)}\n${link(row.board)}`
           : [d.location, link(row.board)].filter(Boolean).join('\n'),
         date: d.date,
-        ...(times ? { time: d.callTime, wrap: d.wrap } : {}),
+        ...(times
+          ? {
+              time: d.callTime,
+              wrap: effectiveWrap,
+              ...(computed ? { wrapDayOffset: computed.dayOffset } : {}),
+            }
+          : {}),
         timeZone: row.timeZone ?? undefined,
         location: d.location,
         // A change of the switch revises every shooting day (timed ↔ all-day): calendar apps
@@ -239,43 +247,78 @@ export function registerCalendarRoutes(
       });
     }
     const withDocs = boards.filter((r) => r.docUpdatedAt);
-    for (let at = 0; at < withDocs.length; at += FEED_DOC_BATCH) {
-      const batch = withDocs.slice(at, at + FEED_DOC_BATCH);
-      const states = await db
-        .select({ boardId: boardDoc.boardId, state: boardDoc.state })
+    if (withDocs.length > 0) {
+      const fresh = sql`(coalesce(${boardDoc.indexedAt} >= ${boardDoc.updatedAt}, false)
+        and ${boardDoc.tasks} is not null)`;
+      const candidates = await db
+        .select({
+          boardId: boardDoc.boardId,
+          tasks: sql<OpenTask[] | null>`case when ${fresh} then ${boardDoc.tasks} end`,
+        })
         .from(boardDoc)
         .where(
-          inArray(
-            boardDoc.boardId,
-            batch.map((r) => r.board.id),
+          and(
+            sql`${boardDoc.boardId} = any(${`{${withDocs.map((r) => r.board.id).join(',')}}`}::uuid[])`,
+            sql`(not ${fresh} or ${boardDoc.tasks} @> ${JSON.stringify([{ assigneeId: credential.feed.userId }])}::jsonb)`,
           ),
         );
-      for (const { boardId, state } of states) {
+      const staleIds: string[] = [];
+      for (const { boardId, tasks } of candidates) {
+        if (!tasks) {
+          staleIds.push(boardId);
+          continue;
+        }
         const row = byId.get(boardId);
         if (!row) continue;
-        const doc = new Y.Doc();
-        // One damaged document must not take the whole feed down; skip it (no bearer in the log).
-        try {
-          Y.applyUpdate(doc, state);
-          for (const task of tasksInDoc(doc, credential.feed.userId, {
-            projectId: row.board.projectId,
-            projectName: row.name,
-            boardId,
-            boardTitle: row.board.title,
-          })) {
-            if (!task.dueDate || task.dueDate < from || task.dueDate > to) continue;
-            events.push({
-              uid: `task-${boardId}-${task.elementId}-${task.itemId}`,
-              title: texts.deadline(task.text, row.board.title),
-              description: `${texts.todo(row.board.title)}\n${link(row.board)}`,
-              date: task.dueDate,
-              modified: row.docUpdatedAt ?? row.board.updatedAt,
-            });
+        for (const task of tasks) {
+          if (
+            task.assigneeId !== credential.feed.userId ||
+            !task.dueDate ||
+            task.dueDate < from ||
+            task.dueDate > to
+          )
+            continue;
+          events.push({
+            uid: `task-${boardId}-${task.elementId}-${task.itemId}`,
+            title: texts.deadline(task.text, row.board.title),
+            description: `${texts.todo(row.board.title)}\n${link(row.board)}`,
+            date: task.dueDate,
+            modified: row.docUpdatedAt ?? row.board.updatedAt,
+          });
+        }
+      }
+      for (let at = 0; at < staleIds.length; at += FEED_DOC_BATCH) {
+        const states = await db
+          .select({ boardId: boardDoc.boardId, state: boardDoc.state })
+          .from(boardDoc)
+          .where(anyUuid(boardDoc.boardId, staleIds.slice(at, at + FEED_DOC_BATCH)));
+        for (const { boardId, state } of states) {
+          const row = byId.get(boardId);
+          if (!row) continue;
+          const doc = new Y.Doc();
+          // One damaged document must not take the whole feed down; skip it (no bearer in the log).
+          try {
+            Y.applyUpdate(doc, state);
+            for (const task of tasksInDoc(doc, credential.feed.userId, {
+              projectId: row.board.projectId,
+              projectName: row.name,
+              boardId,
+              boardTitle: row.board.title,
+            })) {
+              if (!task.dueDate || task.dueDate < from || task.dueDate > to) continue;
+              events.push({
+                uid: `task-${boardId}-${task.elementId}-${task.itemId}`,
+                title: texts.deadline(task.text, row.board.title),
+                description: `${texts.todo(row.board.title)}\n${link(row.board)}`,
+                date: task.dueDate,
+                modified: row.docUpdatedAt ?? row.board.updatedAt,
+              });
+            }
+          } catch (err) {
+            req.log.warn({ err, boardId }, 'calendar feed: board skipped');
+          } finally {
+            doc.destroy();
           }
-        } catch (err) {
-          req.log.warn({ err, boardId }, 'calendar feed: board skipped');
-        } finally {
-          doc.destroy();
         }
       }
     }

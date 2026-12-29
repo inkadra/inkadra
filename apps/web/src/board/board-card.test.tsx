@@ -9,7 +9,12 @@ import { RequestError } from '../lib/api.ts';
 import { cardView, showsPreview } from './BoardCardPreview.tsx';
 import { resetBoardPreviews } from './board-previews.ts';
 import { Card } from './cards.tsx';
-import { BoardContext, type BoardContextValue, GuestModeContext } from './context.ts';
+import {
+  BoardContext,
+  type BoardContextValue,
+  BoardCountsContext,
+  GuestModeContext,
+} from './context.ts';
 import { BoardStore } from './store.ts';
 
 const get = vi.hoisted(() => vi.fn());
@@ -108,18 +113,21 @@ describe('the card of a sub-board (decision 0121)', () => {
       projectId: 'p',
       userId: 'me',
       boards: [b, ...others],
-      boardCounts: new Map([
-        [FILM, { boardId: FILM, elementCount: 9, frameCount: 6, framesToShoot: 6 }],
-      ]),
-      editing: null,
       setEditing: vi.fn(),
-      scale: 1,
     } as unknown as BoardContextValue;
+    const counts = new Map([
+      [FILM, { boardId: FILM, elementCount: 9, frameCount: 6, framesToShoot: 6 }],
+    ]);
     await act(async () =>
       root.render(
         <GuestModeContext.Provider value={guest}>
           <BoardContext.Provider value={context}>
-            <Card element={readElement(roots(doc).elements.get(id)!) as Element} selected={false} />
+            <BoardCountsContext.Provider value={counts}>
+              <Card
+                element={readElement(roots(doc).elements.get(id)!) as Element}
+                selected={false}
+              />
+            </BoardCountsContext.Provider>
           </BoardContext.Provider>
         </GuestModeContext.Provider>,
       ),
@@ -158,6 +166,41 @@ describe('the card of a sub-board (decision 0121)', () => {
     await act(async () => card.querySelectorAll<HTMLButtonElement>('[role=tab]')[2]?.click());
     expect(card.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('2');
     expect(card.querySelector('.board-card__changes')?.textContent).toBe('board.board.changes:1');
+  });
+
+  it('waits for the frames the count already has, and stops asking when they never come', async () => {
+    vi.useFakeTimers();
+    try {
+      const { frames: _, ...rest } = storyboard;
+      const empty: BoardPreview = { ...rest, review: { approved: 0, changes: 0, total: 0 } };
+      get.mockImplementation(async () => empty);
+      const film = board('storyboard', []);
+      const card = await show(film, { w: 320, h: 260 });
+      const note = () => card.querySelector('.board-card__note, .board-card__empty')?.textContent;
+      const asked = () => get.mock.calls.filter(([path]) => path.endsWith('/preview')).length;
+      expect(note()).toBe('board.board.loading');
+      expect(asked()).toBe(1);
+      // The server has stored the import: the next request, a few seconds later, shows it.
+      get.mockImplementation(async () => storyboard);
+      await act(async () => vi.advanceTimersByTimeAsync(3000));
+      expect(asked()).toBe(2);
+      expect(card.querySelectorAll('.board-card__frame')).toHaveLength(3);
+
+      // Every frame in an omitted scene: always empty. A few requests, then what the preview says.
+      await act(async () => root.unmount());
+      root = createRoot(host);
+      resetBoardPreviews();
+      get.mockClear();
+      get.mockImplementation(async () => empty);
+      await show(film, { w: 320, h: 260 });
+      await act(async () => vi.advanceTimersByTimeAsync(25_000));
+      expect(note()).toBe('board.board.empty.storyboard');
+      expect(asked()).toBe(4);
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(asked()).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says while the preview loads and when it cannot be shown', async () => {

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import type { ReviewStatus } from '@inkadra/shared';
 import { Button, EmptyState, Segmented, Select } from '@inkadra/ui';
 import { type KeyboardEvent, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, RequestError } from '../../lib/api.ts';
+import { usePresetText } from '../../lib/classifications.ts';
 import { ReviewChip } from '../CardReview.tsx';
 import { Thread, useCardLabel } from '../CommentsPanel.tsx';
 import { ReviewSection } from '../ReviewSection.tsx';
@@ -11,7 +13,6 @@ import { canComment, refreshReviews, useReviews } from '../review-store.ts';
 import type { BoardStore } from '../store.ts';
 import { useBoardAspect } from './aspect.ts';
 import { FramePicture } from './FramePicture.tsx';
-import { usePresetText } from './fields.tsx';
 import { useStoryboard } from './storyboard-data.ts';
 import '../review.css';
 import './film.css';
@@ -50,7 +51,7 @@ export function ClientReviewView({
   const { t } = useTranslation();
   const id = useId();
   const presetText = usePresetText();
-  const { groups, frames, labels } = useStoryboard(store);
+  const { groups, frames, labels } = useStoryboard(store, { omitted: false });
   const cardNames = useCardLabel(store);
   const aspect = useBoardAspect(store.doc);
   const state = useReviews((s) => s);
@@ -68,16 +69,17 @@ export function ClientReviewView({
     const status = statusOf(elementId);
     return filter === 'all' || (filter === 'pending' ? matchesPending(status) : status === filter);
   };
-  // A board without shots (no storyboard) is reviewed card by card, in reading order.
+  // A board without shots (no storyboard) is reviewed card by card, in reading order. One whose
+  // scenes are all omitted has shots, none of them to review.
+  const cardMode = labels.size === 0;
   type Entry = { id: string; frame?: (typeof frames)[number] };
-  const entries: Entry[] = frames.length
+  const entries: Entry[] = !cardMode
     ? frames.map((frame) => ({ id: frame.id, frame }))
     : cardNames
         .elements()
         .filter((el) => !NOT_CARDS.has(el.type))
         .map((el) => ({ id: el.id, rect: store.rectOf(el) }))
         .sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
-  const cardMode = frames.length === 0;
   const nameOf = (id: string) => labels.get(id) ?? cardNames.label(id);
   const visible = entries.filter((f) => !ready || matches(f.id));
   const currentIndex = Math.max(
@@ -130,7 +132,7 @@ export function ClientReviewView({
       </section>
     );
   const frame = current?.frame;
-  const emptyKey = groups.length ? 'shells.noShots' : 'clientReview.noCards';
+  const emptyKey = groups.length || !cardMode ? 'shells.noShots' : 'clientReview.noCards';
   const shot = frame ? presetText('shotSizes', frame.shot) : '';
   return (
     <section

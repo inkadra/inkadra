@@ -26,7 +26,7 @@ import {
 import { type Mailer, maskAddress, securityNotification, sendDetached } from './mailer.ts';
 import { magicLinkMail, resetMail } from './mails.ts';
 import { ORIGIN_HEADER } from './request-origin.ts';
-import { revokeTokens as revokeStoredTokens } from './tokens.ts';
+import { revokeAppAuthorizations, revokeTokens as revokeStoredTokens } from './tokens.ts';
 
 /** Internal header carrying the client address from the HTTP layer to Better Auth. */
 export const CLIENT_IP_HEADER = 'x-inkadra-client-ip';
@@ -223,6 +223,7 @@ function createAuthInstance(
       ),
       'token_revoked',
     );
+    if (all) await revokeAppAuthorizations(db, user.id);
     securityNotification(mailer, user, 'password', mailInstance, deps.log);
   };
   // Invitations whose use the user-create hook counted, by the endpoint context it shares with
@@ -733,6 +734,7 @@ function createAuthInstance(
           after: async (user, ctx) => {
             if (!ctx || !provenAddresses.delete(ctx)) return;
             await revokeStoredTokens(db, eq(schema.personalToken.userId, user.id), 'token_revoked');
+            await revokeAppAuthorizations(db, user.id);
           },
         },
       },

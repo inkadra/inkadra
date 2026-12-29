@@ -714,7 +714,8 @@
   }
   .sheet__table--schedule tr {
     display: grid;
-    grid-template-columns: 60px 56px minmax(0, 1fr);
+    /* The first column holds "12:30 PM–" on one line. */
+    grid-template-columns: 76px 56px minmax(0, 1fr);
     padding-block: 6px;
     border-bottom: 1px solid var(--ink-border-default);
     font-size: 12px;

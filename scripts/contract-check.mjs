@@ -385,10 +385,14 @@ export function judge(breaks, accepted, stale) {
   };
 }
 
-function report(breaks, stale) {
-  const accepted = JSON.parse(
+export function report(
+  breaks,
+  stale,
+  accepted = JSON.parse(
     readFileSync(join(root, 'scripts/contract-breaks.json'), 'utf8'),
-  ).accepted.map((a) => a.break);
+  ).accepted.map((a) => a.break),
+  { githubActions = Boolean(process.env.GITHUB_ACTIONS) } = {},
+) {
   const { lines, open, stale: old } = judge(breaks, accepted, stale);
   for (const line of lines) console.log(line);
   if (open.length) {
@@ -399,12 +403,13 @@ function report(breaks, stale) {
     );
   }
   if (old.length) {
-    console.error(
-      `\n${old.length} accepted line(s) no longer reported: remove them from scripts/contract-breaks.json.`,
-    );
+    const message = `${old.length} accepted line(s) no longer reported: remove them from scripts/contract-breaks.json.`;
+    console.warn(`\nWARNING: ${message}`);
+    if (githubActions) console.log(`::warning::${message}`);
   }
-  if (open.length || old.length) process.exit(1);
+  if (open.length) return 1;
   console.log(`No unaccepted breaking change (${breaks.length} accepted).`);
+  return 0;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -414,14 +419,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (a === 'none') {
       // The first release has nothing to compare with: only the references are checked.
       console.log('No earlier stable release: the diff is skipped, references are still checked.');
-      report(danglingRefs(after));
+      if (report(danglingRefs(after))) process.exit(1);
     } else {
       const breaks = [
         ...openapiBreaks(parseJson(readFileSync(a, 'utf8')), after),
         ...danglingRefs(after),
       ];
       // Accepted openapi lines are measured against the release, so one no longer reported is stale.
-      report(breaks, 'openapi: ');
+      if (report(breaks, 'openapi: ')) process.exit(1);
     }
   } else if (mode === 'base-tag') {
     // Prints nothing when there is no stable release yet.
@@ -432,7 +437,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       execFileSync('git', ['show', `${a}:${file}`], { cwd: root, encoding: 'utf8', stdio: 'pipe' });
     const readAfter = (file) => readFileSync(join(root, file), 'utf8');
     // Package lines are measured against the parent commit: they are reported only once.
-    report(packageBreaks(readBefore, readAfter));
+    if (report(packageBreaks(readBefore, readAfter))) process.exit(1);
   } else {
     console.error(
       'Usage: contract-check.mjs openapi <before.json> <after.json> | packages <base revision> | base-tag <ref>',

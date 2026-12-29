@@ -6,6 +6,7 @@ import {
   checkCard,
   checkElement,
   compareZ,
+  ELEMENT_TYPES,
   Element,
   ElementId,
   type ElementType,
@@ -113,11 +114,42 @@ export type NewElement<T extends ElementType = ElementType> = Omit<
 > &
   Partial<Pick<Element, 'w' | 'parent'>>;
 
+/** Whether a stored card may hold others: a container, readable or not, or a type unknown here. */
+export function mayHoldCards(map: Y.Map<unknown>): boolean {
+  const type = map.get('type') as ElementType;
+  return isContainer({ type }) || !ELEMENT_TYPES.includes(type);
+}
+
+/**
+ * Where a card shows: the container it is stored in or, once that is gone from the document (its
+ * creation undone, or deleted while a colleague put the card in it), Unsorted; there too when it
+ * is stored in itself or in a card that holds none. Derived, never written: the card is back in
+ * its container if that comes back. A frame stays as stored: the storyboard shows it as a loose one.
+ * shortcut: containers stored in each other in a longer circle still show nowhere, until someone
+ * meets one.
+ */
+function shownParent(
+  elements: Y.Map<Y.Map<unknown>>,
+  card: { id: string; type: unknown; parent: string | null },
+): string | null {
+  const { parent } = card;
+  if (parent === null || parent === UNSORTED || card.type === 'frame') return parent;
+  const container = parent === card.id ? undefined : elements.get(parent);
+  return container && mayHoldCards(container) ? parent : UNSORTED;
+}
+
+/** An element as read from the document (`readElement`), in the container it shows in. */
+export function inShownParent(elements: Y.Map<Y.Map<unknown>>, element: Element): Element {
+  const parent = shownParent(elements, element);
+  return parent === element.parent ? element : { ...element, parent };
+}
+
 export function listElements(doc: Y.Doc): Element[] {
+  const { elements } = roots(doc);
   const out: Element[] = [];
-  for (const map of roots(doc).elements.values()) {
+  for (const map of elements.values()) {
     const el = readElement(map);
-    if (el) out.push(el);
+    if (el) out.push(inShownParent(elements, el));
   }
   return out;
 }
@@ -181,11 +213,15 @@ export function keyAtStart(elements: Element[], parent: string | null): string {
   return generateKeyBetween(null, min);
 }
 
-/** `count` keys that slot in before the sibling at `index` (after the last one if past the end). */
+/**
+ * `count` keys that slot in before the sibling at `index` (after the last one if past the end).
+ * Two people adding at once give their cards the same key, and no key fits between those: the
+ * new ones then go after the whole tied group.
+ */
 export function keysAt(siblings: Element[], index: number, count: number): string[] {
-  const valid = siblings.filter((s) => isKey(s.z));
-  const before = index > 0 ? (valid[Math.min(index, valid.length) - 1]?.z ?? null) : null;
-  const after = valid[index]?.z ?? null;
+  const before = siblings.slice(0, index).findLast((s) => isKey(s.z))?.z ?? null;
+  const after =
+    siblings.slice(index).find((s) => isKey(s.z) && (before === null || s.z > before))?.z ?? null;
   return generateNKeysBetween(before, after, count);
 }
 
@@ -223,6 +259,27 @@ export function createElement<T extends ElementType>(
 
 type Patch = Partial<Omit<Element, 'id' | 'type'>> & Record<string, unknown>;
 
+/**
+ * Required fields per element type, derived from the doc-schema union. Deleting any of them via
+ * `undefined` would make `readElement` reject the card and drop it from the board.
+ */
+const REQUIRED_FIELDS = new Map<unknown, ReadonlySet<string>>(
+  Element.options.map((option) => [
+    option.shape.type.value,
+    new Set(
+      Object.entries(option.shape)
+        .filter(([, schema]) => !schema.safeParse(undefined).success)
+        .map(([key]) => key),
+    ),
+  ]),
+);
+/** Base required fields shared by every card type, used as fallback for unknown/foreign types. */
+const COMMON_REQUIRED_FIELDS: ReadonlySet<string> = new Set(
+  [...(REQUIRED_FIELDS.values().next().value ?? [])].filter((key) =>
+    [...REQUIRED_FIELDS.values()].every((set) => set.has(key)),
+  ),
+);
+
 export function updateElement(doc: Y.Doc, id: string, patch: Patch, origin?: unknown): void {
   updateElements(doc, [{ id, patch }], origin);
 }
@@ -232,6 +289,20 @@ export function updateElements(
   changes: Array<{ id: string; patch: Patch }>,
   origin?: unknown,
 ): void {
+  // Validate the whole batch before mutating Yjs so a caller mistake throws loudly without
+  // corrupting any card or leaving a partial edit on the undo stack.
+  for (const { id, patch } of changes) {
+    const map = getMap(doc, id);
+    if (!map) continue;
+    const type = map.get('type');
+    const required = REQUIRED_FIELDS.get(type) ?? COMMON_REQUIRED_FIELDS;
+    for (const [key, value] of Object.entries(patch)) {
+      if (key === 'id' || key === 'type') continue;
+      if (value === undefined && required.has(key)) {
+        throw new RangeError(`Cannot remove required field "${key}" from ${String(type)} element.`);
+      }
+    }
+  }
   doc.transact(() => {
     for (const { id, patch } of changes) {
       const map = getMap(doc, id);
@@ -483,15 +554,16 @@ interface Stored {
   y: number;
 }
 
-function stored(id: string, map: Y.Map<unknown>): Stored {
+function stored(elements: Y.Map<Y.Map<unknown>>, [id, map]: [string, Y.Map<unknown>]): Stored {
   const parent = map.get('parent');
+  const type = map.get('type');
   const x = map.get('x');
   const y = map.get('y');
   return {
     id,
     map,
-    type: map.get('type'),
-    parent: typeof parent === 'string' ? parent : null,
+    type,
+    parent: typeof parent === 'string' ? shownParent(elements, { id, type, parent }) : null,
     x: typeof x === 'number' ? x : 0,
     y: typeof y === 'number' ? y : 0,
   };
@@ -507,7 +579,8 @@ const isStoredContainer = (card: Stored) =>
  */
 function storedSelection(doc: Y.Doc, ids: string[]): Stored[] {
   const wanted = new Set(ids);
-  const all = [...roots(doc).elements.entries()].map(([id, map]) => stored(id, map));
+  const { elements } = roots(doc);
+  const all = [...elements.entries()].map((entry) => stored(elements, entry));
   const picked = all.filter((card) => wanted.has(card.id));
   const containers = new Set(picked.filter(isStoredContainer).map((card) => card.id));
   const children = all.filter(
@@ -524,20 +597,24 @@ export function duplicateElements(
   opts: { userId: string | null; origin?: unknown },
 ): string[] {
   const { elements } = roots(doc);
-  const all = listElements(doc);
+  const all = currentElements(doc);
   const cards = storedSelection(doc, ids);
   const picked = new Set(ids);
   const fresh = new Map<string, string>();
   for (const card of cards) fresh.set(card.id, newElementId());
 
   const onCanvas = cards.filter((card) => picked.has(card.id) && card.parent === null);
-  const canvasKeys = keysAt(canvasElements(all), canvasElements(all).length, onCanvas.length);
+  const free = canvasElements(all);
+  const canvasKeys = keysAt(free, free.length, onCanvas.length);
+  /** The cards of each column copied from, with the copies made so far. */
+  const siblingsOf = new Map<string, Element[]>();
   const out: string[] = [];
   doc.transact(() => {
     for (const card of cards) {
       const source = card.map;
       const id = fresh.get(card.id) ?? newElementId();
       const copy = cloneMap(source);
+      let siblings: Element[] | undefined;
       copy.set('id', id);
       copy.set('createdBy', opts.userId);
       copy.set('createdAt', Date.now());
@@ -565,14 +642,22 @@ export function duplicateElements(
         copy.set('z', canvasKeys[onCanvas.indexOf(card)]);
       } else if (!fresh.has(card.parent)) {
         // A card copied out of its column lands right below the original.
-        const siblings = childrenOf(listElements(doc), card.parent);
+        siblings = siblingsOf.get(card.parent) ?? childrenOf(all, card.parent);
+        siblingsOf.set(card.parent, siblings);
         const index = siblings.findIndex((s) => s.id === card.id) + 1;
         copy.set('z', keysAt(siblings, index, 1)[0]);
       }
       if (picked.has(card.id)) out.push(id);
       elements.set(id, copy);
+      if (siblings) {
+        const added = readElement(copy);
+        if (added) siblings.push(added);
+        siblings.sort(compareZ);
+      }
       // Its location and the frames and characters of its icons follow their copies too.
       if (card.type === 'plan') relinkStoredPlan(copy, (l) => fresh.get(l) ?? l);
+      if (card.type === 'arrow')
+        relinkStoredArrow(copy, fresh, card.parent === null ? offset : { x: 0, y: 0 });
     }
   }, opts.origin);
   return out;
@@ -601,6 +686,26 @@ function relinkStoredPlan(copy: Y.Map<unknown>, target: (id: string) => string |
   if (icons instanceof Y.Array)
     for (const icon of icons.toArray())
       if (icon instanceof Y.Map) for (const key of ICON_LINKS) relink(icon, key);
+}
+
+/**
+ * Moves the ends of a copied arrow with it and attaches them to the copies of their cards, or
+ * leaves them on the originals when those were not copied. Other fields of an end stay, and so
+ * does an end that cannot be read. The map must be in a document, so its ends can be read.
+ */
+function relinkStoredArrow(copy: Y.Map<unknown>, fresh: Map<string, string>, by: Point): void {
+  for (const key of ['from', 'to'] as const) {
+    const end = copy.get(key) as Record<string, unknown> | null | undefined;
+    if (typeof end?.x !== 'number' || typeof end.y !== 'number') continue;
+    const { elementId, ...rest } = end;
+    const moved = { ...rest, x: Math.round(end.x + by.x), y: Math.round(end.y + by.y) };
+    copy.set(
+      key,
+      typeof elementId === 'string' && elementId
+        ? { ...moved, elementId: fresh.get(elementId) ?? elementId }
+        : moved,
+    );
+  }
 }
 
 /** A detached copy of a stored card, fields this build does not know included (decision 0101). */
@@ -1259,21 +1364,8 @@ function storedCopy(
   const sceneId = source.get('sceneId');
   if (type === 'todo' && typeof sceneId === 'string')
     copy.set('sceneId', fresh.get(sceneId) ?? sceneId);
-  if (type === 'arrow') {
-    // Ends move as above; other fields of an end stay.
-    for (const key of ['from', 'to'] as const) {
-      const end = source.get(key) as Record<string, unknown>;
-      const elementId =
-        typeof end.elementId === 'string' ? (fresh.get(end.elementId) ?? end.elementId) : null;
-      const { elementId: _, ...rest } = end;
-      const moved = {
-        ...rest,
-        x: (end.x as number) + fields.x - clip.x,
-        y: (end.y as number) + fields.y - clip.y,
-      };
-      copy.set(key, elementId ? { ...moved, elementId } : moved);
-    }
-  }
+  if (type === 'arrow')
+    relinkStoredArrow(copy, fresh, { x: fields.x - clip.x, y: fields.y - clip.y });
   if (type === 'plan') {
     const variantOf = source.get('variantOf');
     if (typeof variantOf === 'string' && fresh.has(variantOf))

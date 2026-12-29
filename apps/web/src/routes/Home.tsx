@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { pickVariant, useAsset } from '../board/assets.ts';
 import { api } from '../lib/api.ts';
+import { formatClock } from '../lib/datetime.ts';
 import { useIsPhone } from '../lib/phone.ts';
 import { useSession } from '../lib/session.tsx';
 import {
@@ -49,7 +50,7 @@ export function greetingKey(hour: number) {
 export function Home() {
   const { t, i18n } = useTranslation();
   const { user } = useSession();
-  const { projects, shared, openInbox, unread, refreshUnread } = useProjects();
+  const { projects, shared, openSearch, openInbox, unread, refreshUnread } = useProjects();
   const navigate = useNavigate();
   const now = new Date();
   const firstName = user?.name.split(' ')[0] ?? '';
@@ -87,8 +88,11 @@ export function Home() {
   if (first)
     waiting.push({
       text: first.location.trim()
-        ? t('home.summary.shootingAt', { location: first.location.trim(), time: first.callTime })
-        : t('home.summary.shooting', { time: first.callTime }),
+        ? t('home.summary.shootingAt', {
+            location: first.location.trim(),
+            time: formatClock(first.callTime),
+          })
+        : t('home.summary.shooting', { time: formatClock(first.callTime) }),
       shooting: true,
     });
   if (unread > 0) waiting.push({ text: t('home.summary.unread', { count: unread }) });
@@ -101,6 +105,12 @@ export function Home() {
 
   return (
     <div className="home">
+      {phone && (
+        <button type="button" className="home__search" data-tour="search" onClick={openSearch}>
+          <Icon name="search" size={16} />
+          {t('nav.search')}
+        </button>
+      )}
       <header className="home__head">
         <div className="home__title">
           <h1 data-feedback-secret>{t(greetingKey(now.getHours()), { name: firstName })}</h1>
@@ -178,7 +188,10 @@ export function Home() {
           }
           hint={t('home.recentBoardsHint')}
         >
-          <LoadState list={boards} empty={t('home.noRecentBoards')}>
+          <LoadState
+            list={boards}
+            empty={t(projects?.length === 0 ? 'home.noBoardsYet' : 'home.noRecentBoards')}
+          >
             {(items) => (
               <div className="home__boards" data-feedback-secret>
                 {items.map((b, index) => (
@@ -275,7 +288,8 @@ export function Home() {
                         <span className="home__project-text">
                           <span className="home__name">{row.project.name}</span>
                           <span className="ink-muted home__when">
-                            {t('projectsPage.boards', { count: row.boards.length })} ·{' '}
+                            {row.boards &&
+                              `${t('projectsPage.boards', { count: row.boards.length })} · `}
                             {relativeTime(row.activity, i18n.language)}
                           </span>
                         </span>
@@ -466,9 +480,9 @@ function TodayDay({
   go: (to: string) => (e: MouseEvent) => void;
 }) {
   const { t } = useTranslation();
-  const facts: Array<[string, string]> = [[t('home.today.call'), day.callTime]];
+  const facts: Array<[string, string]> = [[t('home.today.call'), formatClock(day.callTime)]];
   if (day.location.trim()) facts.push([t('home.today.location'), day.location.trim()]);
-  if (day.wrap) facts.push([t('home.today.wrap'), day.wrap]);
+  if (day.wrap) facts.push([t('home.today.wrap'), formatClock(day.wrap)]);
   return (
     <div className="home__day">
       <div className="home__day-where">

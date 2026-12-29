@@ -60,7 +60,7 @@ const draft: ShootingDayInput = {
   ],
 };
 
-function mount(crew: CrewState, readOnly = false) {
+function mount(crew: CrewState, readOnly = false, day: ShootingDayInput = draft) {
   const onChange = vi.fn<(next: ShootingDayInput, key?: string) => void>();
   const onOpenTroupe = vi.fn();
   const host = document.createElement('div');
@@ -74,9 +74,9 @@ function mount(crew: CrewState, readOnly = false) {
     root.render(
       <DayCallsPanel
         entry={{
-          day: { ...draft, id: 'd1', boardId: 'b', projectId: 'p', revision: 1 } as ShootingDay,
+          day: { ...day, id: 'd1', boardId: 'b', projectId: 'p', revision: 1 } as ShootingDay,
           index: 0,
-          draft,
+          draft: day,
           dirty: false,
           stale: false,
         }}
@@ -163,4 +163,15 @@ it('links an empty crew to the Troupe view, and says why the roster cannot be re
   const grant = mount({ items: null, characters: [], failed: true, reload: () => {} });
   expect(grant.host.textContent).toBe('dayCalls.unavailable');
   expect(grant.host.querySelector('input')).toBeNull();
+});
+
+it('says beside the field that a call after midnight is the next day', () => {
+  const crew = { items: [ada], characters: [], failed: false, reload: () => {} };
+  const calls = (call: string) => [{ crewMemberId: ada.id, call, pickup: null }];
+  const night = { ...draft, callTime: '20:00', wrap: '02:30', blocks: [] };
+  const shown = (call: string) =>
+    mount(crew, false, { ...night, calls: calls(call) }).host.querySelector('.ink-time__next')
+      ?.textContent;
+  expect(shown('01:00')).toBe('(+1)');
+  expect(shown('07:00')).toBeUndefined();
 });

@@ -7,12 +7,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../lib/api.ts';
 import { useSession } from '../lib/session.tsx';
 import { chooseSelect } from '../test/select.ts';
+import { countMembers } from './member-count.ts';
 import { projectCreationOptions, projectCreationValue, Team } from './Team.tsx';
 
 const { t } = vi.hoisted(() => ({
   t: vi.fn((key: string, _vars?: Record<string, unknown>) => key),
 }));
 vi.mock('../lib/session.tsx', () => ({ useSession: vi.fn() }));
+vi.mock('./member-count.ts', () => ({ countMembers: vi.fn() }));
 vi.mock('../lib/api.ts', () => ({
   api: { get: vi.fn(), patch: vi.fn(), post: vi.fn(), delete: vi.fn() },
   RequestError: class extends Error {},
@@ -119,8 +121,11 @@ it('requires confirmation before soft deactivation, from the ⋯ menu', async ()
     (b) => b.textContent === 'admin.deactivate' && b.closest('dialog'),
   ) as HTMLButtonElement;
   expect(confirm).toBeTruthy();
+  vi.mocked(countMembers).mockClear();
   await act(async () => confirm.click());
   expect(api.patch).toHaveBeenCalledWith('/instance/members/member', { active: false });
+  // The count next to Members follows the list read again.
+  expect(countMembers).toHaveBeenCalledWith(people);
 });
 it('shows the space of each person and saves a limit of their own', async () => {
   vi.mocked(api.get).mockImplementation(async (path) =>

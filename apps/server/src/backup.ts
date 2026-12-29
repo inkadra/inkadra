@@ -27,11 +27,13 @@ import {
   type BackupSettings,
   DEFAULT_BACKUP_SETTINGS,
   type InstanceBackup,
+  MOVING_THUMBNAIL_MAX_WIDTH,
   BackupSettings as Settings,
+  ThumbnailSize,
   z,
 } from '@inkadra/shared';
 import { Decrypter, Encrypter } from 'age-encryption';
-import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, not, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, like, lt, ne, not, or, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import postgres from 'postgres';
 import { recordAudit } from './audit.ts';
@@ -177,6 +179,9 @@ const SKIPPED_TABLES = new Set<string>([
   'collab_epoch',
   ...BACKUP_REBUILT_TABLES,
 ]);
+/** The posters that have a moving copy beside them, in an animated asset. */
+const MOVING_SIZES = ThumbnailSize.options.filter((s) => Number(s) <= MOVING_THUMBNAIL_MAX_WIDTH);
+
 const NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
 /** A dump with no data moving for this long has stalled and fails (`stalled`). */
@@ -556,25 +561,54 @@ export async function runBackup(deps: BackupDeps, id: string): Promise<BackupRow
       .where(ours)
       .returning();
     if (!row) {
-      // No row will ever point to this archive: retention would never remove it.
-      log.warn({ backup: id, fileName }, 'backup written after it was marked over: removed');
-      await rm(join(dir, fileName), { force: true });
-      // The rotation of the copies below removes it, and tries again when the bucket refuses.
-      if (copied && deps.remote) {
-        await rememberCopy(db, id, deps.remote.destination);
-        await db
-          .update(instanceBackup)
-          .set({ fileName, removedAt: new Date() })
-          .where(eq(instanceBackup.id, id));
+      // Another run may have taken over and already finished or still be running: never
+      // overwrite its row or remove its archive.
+      const [current] = await db
+        .select({ fileName: instanceBackup.fileName })
+        .from(instanceBackup)
+        .where(eq(instanceBackup.id, id));
+      if (current?.fileName !== fileName) {
+        log.warn({ backup: id, fileName }, 'backup written after it was marked over: removed');
+        await rm(join(dir, fileName), { force: true });
+        if (copied && deps.remote) {
+          const gone = await removeBucketCopy(deps.remote, log, fileName);
+          if (!gone) {
+            const destination = deps.remote.destination;
+            const attached = await db.transaction(async (tx) => {
+              const [failed] = await tx
+                .update(instanceBackup)
+                .set({ fileName, removedAt: new Date() })
+                .where(
+                  and(
+                    eq(instanceBackup.id, id),
+                    eq(instanceBackup.status, 'failed'),
+                    isNull(instanceBackup.fileName),
+                  ),
+                )
+                .returning({ id: instanceBackup.id });
+              if (!failed) return false;
+              await rememberCopy(tx, id, destination);
+              return true;
+            });
+            // When another run owns the row, record our copy separately so retention retries it.
+            if (!attached)
+              await db
+                .insert(instanceSetting)
+                .values({ key: orphanKey(randomUUID()), value: { fileName, destination } })
+                .catch((err) =>
+                  log.warn({ err, backup: id, fileName }, 'orphaned backup copy not recorded'),
+                );
+          }
+        }
       }
-    } else {
-      log.info({ backup: id, fileName, size: result.size }, 'backup written');
-      // Not recorded, the copy is looked for before it is removed: no reason to fail the backup.
-      if (copied && deps.remote)
-        await rememberCopy(db, id, deps.remote.destination).catch((err) =>
-          log.warn({ err, backup: id }, 'bucket of the backup copy not recorded'),
-        );
+      return null;
     }
+    log.info({ backup: id, fileName, size: result.size }, 'backup written');
+    // Not recorded, the copy is looked for before it is removed: no reason to fail the backup.
+    if (copied && deps.remote)
+      await rememberCopy(db, id, deps.remote.destination).catch((err) =>
+        log.warn({ err, backup: id }, 'bucket of the backup copy not recorded'),
+      );
     // The backup is written and listed: a failure from here on is not a failed backup.
     await applyBackupRetention(deps).catch((err) =>
       log.error({ err, backup: id }, 'old backups not removed, tried again after the next one'),
@@ -655,6 +689,8 @@ export const COPY_NOT_REMOVED = 'copy_not_removed';
  */
 const copyKey = (id: string) => `backup-copy:${id}`;
 const COPY_KEY = sql`'backup-copy:' || ${instanceBackup.id}`;
+const ORPHAN_PREFIX = 'backup-orphan:';
+const orphanKey = (id: string) => `${ORPHAN_PREFIX}${id}`;
 
 const rememberCopy = (db: Pick<Database, 'insert'>, id: string, destination: string) =>
   db
@@ -743,6 +779,20 @@ async function rotateBucketCopies({ db, remote, log }: Pick<BackupDeps, 'db' | '
       if (backup.status === 'ready' && backup.failure !== failure)
         await tx.update(instanceBackup).set({ failure }).where(eq(instanceBackup.id, backup.id));
     });
+  }
+  if (remote) {
+    const orphans = await db
+      .select({ key: instanceSetting.key, value: instanceSetting.value })
+      .from(instanceSetting)
+      .where(like(instanceSetting.key, `${ORPHAN_PREFIX}%`));
+    for (const orphan of orphans) {
+      const fileName = typeof orphan.value?.fileName === 'string' ? orphan.value.fileName : null;
+      const destination =
+        typeof orphan.value?.destination === 'string' ? orphan.value.destination : null;
+      if (!fileName || destination !== remote.destination) continue;
+      if (await removeBucketCopy(remote, log, fileName))
+        await db.delete(instanceSetting).where(eq(instanceSetting.key, orphan.key));
+    }
   }
 }
 
@@ -1245,15 +1295,34 @@ export function copyWritable(
 }
 
 /**
- * Bytes of the files a backup with media copies (#899): originals, thumbnails and the other
- * listed copies, feedback attachments; never the playable copies of videos nor ladder rungs.
- * Copies whose size was never recorded (older rows) count as 512 KiB each, a generous thumbnail.
+ * Every stored file a backup lists, one row each: originals with their checksum, thumbnails by
+ * key, the moving ones too, which have no rows of their own (`animatedThumbnails`), feedback
+ * attachments; never the playable copies of videos nor ladder rungs. `size` goes in the list,
+ * `bytes` only in the estimate. The one source of the list, of its limit and of the estimate.
+ * The list asks for no `variantBytes`: databases of older releases lack the column.
  */
-export const MEDIA_BYTES = `select (
-  (select coalesce(sum(size), 0) from asset where status <> 'pending')
-  + (select coalesce(sum(coalesce(bytes, ${512 * 1024})), 0) from asset_variant where size <> 'proxy')
-  + (select coalesce(sum(bytes), 0) from feedback_attachment where expires_at > now())
-)::bigint::text as n`;
+const storedFiles = (feedback: boolean, variantBytes: 'bytes' | 'null') => `
+  select storage_key as key, size, sha256, size as bytes from asset where status <> 'pending'
+  union all
+  select storage_key, null, null, ${variantBytes}::bigint from asset_variant where size <> 'proxy'
+  union all
+  select 'variants/' || a.id || '/' || v.size || '-animated.webp', null, null, null
+  from asset_variant v join asset a on a.id = v.asset_id
+  where a.animated and v.size in (${MOVING_SIZES.map((s) => `'${s}'`).join(', ')})
+  ${
+    feedback
+      ? `union all
+  select 'feedback/' || id, bytes, null, bytes from feedback_attachment where expires_at > now()`
+      : ''
+  }`;
+
+/**
+ * Files and bytes a backup with media copies (#899). Copies whose size was never recorded (older
+ * rows, moving thumbnails) count as 512 KiB each, a generous thumbnail.
+ */
+export const MEDIA_BYTES = `select count(*)::int as files,
+  coalesce(sum(coalesce(bytes, ${512 * 1024})), 0)::bigint::text as n
+  from (${storedFiles(true, 'bytes')}) f`;
 
 /** Free bytes of the disk of `dir`. */
 async function freeBytes(dir: string) {
@@ -1292,17 +1361,12 @@ async function dumpDatabase(
   try {
     let needed = preUpgradeSpaceNeeded(await liveTableBytes(sql));
     if (hooks.media) {
-      const [row] = await sql.unsafe<{ n: string }[]>(MEDIA_BYTES);
+      const [row] = await sql.unsafe<{ files: number; n: string }[]>(MEDIA_BYTES);
       needed += Number(row?.n ?? 0);
-      const [files] = await sql<{ n: number }[]>`select (
-        (select count(*) from asset where status <> 'pending')
-        + (select count(*) from asset_variant where size <> 'proxy')
-        + (select count(*) from feedback_attachment where expires_at > now())
-      )::int as n`;
       const max = deps.mediaFilesMax ?? MEDIA_FILES_MAX;
-      if ((files?.n ?? 0) > max)
+      if ((row?.files ?? 0) > max)
         throw new Error(
-          `${files?.n} files are more than a backup with files holds (${max}): turn "Include files" off and back up the data volume or the bucket instead.`,
+          `${row?.files} files are more than a backup with files holds (${max}): turn "Include files" off and back up the data volume or the bucket instead.`,
         );
     }
     const free = await freeBytes(dirname(path));
@@ -1378,9 +1442,8 @@ async function dumpDatabase(
           }
           listed.push({ name, columns, rows: counter.lines(), entry, sha256: counter.sha256() });
         }
-        // Every stored file: originals with their checksum, thumbnails by key. Playable
-        // copies of videos are left out with their rows (WITHOUT_DERIVED). Streamed a page at a
-        // time (#794): an instance with millions of files never holds the list in memory.
+        // Streamed a page at a time (#794): an instance with millions of files never holds the
+        // list in memory.
         let count = 0;
         let bytes = 0;
         const filesHash = createHash('sha256');
@@ -1389,15 +1452,9 @@ async function dumpDatabase(
         const [feedback] = await tx<{ ok: boolean }[]>`
         select to_regclass('public.feedback_attachment') is not null as ok`;
         const pages = tx<{ key: string; size: string | null; sha256: string | null }[]>`
-        select storage_key as key, size::text, sha256 from asset where status <> 'pending'
-        union all
-        select storage_key, null, null from asset_variant where size <> 'proxy'
-        ${
-          feedback?.ok
-            ? tx`union all
-        select 'feedback/' || id, bytes::text, null from feedback_attachment where expires_at > now()`
-            : tx``
-        }`.cursor(1000);
+        select key, size::text, sha256 from (${tx.unsafe(storedFiles(feedback?.ok ?? false, 'null'))}) f`.cursor(
+          1000,
+        );
         async function* fileLines() {
           for await (const rows of pages) {
             let out = '';
@@ -1625,7 +1682,7 @@ async function partialMigrations(source: string, count: number, into: string) {
 
 /**
  * Restores a backup into an empty database: migrations of the backup, the data, then the
- * migrations this version adds. Refuses a database with accounts in it and backups from a
+ * migrations this version adds. Refuses a database that already holds rows and backups from a
  * newer version. The archive is read back whole first (`verifyBackup`, no time limit): a
  * corrupt one never touches the database. A backup with media puts its files back into
  * storage (#899); the files are then checked against the list. Files that failed are in
@@ -1662,12 +1719,12 @@ export async function restoreBackup(opts: {
 
     const { sql } = createDatabase(opts.databaseUrl, 1);
     try {
-      const [users] = await sql<{ n: number }[]>`
-        select count(*)::int as n from information_schema.tables
-        where table_schema = 'public' and table_name = 'user'`;
-      if ((users?.n ?? 0) > 0) {
-        const [people] = await sql<{ n: number }[]>`select count(*)::int as n from "user"`;
-        if ((people?.n ?? 0) > 0)
+      const existing = await sql<{ name: string }[]>`
+        select tablename as name from pg_tables where schemaname = 'public' order by tablename`;
+      for (const { name } of existing) {
+        const [nonEmpty] = await sql<{ hasRows: boolean }[]>`
+          select exists (select 1 from "public".${sql(name)}) as "hasRows"`;
+        if (nonEmpty?.hasRows)
           throw new Error('The database is not empty: restore into a new, empty database.');
       }
       const [applied] = await sql<{ n: number }[]>`

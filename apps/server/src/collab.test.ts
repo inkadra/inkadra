@@ -45,6 +45,7 @@ import {
 } from './db/schema.ts';
 import { createApp } from './http/app.ts';
 import * as drawings from './image-drawing.ts';
+import { collabClients } from './loadtest/generator.ts';
 import {
   createRedis,
   QUEUES,
@@ -268,6 +269,61 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
     } finally {
       limits.elements = 20_000;
       saved.destroy();
+    }
+  });
+
+  it('refuses whole what follows a refused addition, until the client syncs again', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/projects',
+      headers: as('owner'),
+      payload: { name: 'Edits after a refusal' },
+    });
+    const id = created.json().rootBoardId as string;
+    limits.elements = 2;
+    try {
+      const writer = connect(as('owner'), undefined, CURRENT_SCHEMA_VERSION, id);
+      const reader = connect(as('owner'), undefined, CURRENT_SCHEMA_VERSION, id);
+      await Promise.all([writer.synced, reader.synced]);
+      const [moved, removed, extra] = [column('Moved'), column('Removed'), column('Extra')];
+      addElement(writer.doc, moved);
+      addElement(writer.doc, removed);
+      const cards = roots(reader.doc).elements;
+      await vi.waitFor(() => expect(cards.size).toBe(2));
+      const notices: string[] = [];
+      writer.provider.on('stateless', ({ payload }: { payload: string }) => notices.push(payload));
+      // A client that does not reopen the board: one made before the notice, or edits on their way.
+      addElement(writer.doc, extra);
+      roots(writer.doc).elements.get(moved.id)!.set('x', 5000);
+      await vi.waitFor(() => expect(notices).toHaveLength(2));
+      expect(new Set(notices)).toEqual(
+        new Set([JSON.stringify({ type: 'writeRefused', reason: 'frozen' })]),
+      );
+      // Its role did not change: the periodic check says nothing about it, and leaves the refusal
+      // of the last message to the next one (Hocuspocus may not have read it yet).
+      await collab.recheck();
+      const refused = collab.hocuspocus.documents
+        .get(boardDocName(id))!
+        .getConnections()
+        .filter((connection) => connection.readOnly);
+      expect(refused).toHaveLength(1);
+      const live = roots(collab.hocuspocus.documents.get(boardDocName(id))!).elements;
+      for (const elements of [live, cards])
+        expect(readElement(elements.get(moved.id)!)).toMatchObject({ x: moved.x });
+      // Deleting still passes, and makes room.
+      roots(writer.doc).elements.delete(removed.id);
+      await vi.waitFor(() => expect([...cards.keys()]).toEqual([moved.id]));
+      // It kept every edit, and the next sign-in sends them together.
+      writer.websocketProvider.disconnect();
+      await vi.waitFor(() => expect(writer.provider.isSynced).toBe(false));
+      void writer.websocketProvider.connect();
+      await vi.waitFor(() => expect(cards.has(extra.id)).toBe(true));
+      expect(readElement(cards.get(moved.id)!)).toMatchObject({ x: 5000 });
+      expect(notices).toHaveLength(2);
+      writer.close();
+      reader.close();
+    } finally {
+      limits.elements = 20_000;
     }
   });
 
@@ -519,6 +575,34 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
     }
   });
 
+  it('keeps the board as it was in a version before a board kept on disk replaces it', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/projects',
+      headers: as('owner'),
+      payload: { name: 'Replayed' },
+    });
+    const id: string = created.json().rootBoardId;
+    const before = new Y.Doc();
+    addElement(before, column('Before'));
+    const state = Y.encodeStateAsUpdate(before);
+    const values = { state: Buffer.from(state), schemaVersion: 1, size: state.byteLength };
+    await db
+      .insert(boardDoc)
+      .values({ boardId: id, ...values })
+      .onConflictDoUpdate({ target: boardDoc.boardId, set: values });
+    await db.delete(boardVersion).where(eq(boardVersion.boardId, id));
+    // What was kept deletes everything.
+    before.getMap('elements').clear();
+    const dir = tempDir('inkadra-unsaved-');
+    writeFileSync(join(dir, `${id}.yupdate`), Y.encodeStateAsUpdate(before));
+    await replayUnsavedBoards(db, dir, log);
+    expect(readdirSync(dir)).toEqual([]);
+    const versions = await db.select().from(boardVersion).where(eq(boardVersion.boardId, id));
+    expect(versions).toMatchObject([{ kind: 'auto', elementCount: 1 }]);
+    expect(Buffer.from(versions[0]!.state).equals(values.state)).toBe(true);
+  });
+
   it('retries a failed board store, keeps the board until it is stored, and keeps it on disk at shutdown', async () => {
     const created = await app.inject({
       method: 'POST',
@@ -685,8 +769,6 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
       ...{ shown, hiddenA, hiddenB, cards, tucked },
     };
   }
-  /** Well past GUEST_HIDING_STORE_MS (300 ms) and well before the usual store debounce (2 s). */
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 800));
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   /** Silences and counts the errors a failed store logs. */
   const storeErrors = () => vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -761,12 +843,17 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
   });
 
   it('stores a burst of cards hidden from guests once', async () => {
-    const b = await hidingBoard('Hidden in a burst');
+    const b = await hidingBoard('Hidden in a burst', undefined, 'manual');
     try {
       for (const c of b.cards) await b.set(c.id, 'parent', b.hiddenA.id);
-      await settle();
+      expect(b.timers.size).toBe(1);
+      expect(b.stores()).toBe(1);
+      expect(b.immediate()).toBe(0);
+      b.fire();
+      await expect.poll(b.finished, { timeout: 5000 }).toBe(2);
       expect(b.stores()).toBe(2);
       expect(b.immediate()).toBe(1);
+      expect(b.timers.size).toBe(0);
       for (const c of b.cards) expect(await b.storedParent(c.id)).toBe(b.hiddenA.id);
     } finally {
       await b.close();
@@ -774,12 +861,12 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
   });
 
   it('does not store early when a card moves between two containers already hidden', async () => {
-    const b = await hidingBoard('Between hidden columns');
+    const b = await hidingBoard('Between hidden columns', undefined, 'manual');
     try {
       await b.set(b.tucked.id, 'parent', b.hiddenB.id);
       await b.set(b.tucked.id, 'parent', b.hiddenA.id);
       await b.set(b.tucked.id, 'parent', b.hiddenB.id);
-      await settle();
+      expect(b.timers.size).toBe(0);
       expect(b.stores()).toBe(1);
       expect(b.immediate()).toBe(0);
     } finally {
@@ -788,12 +875,12 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
   });
 
   it('does not store early on edits that hide nothing guests saw', async () => {
-    const b = await hidingBoard('Unrelated edits');
+    const b = await hidingBoard('Unrelated edits', undefined, 'manual');
     try {
       await b.set(b.shown.id, 'title', 'Renamed');
       await b.set(b.cards[0]!.id, 'x', 40);
       await b.set(b.hiddenB.id, 'guestHidden', false);
-      await settle();
+      expect(b.timers.size).toBe(0);
       expect(b.stores()).toBe(1);
       expect(b.immediate()).toBe(0);
     } finally {
@@ -2153,6 +2240,53 @@ describe.skipIf(!url)('collab (needs DATABASE_URL)', () => {
     }
     socket.close();
     peer.close();
+  });
+
+  it('reopens the same board immediately on a shared socket without stalling or losing edits', async () => {
+    const errors: string[] = [];
+    const clients = collabClients(
+      {
+        baseUrl: `http://${base}`,
+        origin: config.PUBLIC_URL,
+        auth: { cookie: people.editor!.cookie },
+      },
+      (what) => errors.push(what),
+      (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    );
+    const socket = clients.connect();
+    let current = clients.open(socket, boardId, 3000);
+    try {
+      await current.synced;
+      for (let i = 0; i < 10; i++) {
+        current.provider.awareness?.setLocalState({
+          cursor: { x: i, y: i },
+          selection: [],
+          editing: null,
+        });
+        current.close();
+        current = clients.open(socket, boardId, 3000);
+        await current.synced;
+        expect(current.provider.isAuthenticated).toBe(true);
+        const card = column(`Reopen ${i}`, i * 10);
+        const acked = new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error(`edit ${i} was not acknowledged`)), 3000);
+          current.provider.on('unsyncedChanges', ({ number }: { number: number }) => {
+            if (number === 0) {
+              clearTimeout(timer);
+              resolve();
+            }
+          });
+        });
+        addElement(current.doc, card);
+        await acked;
+        const live = collab.hocuspocus.documents.get(boardDocName(boardId));
+        expect(live?.getMap('elements').has(card.id)).toBe(true);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      current.close();
+      socket.destroy();
+    }
   });
 
   it('keeps a lone client connected while nobody else writes', async () => {

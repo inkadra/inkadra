@@ -29,6 +29,7 @@ import { useClassifications } from '../lib/classifications.ts';
 import { useSession } from '../lib/session.tsx';
 import { PeoplePicker } from '../people/PeoplePicker.tsx';
 import { AppearancePicker, AppearanceTile, useAppearance } from './ProjectAppearance.tsx';
+import { refreshProjects } from './projects.ts';
 import { anchorHref, SETTINGS_PAGES } from './settings-sections.ts';
 import './projects.css';
 
@@ -254,6 +255,8 @@ export function ProjectSetupForm({
         shootingEnd: end || null,
         timeZone: deviceZone(),
       });
+      // It exists from here on, also when an invitation fails and the dialog is cancelled.
+      void refreshProjects().catch(() => {});
       await inviteTeam();
     } catch {
       setBusy(false);

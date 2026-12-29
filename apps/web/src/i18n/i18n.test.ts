@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { BoardKind, type Words } from '@inkadra/shared';
 import i18next from 'i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { localeBackend, withManyForms } from './backend.ts';
+import { localeBackend, retryOnline, withPluralForms } from './backend.ts';
 import en from './en.json';
 import i18n, { detect, i18nReady, LOCALES } from './index.ts';
 import itMessages from './it.json';
@@ -25,13 +25,13 @@ const flat = (messages: object) =>
 
 /** Not text: the kinds of element that take a feminine word, empty where no word changes. */
 const MAY_BE_EMPTY = ['board.added.feminine'];
-/** Phrases that read the same in every language: industry search words and the licence line. */
-const SAME_AS_ENGLISH = ['board.plan.synonyms.array', 'app.footer'];
+/** Phrases that read the same in every language: industry search words. */
+const SAME_AS_ENGLISH = ['board.plan.synonyms.array'];
 
 describe.each(LOCALES.filter((locale) => locale !== 'it'))('the %s catalogue', (locale) => {
   const reference = flat(itMessages);
   const messages = flat(catalogue(locale));
-  // `_many` is optional: withManyForms fills it from `_other`.
+  // `_many` is optional: withPluralForms fills it from `_other`.
   const own = Object.keys(messages).filter(
     (key) => !(key.endsWith('_many') && messages[key.replace(/_many$/, '_other')]),
   );
@@ -135,16 +135,35 @@ describe('loading a language on demand', () => {
     expect(instance.t('hello')).toBe('Hello');
   });
 
+  it('asks again for a language that failed once the network is back', async () => {
+    const window = new EventTarget();
+    vi.stubGlobal('window', window);
+    const es = vi
+      .fn(async () => ({ default: { hello: 'Hola' } }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module'));
+    const instance = await app({ es });
+    retryOnline(instance);
+    await instance.changeLanguage('es');
+    expect(instance.t('hello')).toBe('Hello');
+    const shown = new Promise((resolve) => instance.on('languageChanged', resolve));
+    window.dispatchEvent(new Event('online'));
+    await shown;
+    expect(instance.t('hello')).toBe('Hola');
+    window.dispatchEvent(new Event('online'));
+    expect(es).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
   it.each(LOCALES.filter((locale) => locale !== 'en'))('finds the %s chunk', async (locale) => {
     await i18n.loadLanguages(locale);
     expect(i18n.hasResourceBundle(locale, 'translation')).toBe(true);
   });
 
   it('reads a count of a million in the language, not in English', async () => {
-    expect(withManyForms({ a: { b_one: 'x', b_other: 'y' } })).toEqual({
-      a: { b_one: 'x', b_other: 'y', b_many: 'y' },
+    expect(withPluralForms({ a: { b_one: '{{count}} x', b_other: 'y' } })).toEqual({
+      a: { b_one: '{{count}} x', b_other: 'y', b_many: 'y' },
     });
-    expect(withManyForms({ b_other: 'y', b_many: 'de y' })).toEqual({
+    expect(withPluralForms({ b_other: 'y', b_many: 'de y' })).toEqual({
       b_other: 'y',
       b_many: 'de y',
     });
@@ -159,6 +178,18 @@ describe('loading a language on demand', () => {
     await i18n.loadLanguages('fr');
     const zero = i18n.getFixedT('fr')('backups.filesListed', { count: 0, size: '0 B' });
     expect(zero).toBe('répertorie 0 fichier (0 B)');
+    expect(i18n.getFixedT('fr')('server.people.people', { count: 0 })).toBe('0 personne');
+  });
+
+  it.each(LOCALES)('never reads 0 as one in %s', async (locale) => {
+    await i18n.loadLanguages(locale);
+    const t = i18n.getFixedT(locale);
+    const messages = flat(catalogue(locale));
+    const wrong = Object.keys(messages)
+      .filter((key) => key.endsWith('_other') && messages[key]?.includes('{{count}}'))
+      .map((key) => key.replace(/_other$/, ''))
+      .filter((key) => !/(?<!\d)0(?!\d)/.test(t(key, { count: 0 })));
+    expect(wrong).toEqual([]);
   });
 });
 
@@ -269,4 +300,12 @@ it('keeps optional translator options and intentionally empty particles', async 
   const options: Record<string, unknown> | undefined = undefined;
   expect(words('board.added.feminine', options)).toBe('');
   expect(words('board.added.feminine', { lng: 'en' })).toBe('');
+});
+
+it('keeps the French guillemets of the board trash with their words', () => {
+  // shortcut: the texts of the board trash only; widen it when the older ones are corrected.
+  const texts = Object.entries(flat(catalogue('fr'))).filter(([key]) =>
+    /^(boardTrash|boardDelete|board\.gone|tutorial\.tours\.versions)\./.test(key),
+  );
+  expect(texts.filter(([, text]) => /« | »/.test(text)).map(([key]) => key)).toEqual([]);
 });

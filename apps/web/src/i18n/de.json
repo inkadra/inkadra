@@ -11,8 +11,7 @@
   "app": {
     "publicFooter": "Inkadra · AGPL-3.0",
     "name": "Inkadra",
-    "tagline": "Von der Idee zum Bild.",
-    "footer": "Open Source · AGPL-3.0 · v{{version}}"
+    "tagline": "Von der Idee zum Bild."
   },
   "auth": {
     "subtitle": "Melde dich im Bereich deines Studios an",
@@ -106,7 +105,6 @@
     "closeSheet": "Schließen"
   },
   "nav": {
-    "modules": "Module",
     "navigation": "Navigation",
     "home": "Home",
     "board": "Boards",
@@ -115,14 +113,10 @@
     "inbox": "Inbox",
     "search": "Suchen",
     "settings": "Einstellungen",
-    "assigned": "Mir zugewiesen",
     "unsorted": "Unsortiert",
     "projects": "Projekte",
-    "pinned": "Angepinnt",
-    "archive": "Archiv",
     "newProject": "Neues Projekt",
     "breadcrumb": "Pfad",
-    "synced": "Synchronisiert",
     "theme": {
       "toDark": "Zum dunklen Design wechseln",
       "toLight": "Zum hellen Design wechseln"
@@ -150,8 +144,6 @@
     },
     "recent": "Letzte Projekte",
     "noProjects": "Noch keine Projekte",
-    "noProjectsBody": "Erstelle dein erstes Projekt: einen Film, einen Dreh, einen Kunden.",
-    "noPinned": "Nichts angepinnt",
     "shared": "Mit dir geteilt",
     "summary": {
       "shootingAt": "heute Dreh in {{location}}, Call um {{time}}",
@@ -175,9 +167,7 @@
     "continue": "Weiter",
     "recentBoardsHint": "nach letzter Änderung",
     "noRecentBoards": "Noch keine Boards. Erstelle eins.",
-    "kind": {
-      "project": "Projekt-Board"
-    },
+    "noBoardsYet": "Hier erscheinen deine Boards.",
     "activity": {
       "title": "Aktivität",
       "hint": "letzte 24 Stunden",
@@ -214,7 +204,6 @@
   "project": {
     "dialogTitle": "Neues Projekt",
     "name": "Name des Projekts",
-    "namePlaceholder": "Die letzte Fahrt",
     "create": "Projekt erstellen",
     "cancel": "Abbrechen"
   },
@@ -403,9 +392,9 @@
       }
     },
     "locked": "Gesperrt",
-    "deleted_one": "1 Element gelöscht",
+    "deleted_one": "{{count}} Element gelöscht",
     "deleted_other": "{{count}} Elemente gelöscht",
-    "selected_one": "1 ausgewählt",
+    "selected_one": "{{count}} ausgewählt",
     "selected_other": "{{count}} ausgewählt",
     "empty": {
       "title": "Womit fangen wir an?",
@@ -737,7 +726,7 @@
       "retry": "Wiederholen",
       "offline": "Warte auf Netzwerk",
       "reconnecting": "Verbindung wird neu aufgebaut…",
-      "transfer": "{{speed}} MB/s · noch {{seconds}} s"
+      "transfer": "{{speed}}/s · noch {{seconds}} s"
     },
     "palette": {
       "title": "Befehle",
@@ -775,7 +764,7 @@
       "deletedTitle": "Dieses Board wurde gelöscht",
       "deletedBody": "Das Board oder sein Projekt wurde gelöscht, während es geöffnet war.",
       "trashTitle": "Dieses Board ist im Papierkorb",
-      "trashBody": "Es wurde in den Papierkorb verschoben, während es geöffnet war. Wer das Projekt verwaltet, kann es wiederherstellen.",
+      "trashBody": "Es wurde in den Papierkorb verschoben, während es geöffnet war. Wer das Projekt bearbeiten kann, kann es im Menü ⋯ des Projekts unter „Boards im Papierkorb“ wiederherstellen.",
       "kept": "Hier gemachte Änderungen, die noch nicht gespeichert waren, bleiben auf diesem Gerät.",
       "back": "Zurück zu den Projekten"
     },
@@ -783,7 +772,7 @@
       "boardCreate": "Das Board konnte nicht erstellt werden.",
       "upload": "{{name}} konnte nicht hochgeladen werden.",
       "tooBig": "{{name}} überschreitet die zulässige Maximalgröße.",
-      "pasteSkipped_one": "1 Element wurde nicht eingefügt: Es ist ungültig.",
+      "pasteSkipped_one": "{{count}} Element wurde nicht eingefügt: Es ist ungültig.",
       "pasteSkipped_other": "{{count}} Elemente wurden nicht eingefügt: Sie sind ungültig.",
       "pasteNewer": "Diese Elemente stammen aus einer neueren Version. Aktualisiere die App, um sie hier einzufügen.",
       "pasteInvalid": "Der Inhalt der Zwischenablage ist ungültig: Es wurde nichts eingefügt."
@@ -2317,6 +2306,20 @@
       "retake": "Retake",
       "approved": "Freigegeben"
     },
+    "statusCount": {
+      "draft_one": "{{count}} Entwurf",
+      "draft_other": "{{count}} Entwürfe",
+      "todo_one": "{{count}} zu drehen",
+      "todo_other": "{{count}} zu drehen",
+      "ready_one": "{{count}} bereit",
+      "ready_other": "{{count}} bereit",
+      "shot_one": "{{count}} gedreht",
+      "shot_other": "{{count}} gedreht",
+      "retake_one": "{{count}} Retake",
+      "retake_other": "{{count}} Retakes",
+      "approved_one": "{{count}} freigegeben",
+      "approved_other": "{{count}} freigegeben"
+    },
     "pen": {
       "title": "Zeichnung · {{label}}",
       "pencil": "Stift",
@@ -2761,7 +2764,7 @@
       "star_other": "{{count}} Sterne",
       "picked": "Wählen",
       "rejected": "Verwerfen",
-      "summary": "Du hast {{picked}} Bilder gewählt und {{rejected}} verworfen in diesem Board."
+      "summary": "Gewählte Bilder in diesem Board: {{picked}}, verworfen: {{rejected}}."
     },
     "review": {
       "title": "Freigabe",
@@ -3279,31 +3282,11 @@
     "noteWords_one": "{{count}} Wort",
     "noteWords_other": "{{count}} Wörter",
     "editOnCanvas": "Im Board bearbeiten",
-    "demo": "Demo · nicht gespeichert",
     "callSheet": "Tagesdispo",
-    "scheduleUnavailable": "Die Planung ist noch nicht mit einem Speicherdienst verbunden. Drag-Vorschauen sind lokal und gehen beim Schließen dieser Ansicht verloren. Es wurden keine Termine geplant.",
     "noShots": "Keine Shots in diesem Board.",
-    "draftSlot": "Lokale Planungsvorschau",
-    "reviewUnavailable": "Demo: Einreichung, Entscheidungen und Kommentare sind noch nicht verfügbar. Es wird kein Review gespeichert.",
     "approve": "Freigeben",
     "requestChanges": "Änderungen anfragen",
-    "comments": "Kommentare",
-    "noComments": "Keine Kommentare verfügbar.",
-    "noReferences": "Keine Referenzen verfügbar.",
-    "referencesUnavailable": "Die Referenzansicht kommt bald. Die Bilder des Boards bleiben im Canvas verfügbar.",
-    "print": "Drucken / Exportieren",
-    "matrix": "Rechtematrix der Rollen",
-    "role": "Rolle",
-    "view": "Ansehen",
-    "comment": "Kommentieren",
-    "edit": "Bearbeiten",
-    "share": "Teilen",
-    "download": "Herunterladen",
-    "owner": "Inhaber",
-    "editor": "Bearbeiter",
-    "commenter": "Kommentator",
-    "viewer": "Betrachter",
-    "guest": "Gast"
+    "print": "Drucken / Exportieren"
   },
   "schedule": {
     "addDay": "Drehtag hinzufügen",
@@ -3523,7 +3506,6 @@
     "open": "{{name}} öffnen",
     "unavailable": "Vorschau nicht verfügbar",
     "loading": "Vorschau wird geladen…",
-    "navigation": "Galerie-Navigation",
     "previous": "Zurück",
     "next": "Weiter",
     "usedIn": "Verwendet in · diesem Board",
@@ -3844,15 +3826,29 @@
     "action": "Board löschen…",
     "options": "Board-Optionen: {{name}}",
     "title": "„{{name}}“ löschen?",
-    "body": "Dieses Board wird aus dem Projekt entfernt.",
-    "bodyWithChildren_one": "Dieses Board und sein Unterboard werden aus dem Projekt entfernt.",
-    "bodyWithChildren_other": "Dieses Board und seine {{count}} Unterboards werden aus dem Projekt entfernt.",
+    "body": "Dieses Board kommt in den Papierkorb des Projekts. Wer das Projekt bearbeiten kann, kann es im Menü ⋯ des Projekts unter „Boards im Papierkorb“ wiederherstellen.",
+    "bodyWithChildren_one": "Dieses Board und sein Unterboard kommen in den Papierkorb des Projekts. Wer das Projekt bearbeiten kann, kann sie im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zusammen wiederherstellen.",
+    "bodyWithChildren_other": "Dieses Board und seine {{count}} Unterboards kommen in den Papierkorb des Projekts. Wer das Projekt bearbeiten kann, kann sie im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zusammen wiederherstellen.",
     "productionNote": "Drehtage und Team bleiben im Papierkorb; wenn Produktion wieder hinzugefügt wird, kommen sie zurück.",
     "cardHint": "Oder entferne nur die Karte von dieser Fläche, um das Board in der Seitenleiste zu behalten.",
     "cardOnly": "Nur Karte entfernen",
     "confirm": "Board löschen",
     "deleted": "„{{name}}“ gelöscht",
     "error": "Das Board konnte nicht gelöscht werden. Versuch es noch mal."
+  },
+  "boardTrash": {
+    "menu": "Boards im Papierkorb…",
+    "title": "Boards im Papierkorb",
+    "lead": "Ein Board kommt dorthin zurück, wo es war, mit den Unterboards, die mit ihm gelöscht wurden. Gibt es das Board nicht mehr, in dem es lag, kommt es ins Hauptboard des Projekts.",
+    "subBoards_one": "mit {{count}} Unterboard",
+    "subBoards_other": "mit {{count}} Unterboards",
+    "since": "Im Papierkorb seit {{date}}",
+    "restore": "Wiederherstellen",
+    "restoreNamed": "„{{name}}“ wiederherstellen",
+    "restored": "„{{name}}“ wiederhergestellt.",
+    "restoreError": "„{{name}}“ konnte nicht wiederhergestellt werden. Versuch es noch mal.",
+    "loadError": "Die Boards im Papierkorb konnten nicht geladen werden.",
+    "empty": "Keine Boards im Papierkorb"
   },
   "groups": {
     "new": "Neue Gruppe",
@@ -3963,7 +3959,7 @@
       "server": "Wie es dem Server geht: Ressourcen, Dienste, Aufträge, Probleme und Warnungen.",
       "serverSimple": "Wie es dem Server geht, in klaren Worten: Speicherplatz, Backup, Tempo und Probleme zum Ansehen.",
       "updates": "Die laufende Version, die Neuerungen und ein Hinweis, wenn eine neue erscheint. Inkadra aktualisiert sich nicht selbst: Das Update machst du, auf dem Server.",
-      "modules": "Wähle die Teile von Inkadra, die du nutzt. Ein ausgeschaltetes Modul verschwindet aus deinen Menüs, der Leiste, den Benachrichtigungen und den Tutorials. Es gilt nur für dich und löscht nichts: Was existiert, bleibt sichtbar, und wenn du es wieder einschaltest, ist alles wieder da.",
+      "modules": "Wähle die Teile von Inkadra, die du nutzt. Ein ausgeschaltetes Modul verschwindet aus deinen Menüs, der Leiste, den Benachrichtigungen und den Tutorials. Es gilt nur für dich und löscht nichts: Was existiert, bleibt schreibgeschützt sichtbar, und wenn du es wieder einschaltest, ist alles wieder da.",
       "board": "Wie sich deine Boards verhalten und welche Werkzeuge du in der unteren Leiste hast. Gilt nur für dich, auf jedem Gerät.",
       "apps": "Was sich von außen mit deinem Konto verbindet: Kalender, Browsererweiterung, Tokens.",
       "instance": "Der Name der Instanz und was für die Einrichtung noch fehlt.",
@@ -4291,7 +4287,7 @@
     "error": "Die Wiederherstellung konnte nicht abgeschlossen werden. Die Liste ist eventuell unvollständig: Versuch es noch mal.",
     "restored": "Element wiederhergestellt. Du kannst das rückgängig machen.",
     "boardLinkOnly": "Beim Wiederherstellen einer Board-Karte kommt nur die Verknüpfung zurück, nicht ein gelöschtes Unterboard.",
-    "restoreElement": "{{type}} {{id}} wiederherstellen"
+    "restoreElement": "{{name}} wiederherstellen"
   },
   "present": {
     "title": "Präsentieren",
@@ -4437,10 +4433,12 @@
     "comments_one": "{{count}} Kommentar",
     "comments_other": "{{count}} Kommentare",
     "summary": "$t(transfer.boards, {\"count\": {{boards}} }) · $t(transfer.files, {\"count\": {{files}} }) · $t(transfer.comments, {\"count\": {{comments}} })",
-    "remappedPeople_one": "1 Verfasser vom anderen Server wird mit Namen angezeigt; die Arbeit gehört jetzt dir.",
+    "remappedPeople_one": "{{count}} Verfasser vom anderen Server wird mit Namen angezeigt; die Arbeit gehört jetzt dir.",
     "remappedPeople_other": "{{count}} Verfasser vom anderen Server werden mit Namen angezeigt; ihre Arbeit gehört jetzt dir.",
-    "skippedFiles_one": "1 Datei fehlte oder war beschädigt: Ihre Karte ist leer.",
+    "skippedFiles_one": "{{count}} Datei fehlte oder war beschädigt: Ihre Karte ist leer.",
     "skippedFiles_other": "{{count}} Dateien fehlten oder waren beschädigt: Ihre Karten sind leer.",
+    "unreadableCards_one": "1 Karte konnte nicht gelesen werden. Sie wird nicht angezeigt, ihre Daten bleiben aber im Projekt:",
+    "unreadableCards_other": "{{count}} Karten konnten nicht gelesen werden. Sie werden nicht angezeigt, ihre Daten bleiben aber im Projekt:",
     "openProject": "Projekt öffnen",
     "chooseAnother": "Andere Datei wählen",
     "import": "Importieren",
@@ -4956,9 +4954,7 @@
     "off": "Auf dieser Instanz erstellen nur von einem Admin berechtigte Personen Projekte. Du arbeitest in den Projekten, zu denen du eingeladen bist.",
     "emptyBody": "Wenn dich jemand zu einem Projekt einlädt, findest du es hier.",
     "settings": {
-      "title": "Projekte",
-      "label": "Mitglieder können Projekte erstellen",
-      "help": "Wenn aus, erstellen und importieren nur Admins Projekte; alle anderen arbeiten in den Projekten, zu denen sie eingeladen sind. Unten kannst du Ausnahmen für einzelne Personen machen."
+      "label": "Mitglieder können Projekte erstellen"
     },
     "column": "Erstellt Projekte",
     "always": "Immer",
@@ -5228,10 +5224,10 @@
     "attachedFiles": "Angehängte Dateien",
     "removeFile": "{{name}} entfernen",
     "dropHere": "Dateien hier ablegen",
-    "dropLimits": "Bis zu 5 Dateien: je 25 MB, 100 MB für ein Video",
+    "dropLimits": "Bis zu 5 Dateien: je {{file}}, {{video}} für ein Video",
     "typeRefused": "Dateityp nicht erlaubt.",
-    "fileTooBig": "{{size}}: zu groß, eine Datei darf bis zu 25 MB haben.",
-    "videoTooBig": "{{size}}: zu groß, ein Video darf bis zu 100 MB haben.",
+    "fileTooBig": "{{size}}: zu groß, eine Datei darf bis zu {{limit}} haben.",
+    "videoTooBig": "{{size}}: zu groß, ein Video darf bis zu {{limit}} haben.",
     "oneVideo": "Du kannst nur ein Video anhängen.",
     "tooMany": "Du kannst höchstens 5 Dateien anhängen.",
     "refused": "{{name}} wurde nicht angenommen: Der tatsächliche Dateityp ist nicht erlaubt. Der Rest kann gesendet werden.",
@@ -5363,8 +5359,8 @@
     "shotPrivacy": "Beim automatischen Screenshot lassen wir Seitenleiste, Konto, Aufgaben sowie Projekt- und Personennamen in der Aktivität weg. Der Rest der Seite wird unverändert gesendet: Deck ihn bei Bedarf von Hand ab.",
     "privacyRelay": "Diese Meldung geht über das Relay auf Cloudflare, das die IP-Adresse dieses Servers sieht, an die Inkadra-Entwickler in das private GitHub-Repository inkadra/inkadra-feedback. Ausgewählter Text, Screenshots, Videos, Dateien und Logs verlassen diesen Server und werden vom Inkadra-Team gelesen. Wir fügen weder Name noch E-Mail noch URL der Instanz hinzu. Aus Fotos und Videos vom Gerät entfernen wir GPS und andere Metadaten; PDFs werden vollständig mit ihren Metadaten gesendet. Prüfe die Vorschau. Anhänge auf GitHub bleiben, bis das Team sie entfernt; die lokale Aufbewahrung löscht sie nicht.",
     "relayNote": "Das geht an die Inkadra-Entwickler: Ausgewählter Text, Screenshots und Logs verlassen diesen Server. Alle Details in der Vorschau.",
-    "relayLimits": "Relay: 10 MB pro Bild oder Datei, 25 MB pro Video, 32 MB insgesamt.",
-    "relayFileTooBig": "{{size}}: Das Relay nimmt Bilder und Dateien bis 10 MB an.",
+    "relayLimits": "Relay: {{file}} pro Bild oder Datei, {{video}} pro Video, {{total}} insgesamt.",
+    "relayFileTooBig": "{{size}}: Das Relay nimmt Bilder und Dateien bis {{limit}} an.",
     "relayNoDeviceVideo": "Dieser Server kann GPS und andere Metadaten nicht aus Videos vom Gerät entfernen, daher können sie nicht gesendet werden: Nimm direkt in diesem Dialog auf.",
     "destinationChanged": "Ein Admin hat das Ziel der Meldungen geändert. Lies, wohin sie jetzt geht, und versuch es dann noch mal: Es wurde nichts gesendet.",
     "relayUncertainBanner_one": "Das Relay hat {{count}} Meldung nicht bestätigt: Sie ist vielleicht angekommen, vielleicht nicht. Das Repository ist privat und lässt sich von hier nicht prüfen, aber ein neuer Versuch ist sicher: Das Relay erkennt eine bereits eingegangene Meldung.",
@@ -5372,12 +5368,12 @@
     "relayUncertain_one": "{{count}} vom Relay nicht bestätigt",
     "relayUncertain_other": "{{count}} vom Relay nicht bestätigt",
     "relayUncertainBadge": "Vom Relay nicht bestätigt",
-    "relayRecordLimit": "Bis zu 60 Sekunden und 25 MB; die Aufnahme stoppt automatisch.",
-    "relayVideoTooBig": "{{size}}: Das Relay nimmt Videos bis 25 MB an.",
+    "relayRecordLimit": "Bis zu 60 Sekunden und {{limit}}; die Aufnahme stoppt automatisch.",
+    "relayVideoTooBig": "{{size}}: Das Relay nimmt Videos bis {{limit}} an.",
     "relayUnavailable": "Das Relay hat die Zustellung nicht bestätigt und wir wissen nicht, ob sie angekommen ist. Deine Meldung ist auf diesem Server gespeichert: Ein Admin kann es in den Einstellungen noch mal versuchen, ohne Risiko einer Dublette.",
     "relayPending": "Sie wurde noch nicht gesendet. Deine Meldung ist auf diesem Server gespeichert und ich versuche es von selbst erneut: Du musst nichts weiter tun.",
     "relayRefused": "Das Relay hat diese Meldung abgelehnt. Sie ist auf diesem Server gespeichert: Ein Admin kann es in den Einstellungen noch mal versuchen.",
-    "relayTotalTooBig": "Die Anhänge überschreiten die vom Relay erlaubten 32 MB insgesamt: Entferne einige, um fortzufahren.",
+    "relayTotalTooBig": "Die Anhänge überschreiten die vom Relay erlaubten {{limit}} insgesamt: Entferne einige, um fortzufahren.",
     "relayWaitingBanner_one": "{{count}} Meldung wurde noch nicht gesendet: Sie ist hier gespeichert und ich versuche es von selbst erneut.",
     "relayWaitingBanner_other": "{{count}} Meldungen wurden noch nicht gesendet: Sie sind hier gespeichert und ich versuche es von selbst erneut.",
     "relayRefusedBanner_one": "Das Relay hat {{count}} Meldung abgelehnt ({{reason}}): Ich versuche es nicht von selbst erneut. Sie ist hier sicher. Versuch es nach einem Inkadra-Update noch mal oder wähle ein anderes Ziel.",
@@ -5896,6 +5892,14 @@
           "4": {
             "title": "Aus einer heruntergeladenen Datei",
             "text": "Änderungen heruntergeladen? Im Board-Menü holt „Änderungen aus Datei wiederherstellen…“ sie in dasselbe Board zurück. Das Herunterladen entfernt sie nicht von diesem Gerät."
+          },
+          "5": {
+            "title": "Verschwundene Szenen",
+            "text": "Hat eine Aktualisierung aus einem Drehbuch ohne Nummern Szenen entfernt, siehst du sie hier und stellst sie wieder her."
+          },
+          "6": {
+            "title": "Ein Board zurückholen",
+            "text": "Ein gelöschtes Board holst du im Menü ⋯ des Projekts unter „Boards im Papierkorb“ zurück, mit seinen Unterboards."
           }
         },
         "where": "Öffne die Versionen (die Uhr oben rechts im Board) und starte die Tour dort erneut."
@@ -6188,7 +6192,7 @@
           },
           "1": {
             "title": "Nichts geht verloren",
-            "text": "Was existiert, bleibt sichtbar und lässt sich öffnen. Schalte das Modul wieder ein, und alles ist da."
+            "text": "Seine Boards und die Setpläne öffnen sich schreibgeschützt. Schalte das Modul wieder ein, und alles ist da."
           }
         }
       },
@@ -6288,7 +6292,7 @@
         "running": "Backup läuft",
         "none": "noch kein Backup"
       },
-      "problems_one": "1 Problem zum Ansehen",
+      "problems_one": "{{count}} Problem zum Ansehen",
       "problems_other": "{{count}} Probleme zum Ansehen",
       "noProblems": "keine Probleme",
       "seeProblem_one": "Problem ansehen",
@@ -6316,7 +6320,7 @@
       "storage": {
         "name": "Speicherplatz",
         "years": "Reicht für Jahre",
-        "months_one": "Reicht für etwa 1 Monat",
+        "months_one": "Reicht für etwa {{count}} Monat",
         "months_other": "Reicht für etwa {{count}} Monate",
         "almostFull": "Fast voll",
         "split": "Originale {{originals}} · Kopien und Vorschauen {{derived}}",
@@ -6395,7 +6399,7 @@
         "7d": "vor 3½ Tagen"
       },
       "now": "jetzt",
-      "videos_one": "1 Video umgewandelt",
+      "videos_one": "{{count}} Video umgewandelt",
       "videos_other": "{{count}} Videos umgewandelt",
       "backup": "Backup",
       "backupFailed": "Backup fehlgeschlagen",
@@ -6410,9 +6414,9 @@
     "people": {
       "title": "Wer gerade verbunden ist",
       "meta": "{{people}} auf {{boards}}",
-      "people_one": "1 Person",
+      "people_one": "{{count}} Person",
       "people_other": "{{count}} Personen",
-      "boards_one": "1 Board",
+      "boards_one": "{{count}} Board",
       "boards_other": "{{count}} Boards",
       "peak": "Spitze {{value}}",
       "empty": "Gerade ist niemand verbunden.",
@@ -6546,7 +6550,7 @@
         "7d": "7 T."
       },
       "cpu": "CPU",
-      "cores_one": "1 Kern",
+      "cores_one": "{{count}} Kern",
       "cores_other": "{{count}} Kerne",
       "memory": "Arbeitsspeicher",
       "limit": "Limit {{size}}",
@@ -6734,8 +6738,6 @@
   },
   "updates": {
     "loadError": "Die Updates konnten nicht geladen werden. Versuch es später noch einmal.",
-    "newTitle": "Neue Version",
-    "versionTitle": "Deine Version",
     "checking": "Wird geprüft…",
     "checkNow": "Jetzt prüfen",
     "offTitle": "Die Update-Prüfung ist aus",
@@ -6801,7 +6803,7 @@
     "largestTitle": "Deine größten Dateien",
     "noFiles": "Keine Dateien hochgeladen.",
     "file": "Datei",
-    "hidden_one": "1 Datei in einem Projekt, das du nicht öffnen kannst: {{size}}.",
+    "hidden_one": "{{count}} Datei in einem Projekt, das du nicht öffnen kannst: {{size}}.",
     "hidden_other": "{{count}} Dateien in Projekten, die du nicht öffnen kannst: {{size}}.",
     "filesHelp": "Auch von Boards entfernte Dateien zählen: Sie bleiben im Projekt, weil eine Version sie zurückholen kann. Der Platz wird frei, wenn das Projekt gelöscht wird.",
     "filesSub_one": "Die Datei, die von deinen hochgeladenen am meisten Platz belegt.",
@@ -6862,9 +6864,9 @@
     "ofLimit": "von {{limit}} Limit",
     "disk": "Festplatte {{size}}",
     "usedDetail": "Originale {{originals}} · Kopien und Vorschauen {{derived}}. Das Limit kann den freien Platz auf der Festplatte nicht überschreiten: Wird sie voll, melden wir es im Serverstatus.",
-    "lastsMonths_one": "Reicht etwa 1 Monat",
+    "lastsMonths_one": "Reicht etwa {{count}} Monat",
     "lastsMonths_other": "Reicht etwa {{count}} Monate",
-    "lastsWeeks_one": "Reicht etwa 1 Woche",
+    "lastsWeeks_one": "Reicht etwa {{count}} Woche",
     "lastsWeeks_other": "Reicht etwa {{count}} Wochen",
     "title": "Speicherlimits",
     "locked": "Vom Serverbetreiber festgelegt",
@@ -6886,9 +6888,9 @@
     "brand": "Inkadra · Demo",
     "title": "Inkadra ohne Konto ausprobieren",
     "lead": "Du bekommst zwei Beispielprojekte: „Last Train“, einen Kurzfilm mit Moodboard, Storyboard, Shotlist und Drehplan, und „Low Tide“, ein Fotoshooting mit der Auswahl des Kunden. Ändere, lade hoch und zeichne, was du willst.",
-    "hours_one": "1 Stunde",
+    "hours_one": "{{count}} Stunde",
     "hours_other": "{{count}} Stunden",
-    "minutes_one": "1 Minute",
+    "minutes_one": "{{count}} Minute",
     "minutes_other": "{{count}} Minuten",
     "ruleTime": "<b>Sie dauert {{duration}}</b>, dann wird deine Demo mit allen Dateien gelöscht.",
     "ruleSpace": "Bis zu <b>{{total}}</b> an Dateien, je {{file}}.",
@@ -7064,9 +7066,10 @@
     "off": "Modul aus.",
     "kindOff": "{{name}}: Modul aus, einschalten",
     "notice": {
-      "storyboard": "{{scenes}} auf dem Board. Schalte Storyboard ein, dann kommen sie in ein eigenes Storyboard."
+      "storyboard": "{{scenes}} auf dem Board. Schalte Storyboard ein, dann kommen sie in ein eigenes Storyboard.",
+      "plan": "Setpläne werden nicht kopiert, solange Setplan aus ist."
     },
-    "offLine": "Modul {{name}} aus: Du kannst dieses Board lesen."
+    "offLine": "Modul {{name}} aus: schreibgeschützt."
   },
   "production": {
     "storyboardLink_one": "Drehtage: {{count}} · Produktion öffnen",
@@ -7152,7 +7155,7 @@
       "help": "Die aktuellen Kopien bleiben, bis die neuen fertig sind.",
       "noRoom": "Es braucht etwa {{size}} mehr: Schaffe vorher Platz.",
       "regenerate": "Kopien neu erstellen…",
-      "progress": "{{done}} von {{total}} Videos neu erstellt",
+      "progress": "Neu erstellte Videos: {{done}} von {{total}}",
       "running_one": "eines läuft",
       "running_other": "{{count}} laufen",
       "stop": "Anhalten",
@@ -7294,20 +7297,20 @@
     }
   },
   "scenesMove": {
-    "notice_one": "Auf diesem Board liegt 1 Szene außerhalb eines Storyboards.",
+    "notice_one": "Auf diesem Board liegt {{count}} Szene außerhalb eines Storyboards.",
     "notice_other": "Auf diesem Board liegen {{count}} Szenen außerhalb eines Storyboards.",
     "move": "In ein Storyboard verschieben",
     "later": "Nicht jetzt",
     "menu_one": "Szenen in ein Storyboard verschieben ({{count}})",
     "menu_other": "Szenen in ein Storyboard verschieben ({{count}})",
-    "title_one": "1 Szene in ein Storyboard verschieben",
+    "title_one": "{{count}} Szene in ein Storyboard verschieben",
     "title_other": "{{count}} Szenen in ein Storyboard verschieben",
     "lead": "Im Storyboard haben sie Shotlist, Drehplan und Review. An ihrer Stelle bleibt die Karte des Storyboards.",
-    "stay_one": "1 Szene bleibt hier: Kommentare, Reviews, Drehtage oder Verknüpfungen auf diesem Board zeigen auf sie.",
+    "stay_one": "{{count}} Szene bleibt hier: Kommentare, Reviews, Drehtage oder Verknüpfungen auf diesem Board zeigen auf sie.",
     "stay_other": "{{count}} Szenen bleiben hier: Kommentare, Reviews, Drehtage oder Verknüpfungen auf diesem Board zeigen auf sie.",
     "none_one": "Die Szene bleibt hier: Kommentare, Reviews, Drehtage oder Verknüpfungen auf diesem Board zeigen auf sie.",
     "none_other": "Die {{count}} Szenen bleiben hier: Kommentare, Reviews, Drehtage oder Verknüpfungen auf diesem Board zeigen auf sie.",
-    "stayTied_one": "1 Szene bleibt hier: Eine Verknüpfung mit diesem Board, der Drehtag eines ihrer Pläne oder eine Karte, die diese Version nicht lesen kann, hält sie hier.",
+    "stayTied_one": "{{count}} Szene bleibt hier: Eine Verknüpfung mit diesem Board, der Drehtag eines ihrer Pläne oder eine Karte, die diese Version nicht lesen kann, hält sie hier.",
     "stayTied_other": "{{count}} Szenen bleiben hier: Verknüpfungen mit diesem Board, Drehtage ihrer Pläne oder Karten, die diese Version nicht lesen kann, halten sie hier.",
     "noneTied_one": "Die Szene bleibt hier: Eine Verknüpfung mit diesem Board, der Drehtag eines ihrer Pläne oder eine Karte, die diese Version nicht lesen kann, hält sie hier.",
     "noneTied_other": "Die {{count}} Szenen bleiben hier: Verknüpfungen mit diesem Board, Drehtage ihrer Pläne oder Karten, die diese Version nicht lesen kann, halten sie hier.",
@@ -7334,19 +7337,42 @@
     "newSceneHint": "Ein neues Storyboard, seine Karte hier",
     "frameHint": "Eine einzelne Karte, als Referenz",
     "newSceneFailed": "Die Szene konnte nicht zum Storyboard hinzugefügt werden.",
-    "changed_one": "1 Szene hat sich beim Verschieben geändert und bleibt hier: versuche es erneut.",
+    "changed_one": "{{count}} Szene hat sich beim Verschieben geändert und bleibt hier: versuche es erneut.",
     "changed_other": "{{count}} Szenen haben sich beim Verschieben geändert und bleiben hier: versuche es erneut.",
     "copiesKept_one": "Ihre Kopie wurde inzwischen im Storyboard geändert und bleibt auch dort.",
     "copiesKept_other": "{{count}} ihrer Kopien wurden inzwischen im Storyboard geändert und bleiben auch dort.",
-    "undoPartial_one": "1 Szene bleibt in „{{title}}“: Sie wurde dort geändert oder hat Kommentare.",
+    "undoPartial_one": "{{count}} Szene bleibt in „{{title}}“: Sie wurde dort geändert oder hat Kommentare.",
     "undoPartial_other": "{{count}} Szenen bleiben in „{{title}}“: Sie wurden dort geändert oder haben Kommentare.",
-    "undoChanged_one": "1 Szene bleibt in „{{title}}“: Sie wurde dort geändert.",
+    "undoChanged_one": "{{count}} Szene bleibt in „{{title}}“: Sie wurde dort geändert.",
     "undoChanged_other": "{{count}} Szenen bleiben in „{{title}}“: Sie wurden dort geändert.",
-    "late_one": "Jemand hat 1 Szene geändert, während sie verschoben wurde: Die Änderung ist mitgekommen.",
+    "late_one": "Jemand hat {{count}} Szene geändert, während sie verschoben wurde: Die Änderung ist mitgekommen.",
     "late_other": "Jemand hat {{count}} Szenen geändert, während sie verschoben wurden: Die Änderungen sind mitgekommen.",
     "lateLost_one": "Ein Teil konnte nicht mitkommen: Prüfe diese Szene.",
     "lateLost_other": "Teile konnten nicht mitkommen: Prüfe diese {{count}} Szenen.",
     "empty": "„{{title}}“ ist jetzt leer: Du kannst es löschen."
+  },
+  "lostScenes": {
+    "notice_one": "1 Szene ist nach einer Aktualisierung aus einem Drehbuch ohne Nummern von diesem Board verschwunden. Sie lässt sich wiederherstellen.",
+    "notice_other": "{{count}} Szenen sind nach einer Aktualisierung aus einem Drehbuch ohne Nummern von diesem Board verschwunden. Sie lassen sich wiederherstellen.",
+    "open": "Ansehen und wiederherstellen…",
+    "menu_one": "Verschwundene Szene wiederherstellen ({{count}})",
+    "menu_other": "Verschwundene Szenen wiederherstellen ({{count}})",
+    "title_one": "1 Szene wiederherstellen",
+    "title_other": "{{count}} Szenen wiederherstellen",
+    "lead_one": "Sie kehrt mit den Frames, die sie noch enthält, an ihren Platz zurück. Der Rest des Boards ändert sich nicht.",
+    "lead_other": "Sie kehren mit den Frames, die sie noch enthalten, an ihren Platz zurück. Der Rest des Boards ändert sich nicht.",
+    "list": "Szenen zum Wiederherstellen",
+    "looking": "Die Szenennummern werden in den gespeicherten Versionen gesucht…",
+    "undo": "Du kannst die Wiederherstellung danach rückgängig machen.",
+    "newNumber": "Neue Nummer: Die alte steht nicht in den lesbaren gespeicherten Versionen",
+    "sameNumber": "Eine andere Szene auf dem Board hat diese Nummer schon",
+    "omitted": "Bleibt entfallen",
+    "failed": "Die gespeicherten Versionen lassen sich nicht lesen.",
+    "retry": "Erneut versuchen",
+    "confirm_one": "Szene wiederherstellen",
+    "confirm_other": "Szenen wiederherstellen",
+    "done_one": "1 Szene wiederhergestellt",
+    "done_other": "{{count}} Szenen wiederhergestellt"
   },
   "filterBar": {
     "filters": "Filter",

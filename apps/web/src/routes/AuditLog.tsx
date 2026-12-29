@@ -1,7 +1,7 @@
 import { AUDIT_GROUPS, type AuditEvent, type AuditEvents, type AuditGroup } from '@inkadra/shared';
 import { API_PREFIX } from '@inkadra/shared/constants';
 import { Button, Select } from '@inkadra/ui';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api.ts';
 import { formatDateTime } from '../lib/datetime.ts';
@@ -23,29 +23,35 @@ export function AuditLog() {
   const [retention, setRetention] = useState<number | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
+  const requestId = useRef(0);
 
   const load = useCallback(
     async (cursor: string | null) => {
+      const id = ++requestId.current;
       setLoading(true);
+      setError(false);
       const query = new URLSearchParams({ limit: '50' });
       if (group) query.set('group', group);
       if (cursor) query.set('cursor', cursor);
       try {
         const page = await api.get<AuditEvents>(`/instance/audit?${query}`);
+        if (id !== requestId.current) return;
         setItems((before) => (cursor ? [...(before ?? []), ...page.items] : page.items));
         setNext(page.nextCursor);
         setRetention(page.retentionDays);
         setError(false);
       } catch {
+        if (id !== requestId.current) return;
         setError(true);
       } finally {
-        setLoading(false);
+        if (id === requestId.current) setLoading(false);
       }
     },
     [group],
   );
   useEffect(() => {
     setItems(null);
+    setNext(null);
     void load(null);
   }, [load]);
 
@@ -117,10 +123,15 @@ export function AuditLog() {
             ))}
           </ul>
         )}
+        {error && items && (
+          <p role="alert" className="settings-card__pad backup-settings__error">
+            {t('audit.loadError')}
+          </p>
+        )}
         {next && (
           <div className="settings-card__pad">
             <Button disabled={loading} onClick={() => void load(next)}>
-              {t('audit.more')}
+              {t(error ? 'appError.retry' : 'audit.more')}
             </Button>
           </div>
         )}

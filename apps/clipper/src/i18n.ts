@@ -6,7 +6,10 @@ import { errorMessageKey, serializeError } from './errors.ts';
 export function errorText(err: unknown): string {
   const error = serializeError(err);
   if (error.kind === 'too_large' && error.uploadMaxBytes && error.uploadMaxBytes > 0)
-    return t('error_too_large_limit', formatBytes(error.uploadMaxBytes));
+    return t(
+      'error_too_large_limit',
+      formatBytes(error.uploadMaxBytes, undefined, { exact: true }),
+    );
   return t(errorMessageKey(error.kind));
 }
 

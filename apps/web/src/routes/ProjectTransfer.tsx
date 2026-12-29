@@ -1,4 +1,5 @@
 import {
+  formatBytes,
   type Project,
   type ProjectTransfer,
   type ProjectTransfers,
@@ -11,7 +12,6 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { api, RequestError } from '../lib/api.ts';
 import { refreshProjects } from './projects.ts';
-import { formatStorage } from './StorageCharts.tsx';
 import './transfer.css';
 import { formatDateTime } from '../lib/datetime.ts';
 
@@ -32,10 +32,15 @@ export function useTransfer(initial: ProjectTransfer | null) {
     if (!id || !pending) return;
     let alive = true;
     const timer = setInterval(() => {
+      if (document.hidden) return;
       api
         .get<ProjectTransfer>(`/transfers/${id}`)
         .then((next) => alive && setTransfer(next))
-        .catch(() => {});
+        .catch((err) => {
+          // Signed out, no longer allowed or deleted: asking again cannot help.
+          if (alive && err instanceof RequestError && [401, 403, 404].includes(err.status))
+            setTransfer((last) => last && { ...last, status: 'failed', failure: null });
+        });
     }, POLL_MS);
     return () => {
       alive = false;
@@ -154,7 +159,7 @@ export function ExportProjectDialog({
             <span className="transfer-result__title">{t('transfer.exportReady')}</span>
             <span className="transfer-result__meta">
               {[
-                transfer.size !== null ? formatStorage(transfer.size, i18n.language) : null,
+                transfer.size !== null ? formatBytes(transfer.size, i18n.language) : null,
                 transfer.expiresAt
                   ? t('transfer.availableUntil', { time: time(transfer.expiresAt) })
                   : null,
@@ -241,7 +246,7 @@ export function ImportProjectDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (transfer?.status === 'ready' && !refreshed.current) {
       refreshed.current = true;
-      void refreshProjects();
+      void refreshProjects().catch(() => {});
     }
   }, [transfer?.status]);
   const start = useCallback(async () => {
@@ -268,6 +273,7 @@ export function ImportProjectDialog({ onClose }: { onClose: () => void }) {
   const pending = transfer?.status === 'queued' || transfer?.status === 'running';
   const busy = uploading !== null || pending;
   const summary = transfer?.status === 'ready' ? transfer.summary : null;
+  const unreadable = summary?.unreadableCards ?? [];
   return (
     <Dialog
       open
@@ -309,7 +315,7 @@ export function ImportProjectDialog({ onClose }: { onClose: () => void }) {
               <>
                 <span className="transfer-drop__title">{file.name}</span>
                 <span className="transfer-drop__meta">
-                  {formatStorage(file.size, i18n.language)} · {t('transfer.change')}
+                  {formatBytes(file.size, i18n.language)} · {t('transfer.change')}
                 </span>
               </>
             ) : (
@@ -350,6 +356,20 @@ export function ImportProjectDialog({ onClose }: { onClose: () => void }) {
               <span className="transfer-result__warn">
                 {t('transfer.skippedFiles', { count: summary.skippedFiles })}
               </span>
+            )}
+            {unreadable.length > 0 && (
+              <>
+                <span className="transfer-result__warn">
+                  {t('transfer.unreadableCards', {
+                    count: unreadable.reduce((n, b) => n + b.count, 0),
+                  })}
+                </span>
+                <ul className="transfer-result__boards">
+                  {unreadable.map((b) => (
+                    <li key={b.boardId}>{`${b.title}: ${b.count}`}</li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         )}

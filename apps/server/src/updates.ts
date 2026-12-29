@@ -23,6 +23,8 @@ export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 export const RETRY_MS = 15 * 60 * 1000;
 /** "Check now" asks GitHub at most this often. */
 const CHECK_NOW_MS = 60 * 1000;
+/** Lease held while one process fetches releases, outside any database transaction. */
+const CHECK_LEASE_MS = 2 * 60 * 1000;
 
 const Stored = z.object({
   checkedAt: z.string().nullable().catch(null),
@@ -30,6 +32,8 @@ const Stored = z.object({
   releases: z.array(InstanceRelease).catch([]),
   /** The release administrators were already notified about. */
   notified: z.string().nullable().catch(null),
+  /** Until when another process is already reading releases from GitHub. */
+  checkingUntil: z.string().nullable().optional().catch(null),
 });
 type Stored = z.infer<typeof Stored>;
 
@@ -214,49 +218,94 @@ export function checkForUpdates(db: Database, maxAge = CHECK_EVERY_MS): Promise<
     try {
       const settings = await readSettings(db);
       if (!settings.enabled || fresh(await readStored(db), maxAge)) return;
-      await db.transaction(async (tx) => {
-        // Web and worker processes take turns: whoever waited finds the answer and asks nothing.
+      // Claim the check in a short transaction so outbound HTTP calls never hold a transaction open.
+      const claimed = await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(377, 3)`);
         const stored = await readStored(tx);
-        if (fresh(stored, maxAge)) return;
-        let releases: InstanceRelease[] | null = null;
-        try {
-          releases = await withNotes(
-            parseReleases(await updateSource.fetchReleases()),
-            stored.releases,
-          );
-        } catch {
-          releases = null;
-        }
-        const next: Stored = releases
-          ? { ...stored, checkedAt: new Date().toISOString(), failed: false, releases }
-          : { ...stored, checkedAt: new Date().toISOString(), failed: true };
-        const available = availableRelease(next.releases, VERSION, settings.channel);
-        // Newer than the last announced one: going back from previews to stable stays quiet.
+        if (fresh(stored, maxAge)) return null;
+        // "Check now" asks GitHub itself: the other process has nothing to show yet.
         if (
-          releases &&
-          available &&
-          (!stored.notified || newerRelease(available.version, stored.notified))
-        ) {
-          const admins = await tx
-            .select({ id: user.id })
-            .from(user)
-            .where(and(eq(user.role, 'admin'), isNull(user.deactivatedAt)));
-          // The notification emails send it too, by each administrator's email preference.
-          if (admins.length)
-            await tx
-              .insert(notification)
-              .values(admins.map((a) => ({ userId: a.id, type: 'update_available' as const })));
-          next.notified = available.version;
-        }
+          maxAge > CHECK_NOW_MS &&
+          stored.checkingUntil &&
+          Date.parse(stored.checkingUntil) > Date.now()
+        )
+          return null;
+        const leased: Stored = {
+          ...stored,
+          checkingUntil: new Date(Date.now() + CHECK_LEASE_MS).toISOString(),
+        };
         await tx
           .insert(instanceSetting)
-          .values({ key: 'updates', value: next })
+          .values({ key: 'updates', value: leased })
           .onConflictDoUpdate({
             target: instanceSetting.key,
-            set: { value: next, updatedAt: new Date() },
+            set: { value: leased, updatedAt: new Date() },
           });
+        return stored;
       });
+      if (!claimed) return;
+
+      let releases: InstanceRelease[] | null = null;
+      try {
+        releases = await withNotes(
+          parseReleases(await updateSource.fetchReleases()),
+          claimed.releases,
+        );
+      } catch {
+        releases = null;
+      }
+
+      // Persist the result and notify administrators in a second short transaction.
+      await db
+        .transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(377, 3)`);
+          const [latest, currentSettings] = await Promise.all([readStored(tx), readSettings(tx)]);
+          // Another process got an answer while this one failed: it stays.
+          const answered = latest.checkedAt !== claimed.checkedAt && !latest.failed;
+          const next: Stored = {
+            ...latest,
+            ...(releases || !answered
+              ? { checkedAt: new Date().toISOString(), failed: !releases }
+              : {}),
+            ...(releases ? { releases } : {}),
+            checkingUntil: null,
+          };
+          const available = availableRelease(next.releases, VERSION, currentSettings.channel);
+          // Newer than the last announced one: going back from previews to stable stays quiet.
+          if (
+            currentSettings.enabled &&
+            releases &&
+            available &&
+            (!latest.notified || newerRelease(available.version, latest.notified))
+          ) {
+            const admins = await tx
+              .select({ id: user.id })
+              .from(user)
+              .where(and(eq(user.role, 'admin'), isNull(user.deactivatedAt)));
+            // The notification emails send it too, by each administrator's email preference.
+            if (admins.length)
+              await tx
+                .insert(notification)
+                .values(admins.map((a) => ({ userId: a.id, type: 'update_available' as const })));
+            next.notified = available.version;
+          }
+          await tx
+            .insert(instanceSetting)
+            .values({ key: 'updates', value: next })
+            .onConflictDoUpdate({
+              target: instanceSetting.key,
+              set: { value: next, updatedAt: new Date() },
+            });
+        })
+        .catch(async (err) => {
+          // Nothing was stored: the next check must not wait for this one.
+          await db
+            .execute(
+              sql`update ${instanceSetting} set value = value - 'checkingUntil' where key = 'updates'`,
+            )
+            .catch(() => {});
+          throw err;
+        });
     } finally {
       running = null;
     }

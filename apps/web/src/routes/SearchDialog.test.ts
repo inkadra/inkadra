@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { filterTagSuggestions, loadTagsForProjects, mergeTagCounts } from '../board/tags.tsx';
+import {
+  filterTagSuggestions,
+  loadTagsForProjects,
+  mergeTagCounts,
+} from '../board/project-tags.ts';
 import { api } from '../lib/api.ts';
 import { parseQuery } from './SearchDialog.tsx';
 

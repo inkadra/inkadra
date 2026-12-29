@@ -587,15 +587,12 @@
   flex: 1;
   min-width: 0;
 }
-.tour-pill__go {
+.tour-pill .tour-pill__go {
   border-radius: var(--ink-radius-full);
   white-space: nowrap;
 }
 .tour-pill__close {
   flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
 }
 @media (width < 768px) {
   .tour-pill {

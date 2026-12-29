@@ -131,7 +131,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 }
 .film-status--ready {
   background: var(--ink-tag-teal-bg);
-  color: var(--ink-tag-teal);
+  color: var(--ink-text-primary);
 }
 .film-status--shot {
   background: color-mix(in srgb, var(--ink-tag-green) 12%, transparent);
@@ -253,6 +253,7 @@ html[data-view-direction]::view-transition-new(board-view) {
   min-height: 0;
 }
 .story__scroll {
+  container: story-scenes / inline-size;
   flex: 1;
   overflow: auto;
   padding: 16px 20px 48px;
@@ -293,6 +294,35 @@ html[data-view-direction]::view-transition-new(board-view) {
   flex: 1;
   min-width: 8em;
   font-weight: 600;
+}
+/* The fields before the title take what they hold, so that the header stays on one row. */
+@supports (field-sizing: content) {
+  .story__scene-head .story__scene-number,
+  .story__scene-head .story__scene-location {
+    field-sizing: content;
+    width: auto;
+    min-width: 1.5em;
+    max-width: 12em;
+  }
+}
+/* The count and the buttons: together on the scene's row, or together on the next one. */
+.story__scene-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+/* Short of room (1440 px with the sidebar open) the two named buttons keep their icon; shorter
+   still (1280 px) the count goes, which the list of scenes has too. */
+@container story-scenes (width < 1020px) {
+  .story__scene-tools .film-compact-btn__label {
+    display: none;
+  }
+}
+@container story-scenes (width < 840px) {
+  .story__scene:not(.is-omitted) .story__scene-tools .story__scene-meta {
+    display: none;
+  }
 }
 .story__scene .ink-iconbtn[aria-pressed="true"] {
   background: var(--ink-surface-3);
@@ -493,7 +523,6 @@ html[data-view-direction]::view-transition-new(board-view) {
 /* Tile size and the scene list. */
 .story {
   --story-tile: 220px;
-  position: relative;
 }
 /* Files dragged over a storyboard that has no scene yet: the whole page is the target. */
 .story__scroll.is-drop {
@@ -600,6 +629,9 @@ html[data-view-direction]::view-transition-new(board-view) {
 .story__side-count {
   color: var(--ink-text-muted);
   font-variant-numeric: tabular-nums;
+}
+.story__side-item[aria-pressed="true"] .story__side-count {
+  color: var(--ink-text-secondary);
 }
 .story__side-bar {
   grid-column: 1 / -1;
@@ -1009,29 +1041,6 @@ html[data-view-direction]::view-transition-new(board-view) {
   padding: 0;
   border: 0;
 }
-.pen__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--ink-border-default);
-  border-radius: var(--ink-radius-sm);
-  background: transparent;
-  color: var(--ink-text-secondary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.pen__toggle[aria-pressed="true"] {
-  border-color: var(--ink-accent-primary);
-  background: var(--ink-accent-soft-bg);
-  color: var(--ink-accent-soft-fg);
-}
-.pen__toggle:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 .pen__zoom {
   display: inline-flex;
   align-items: center;
@@ -1339,61 +1348,6 @@ html[data-view-direction]::view-transition-new(board-view) {
   overflow: auto;
   color: var(--ink-text-primary);
 }
-.film-shell > header {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.film-shell__badge {
-  padding: 4px 8px;
-  border: 1px solid currentColor;
-  border-radius: var(--ink-radius-sm);
-}
-.film-shell__columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-}
-.film-shell__card,
-.film-shell__drop {
-  padding: 16px;
-  margin: 8px 0;
-  border: 1px solid var(--ink-border-default);
-  border-radius: var(--ink-radius-sm);
-}
-.film-shell__drop {
-  min-height: 120px;
-  border-style: dashed;
-}
-@media print {
-  .film-shell__print {
-    display: block;
-    color: black;
-    background: white;
-  }
-  .film-shell__print > strong {
-    display: block;
-    font-size: 24pt;
-  }
-}
-
-.film-shell button.film-shell__card {
-  display: block;
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  background: var(--ink-surface-1);
-}
-@media (max-width: 720px) {
-  .film-shell__columns {
-    grid-template-columns: 1fr;
-  }
-  .film-shell > header {
-    flex-wrap: wrap;
-  }
-}
-
 /* A quiet line under a list or a field; also used by the client review and the to-do roll-up. */
 .schedule__hint {
   margin: 0;
@@ -1484,7 +1438,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 .shots__group-pill--draft,
 .shots__group-pill--todo {
   background: var(--ink-surface-3);
-  color: var(--ink-text-muted);
+  color: var(--ink-text-secondary);
 }
 
 .shots__group-pill--ready {
@@ -1494,7 +1448,7 @@ html[data-view-direction]::view-transition-new(board-view) {
 
 .shots__group-pill--retake {
   background: var(--ink-status-warn);
-  color: var(--ink-on-accent);
+  color: var(--ink-on-peer);
 }
 
 .shots__group-pill--approved {
@@ -2150,12 +2104,6 @@ button.moodboard__card:focus-visible {
     width: 100%;
   }
 }
-.moodboard__navigation {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
 /* Review: frame list, the frame on stage and the decision panel -------------------- */
 
 .client-review__frames {
@@ -2470,6 +2418,37 @@ button.moodboard__card:focus-visible {
   .story__scene-meta {
     white-space: normal;
   }
+  .story__scene-tools {
+    flex-wrap: wrap;
+  }
+}
+
+/* The same picker beside the comments (review.css), where the sidebar leaves no room for frames. */
+@media (width >= 1100px) {
+  @container story (max-width: 700px) {
+    .story__main {
+      flex-direction: column;
+      min-width: 0;
+    }
+    .story__sidebar {
+      display: none;
+    }
+    .story__scene-picker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--ink-border-subtle);
+      background: var(--ink-bg-panel);
+      color: var(--ink-text-secondary);
+      font-size: 12px;
+    }
+    .story__scene-picker .ink-select {
+      flex: 1;
+      min-width: 0;
+      width: 0;
+    }
+  }
 }
 
 /* The guest-visibility toggle stays out of the way: it shows on items hidden from guests,
@@ -2588,24 +2567,6 @@ button.moodboard__card:focus-visible {
 }
 .story-panel__picture .story-picture--location {
   border-radius: var(--ink-radius-sm);
-}
-.story-panel__team {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ink-border-subtle);
-}
-.story-panel__team-title {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-text-secondary);
-}
-.story-panel__team-hint {
-  margin: -8px 0 0;
-  font-size: 11px;
-  color: var(--ink-text-muted);
 }
 .story-panel__map {
   font-size: 12px;

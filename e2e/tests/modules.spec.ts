@@ -82,7 +82,15 @@ for (const width of [1280, 390]) {
         await expect(modulesSwitch(page, name)).toBeChecked();
       // Storyboard and Set plan off, for this person only.
       await modulesSwitch(page, 'Storyboard').click();
+      // Opening the board below must not cut the second save short.
+      const saved = page.waitForResponse(
+        (r) =>
+          r.url().endsWith('/me/preferences') &&
+          r.request().method() === 'PATCH' &&
+          r.request().postDataJSON().modulesOff?.length === 2,
+      );
       await modulesSwitch(page, 'Pianta del set').click();
+      expect((await saved).ok()).toBe(true);
       await expect(modulesSwitch(page, 'Storyboard')).not.toBeChecked();
       await expect(
         // Off says what stays, after the module's line (0124).
@@ -173,12 +181,25 @@ for (const width of [1280, 390]) {
       await expect(notice).toHaveCount(0, { timeout: 15_000 });
 
       // A board of a module that is off opens, with one line under its title.
+      await page.goto(`/p/${project.id}/b/${project.storyboardId}?view=shotlist`);
+      // Within reach: no view covers it.
+      await page
+        .locator('.board-module-off')
+        .getByRole('button', { name: 'Accendi', exact: true })
+        .click({ trial: true });
+      expect(
+        await page.locator('.ink-main').evaluate((el) => el.scrollHeight - el.clientHeight),
+      ).toBe(0);
       await page.goto(`/p/${project.id}/b/${project.storyboardId}`);
       const line = page.locator('.board-module-off');
-      await expect(line).toContainText('Modulo Storyboard spento: puoi leggere questa board.');
+      await expect(line).toContainText('Modulo Storyboard spento: sola lettura.');
+      // Read-only until the module is on again, without a reload.
+      const newScene = page.getByRole('button', { name: 'Nuova scena', exact: true });
+      await expect(newScene).toHaveCount(0);
       await shoot(page, 'off-line');
       await line.getByRole('button', { name: 'Accendi', exact: true }).click();
       await expect(line).toHaveCount(0);
+      await expect(newScene.first()).toBeVisible();
     } finally {
       await resetPreferences(page);
     }

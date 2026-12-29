@@ -61,8 +61,13 @@ const reload = () => {
   cancel = whenIdle(() => window.location.reload());
 };
 
+/** Offers the reload that a part of the app missing after a deploy needs (lib/chunks.ts). */
+export function offerReload() {
+  if (!update) offer(reload);
+}
+
 /**
- * Whether `worker` precaches every build file this page loaded, that is whether the page
+ * Whether `worker` knows every build file this page loaded, that is whether the page
  * already runs that version (it was opened after the deploy). Script and style names change
  * with their content, and the entry script's name with the names of the chunks it loads.
  */
@@ -98,6 +103,29 @@ function skipWaiting(waiting: ServiceWorker) {
   waiting.postMessage({ type: 'skip-waiting' });
 }
 
+/**
+ * Tells the worker which build files this page loaded without it: on a first visit there is none
+ * until the page is up. Those outside the precache are kept from their first use (decision 0155);
+ * a worker that controls the page sees them pass and keeps them itself.
+ */
+function reportUsedFiles(sw: ServiceWorkerContainer) {
+  let controlled = sw.controller ? 0 : Number.POSITIVE_INFINITY;
+  sw.addEventListener('controllerchange', () => {
+    controlled = Math.min(controlled, performance.now());
+  });
+  new PerformanceObserver((list) => {
+    const paths = list
+      .getEntries()
+      .filter((entry) => entry.startTime < controlled)
+      .map(({ name }) => new URL(name, location.href))
+      .filter((url) => url.origin === location.origin && url.pathname.startsWith('/assets/'))
+      .map((url) => url.pathname);
+    // Each time it is loaded, not once: a first try can have failed.
+    if (paths.length > 0)
+      void sw.ready.then(({ active }) => active?.postMessage({ type: 'used', paths }));
+  }).observe({ type: 'resource', buffered: true });
+}
+
 const HOUR = 60 * 60 * 1000;
 
 export function registerServiceWorker() {
@@ -107,7 +135,13 @@ export function registerServiceWorker() {
   let requested = false;
   let silent: ServiceWorker | null = null;
 
+  let controlled = !!sw.controller;
+
   sw.addEventListener('controllerchange', () => {
+    // The first worker takes this page as it is: nothing to reload.
+    const first = !controlled;
+    controlled = true;
+    if (first) return;
     const activatedSilently = sw.controller === silent;
     silent = null;
     if (activatedSilently) return;
@@ -164,7 +198,10 @@ export function registerServiceWorker() {
     setInterval(() => void registration.update().catch(() => {}), HOUR);
   };
 
-  const run = () => void start().catch(() => {});
+  const run = () => {
+    void start().catch(() => {});
+    reportUsedFiles(sw);
+  };
   if (document.readyState === 'complete') run();
   else window.addEventListener('load', run, { once: true });
 }
