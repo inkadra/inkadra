@@ -136,7 +136,7 @@ restored with 0.16.0 (see [Going back to an older version](#going-back-to-an-old
   search index took about 15 seconds.
 - **RustFS keys.** With `deploy/compose.rustfs.yaml`, `S3_ACCESS_KEY_ID` must have at least 3
   characters and `S3_SECRET_ACCESS_KEY` at least 8: RustFS 1.1.0 does not start with shorter ones.
-  Neither did 1.0.7, in the file since 0.14, so this concerns only who kept an older file. To
+  Neither did 1.0.7, in the file since 0.14, so this concerns only those who kept an older file. To
   change them, write longer values in `.env`, which Inkadra and RustFS both read, and run
   `docker compose up -d` with your usual files. The files in the bucket stay.
 - **Valkey's memory.** The new `compose.yaml` starts Valkey with `--maxmemory`, 768 MB by default,
