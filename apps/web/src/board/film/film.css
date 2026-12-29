@@ -816,6 +816,10 @@ html[data-view-direction]::view-transition-new(board-view) {
   color: var(--ink-text-secondary);
   white-space: nowrap;
 }
+/* A row reached with the arrow keys stops below the sticky header. */
+.shots__table tbody tr {
+  scroll-margin-top: 40px;
+}
 .shots__table .shots__scene th {
   padding-top: 16px;
   background: var(--ink-bg-canvas);

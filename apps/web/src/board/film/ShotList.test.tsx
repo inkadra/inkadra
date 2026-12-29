@@ -741,3 +741,148 @@ it('exposes a keyboard-accessible button in each table row to open and close fra
   await act(async () => openBtn?.click());
   expect(openBtn?.getAttribute('aria-expanded')).toBe('false');
 });
+
+/** Two scenes of two shots each, in the table, with the keys a person presses there. */
+async function keyboardList() {
+  const { doc, store } = board();
+  for (const number of ['1', '2']) {
+    const scene = addScene(doc, { number, title: `Scene ${number}` }, { userId: null });
+    for (const letter of ['A', 'B'])
+      addFrame(doc, scene.id, null, { label: `${number}${letter}` }, { userId: null });
+  }
+  const host = await mount(<ShotList store={store} boardTitle="Test Board" readOnly={false} />);
+  const row = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('.shots__label-btn')].find(
+      (b) => b.textContent === label,
+    ) as HTMLButtonElement;
+  const press = async (key: string, init: KeyboardEventInit = {}) => {
+    const target = document.activeElement ?? document.body;
+    const options = { key, bubbles: true, cancelable: true, ...init };
+    const down = new KeyboardEvent('keydown', options);
+    await act(async () => target.dispatchEvent(down));
+    const up = new KeyboardEvent('keyup', options);
+    await act(async () => target.dispatchEvent(up));
+    return { down: down.defaultPrevented, up: up.defaultPrevented };
+  };
+  const open = () => host.querySelector('.film-panel .film-panel__label')?.textContent ?? null;
+  return { host, row, press, open };
+}
+
+it('walks the shots with Up and Down across scenes, skipping collapsed ones', async () => {
+  const { host, row, press, open } = await keyboardList();
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+  row('1B').focus();
+  expect((await press('ArrowDown')).down).toBe(true);
+  expect(document.activeElement).toBe(row('2A'));
+  expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+  await press('ArrowUp');
+  expect(document.activeElement).toBe(row('1B'));
+  // Walking alone opens nothing, and past the first shot the key is the page's.
+  expect(open()).toBeNull();
+  await press('ArrowUp');
+  expect((await press('ArrowUp')).down).toBe(false);
+  expect(document.activeElement).toBe(row('1A'));
+
+  const toggles = host.querySelectorAll<HTMLButtonElement>('.shots__group-toggle');
+  await act(async () => toggles[0]?.click());
+  row('2A').focus();
+  await press('ArrowUp');
+  expect(document.activeElement).toBe(row('2A'));
+});
+
+it('opens and closes the shot panel once per Space, and the open panel follows the arrows', async () => {
+  const { host, row, press, open } = await keyboardList();
+  row('1A').focus();
+  // Both keys prevented: no scroll, and no click of the button when Space is released.
+  expect(await press(' ')).toEqual({ down: true, up: true });
+  expect(open()).toBe('1A');
+  await press(' ', { repeat: true });
+  expect(open()).toBe('1A');
+  await press('ArrowDown');
+  expect(open()).toBe('1B');
+  expect(document.activeElement).toBe(row('1B'));
+  await press(' ');
+  expect(open()).toBeNull();
+  expect(document.activeElement).toBe(row('1B'));
+  // Enter stays the button's own click.
+  expect((await press('Enter')).down).toBe(false);
+
+  // A click on the row, outside its controls, is where the arrows go on from.
+  await act(async () => host.querySelector<HTMLElement>('td.shots__pic-col')?.click());
+  expect(open()).toBe('1A');
+  await press('ArrowDown');
+  expect(open()).toBe('1B');
+});
+
+it('leaves arrows and Space to fields, checkboxes, other buttons, the panel and dialogs', async () => {
+  const { host, row, press, open } = await keyboardList();
+  await act(async () => row('1A').click());
+  for (const selector of [
+    'input.shots__cell',
+    'textarea.shots__cell',
+    'td input[type="checkbox"]',
+    'td .guest-toggle',
+    '.shots__group-toggle',
+    '.film-panel textarea',
+    '.film-panel__head .ink-iconbtn',
+  ]) {
+    const control = host.querySelector<HTMLElement>(selector);
+    control?.focus();
+    expect(document.activeElement, selector).toBe(control);
+    for (const key of ['ArrowDown', 'ArrowUp', ' '])
+      expect(await press(key), `${selector} ${key}`).toEqual({ down: false, up: false });
+    expect(document.activeElement, selector).toBe(control);
+    expect(open(), selector).toBe('1A');
+  }
+
+  row('1A').focus();
+  for (const init of [
+    { metaKey: true },
+    { ctrlKey: true },
+    { altKey: true },
+    { isComposing: true },
+  ]) {
+    await press('ArrowDown', init);
+    await press(' ', init);
+    expect(document.activeElement).toBe(row('1A'));
+    expect(open()).toBe('1A');
+  }
+
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  dialog.tabIndex = -1;
+  document.body.append(dialog);
+  dialog.focus();
+  await act(async () => {
+    for (const key of ['ArrowDown', ' '])
+      row('1A').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  });
+  await press('Escape');
+  dialog.remove();
+  expect(open()).toBe('1A');
+});
+
+it('closes the shot panel with Escape and gives the focus back to its row', async () => {
+  const { host, row, press, open } = await keyboardList();
+  await act(async () => row('1B').click());
+  const close = host.querySelector<HTMLElement>('.film-panel__head .ink-iconbtn');
+  const field = host.querySelector<HTMLElement>('.film-panel textarea');
+  // A field being typed in keeps the panel open.
+  field?.focus();
+  await press('Escape');
+  expect(open()).toBe('1B');
+  close?.focus();
+  await press('Escape');
+  expect(open()).toBeNull();
+  expect(document.activeElement).toBe(row('1B'));
+
+  // With rows selected, the selection goes first.
+  await press(' ');
+  await act(async () => host.querySelector<HTMLElement>('td input[type="checkbox"]')?.click());
+  await press('Escape');
+  expect(host.querySelector('.shots__bulk-toolbar')).toBeNull();
+  // The click on the checkbox opened its own row.
+  expect(open()).toBe('1A');
+  await press('Escape');
+  expect(open()).toBeNull();
+});

@@ -20,6 +20,7 @@ import {
   useTabPanelFade,
 } from '@inkadra/ui';
 import {
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useId,
@@ -464,6 +465,7 @@ export function ShotList({
     setSelectedIds(new Set(newIds));
   }, [readOnly, visibleSelectedIds, store, opts]);
 
+  const openId = sidePanel.hidden ? undefined : currentFrame?.id;
   useEffect(() => {
     if (mode !== 'table') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -479,6 +481,20 @@ export function ShotList({
         root && (root.contains(document.activeElement) || root.contains(e.target as Node)),
       );
 
+      // With rows selected, the first Escape clears the selection and the next closes the panel.
+      if (e.key === 'Escape' && openId && !(hasSelection && hasFocus)) {
+        if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+        const active = document.activeElement;
+        // A field left with Escape or Enter gives the focus to the page.
+        const nowhere = !active || active === document.body;
+        if (!nowhere && !hasFocus) return;
+        e.preventDefault();
+        if (nowhere || active.closest('#shot-frame-panel'))
+          root?.querySelector<HTMLElement>(`[data-shot-row="${CSS.escape(openId)}"]`)?.focus();
+        setSelected(null);
+        return;
+      }
+
       if (!hasSelection || !hasFocus) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
@@ -493,7 +509,28 @@ export function ShotList({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, visibleSelectedIds, readOnly, bulkDuplicate]);
+  }, [mode, visibleSelectedIds, readOnly, bulkDuplicate, openId]);
+
+  /** Up and Down walk the shots, and the open panel follows; Space opens and closes it. */
+  const onShotKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, toggle: () => void) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || insideDialog(e.target)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === ' ') {
+      e.preventDefault();
+      if (!e.repeat) toggle();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      // In page order: a shot of two setups has two rows, and collapsed groups have none.
+      const rows = [
+        ...(containerRef.current?.querySelectorAll<HTMLElement>('.shots__label-btn') ?? []),
+      ];
+      const next = rows[rows.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (!next) return;
+      e.preventDefault();
+      next.focus({ preventScroll: true });
+      next.closest('tr')?.scrollIntoView({ block: 'nearest' });
+      if (openId && next.dataset.shotRow) openFrame(next.dataset.shotRow);
+    }
+  };
 
   const toggleCollapse = (groupId: string) => {
     setCollapsedGroups((prev) => {
@@ -1086,7 +1123,16 @@ export function ShotList({
                             className={
                               selected === f.id || isSelectedRow ? 'is-selected' : undefined
                             }
-                            onClick={() => openFrame(isOpen ? null : f.id)}
+                            onClick={(e) => {
+                              openFrame(isOpen ? null : f.id);
+                              // The arrows go on from the clicked row, unless a control in it
+                              // has the focus.
+                              const row = e.currentTarget;
+                              if (!row.contains(document.activeElement))
+                                row
+                                  .querySelector<HTMLElement>('.shots__label-btn')
+                                  ?.focus({ preventScroll: true });
+                            }}
                           >
                             {!readOnly && (
                               <td className="shots__select-col">
@@ -1114,12 +1160,19 @@ export function ShotList({
                               <button
                                 type="button"
                                 className="shots__label-btn"
+                                data-shot-row={f.id}
                                 title={t('film.list.cardAria', { label })}
                                 aria-expanded={isOpen}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   openFrame(isOpen ? null : f.id);
                                 }}
+                                onKeyDown={(e) =>
+                                  onShotKeyDown(e, () => openFrame(isOpen ? null : f.id))
+                                }
+                                // A button is clicked when Space is released: the panel must
+                                // not toggle again, even where preventing keydown isn't enough.
+                                onKeyUp={(e) => e.key === ' ' && e.preventDefault()}
                               >
                                 {label}
                               </button>{' '}
