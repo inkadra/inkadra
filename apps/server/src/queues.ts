@@ -31,13 +31,7 @@ import { pruneWriters } from './board-writers.ts';
 import { VERSION } from './config.ts';
 import type { Database } from './db/client.ts';
 import { asset, clientAsset, creationRequest } from './db/schema.ts';
-import {
-  clearDeletions,
-  recordDeletions,
-  removeDeletedFiles,
-  removeFiles,
-  sweepDeletions,
-} from './file-deletions.ts';
+import { removeDeletedFiles, sweepDeletions } from './file-deletions.ts';
 import type { Jobs } from './jobs.ts';
 import { type LoadTestDeps, runLoadTestJob, sweepLoadTests } from './loadtest/runs.ts';
 import { type Mailer, noMailer } from './mailer.ts';
@@ -355,48 +349,41 @@ export async function purgeUploads(
   await purgeRevokedTokens(db);
   const cutoff = new Date(Date.now() - UPLOAD_EXPIRY_MS);
   const stale = await db
-    .select({ id: asset.id, key: asset.storageKey })
+    .select({ id: asset.id })
     .from(asset)
     .where(and(eq(asset.status, 'pending'), lt(asset.createdAt, cutoff)));
   let removed = 0;
   let requeued = 0;
   let failed = 0;
-  for (const { id, key } of stale) {
+  for (const { id } of stale) {
     try {
-      // Check stored size outside any DB transaction so S3 latency never holds locks or pool slots.
-      const storedSize = await storage.size(key);
-      // Under the lock a creation with clientAssetId takes too, and checked again: the row may
-      // have been refreshed or replaced by a newer upload with the same id by now (decision 0097).
+      // Keep storage.size + storage.remove serialized under the per-asset lockUpload(tx, id):
+      // purgeUploads deletes client_asset so the same deterministic storage key (`originals/<id>`)
+      // may be recreated immediately by a retry (decision 0097). Moving storage.remove outside
+      // the lock risks deleting a newly recreated file (or returning a spurious 409
+      // client_asset_deleted if client_asset is kept), and moving storage.size outside risks
+      // deleting an upload whose final bytes arrived concurrently. This runs hourly and serially
+      // in the background worker only on >24h abandoned uploads, holding only the per-asset lock
+      // (never storage-limits, and tx.delete(asset) runs after storage.remove).
       const outcome = await db.transaction(async (tx) => {
         await lockUpload(tx, id);
         const [row] = await tx
           .select({ key: asset.storageKey, size: asset.size })
           .from(asset)
           .where(and(eq(asset.id, id), eq(asset.status, 'pending'), lt(asset.createdAt, cutoff)));
-        if (!row) return { status: 'skipped' as const };
-        if (storedSize === row.size) return { status: 'complete' as const };
+        if (!row) return 'skipped' as const;
+        if ((await storage.size(row.key)) === row.size) return 'complete' as const;
+        await storage.remove([row.key]);
         await tx.delete(asset).where(eq(asset.id, id));
         // Never finished: the same clientAssetId may start it again.
         await tx.delete(clientAsset).where(eq(clientAsset.id, id));
-        await recordDeletions(tx, [row.key]);
-        return { status: 'removed' as const, key: row.key };
+        return 'removed' as const;
       });
-      if (outcome.status === 'complete') {
+      if (outcome === 'complete') {
         await jobs.processAsset(id);
         requeued += 1;
       }
-      if (outcome.status === 'removed') {
-        removed += 1;
-        // Remove stored bytes outside the transaction; if a retry already recreated the asset
-        // with the same id, keep the new upload's file and clear the deletion record.
-        try {
-          const [recreated] = await db.select({ id: asset.id }).from(asset).where(eq(asset.id, id));
-          if (!recreated) await removeFiles(db, storage, [outcome.key]);
-          else await clearDeletions(db, [outcome.key]);
-        } catch (err) {
-          log?.error({ err, assetId: id }, 'upload purge file removal left to deletion sweep');
-        }
-      }
+      if (outcome === 'removed') removed += 1;
     } catch (err) {
       failed += 1;
       log?.error({ err, assetId: id }, 'upload purge failed for asset, continuing');

@@ -627,6 +627,7 @@ export function registerSearchRoutes(app: FastifyInstance, { db, auth }: Deps) {
               }
               if (words.length === 0) return null;
               const wordsArr = textArr(words);
+              if (prefixes.length === 0) return sql`or i.tags && ${wordsArr}`;
               // Avoid a correlated unnest() subplan per row so PostgreSQL can evaluate tag prefix
               // matches in a single scalar expression and parallelize when scanning.
               const useScalarPrefix = !prefixes.some((p) => p.includes('\x01'));

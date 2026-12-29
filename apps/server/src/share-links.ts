@@ -103,6 +103,7 @@ export async function resolveLink(
     link.role,
     link.allowDownload,
     link.proofing,
+    link.expiresAt?.getTime() ?? '',
     link.updatedAt.getTime(),
     link.sessionsValidAfter.getTime(),
   ].join(':');

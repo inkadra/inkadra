@@ -378,12 +378,17 @@ function s3Storage(config: Config): Storage {
           cb(null, chunk);
         },
       });
-      await pipeline(
-        await read(key, undefined, signal),
-        tap,
-        createWriteStream(target),
-        signal ? { signal } : {},
-      );
+      try {
+        await pipeline(
+          await read(key, undefined, signal),
+          tap,
+          createWriteStream(target),
+          signal ? { signal } : {},
+        );
+      } catch (err) {
+        await rm(target, { force: true }).catch(() => {});
+        throw err;
+      }
       return { path: target, sha256: hash.digest('hex'), done: () => rm(target, { force: true }) };
     },
     async remove(keys) {

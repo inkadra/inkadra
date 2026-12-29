@@ -301,11 +301,14 @@ describe.skipIf(!url)('storage limits on uploads (needs DATABASE_URL)', () => {
   });
 
   it('rate-limits GET /api/v1/me/storage/files per user', async () => {
-    const statuses: number[] = [];
+    const responses = [];
     for (let i = 0; i < 21; i++) {
-      statuses.push((await call('admin', 'GET', '/api/v1/me/storage/files')).status);
+      responses.push(await call('admin', 'GET', '/api/v1/me/storage/files'));
     }
-    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(200));
-    expect(statuses[20]).toBe(429);
+    expect(responses.slice(0, 20).map((r) => r.status)).toEqual(Array(20).fill(200));
+    expect(responses[20]?.status).toBe(429);
+    expect(Number(responses[20]?.headers.get('retry-after'))).toBeGreaterThan(0);
+    // The limit is per user: another user is unaffected immediately after admin hits 429.
+    expect((await call('member', 'GET', '/api/v1/me/storage/files')).status).toBe(200);
   });
 });

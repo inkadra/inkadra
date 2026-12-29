@@ -1441,6 +1441,12 @@ describe.skipIf(!url)('search (needs DATABASE_URL)', () => {
     for (const row of tagged.filter((r) => r.tags.length === 0)) expect(row.tagsText).toBe('');
   });
 
+  it('handles a bare # search query without SQL syntax error', async () => {
+    const res = await get('owner', '/api/v1/search?q=%23');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.items)).toBe(true);
+  });
+
   it('hides boards in the trash', async () => {
     await app.inject({
       method: 'DELETE',
