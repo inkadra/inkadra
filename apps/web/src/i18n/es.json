@@ -1969,6 +1969,8 @@
       "keptDownloadedReadOnly": "Archivo demasiado grande para restaurar, solo de consulta. Los cambios siguen en este dispositivo.",
       "keptDownloadFailed": "No se pudieron descargar los cambios. Recarga la página e inténtalo de nuevo.",
       "unstoredFull": "No queda espacio en este dispositivo: los últimos cambios no se han guardado. Deja abierta esta pestaña hasta que vuelvas a tener conexión o descárgalos para conservar una copia.",
+      "unstoredBlocked": "Este navegador no permite guardar en el dispositivo: los últimos cambios no se han guardado. Deja abierta esta pestaña hasta que vuelvas a tener conexión o descárgalos para conservar una copia.",
+      "unstoredFailed": "Los últimos cambios no se han guardado en este dispositivo. Deja abierta esta pestaña hasta que vuelvas a tener conexión o descárgalos para conservar una copia.",
       "unstoredDownloaded": "Comprueba que el archivo se guardó antes de cerrar esta pestaña.",
       "unstoredDownloadedReadOnly": "Archivo demasiado grande para restaurar, solo de consulta. Deja abierta esta pestaña.",
       "unstoredDownloadFailed": "No se pudieron descargar los cambios. Deja abierta esta pestaña e inténtalo de nuevo.",

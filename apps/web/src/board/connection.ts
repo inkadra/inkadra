@@ -25,7 +25,9 @@ import {
   dropLocalBoard,
   hasAll,
   hasKept,
+  isBlocked,
   isFull,
+  isSignedOut,
   keepAside,
   keptUpdate,
   LOCAL_ORIGIN,
@@ -127,7 +129,7 @@ export interface BoardConnection {
   updateRefused?: boolean;
   /**
    * Edits made here are neither on the server nor on this device: said from when the board is
-   * offline until one of them has them. The same object for as long as it lasts.
+   * offline until one of them has them. The same `download` for as long as it lasts.
    */
   unstored?: UnstoredEdits | null;
   /** The board was deleted or moved to the trash while open (#951); `status` is `denied`. */
@@ -164,8 +166,11 @@ export interface KeptChanges {
 
 /** Edits only this tab has: the device could not store them. */
 export interface UnstoredEdits {
-  /** Because it has no room left, rather than an error or no storage at all. */
-  full: boolean;
+  /**
+   * It has no room left, the browser does not allow it, or anything else; null while the copy is
+   * still opening, which may store them.
+   */
+  why: 'full' | 'blocked' | 'failed' | null;
   /** Reads nothing from the device. Resolves to whether the file can be restored from. */
   download(): Promise<boolean>;
 }
@@ -354,6 +359,9 @@ export function releaseSharedSocket(socket: HocuspocusProviderWebsocket, name: s
  */
 type Deletions = { deleted: ReturnType<typeof Y.createDeleteSet>; cards: ReadonlySet<string> };
 const refusedDeletions = new Map<string, Deletions>();
+/** Why the device did not store the edits held in `unkept`. */
+const unkeptWhy = new Map<string, UnstoredEdits['why']>();
+const whyNot = (err: unknown) => (isFull(err) ? 'full' : isBlocked(err) ? 'blocked' : 'failed');
 /** Holds refused edits here, tried again while the board is on screen, or lets them go. */
 const holdUnkept = (key: string, update: Uint8Array | null) => {
   if (update) unkept.set(key, update);
@@ -421,15 +429,16 @@ export function useBoardConnection(
     // The person lost access: the copy is deleted.
     let dropped = false;
     // Why the copy does not hold the edits made here; one still opening does not either.
-    let unstored: 'full' | 'other' | null = 'other';
+    let unstored: UnstoredEdits['why'] | 'opening' = 'opening';
     const unstoredEdits = (): UnstoredEdits | null => {
       if (!edited || !unstored || refused || dropped) return null;
       // Online, the server is about to have them.
-      if (state.status !== 'offline' && !state.unstored) return null;
-      const full = unstored === 'full';
-      if (state.unstored?.full === full) return state.unstored;
+      if (state.status !== 'offline' && state.status !== 'signedOut' && !state.unstored)
+        return null;
+      const why = unstored === 'opening' ? null : unstored;
+      if (state.unstored?.why === why) return state.unstored;
       const download = () => downloadKept(userId, boardId, onlyHere());
-      return { full, download };
+      return { why, download: state.unstored?.download ?? download };
     };
     const onlyHere = () => Y.encodeStateAsUpdate(doc);
     // Edits a closed view of the board left in this tab are here now: to be counted until stored.
@@ -445,7 +454,7 @@ export function useBoardConnection(
     /** The copy holds the edits made here (null), or why it does not. */
     const onStored = (err: unknown) => {
       if (!alive || refused || dropped) return;
-      unstored = err === null ? null : unstored === 'full' || isFull(err) ? 'full' : 'other';
+      unstored = err === null ? null : whyNot(err);
       if (err === null) {
         storing.stop();
         storing.reset();
@@ -488,8 +497,11 @@ export function useBoardConnection(
       // reopens without them.
       if (live && edits)
         live.catch(async (err) => {
-          if (!isFull(err) || hasAll(await within(inStore).catch(() => null), edits)) return;
+          // Signed out, the person chose to leave them.
+          if (isSignedOut(localName)) return;
+          if (hasAll(await within(inStore).catch(() => null), edits)) return;
           const before = unkept.get(cacheKey);
+          unkeptWhy.set(cacheKey, whyNot(err));
           holdUnkept(cacheKey, before ? Y.mergeUpdates([before, edits]) : edits);
           setUnkeptChanges((value) => value + 1);
         });
@@ -577,7 +589,6 @@ export function useBoardConnection(
           local = null;
           // Deleted elsewhere, not to be written again: from here on only this tab has the edits.
           storing.stop();
-          unstored = 'other';
           onStored(new Error('Deleted while open.'));
         },
         // The same updates `onEdit` counts as edits made here.
@@ -599,6 +610,7 @@ export function useBoardConnection(
       // Written by a newer build: kept for it, and this one only reads the board.
       if (opened.tooNew) {
         copyTooNew = true;
+        onStored(new Error('Written by a newer build.'));
         update({});
         return;
       }
@@ -940,8 +952,10 @@ export function useBoardConnection(
   // Refused edits the device had no room for: set aside once it has.
   const unkeptKey = `${userId}:${boardId}`;
   const held = unkept.get(unkeptKey);
+  const heldWhy = unkeptWhy.get(unkeptKey) ?? 'failed';
   useEffect(() => {
-    if (!held) return;
+    // Of no use where the browser does not allow it.
+    if (!held || heldWhy === 'blocked') return;
     let current = true;
     const retry = backoff(() => {
       void keepAside(userId, boardId, held).then(
@@ -962,10 +976,10 @@ export function useBoardConnection(
       retry.stop();
       retryUnkept.current = null;
     };
-  }, [held, unkeptKey, userId, boardId]);
+  }, [held, heldWhy, unkeptKey, userId, boardId]);
   const refusedEdits = useMemo<UnstoredEdits | null>(
-    () => (held ? { full: true, download: () => downloadKept(userId, boardId, held) } : null),
-    [held, userId, boardId],
+    () => (held ? { why: heldWhy, download: () => downloadKept(userId, boardId, held) } : null),
+    [held, heldWhy, userId, boardId],
   );
   const sizeLimited = limitedBoard === boardId;
   // Said with the edits it set aside; once they are dealt with, the next notice is the usual one.

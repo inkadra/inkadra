@@ -1969,6 +1969,8 @@
       "keptDownloadedReadOnly": "Datei zu groß zum Wiederherstellen, nur zum Nachlesen. Die Änderungen bleiben auf diesem Gerät.",
       "keptDownloadFailed": "Die Änderungen konnten nicht heruntergeladen werden. Lade die Seite neu und versuche es noch einmal.",
       "unstoredFull": "Der Speicherplatz auf diesem Gerät ist voll: Die letzten Änderungen sind nicht gespeichert. Lass diesen Tab offen, bis du wieder online bist, oder lade sie herunter, um eine Kopie zu behalten.",
+      "unstoredBlocked": "Dieser Browser erlaubt kein Speichern auf dem Gerät: Die letzten Änderungen sind nicht gespeichert. Lass diesen Tab offen, bis du wieder online bist, oder lade sie herunter, um eine Kopie zu behalten.",
+      "unstoredFailed": "Die letzten Änderungen sind nicht auf diesem Gerät gespeichert. Lass diesen Tab offen, bis du wieder online bist, oder lade sie herunter, um eine Kopie zu behalten.",
       "unstoredDownloaded": "Prüfe, ob die Datei gespeichert wurde, bevor du diesen Tab schließt.",
       "unstoredDownloadedReadOnly": "Datei zu groß zum Wiederherstellen, nur zum Nachlesen. Lass diesen Tab offen.",
       "unstoredDownloadFailed": "Die Änderungen konnten nicht heruntergeladen werden. Lass diesen Tab offen und versuche es noch einmal.",

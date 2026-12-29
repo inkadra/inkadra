@@ -21,11 +21,11 @@ it('stays until closed, and comes back only for another failure', async () => {
     act(async () =>
       [...host.querySelectorAll('button')].find((b) => b.textContent === label)?.click(),
     );
-  const failure = () => ({ full: true, download: vi.fn(async () => true) });
+  const failure = () => ({ why: 'full' as const, download: vi.fn(async () => true) });
   const first = failure();
   await show(null);
   expect(host.innerHTML).toBe('');
-  await show({ ...first, full: false });
+  await show({ ...first, why: null });
   expect(host.innerHTML).toBe('');
   await show(first);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain(
@@ -61,8 +61,37 @@ it('stays until closed, and comes back only for another failure', async () => {
 it('says what the notice it stands before would say', async () => {
   const host = document.createElement('div');
   const root = createRoot(host);
-  const unstored = { full: true, download: async () => true };
+  const unstored = { why: 'full' as const, download: async () => true };
   await act(async () => root.render(<Notice unstored={unstored} also="Update the app" />));
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('Update the app');
+  await act(async () => root.unmount());
+});
+
+it('says each reason, and another one for the same edits without announcing it', async () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const download = async () => true;
+  const show = (unstored: UnstoredEdits | null) =>
+    act(async () => root.render(<Notice unstored={unstored} />));
+  const text = () => host.querySelector('[role="alert"] > span');
+  await show({ why: 'blocked', download });
+  expect(text()?.textContent).toBe('board.contextual.unstoredBlocked');
+  expect(text()?.hasAttribute('aria-live')).toBe(false);
+  for (const [why, key] of [
+    ['failed', 'unstoredFailed'],
+    ['blocked', 'unstoredBlocked'],
+    ['full', 'unstoredFull'],
+  ] as const) {
+    await show({ why, download });
+    expect(text()?.textContent).toBe(`board.contextual.${key}`);
+    expect(text()?.getAttribute('aria-live')).toBe('off');
+  }
+  // Closed, another reason does not bring it back; a new failure does, and is announced.
+  await act(async () => host.querySelectorAll('button')[1]?.click());
+  await show({ why: 'failed', download });
+  expect(host.innerHTML).toBe('');
+  await show(null);
+  await show({ why: 'failed', download: async () => true });
+  expect(text()?.hasAttribute('aria-live')).toBe(false);
   await act(async () => root.unmount());
 });
