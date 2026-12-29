@@ -32,15 +32,25 @@ let parent: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let resizeCallback: ResizeObserverCallback | null = null;
 let observed: Element[] = [];
+let observerCount = 0;
+let rafQueue: FrameRequestCallback[] = [];
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   resizeCallback = null;
   observed = [];
+  observerCount = 0;
+  rafQueue = [];
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
   vi.stubGlobal(
     'ResizeObserver',
     class {
       constructor(cb: ResizeObserverCallback) {
+        observerCount += 1;
         resizeCallback = cb;
       }
       observe(target: Element) {
@@ -129,7 +139,14 @@ it('keeps clamped position across editing box growth, editor mount, and parent r
   );
   expect(bar.style.left).toBe('172px');
 
-  // Parent container narrows to 300px via ResizeObserver -> re-clamps left to 300 - 220 - 8 = 72px.
+  // Parent container narrows to 300px via deferred ResizeObserver -> re-clamps left to 72px,
+  // and ResizeObserver is created only once across re-renders (on the next animation frame).
+  expect(observerCount).toBe(0);
+  act(() => {
+    for (const cb of rafQueue.splice(0)) cb(0);
+  });
+  expect(observerCount).toBe(1);
+  expect(observed).toEqual([bar, parent]);
   dims.roomW = 300;
   act(() => {
     resizeCallback?.([], {} as ResizeObserver);

@@ -757,34 +757,34 @@ export function ContextBar({
   const initialTop = anchor.y - 44 < 8 ? anchor.y + anchor.h + 8 : anchor.y - 44;
   const hasComments = Boolean(onComments);
   const barVisible = elements.length > 0 && (!readOnly || hasComments);
+  const clampRef = useRef<(() => void) | null>(null);
   // A selection near the right edge would push the bar off a narrow screen: keep it inside.
   // The bar is taller with touch targets, so it also clears the selection by its real height.
   // biome-ignore lint/correctness/useExhaustiveDependencies: bar dimensions depend on which tools are shown
   useLayoutEffect(() => {
-    if (!barVisible) return;
-    const el = bar.current;
-    const parent = el?.offsetParent as HTMLElement | null;
-    if (!el || !parent) return;
+    if (!barVisible) {
+      clampRef.current = null;
+      return;
+    }
     const clamp = () => {
+      const el = bar.current;
+      const parent = el?.offsetParent as HTMLElement | null;
+      if (!el || !parent) return;
       // Read all layout metrics before writing styles to avoid read-write-read-write thrashing.
       const roomW = parent.clientWidth;
       if (!roomW) return;
       const roomH = parent.clientHeight;
       const width = el.offsetWidth;
       const height = el.offsetHeight;
-      const nextLeft = Math.max(8, Math.min(left, roomW - width - 8));
+      const nextLeft = `${Math.max(8, Math.min(left, roomW - width - 8))}px`;
       const above = anchor.y - height - 10;
       const top = above < 8 ? anchor.y + anchor.h + 8 : above;
-      const nextTop = Math.max(8, Math.min(top, roomH - height - 8));
-      el.style.left = `${nextLeft}px`;
-      el.style.top = `${nextTop}px`;
+      const nextTop = `${Math.max(8, Math.min(top, roomH - height - 8))}px`;
+      if (el.style.left !== nextLeft) el.style.left = nextLeft;
+      if (el.style.top !== nextTop) el.style.top = nextTop;
     };
+    clampRef.current = clamp;
     clamp();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(clamp);
-    observer.observe(el);
-    observer.observe(parent);
-    return () => observer.disconnect();
   }, [
     barVisible,
     left,
@@ -797,6 +797,24 @@ export function ContextBar({
     hasComments,
     extra,
   ]);
+  // Start ResizeObserver on the next frame (never inside another ResizeObserver callback from
+  // measure.ts) and keep one observer while visible instead of recreating it on every Canvas frame.
+  useEffect(() => {
+    if (!barVisible || typeof ResizeObserver === 'undefined') return;
+    let observer: ResizeObserver | null = null;
+    const raf = requestAnimationFrame(() => {
+      const el = bar.current;
+      const parent = el?.offsetParent as HTMLElement | null;
+      if (!el || !parent) return;
+      observer = new ResizeObserver(() => clampRef.current?.());
+      observer.observe(el);
+      observer.observe(parent);
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      observer?.disconnect();
+    };
+  }, [barVisible]);
   if (elements.length === 0 || (readOnly && !onComments)) return null;
   if (readOnly && onComments)
     return (
