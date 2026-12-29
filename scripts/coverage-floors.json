@@ -8,8 +8,8 @@
     "branches": 48
   },
   "apps/clipper": {
-    "lines": 51,
-    "branches": 58
+    "lines": 78,
+    "branches": 73
   },
   "packages/canvas-core": {
     "lines": 91,

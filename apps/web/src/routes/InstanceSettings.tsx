@@ -1,6 +1,6 @@
 import type { InstanceSettings as Settings, StorageUsage } from '@inkadra/shared';
 import { Switch } from '@inkadra/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { FeedbackSettings } from '../feedback/FeedbackSettings.tsx';
@@ -13,54 +13,15 @@ import { ProviderIcon } from './ProviderIcon.tsx';
 import { StorageCharts } from './StorageCharts.tsx';
 import { StorageLimitsCards } from './StorageLimitsSettings.tsx';
 import { ServerSettings } from './server/ServerSettings.tsx';
-import { trackSave } from './settings-save.ts';
 import { CHECK_PAGES } from './settings-sections.ts';
 import { AutosaveText, Badge, Card, Row, Segmented } from './settings-ui.tsx';
 import { UpdateSettings } from './UpdateSettings.tsx';
+import { useInstanceSettings } from './use-instance-settings.ts';
+
+export { useInstanceSettings } from './use-instance-settings.ts';
 
 type Setup = { checks: Array<{ id: string; ok: boolean }> | null; error: boolean };
 type Registration = Settings['registration'];
-
-/** Instance name and registration mode, saved as soon as they change. */
-export function useInstanceSettings() {
-  const { refresh } = useSession();
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort();
-      if (alive) setError(true);
-    }, 15_000);
-    api
-      .get<Settings>('/instance/settings', controller.signal)
-      .then((data) => alive && !controller.signal.aborted && setSettings(data))
-      .catch(() => alive && setError(true))
-      .finally(() => clearTimeout(timer));
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, []);
-  const save = useCallback(
-    async (patch: Partial<Settings>) => {
-      const previous = settings;
-      if (settings) setSettings({ ...settings, ...patch });
-      try {
-        const next = await trackSave(api.patch<Settings>('/instance/settings', patch));
-        setSettings(next);
-        await refresh();
-      } catch (err) {
-        setSettings(previous);
-        throw err;
-      }
-    },
-    [settings, refresh],
-  );
-  return { settings, error, save };
-}
 
 export function useStorageUsage() {
   const [usage, setUsage] = useState<StorageUsage | null>(null);

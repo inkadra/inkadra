@@ -12,7 +12,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsPhone } from '../lib/phone.ts';
-import { radioKeys, useMenu } from './ProjectAppearance.tsx';
 import {
   createGroup,
   dissolveGroup,
@@ -26,6 +25,7 @@ import {
   useDragOver,
   useGroupSaveFailed,
 } from './project-groups.ts';
+import { radioKeys, useMenu } from './project-menu.tsx';
 import './project-groups.css';
 
 export const groupColor = (color: ProjectGroup['color']) => `var(--ink-tag-${color})`;

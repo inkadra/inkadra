@@ -6,7 +6,10 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api.ts';
-import { Thread, useCardLabel } from './CommentsPanel.tsx';
+import type {
+  Thread as ThreadComponent,
+  useCardLabel as useCardLabelHook,
+} from './CommentsPanel.tsx';
 import { followCards } from './follow-cards.ts';
 import { ReactionBar } from './ReactionBar.tsx';
 import {
@@ -27,7 +30,12 @@ import './review.css';
  * bubble by a thin line. It lives in a layer above the canvas and reads the rendered cards, so
  * it follows pan and zoom without being part of any card. The panel stays the full list.
  */
-export function CommentsOnBoard() {
+interface CommentsOnBoardProps {
+  Thread: typeof ThreadComponent;
+  useCardLabel: typeof useCardLabelHook;
+}
+
+export function CommentsOnBoard({ Thread, useCardLabel }: CommentsOnBoardProps) {
   const onBoard = useReviews((s) => s.onBoard);
   const counts = useReviews((s) => s.counts);
   const popover = useReviews((s) => s.popover);
@@ -117,7 +125,9 @@ export function CommentsOnBoard() {
       {reacted.map((id) => (
         <CardReactions key={id} elementId={id} active={id === hover} />
       ))}
-      {popover && ids.includes(popover) && <Popover key={popover} elementId={popover} />}
+      {popover && ids.includes(popover) && (
+        <Popover key={popover} elementId={popover} Thread={Thread} useCardLabel={useCardLabel} />
+      )}
     </div>,
     document.body,
   );
@@ -148,7 +158,11 @@ function BubbleButton({ elementId, open }: { elementId: string; open: number }) 
 }
 
 /** The open threads of a card, in a floating card beside it. */
-function Popover({ elementId }: { elementId: string }) {
+function Popover({
+  elementId,
+  Thread,
+  useCardLabel,
+}: CommentsOnBoardProps & { elementId: string }) {
   const { t } = useTranslation();
   const threads = useReviews((s) => s.threads);
   const pins = useReviews((s) => s.pins);

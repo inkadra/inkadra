@@ -23,9 +23,9 @@ import {
 import { applyDemoCrew, readDemoCrew } from './demo-crew.ts';
 import { recordDeletions } from './file-deletions.ts';
 import { HttpError } from './http/errors.ts';
-import { projectFiles } from './http/projects-routes.ts';
 import { clearUserGrantReferences } from './invitations.ts';
 import type { Jobs } from './jobs.ts';
+import { projectFiles } from './project-files.ts';
 import { removeFilesLater } from './queues.ts';
 import { safeFetch } from './safe-fetch.ts';
 import type { Storage } from './storage.ts';

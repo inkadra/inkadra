@@ -39,12 +39,12 @@ test('a call set in the Convocazioni tab is printed on the call sheet', async ({
     },
   });
   expect(crew.status()).toBe(201);
-  // Tomorrow: a day today would show on everybody's Home (home.spec.ts).
-  const now = new Date();
-  now.setDate(now.getDate() + 1);
-  const tomorrow = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-    .map((n) => String(n).padStart(2, '0'))
-    .join('-');
+  // Tomorrow in the browser's time zone: a day today would show on everybody's Home (home.spec.ts).
+  const tomorrow = await page.evaluate(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   const day = await page.request.post(`/api/v1/boards/${board.id}/schedule`, {
     headers,
     data: {

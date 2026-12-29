@@ -198,15 +198,18 @@ test('the fullscreen button puts the presentation fullscreen and back', async ({
 });
 
 test('the bars leave after 3 seconds without the mouse and come back with it', async ({ page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1280, height: 800 });
   const present = await open(page);
   const header = present.locator('.present-header');
   const bottom = present.locator('.present-bottom');
 
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
   await page.mouse.move(400, 300);
   await expect(header).toHaveCSS('opacity', '1');
-  await page.waitForTimeout(2500);
+  await page.clock.fastForward(2500);
   await expect(header).toHaveCSS('opacity', '1');
+  await page.clock.fastForward(600);
   await expect(header).toHaveCSS('opacity', '0');
   await expect(bottom).toHaveCSS('opacity', '0');
   // What the audience looks at stays: the shot and the notes panel.
@@ -227,19 +230,21 @@ test('the bars leave after 3 seconds without the mouse and come back with it', a
   await present.locator('.present-thumb').nth(2).click();
   await page.keyboard.press('ArrowRight');
   await expect(header.getByText('4 / 15')).toBeVisible();
-  await expect(header).toHaveCSS('opacity', '0', { timeout: 6000 });
+  await page.clock.fastForward(3100);
+  await expect(header).toHaveCSS('opacity', '0');
 
   // Keyboard focus inside them keeps them, in the strip as well as in the header.
   await page.mouse.move(400, 300);
   await present.getByRole('button', { name: 'Esci' }).focus();
   await page.keyboard.press('Tab');
-  await page.waitForTimeout(3500);
+  await page.clock.fastForward(3500);
   await expect(header).toHaveCSS('opacity', '1');
   await expect(bottom).toHaveCSS('opacity', '1');
 
   // A click on the stage takes the keyboard focus away, and they can leave again.
   await present.locator('.present-stage__canvas').click();
-  await expect(header).toHaveCSS('opacity', '0', { timeout: 6000 });
+  await page.clock.fastForward(3100);
+  await expect(header).toHaveCSS('opacity', '0');
 });
 
 test('the bars fade, except without motion', async ({ page }) => {
@@ -253,6 +258,7 @@ test('the bars fade, except without motion', async ({ page }) => {
 });
 
 test('a phone keeps its layout and its buttons', async ({ page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 390, height: 844 });
   const present = await open(page);
   const header = present.locator('.present-header');
@@ -264,7 +270,7 @@ test('a phone keeps its layout and its buttons', async ({ page }) => {
   await next.click();
   await expect(header.getByText('2 / 15')).toBeVisible();
   // No mouse to bring them back: they don't leave.
-  await page.waitForTimeout(3500);
+  await page.clock.fastForward(3500);
   await expect(header).toHaveCSS('opacity', '1');
 
   // A long title gives way to the controls.

@@ -19,10 +19,10 @@ import {
   user,
 } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
-import { projectFiles } from '../http/projects-routes.ts';
 import { clearUserGrantReferences } from '../invitations.ts';
-import { database } from '../monitor/status.ts';
+import { database } from '../monitor/database.ts';
 import { type MonitorStore, processKey } from '../monitor/store.ts';
+import { projectFiles } from '../project-files.ts';
 import { issueToken } from '../tokens.ts';
 import { runLoad } from './generator.ts';
 import {

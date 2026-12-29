@@ -68,7 +68,7 @@ test('Delete then Undo on a new note keeps the existing one and brings the new o
   await page.locator(TOAST).getByRole('button', { name: 'Annulla' }).click();
   await expect(cards(page)).toHaveCount(2);
   await expect(page.locator(`[data-el="${existingId}"]`)).toBeVisible();
-  await page.waitForTimeout(1500);
+  await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
   await page.reload();
   await expect(page.locator(`[data-el="${existingId}"]`)).toBeVisible();
   await expect(cards(page).filter({ hasText: 'Fresh note' })).toHaveCount(1);
@@ -85,7 +85,7 @@ test('Delete then Undo on the existing note brings it back after a reload', asyn
   await expect(cards(page)).toHaveCount(1);
   await page.locator(TOAST).getByRole('button', { name: 'Annulla' }).click();
   await expect(page.locator(`[data-el="${existingId}"]`)).toBeVisible();
-  await page.waitForTimeout(1500);
+  await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
   await page.reload();
   await expect(page.locator(`[data-el="${existingId}"]`)).toBeVisible();
   await expect(cards(page)).toHaveCount(2);
@@ -101,7 +101,7 @@ test('a locked note hidden from guests is still on the board after a reload', as
     'aria-pressed',
     'true',
   );
-  await page.waitForTimeout(1500);
+  await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
   await page.reload();
   await expect(card).toBeVisible();
   await expect(cards(page)).toHaveCount(1);

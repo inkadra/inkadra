@@ -6,8 +6,8 @@ import { Link } from 'react-router';
 import { formatDateTime } from '../lib/datetime.ts';
 import { useSession } from '../lib/session.tsx';
 import { checkUpdatesNow, loadUpdates, releaseNews, useUpdates } from '../lib/updates.ts';
-import { useInstanceSettings } from './InstanceSettings.tsx';
 import { Badge, Card, Row, Summary, Tile } from './settings-ui.tsx';
+import { useInstanceSettings } from './use-instance-settings.ts';
 import './update-settings.css';
 
 const RELEASES = 'https://github.com/inkadra/inkadra/releases';

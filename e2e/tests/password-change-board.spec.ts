@@ -19,9 +19,11 @@ const editor = {
 
 test('changing the password keeps the open board connected and editable', async ({
   page,
+  browser,
   baseURL,
 }) => {
-  // The collaboration server re-checks every sign-in on a timer (30 s): wait for one.
+  // The collaboration server re-checks every sign-in on a timer (30 s) or evicts immediately:
+  // a second session on the same board proves the eviction ran without a fixed sleep.
   test.setTimeout(120_000);
   const base = baseURL as string;
   const adminCookie = await signIn(base, admin);
@@ -33,33 +35,44 @@ test('changing the password keeps the open board connected and editable', async 
   expect(created.ok).toBe(true);
   const project = (await created.json()) as { id: string; rootBoardId: string };
   const cookie = await signUpViaInvite(base, adminCookie, project.id, 'editor', editor);
-  await page.context().addCookies(
-    cookie.split('; ').map((pair) => {
+  const otherCookie = await signIn(base, editor);
+  const toCookies = (raw: string) =>
+    raw.split('; ').map((pair) => {
       const index = pair.indexOf('=');
       return { name: pair.slice(0, index), value: pair.slice(index + 1), url: base };
-    }),
-  );
+    });
+  await page.context().addCookies(toCookies(cookie));
 
-  await page.goto(`/p/${project.id}/b/${project.rootBoardId}`);
-  await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
+  const otherContext = await browser.newContext({ locale: 'it-IT' });
+  try {
+    await otherContext.addCookies(toCookies(otherCookie));
+    const other = await otherContext.newPage();
 
-  await page.getByRole('button', { name: 'Impostazioni' }).click();
-  await page.getByRole('button', { name: 'Cambia password' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Cambia password' });
-  await dialog.getByLabel('Password attuale').fill(editor.password);
-  await dialog.getByLabel('Nuova password').fill('second-horse-battery');
-  await dialog.getByRole('button', { name: 'Cambia password' }).click();
-  await expect(
-    dialog.getByText('Password cambiata. Le altre sessioni sono state chiuse.'),
-  ).toBeVisible();
-  await dialog.getByRole('button', { name: 'Fatto' }).click();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('dialog.settings-window')).toBeHidden();
+    await page.goto(`/p/${project.id}/b/${project.rootBoardId}`);
+    await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
+    await other.goto(`/p/${project.id}/b/${project.rootBoardId}`);
+    await expect(other.getByRole('status').getByText('Sincronizzato')).toBeVisible();
 
-  // Past the server's next check the board is still this person's: no "Sessione terminata".
-  await page.waitForTimeout(35_000);
-  await expect(page.getByText('Sessione terminata')).toHaveCount(0);
-  await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
+    await page.getByRole('button', { name: 'Impostazioni' }).click();
+    await page.getByRole('button', { name: 'Cambia password' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Cambia password' });
+    await dialog.getByLabel('Password attuale').fill(editor.password);
+    await dialog.getByLabel('Nuova password').fill('second-horse-battery');
+    await dialog.getByRole('button', { name: 'Cambia password' }).click();
+    await expect(
+      dialog.getByText('Password cambiata. Le altre sessioni sono state chiuse.'),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Fatto' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog.settings-window')).toBeHidden();
+
+    // The other session is evicted once the server checks; this tab stays connected.
+    await expect(other.getByText('Sessione terminata')).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByText('Sessione terminata')).toHaveCount(0);
+    await expect(page.getByRole('status').getByText('Sincronizzato')).toBeVisible();
+  } finally {
+    await otherContext.close();
+  }
 
   const canvas = page.getByTestId('canvas');
   await canvas.dblclick({ position: { x: 300, y: 250 } });

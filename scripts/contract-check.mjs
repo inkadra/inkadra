@@ -304,7 +304,7 @@ export function exportedNames(read, entry, seen = new Set()) {
   const names = new Set();
   const from = (spec) => posix.join(posix.dirname(entry), spec);
   for (const [, ns, spec] of source.matchAll(
-    /export\s+\*(?:\s+as\s+(\w+))?\s+from\s+['"]([^'"]+)['"]/g,
+    /export\s+(?:type\s+)?\*(?:\s+as\s+(\w+))?\s+from\s+['"]([^'"]+)['"]/g,
   )) {
     if (ns) names.add(ns);
     else for (const name of exportedNames(read, from(spec), seen)) names.add(name);

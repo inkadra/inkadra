@@ -72,16 +72,15 @@ import {
 } from '../invitations.ts';
 import type { Jobs } from '../jobs.ts';
 import { lockAccount, lockActiveAccount } from '../locks.ts';
-import { officeFiles } from '../media/office.ts';
+import { projectFiles } from '../project-files.ts';
 import { isOrderKey, nextOwnPosition, ownPosition } from '../project-order.ts';
 import { removeFilesLater } from '../queues.ts';
-import { animatedVariantKey, type Storage } from '../storage.ts';
+import type { Storage } from '../storage.ts';
 import { storageUsage } from '../storage-usage.ts';
 import { tokenScope } from '../token-scope.ts';
 import { iso } from './api-routes.ts';
 import { requireActor, requireSession } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
-import { renditionFiles } from './hls.ts';
 import { idempotentCreation } from './idempotency.ts';
 import {
   afterCursor,
@@ -850,48 +849,4 @@ function validateDates(start: string | null, end: string | null) {
     throw new HttpError('bad_request', 'Shooting end must follow start.');
 }
 
-/**
- * The stored files of these projects (originals, copies, Office pages), to delete once their
- * rows are gone. Call it inside the deleting transaction. It locks the projects, as deleting them
- * does first anyway, so a file uploaded meanwhile (its row holds the project's key) is read here
- * or waits; then their files in share mode, by id, so a pass of the media job saving its copies
- * right now either commits first, and its copies are read below, or waits for the deletion and
- * then removes what it wrote (media/process.ts). Share mode leaves alone whoever only refers to
- * a file (a board cover, a guest pick, a comment), as the deletion's cascade did before.
- */
-export async function projectFiles(
-  tx: Pick<Database, 'select'>,
-  projectIds: string[],
-): Promise<string[]> {
-  if (projectIds.length === 0) return [];
-  await tx
-    .select({ id: project.id })
-    .from(project)
-    .where(inArray(project.id, projectIds))
-    .orderBy(project.id)
-    .for('update');
-  const originals = await tx
-    .select({ key: asset.storageKey, id: asset.id, filename: asset.filename })
-    .from(asset)
-    .where(inArray(asset.projectId, projectIds))
-    .orderBy(asset.id)
-    .for('share');
-  const variants = await tx
-    .select({
-      key: assetVariant.storageKey,
-      assetId: assetVariant.assetId,
-      size: assetVariant.size,
-    })
-    .from(assetVariant)
-    .innerJoin(asset, eq(asset.id, assetVariant.assetId))
-    .where(inArray(asset.projectId, projectIds));
-  return [
-    ...originals.map((r) => r.key),
-    ...officeFiles(originals),
-    ...(await renditionFiles(
-      tx,
-      originals.map((r) => r.id),
-    )),
-    ...variants.flatMap((r) => [r.key, animatedVariantKey(r.assetId, r.size)]),
-  ];
-}
+export { projectFiles } from '../project-files.ts';
