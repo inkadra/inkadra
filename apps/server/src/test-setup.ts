@@ -9,7 +9,9 @@ import {
   takeMismatches,
 } from './test-response-contract.ts';
 import { fileTmpDir, removeTempDirs } from './test-tmpdir.ts';
+import { applyWorkerEnv } from './test-worker-env.ts';
 
+applyWorkerEnv(process.env);
 fileTmpDir(expect.getState().testPath);
 // Registered before the hooks below, so it runs after every other afterAll of the file.
 afterAll(removeTempDirs);

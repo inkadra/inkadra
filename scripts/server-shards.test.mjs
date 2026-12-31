@@ -23,7 +23,7 @@ test('every server test file runs in one shard, and its name selects only itself
 test('CI runs every shard of each PostgreSQL', () => {
   const rows = [...ci.matchAll(/\{ postgres: (\d+), shard: (\d+), shards: (\d+) \}/g)];
   for (const [postgres, count] of [
-    ['19', 3],
+    ['19', 2],
     ['16', 2],
   ]) {
     const shards = rows.filter((row) => row[1] === postgres);
