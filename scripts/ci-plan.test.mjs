@@ -140,6 +140,10 @@ test('the clipper runs only the checks that build and test it', () => {
   assert.deepEqual(runs('apps/clipper/src/popup.ts'), always);
 });
 
+test('accepted contract breaks run only quick and checks', () => {
+  assert.deepEqual(runs('scripts/contract-breaks.json'), always);
+});
+
 test('the web app runs neither the server suites nor the upgrades', () => {
   assert.deepEqual(unaffected(['apps/web/src/App.tsx']), [
     'server',

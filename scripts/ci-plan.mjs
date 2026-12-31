@@ -65,6 +65,7 @@ const AFFECTS = [
   ['docs/releases/', [...SERVER, ...IMAGE]], // In the image, served by the server.
   ['docs/assets/', E2E],
   ['docs/', []],
+  ['scripts/contract-breaks.json', []], // Read only by scripts/contract-check.mjs in checks.
   ['README.md', []],
   ['CONTRIBUTING.md', []],
   ['SECURITY.md', []],
