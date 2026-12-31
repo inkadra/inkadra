@@ -54,7 +54,7 @@ export default defineConfig({
       '/collab': { target: api.replace(/^http/, 'ws'), ws: true },
     },
   },
-  test: { setupFiles: ['./src/test/no-network.ts'] },
+  test: { pool: 'threads', setupFiles: ['./src/test/no-network.ts'] },
   // Module workers (`{ type: 'module' }`) split their lazy imports: the screenplay worker loads
   // pdf.js only for a PDF, not for every Fountain, FDX or dropped .txt.
   // Named apart from the page's own copy of pdf.js (pwa/plugin.ts).

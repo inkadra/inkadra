@@ -263,8 +263,8 @@ jobs:
       # assertions on time wait for the next step.
       - name: Unit tests, with coverage
         run: >-
-          pnpm turbo run test --continue --filter='!@inkadra/server' --
-          --testTimeout=20000 --coverage.enabled --coverage.include='src/**' --coverage.reportOnFailure
+          pnpm turbo run test --continue --concurrency=2 --filter='!@inkadra/server' --
+          --pool=threads --testTimeout=20000 --coverage.enabled --coverage.include='src/**' --coverage.reportOnFailure
           --coverage.reporter=json-summary --coverage.reporter=text-summary
         env:
           INKADRA_COVERAGE: "1"
@@ -458,11 +458,15 @@ jobs:
 
   # Dates where the local day and the UTC day differ (#848); the other jobs run in UTC.
   web-time-zones:
-    name: Web unit tests (other time zones)
+    name: Web unit tests (${{ matrix.tz }})
     needs: plan
     if: ${{ !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'web-time-zones') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tz: [Europe/Rome, Pacific/Auckland]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -473,15 +477,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm # zizmor: ignore[cache-poisoning] publishes nothing; publish jobs use no cache
       - run: pnpm install --frozen-lockfile
-      - name: Europe/Rome
+      - name: Run web unit tests in ${{ matrix.tz }}
         run: pnpm turbo run test --filter=@inkadra/web
         env:
-          TZ: Europe/Rome
-      - name: Pacific/Auckland
-        if: ${{ !cancelled() }}
-        run: pnpm turbo run test --filter=@inkadra/web
-        env:
-          TZ: Pacific/Auckland
+          TZ: ${{ matrix.tz }}
 
   # Builds the server and web app once and hands both dist folders to the end-to-end jobs.
   build-e2e:
