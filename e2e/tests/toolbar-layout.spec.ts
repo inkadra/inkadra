@@ -6,7 +6,7 @@ import { expect, type Page, test } from '@playwright/test';
  * button as wide as its content (an iPad mini wrapped it in two rows, label outside the fill).
  * On phones the tools scroll and the Canvas button stays pinned in view (it was scrolled off).
  */
-const vite = process.env.E2E_VITE_URL ?? 'http://127.0.0.1:5179';
+const vite = process.env.E2E_VITE_URL ?? `http://127.0.0.1:${process.env.E2E_VITE_PORT ?? '5179'}`;
 const root = process
   .cwd()
   .replaceAll('\\', '/')

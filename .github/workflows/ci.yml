@@ -509,10 +509,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The suite runs on one worker, so it is split across runners, each with its own database.
-  # Playwright repeats the first-run project (the administrator) in every shard.
+  # Each runner executes two duration-balanced Playwright sub-shards in parallel against isolated
+  # databases, Valkey logical DBs, ports and temp folders (6 runners x 2 = 12 sub-shards).
   e2e-shard:
-    name: End-to-end (shard ${{ matrix.shard }}/7)
+    name: End-to-end (shard ${{ matrix.shard }}/6)
     needs: [plan, build-e2e]
     if: ${{ !cancelled() && needs.build-e2e.result == 'success' && !contains(fromJSON(needs.plan.outputs.skip || '[]'), 'e2e-shard') }}
     runs-on: ubuntu-24.04
@@ -520,7 +520,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
         image: postgres:19-alpine
@@ -559,6 +559,11 @@ jobs:
           path: /var/cache/apt/archives/*.deb
           key: apt-e2e-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: apt-e2e-ubuntu-24.04-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] publishes nothing; browser binaries only
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: playwright-chromium-ubuntu-24.04-
       # A slow mirror times out and is retried instead of crawling for a quarter of an hour.
       - name: Make apt give up on a stalled mirror
         run: &apt-timeouts |
@@ -592,11 +597,48 @@ jobs:
         run: *media-tools
       - name: Run duration-balanced end-to-end shard
         run: |
-          node scripts/e2e-shards.mjs "$SHARD" 7 > /tmp/e2e-files
-          mapfile -t files < /tmp/e2e-files
-          pnpm test:e2e "${files[@]}"
+          set -uo pipefail
+          pids=()
+          subs=()
+          for slot in 1 2; do
+            sub=$(( (SHARD - 1) * 2 + slot ))
+            subs+=("$sub")
+            docker exec "$POSTGRES" createdb -U inkadra "inkadra_$slot"
+            mkdir -p "$RUNNER_TEMP/tmp-sub-$slot"
+            node scripts/e2e-shards.mjs "$sub" 12 > "$RUNNER_TEMP/e2e-files-$slot"
+            mapfile -t files < "$RUNNER_TEMP/e2e-files-$slot"
+            (
+              exec > "$RUNNER_TEMP/e2e-sub-$slot.log" 2>&1
+              DATABASE_URL="postgres://inkadra:inkadra@localhost:5432/inkadra_$slot" \
+              REDIS_URL="redis://localhost:6379/$(( (slot - 1) * 4 ))" \
+              E2E_PORT="$(( 3000 + slot * 100 ))" \
+              E2E_DEMO_PORT="$(( 3010 + slot * 100 ))" \
+              E2E_TILE_PORT="$(( 3090 + slot * 100 ))" \
+              E2E_VITE_PORT="$(( 5079 + slot * 100 ))" \
+              E2E_DATA_DIR="$RUNNER_TEMP/data-sub-$slot" \
+              E2E_DEMO_DATA_DIR="$RUNNER_TEMP/demo-sub-$slot" \
+              TMPDIR="$RUNNER_TEMP/tmp-sub-$slot" \
+              PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/sub-$sub" \
+              pnpm test:e2e "--output=test-results/sub-$sub" "${files[@]}"
+            ) &
+            pids+=("$!")
+          done
+          failed=()
+          for i in 0 1; do
+            slot=$(( i + 1 ))
+            sub="${subs[$i]}"
+            rc=0
+            wait "${pids[$i]}" || rc=$?
+            echo "::group::sub-shard $sub/12 (exit $rc)"
+            cat "$RUNNER_TEMP/e2e-sub-$slot.log"
+            echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then failed+=("$sub"); fi
+          done
+          for sub in "${failed[@]}"; do echo "::error::End-to-end sub-shard $sub/12 failed"; done
+          test "${#failed[@]}" = 0
         env:
           SHARD: ${{ matrix.shard }}
+          POSTGRES: ${{ job.services.postgres.id }}
           # At night the specs are dealt at random: one that needs another's data fails (#857).
           E2E_SHARD_SEED: ${{ github.event_name == 'schedule' && github.run_id || '' }}
       - if: failure()
@@ -664,6 +706,13 @@ jobs:
           restore-keys: |
             apt-e2e-browsers-ubuntu-24.04-${{ matrix.browsers }}-
             apt-e2e-ubuntu-24.04-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] publishes nothing; browser binaries only
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-ubuntu-24.04-${{ matrix.browsers }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-browsers-ubuntu-24.04-${{ matrix.browsers }}-
+            playwright-chromium-ubuntu-24.04-
       - name: Make apt give up on a stalled mirror
         run: *apt-timeouts
       - name: Browsers and their system packages
@@ -673,16 +722,19 @@ jobs:
       - name: Media tools of the standard image
         run: *media-tools
       # Each project gets a database, a pair of Valkey databases (the demo server takes the next
-      # one) and a data folder of its own, and runs even when one before it failed.
+      # one), its own ports and data/temp folders, and runs in parallel on the runner.
       - name: Run each project on its own database
         env:
           PROJECTS: ${{ matrix.projects }}
           POSTGRES: ${{ job.services.postgres.id }}
         run: |
-          failed=()
+          set -uo pipefail
+          pids=()
+          names=()
           n=0
           for project in $PROJECTS; do
             n=$((n + 1))
+            names+=("$project")
             settings=()
             case "$project" in
               # Limits set by the environment, as on a managed server (#850).
@@ -692,14 +744,33 @@ jobs:
               auth-providers) settings=(E2E_AUTH_PROVIDERS=1) ;;
             esac
             docker exec "$POSTGRES" createdb -U inkadra "inkadra_$n"
-            echo "::group::$project"
-            env "${settings[@]}" \
-              DATABASE_URL="postgres://inkadra:inkadra@localhost:5432/inkadra_$n" \
-              REDIS_URL="redis://localhost:6379/$((n * 2))" \
-              E2E_DATA_DIR="$RUNNER_TEMP/data-$project" E2E_DEMO_DATA_DIR="$RUNNER_TEMP/demo-$project" \
-              PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/$project" \
-              pnpm --filter @inkadra/e2e exec playwright test "--project=$project" || failed+=("$project")
+            mkdir -p "$RUNNER_TEMP/tmp-$project"
+            (
+              exec > "$RUNNER_TEMP/e2e-$project.log" 2>&1
+              env "${settings[@]}" \
+                DATABASE_URL="postgres://inkadra:inkadra@localhost:5432/inkadra_$n" \
+                REDIS_URL="redis://localhost:6379/$((n * 4 - 2))" \
+                E2E_PORT="$((3000 + n * 100))" \
+                E2E_DEMO_PORT="$((3010 + n * 100))" \
+                E2E_TILE_PORT="$((3090 + n * 100))" \
+                E2E_VITE_PORT="$((5079 + n * 100))" \
+                E2E_DATA_DIR="$RUNNER_TEMP/data-$project" \
+                E2E_DEMO_DATA_DIR="$RUNNER_TEMP/demo-$project" \
+                TMPDIR="$RUNNER_TEMP/tmp-$project" \
+                PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/$project" \
+                pnpm --filter @inkadra/e2e exec playwright test "--output=test-results/$project" "--project=$project"
+            ) &
+            pids+=("$!")
+          done
+          failed=()
+          for i in "${!pids[@]}"; do
+            project="${names[$i]}"
+            rc=0
+            wait "${pids[$i]}" || rc=$?
+            echo "::group::$project (exit $rc)"
+            cat "$RUNNER_TEMP/e2e-$project.log"
             echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then failed+=("$project"); fi
           done
           for project in "${failed[@]}"; do echo "::error::End-to-end project $project failed"; done
           test "${#failed[@]}" = 0
@@ -763,6 +834,12 @@ jobs:
           path: /var/cache/apt/archives/*.deb
           key: apt-e2e-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: apt-e2e-ubuntu-24.04-
+      - if: steps.suite.outputs.present
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: playwright-chromium-ubuntu-24.04-
       - if: steps.suite.outputs.present
         name: Make apt give up on a stalled mirror
         run: *apt-timeouts
@@ -843,6 +920,11 @@ jobs:
           path: /var/cache/apt/archives/*.deb
           key: apt-e2e-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: apt-e2e-ubuntu-24.04-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] publishes nothing; browser binaries only
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: playwright-chromium-ubuntu-24.04-
       - run: *apt-timeouts
       - env:
           BROWSERS: chromium

@@ -198,7 +198,7 @@ export default defineConfig({
     ...(needsVite
       ? [
           {
-            command: `pnpm --filter @inkadra/web exec vite --host 127.0.0.1 --port ${vitePort} --strictPort`,
+            command: `pnpm --filter @inkadra/web exec vite --host 127.0.0.1 --port ${vitePort} --strictPort --bypass-lock`,
             url: `http://127.0.0.1:${vitePort}`,
             timeout: 60_000,
           },
