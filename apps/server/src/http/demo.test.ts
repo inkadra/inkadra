@@ -821,7 +821,12 @@ describe.skipIf(!url)('the public demo (needs DATABASE_URL)', () => {
       fresh = opened;
       await opened.synced;
       // Sooner than the store's debounce (2 s): the change itself froze it.
-      await expect.poll(() => opened.provider.authorizedScope, { timeout: 1500 }).toBe('readonly');
+      // Coverage slows every call: leave the strict <2 s timing to the unmeasured PG 16 shards (#852).
+      await expect
+        .poll(() => opened.provider.authorizedScope, {
+          timeout: process.env.INKADRA_COVERAGE ? 5000 : 1500,
+        })
+        .toBe('readonly');
       const back = await call(
         a.cookie,
         'POST',
