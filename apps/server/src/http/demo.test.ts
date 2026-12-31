@@ -815,18 +815,30 @@ describe.skipIf(!url)('the public demo (needs DATABASE_URL)', () => {
         name: 'Before',
       });
       expect(before.status).toBe(201);
+      const frozenNotice = new Promise<void>((resolve) => {
+        c.provider.on('stateless', ({ payload }: { payload: string }) => {
+          const msg = JSON.parse(payload) as { type?: string; readOnly?: boolean };
+          if (msg.type === 'access' && msg.readOnly) resolve();
+        });
+      });
       // One update past the size, in a part of the document no schema reads.
       c.doc.getMap('flood').set('x', 'x'.repeat(limits.stateBytes));
+      // Sooner than the store's debounce (2 s): the change itself froze it.
+      // Wait for the server to process the flood before opening a second connection,
+      // otherwise `opened` can authenticate before the update arrives.
+      await Promise.race([
+        frozenNotice,
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error('board was not frozen in time')),
+            process.env.INKADRA_COVERAGE ? 5000 : 1500,
+          ),
+        ),
+      ]);
       const opened = connect(a.cookie, a.boardId);
       fresh = opened;
       await opened.synced;
-      // Sooner than the store's debounce (2 s): the change itself froze it.
-      // Coverage slows every call: leave the strict <2 s timing to the unmeasured PG 16 shards (#852).
-      await expect
-        .poll(() => opened.provider.authorizedScope, {
-          timeout: process.env.INKADRA_COVERAGE ? 5000 : 1500,
-        })
-        .toBe('readonly');
+      expect(opened.provider.authorizedScope).toBe('readonly');
       const back = await call(
         a.cookie,
         'POST',
