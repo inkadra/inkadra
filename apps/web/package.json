@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@expo-google-fonts/inter": "0.4.3",
-    "@fontsource/fraunces": "5.3.2",
+    "@fontsource/fraunces": "6.0.2",
     "@fontsource/ibm-plex-mono": "5.3.2",
     "@fontsource/space-grotesk": "5.3.1",
     "@hocuspocus/provider": "^4.11.0",
