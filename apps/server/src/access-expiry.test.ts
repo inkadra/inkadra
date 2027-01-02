@@ -2354,6 +2354,105 @@ describe.skipIf(!url)('expiring access and project creation (needs DATABASE_URL)
     expect(leaveRes.statusCode).toBe(204);
   });
 
+  it('never makes access permanent when the sweep removes it while a role change waits', async () => {
+    // The sweep runs as if it were two days from now: the access is still live for the requests.
+    const later = new Date(Date.now() + 2 * DAY);
+    await sweepAccessExpiry(db, later);
+    for (const name of ['sweptTarget', 'sweptEditor']) await signUp(name);
+    const proj = (await call('owner', 'POST', '/projects', { name: 'Sweep Race' })).json() as {
+      id: string;
+      rootBoardId: string;
+    };
+    const sub = (
+      await call('owner', 'POST', `/projects/${proj.id}/boards`, {
+        title: 'Shared',
+        parentBoardId: proj.rootBoardId,
+      })
+    ).json() as { id: string };
+    const member = `/projects/${proj.id}/members/${id('sweptTarget')}`;
+    const grant = `/boards/${sub.id}/grants/${id('sweptTarget')}`;
+    expect(
+      (
+        await call('owner', 'PUT', `/projects/${proj.id}/members/${id('sweptEditor')}`, {
+          role: 'editor',
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const lockWaits = (n: number) =>
+      vi.waitFor(
+        async () => {
+          const [w] = await db.execute<{ n: number }>(sql`
+            select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'`);
+          expect(w?.n).toBe(n);
+        },
+        { timeout: 5000 },
+      );
+    /** Sends a role change while the sweep has removed the access but not committed yet. */
+    const changeDuringSweep = async (by: string, path: string, payload: unknown) => {
+      const dated = await call('owner', 'PUT', path, { role: 'viewer', expiresAt: inDays(1) });
+      expect(dated.statusCode).toBe(200);
+      let swept!: ReturnType<typeof sweepAccessExpiry>;
+      let change!: ReturnType<typeof call>;
+      await db.transaction(async (tx) => {
+        // The sweep stops at its notifications, the last thing it writes.
+        await tx.execute(sql`lock table notification in exclusive mode`);
+        swept = sweepAccessExpiry(db, later);
+        await lockWaits(1);
+        change = call(by, 'PUT', path, payload);
+        // Sent only once something waits for its answer.
+        change.then(
+          () => {},
+          () => {},
+        );
+        await lockWaits(2);
+      });
+      expect(await swept).toMatchObject({ expired: 1 });
+      return change;
+    };
+    const held = async () => [
+      ...(await db
+        .select({ expiresAt: projectMember.expiresAt })
+        .from(projectMember)
+        .where(
+          and(eq(projectMember.projectId, proj.id), eq(projectMember.userId, id('sweptTarget'))),
+        )),
+      ...(await db
+        .select({ expiresAt: boardGrant.expiresAt })
+        .from(boardGrant)
+        .where(eq(boardGrant.userId, id('sweptTarget')))),
+    ];
+
+    for (const [path, ended] of [
+      [member, 409],
+      [grant, 404],
+    ] as const) {
+      // Without an end date in the request, the one just passed is not dropped.
+      expect((await changeDuringSweep('owner', path, { role: 'commenter' })).statusCode).toBe(
+        ended,
+      );
+      expect(await held()).toEqual([]);
+      // Only project owners change a dated access to one without an end.
+      expect((await changeDuringSweep('sweptEditor', path, { role: 'viewer' })).statusCode).toBe(
+        403,
+      );
+      expect(await held()).toEqual([]);
+      // An end date, or none, asked for by an owner is a new access.
+      const end = inDays(5);
+      expect(
+        (await changeDuringSweep('owner', path, { role: 'commenter', expiresAt: end })).statusCode,
+      ).toBe(200);
+      expect(await held()).toEqual([{ expiresAt: new Date(end) }]);
+      expect((await call('owner', 'DELETE', path)).statusCode).toBe(204);
+      expect(
+        (await changeDuringSweep('owner', path, { role: 'commenter', expiresAt: null })).statusCode,
+      ).toBe(200);
+      expect(await held()).toEqual([{ expiresAt: null }]);
+      expect((await call('owner', 'DELETE', path)).statusCode).toBe(204);
+    }
+  });
+
   it('catches boundary comparisons, liveGrant raw queries, phase-2 guards, lock modes and invitation revocation edge cases', async () => {
     await sweepAccessExpiry(db);
     await db.delete(notification);
