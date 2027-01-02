@@ -2,7 +2,7 @@
 
 Accepted, 2026-10.
 
-Amended by [0158](0158-viewfinder-photos-and-camera-packages.md): a viewfinder photo may have a position in its own row, when the project turned it on; files and their EXIF stay as written here.
+Amended by [0158](0158-viewfinder-photos-and-camera-packages.md): a viewfinder photo may have a position in its own row, when the project turned it on.
 
 **Context.** Film and photo projects bring large files (4 GB videos over hotel Wi-Fi), iPhone
 photos in HEIC, and camera metadata that can reveal where someone lives. Installs range from a
