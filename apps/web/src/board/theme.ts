@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Heading fonts of the project theme, bundled with the app (OFL-1.1, decision 0057). Only their
 // URLs live here: a file is fetched the first time a presentation, export or preview uses it.
-import frauncesPdf from '@fontsource/fraunces/files/fraunces-latin-600-normal.woff?url';
-import fraunces from '@fontsource/fraunces/files/fraunces-latin-600-normal.woff2?url';
-import plexPdf from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff?url';
-import plex from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2?url';
-import groteskPdf from '@fontsource/space-grotesk/files/space-grotesk-latin-600-normal.woff?url';
-import grotesk from '@fontsource/space-grotesk/files/space-grotesk-latin-600-normal.woff2?url';
+import fraunces from '@expo-google-fonts/fraunces/600SemiBold/Fraunces_600SemiBold.ttf?url';
+import plex from '@expo-google-fonts/ibm-plex-mono/600SemiBold/IBMPlexMono_600SemiBold.ttf?url';
+import grotesk from '@expo-google-fonts/space-grotesk/600SemiBold/SpaceGrotesk_600SemiBold.ttf?url';
 import {
   DEFAULT_PROJECT_THEME,
   type ExportSettings,
@@ -15,14 +12,14 @@ import {
 } from '@inkadra/shared';
 import { light } from '@inkadra/ui/tokens';
 
-/** WOFF2 for the page; WOFF for the PDF, which fontkit reads without Brotli. Inter is the app's. */
-const FONTS: Record<
-  Exclude<ThemeFont, 'inter'>,
-  { family: string; screen: string; pdf: string }
-> = {
-  fraunces: { family: 'Inkadra Fraunces', screen: fraunces, pdf: frauncesPdf },
-  'space-grotesk': { family: 'Inkadra Space Grotesk', screen: grotesk, pdf: groteskPdf },
-  'ibm-plex-mono': { family: 'Inkadra IBM Plex Mono', screen: plex, pdf: plexPdf },
+/**
+ * One TrueType file per font, for the page and the PDF: both draw the same letters, and fontkit
+ * subsets it without Brotli (decision 0057). Inter is the app's.
+ */
+const FONTS: Record<Exclude<ThemeFont, 'inter'>, { family: string; url: string }> = {
+  fraunces: { family: 'Inkadra Fraunces', url: fraunces },
+  'space-grotesk': { family: 'Inkadra Space Grotesk', url: grotesk },
+  'ibm-plex-mono': { family: 'Inkadra IBM Plex Mono', url: plex },
 };
 
 /** The CSS font stack of a heading font, falling back to Inter for what it cannot draw. */
@@ -30,14 +27,9 @@ export function headingFamily(font: ThemeFont): string {
   return font === 'inter' ? 'Inter, sans-serif' : `"${FONTS[font].family}", Inter, sans-serif`;
 }
 
-/** The WOFF2 file the page uses for headings; null for Inter, which the app already has. */
-export function headingScreenUrl(font: ThemeFont): string | null {
-  return font === 'inter' ? null : FONTS[font].screen;
-}
-
-/** The WOFF file the PDF embeds for headings; null for Inter, which the export already has. */
-export function headingPdfUrl(font: ThemeFont): string | null {
-  return font === 'inter' ? null : FONTS[font].pdf;
+/** The file of a heading font; null for Inter, which the app and the export already have. */
+export function headingUrl(font: ThemeFont): string | null {
+  return font === 'inter' ? null : FONTS[font].url;
 }
 
 const loaded = new Map<ThemeFont, Promise<void>>();
@@ -47,8 +39,8 @@ export function loadHeadingFont(font: ThemeFont): Promise<void> {
   if (font === 'inter' || typeof FontFace === 'undefined') return Promise.resolve();
   let loading = loaded.get(font);
   if (!loading) {
-    const { family, screen } = FONTS[font];
-    loading = new FontFace(family, `url(${screen}) format('woff2')`, { weight: '600' }).load().then(
+    const { family, url } = FONTS[font];
+    loading = new FontFace(family, `url(${url}) format('truetype')`, { weight: '600' }).load().then(
       (face) => {
         document.fonts.add(face);
       },

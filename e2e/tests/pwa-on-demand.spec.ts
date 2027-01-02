@@ -244,7 +244,7 @@ test('a PDF made offline keeps the heading font of the last one made online', as
   const board = `/p/${project.id}/b/${storyboard.id}?view=storyboard`;
   await signIn(page);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  const font = asset(/^fraunces-latin-600-normal-.*\.woff$/);
+  const font = asset(/^Fraunces_600SemiBold-.*\.ttf$/);
   expect(await kept(page)).not.toContain(font);
   await page.goto(board);
   await open();

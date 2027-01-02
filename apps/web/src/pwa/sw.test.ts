@@ -92,7 +92,7 @@ beforeEach(async () => {
     '/assets/pdf-new00000.js',
     '/assets/pdf.worker.min-new00000.mjs',
     '/assets/Inter_400Regular-new00000.ttf',
-    '/assets/fraunces-latin-600-normal-new00000.woff',
+    '/assets/Fraunces_600SemiBold-new00000.ttf',
   ]);
   vi.stubGlobal('__CACHE_VERSION__', 'v2');
   await import('./sw.ts');
@@ -131,7 +131,7 @@ describe('service worker', () => {
       '/assets/it-new00000.js',
       '/assets/pdf.worker.min-new00000.mjs',
       '/assets/Inter_400Regular-new00000.ttf',
-      '/assets/fraunces-latin-600-normal-new00000.woff',
+      '/assets/Fraunces_600SemiBold-new00000.ttf',
     ];
     for (const path of paths) await get(path);
     await get('/x.js');

@@ -32,8 +32,8 @@ function checksum(bytes: Uint8Array): number {
  * Only `glyf`, `loca` and `head` change. No other TrueType table depends on a glyph's byte length
  * (`gvar` and `hdmx` go by glyph id, instructions carry their own length), so variable and
  * hinted fonts keep working.
- * shortcut: TrueType files only; a WOFF is passed as given (the heading fonts' WOFFs have no odd
- * glyph today), and so is a signed font (`DSIG`), whose signature a rewrite would break. Decode
+ * shortcut: TrueType files only; a WOFF is passed as given (no font of ours is one), and so is a
+ * signed font (`DSIG`), whose signature a rewrite would break. Decode
  * WOFF here too if one with odd glyphs is ever embedded. Glyphs are not parsed: fontkit may read
  * a malformed glyph past its `loca` end, so the file only guarantees that no glyph has fewer
  * bytes after its start than in the given font (zeros are added at the end when needed); a read

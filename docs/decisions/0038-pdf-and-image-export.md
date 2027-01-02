@@ -74,8 +74,8 @@ measures and wraps exactly as before.
   Update (2026-11): the patch only applied inside this workspace, not where the mobile app uses
   `@inkadra/print` from a pinned revision. `evenGlyphs` in `@inkadra/print` now pads the glyphs
   of a TrueType font before pdf-lib subsets it, and the patch, its `patchedDependencies` entry
-  and the Dockerfile's `patches/` copy are gone. A WOFF is embedded as given: the heading fonts'
-  WOFFs have no odd glyph.
+  and the Dockerfile's `patches/` copy are gone. A WOFF is embedded as given (the heading
+  fonts were WOFFs then; they are TrueType since decision 0057's update).
 - `@inkadra/print` measures and writes with these files, so a sheet made on the server from the
   same files stays identical to the web's.
 - No CJK: Inter has none, and a second font per text would change the page model.

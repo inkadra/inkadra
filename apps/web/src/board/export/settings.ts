@@ -13,7 +13,7 @@ import {
 } from '@inkadra/shared';
 import { api } from '../../lib/api.ts';
 import { readChoice, saveChoice } from '../film/calendar.ts';
-import { headingPdfUrl, headingScreenUrl, resolveTheme, type Theme } from '../theme.ts';
+import { headingUrl, resolveTheme, type Theme } from '../theme.ts';
 import { startUpload } from '../uploads.ts';
 import type { ExportRequest, ExportWhat } from './engine.ts';
 import { DEFAULT_BAND, type ImageOptions } from './image-format.ts';
@@ -117,18 +117,14 @@ function keepTheme(projectId: string, settings: ExportSettings): ExportSettings 
  * server. Only if its heading font is here too (decision 0155: kept from its first use); without
  * either, headings stay in Inter.
  */
-export async function keptTheme(
-  projectId: string,
-  use: 'pdf' | 'screen' = 'pdf',
-): Promise<Theme | undefined> {
+export async function keptTheme(projectId: string): Promise<Theme | undefined> {
   try {
     const stored = JSON.parse(readChoice(themeKey(projectId)) ?? '');
     const theme: Theme = {
       color: ThemeColor.parse(stored.color),
       headingFont: ThemeFont.parse(stored.headingFont),
     };
-    const url =
-      use === 'screen' ? headingScreenUrl(theme.headingFont) : headingPdfUrl(theme.headingFont);
+    const url = headingUrl(theme.headingFont);
     return !url || (await fetch(url)).ok ? theme : undefined;
   } catch {
     return undefined;
