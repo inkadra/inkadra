@@ -15,7 +15,8 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t }),
   Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
 }));
-vi.mock('../lib/api.ts', () => ({
+vi.mock('../lib/api.ts', async (original) => ({
+  ...(await original<object>()),
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('../lib/session.tsx', () => ({
@@ -143,6 +144,23 @@ it('sets and removes an end date with the role unchanged', async () => {
     '/boards/b2/grants/u-luca',
     { role: 'viewer', expiresAt: null },
   ]);
+});
+
+it('reads the list again when a change is refused, so access that ended leaves it', async () => {
+  vi.mocked(api.put).mockRejectedValue(new Error('This access ended.'));
+  await act(async () =>
+    rowOf('Luca Neri')?.querySelector<HTMLButtonElement>('.share__expiry-btn')?.click(),
+  );
+  const clear = [...(rowOf('Luca Neri')?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+    (b) => b.textContent === 'share.expiry.clear',
+  );
+  const items = access.items.filter((i) => i.user.id !== 'u-luca');
+  vi.mocked(api.get).mockImplementation(async (path: string) =>
+    path.startsWith('/invitations') ? { items: [] } : { ...access, items },
+  );
+  await act(async () => clear?.click());
+  expect(rowOf('Luca Neri')).toBeUndefined();
+  expect(host.textContent).toContain('share.errors.generic');
 });
 
 it('closes only the picker on Escape and returns focus to its button', async () => {

@@ -105,6 +105,8 @@ export function ShareDialog({
       await load();
     } catch (err) {
       fail(err);
+      // Refused, the list may be old: access that ended must not be changed from it again.
+      await load().catch(() => {});
     }
   };
 
