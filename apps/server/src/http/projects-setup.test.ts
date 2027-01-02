@@ -236,16 +236,17 @@ describe.skipIf(!url)('project setup metadata and personal pins', () => {
   });
   it('returns document edit activity only for boards the caller can access', async () => {
     const p = (await request('owner', 'POST', '/projects', { name: 'Activity' })).json();
+    const editedAt = new Date(Date.now() + 60_000);
     await db.insert(boardDoc).values({
       boardId: p.rootBoardId,
       state: new Uint8Array([0, 0]),
       size: 2,
       schemaVersion: 1,
-      updatedAt: new Date('2027-01-01T12:00:00Z'),
+      updatedAt: editedAt,
     });
     const list = await request('owner', 'GET', `/projects/${p.id}/boards`);
     expect(list.statusCode).toBe(200);
-    expect(list.json().items[0].editedAt).toBe('2027-01-01T12:00:00.000Z');
+    expect(list.json().items[0].editedAt).toBe(editedAt.toISOString());
     expect((await request('stranger', 'GET', `/projects/${p.id}/boards`)).statusCode).toBe(404);
   });
 });

@@ -103,8 +103,10 @@ async function seedProject(browser: Browser, base: string): Promise<Seed> {
     cast,
     departments: [],
   });
+  const day = (offset: number) =>
+    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
   await api(base, cookie, `/boards/${board.id}/schedule`, {
-    date: '2031-10-22',
+    date: day(10),
     callTime: '18:30',
     wrap: '04:30',
     location: `${longPlace}\nIngresso via Ferrante & binario 21`,
@@ -118,7 +120,7 @@ async function seedProject(browser: Browser, base: string): Promise<Seed> {
     ],
   });
   await api(base, cookie, `/boards/${board.id}/schedule`, {
-    date: '2031-10-23',
+    date: day(11),
     callTime: '09:00',
     wrap: null,
     location: '',
