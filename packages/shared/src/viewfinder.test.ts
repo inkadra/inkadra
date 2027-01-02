@@ -88,15 +88,13 @@ it('rejects a photo with impossible values or a position outside its own field',
     expect(ViewfinderPhotoInput.safeParse({ ...photo, ...change }).success).toBe(false);
 });
 it('erases positions only while turning location off', () => {
-  expect(UpdateViewfinderSetting.safeParse({ location: false, eraseLocations: true }).success).toBe(
-    true,
-  );
-  expect(UpdateViewfinderSetting.safeParse({ location: true, eraseLocations: true }).success).toBe(
-    false,
-  );
+  const erase = { revision: 0, eraseLocations: true };
+  expect(UpdateViewfinderSetting.safeParse({ ...erase, location: false }).success).toBe(true);
+  expect(UpdateViewfinderSetting.safeParse({ ...erase, location: true }).success).toBe(false);
 });
 it('bounds a lens check', () => {
-  const check = { camera: 'wide', fieldOfView: 73.2, error: 0.4 };
+  const check = { camera: 'wide', fieldOfView: 73.2, error: 0.01 };
   expect(LensCheckInput.safeParse(check).success).toBe(true);
-  expect(LensCheckInput.safeParse({ ...check, fieldOfView: 180 }).success).toBe(false);
+  for (const change of [{ fieldOfView: 176 }, { fieldOfView: 4 }, { error: 0.06 }, { camera: '' }])
+    expect(LensCheckInput.safeParse({ ...check, ...change }).success).toBe(false);
 });

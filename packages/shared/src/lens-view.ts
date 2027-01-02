@@ -59,8 +59,22 @@ export function fullFrameFocal(setup: LensSetup): number {
   return (setup.focal * (setup.reducer ?? 1) * FULL_FRAME_WIDTH) / picture(setup).width;
 }
 
-/** A value for a phone model is the median of at least this many people's checks. */
+/** A value for a phone camera needs the checks of at least this many other people... */
 export const LENS_CHECK_MIN_PEOPLE = 3;
+/** ...whose lowest and highest angle are this close, as a share of the median. */
+export const LENS_CHECK_SPREAD = 0.02;
+/**
+ * The angle to offer for a phone camera from one check each of other people: their median, or
+ * null when they are too few or do not agree.
+ */
+export function sharedFieldOfView(angles: readonly number[]): number | null {
+  if (angles.length < LENS_CHECK_MIN_PEOPLE) return null;
+  const sorted = [...angles].sort((a, b) => a - b);
+  const at = (index: number) => sorted[index] as number;
+  const last = sorted.length - 1;
+  const median = (at(Math.floor(last / 2)) + at(Math.ceil(last / 2))) / 2;
+  return at(last) - at(0) <= median * LENS_CHECK_SPREAD ? median : null;
+}
 /** Others' checks are used only this close to the angle the phone itself states. */
 export const LENS_CHECK_TOLERANCE = 0.05;
 /**

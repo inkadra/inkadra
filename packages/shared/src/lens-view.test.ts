@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 import { describe, expect, it } from 'vitest';
-import { fullFrameFocal, phoneFieldOfView, usedSensor, viewAngles } from './lens-view.ts';
+import {
+  fullFrameFocal,
+  phoneFieldOfView,
+  sharedFieldOfView,
+  usedSensor,
+  viewAngles,
+} from './lens-view.ts';
 
 const fullFrame = { width: 36, height: 24 };
 const openGate = { width: 27.99, height: 19.22 };
@@ -62,5 +68,13 @@ describe('the angle of a phone camera', () => {
     expect(phoneFieldOfView(70, null, 73.5)).toEqual({ fieldOfView: 73.5, from: 'shared' });
     expect(phoneFieldOfView(70, null, 73.6)).toEqual({ fieldOfView: 70, from: 'stated' });
     expect(phoneFieldOfView(70, null, null)).toEqual({ fieldOfView: 70, from: 'stated' });
+  });
+  it('offers the median of three people or more who agree within 2%', () => {
+    expect(sharedFieldOfView([])).toBeNull();
+    expect(sharedFieldOfView([70, 70])).toBeNull();
+    expect(sharedFieldOfView([71, 70, 70.2])).toBe(70.2);
+    expect(sharedFieldOfView([71, 70, 70.2, 70.4])).toBeCloseTo(70.3);
+    // One bad measure is enough to offer nothing.
+    expect(sharedFieldOfView([65, 70, 70.2, 70.4])).toBeNull();
   });
 });

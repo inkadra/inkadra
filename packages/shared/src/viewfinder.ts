@@ -16,6 +16,9 @@ export const CAMERA_PACKAGES_MAX = 50;
 export const PHOTO_SCENE_MISSING = 'photo_scene_missing';
 /** A 409 with this `details.reason`: the file is a photo already. */
 export const PHOTO_EXISTS = 'photo_exists';
+/** A 409 with this `details.reason`: this person has checked that many phone cameras already. */
+export const LENS_CHECK_LIMIT = 'lens_check_limit';
+export const LENS_CHECKS_MAX = 50;
 
 const Name = z.string().trim().min(1).max(120);
 const Millimetres = z.number().min(1).max(200);
@@ -88,6 +91,9 @@ const row = {
   id: Id,
   projectId: Id,
   createdBy: Id.nullable().openapi({ description: 'Null once that account is gone.' }),
+  importedAuthor: z.string().nullable().openapi({
+    description: 'After a project import: who made it on the server it came from.',
+  }),
   revision: Revision,
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -156,6 +162,9 @@ export const UpdateViewfinderPhoto = z
   .strictObject({
     scene: orNull(PhotoScene).optional(),
     note: Note.optional(),
+    location: orNull(PhotoLocation).optional().openapi({
+      description: 'Null removes it. Dropped while the project does not keep locations.',
+    }),
     revision: Revision,
   })
   .openapi('UpdateViewfinderPhoto');
@@ -180,14 +189,17 @@ export const ViewfinderPhotoQuery = z.object({
   elementId: ElementRef.optional(),
 });
 
-/** Whether the project keeps where its photos were taken; off until an editor turns it on. */
+/** Whether the project keeps where its photos were taken; off until an owner turns it on. */
 export const ViewfinderSetting = z
-  .strictObject({ location: z.boolean() })
+  .strictObject({
+    location: z.boolean(),
+    revision: z.number().int().min(0).openapi({ description: '0 until it is first changed.' }),
+  })
   .openapi('ViewfinderSetting');
 export type ViewfinderSetting = z.infer<typeof ViewfinderSetting>;
 export const UpdateViewfinderSetting = z
   .strictObject({
-    location: z.boolean(),
+    ...ViewfinderSetting.shape,
     eraseLocations: z.boolean().optional().openapi({
       description: 'With `location` off: also removes every stored position, for good.',
     }),
@@ -198,28 +210,39 @@ export const UpdateViewfinderSetting = z
   .openapi('UpdateViewfinderSetting');
 export type UpdateViewfinderSetting = z.infer<typeof UpdateViewfinderSetting>;
 
-/** Part of an address, which the server reads up to 100 characters once encoded. */
 export const PhoneModel = z
   .string()
   .trim()
   .min(1)
-  .max(60)
+  .max(80)
   .openapi({ description: 'As the phone names its model.' });
+const PhoneCamera = z.string().trim().min(1).max(80);
+const PhoneAngle = z.number().min(5).max(175);
 export const LensCheckInput = z
   .strictObject({
-    camera: Name.openapi({ description: 'Which camera of the phone, as the app names it.' }),
-    fieldOfView: Angle.openapi({ description: 'Measured horizontal angle in degrees.' }),
-    error: z.number().min(0).max(180).openapi({ description: 'Of the measure, in degrees.' }),
+    camera: PhoneCamera.openapi({ description: 'Which camera of the phone, as the app names it.' }),
+    fieldOfView: PhoneAngle.openapi({
+      description:
+        'Measured horizontal angle in degrees of the whole still picture of that camera: phone ' +
+        'held sideways, zoom 1, no stabilisation, focused at 3 m or farther.',
+    }),
+    error: z.number().min(0).max(0.05).openapi({
+      description: 'How far off the measure can be, as a share of the angle: 0.01 is 1%.',
+    }),
   })
   .openapi('LensCheckInput');
 export type LensCheckInput = z.infer<typeof LensCheckInput>;
+/** The phone model is a query parameter: some names hold a slash. */
+export const LensCheckQuery = z.object({ model: PhoneModel });
+export const LensCheckRemoval = z.object({ model: PhoneModel, camera: PhoneCamera });
 export const LensChecks = z
   .strictObject({
     own: z.array(z.strictObject({ ...LensCheckInput.shape, checkedAt: z.iso.datetime() })),
-    shared: z.array(z.strictObject({ camera: Name, fieldOfView: Angle })).openapi({
+    shared: z.array(z.strictObject({ camera: PhoneCamera, fieldOfView: PhoneAngle })).openapi({
       description:
-        'For each camera of the model checked by at least three people on this server, the ' +
-        'median. Use one only within 5% of what the phone states (`phoneFieldOfView`).',
+        'The median for each camera of the model that at least three other people of this server ' +
+        'checked with close results. Use one only within 5% of what the phone states ' +
+        '(`phoneFieldOfView`).',
     }),
   })
   .openapi('LensChecks');
