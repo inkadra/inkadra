@@ -224,6 +224,7 @@ test.describe('on a phone', () => {
   }) => {
     test.setTimeout(60_000);
     const { schedule, monday, wednesday, dates } = await openSchedule(page, 'Schedule phone');
+    await schedule.getByRole('button', { name: /^lunedì 1 marzo/ }).click();
     await schedule.locator('.schedule__summary-card').click();
     const sheet = page.getByRole('dialog').filter({ hasText: 'Giorno 1 di 2' });
     await sheet.getByRole('button', { name: /^Sposta a un.altra data…$/ }).click();
