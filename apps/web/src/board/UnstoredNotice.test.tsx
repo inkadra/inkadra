@@ -8,8 +8,16 @@ import { useUnstoredNotice } from './UnstoredNotice.tsx';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 
-function Notice({ unstored, also }: { unstored: UnstoredEdits | null; also?: string }) {
-  return useUnstoredNotice(unstored, also);
+function Notice({
+  unstored,
+  also,
+  signedOut,
+}: {
+  unstored: UnstoredEdits | null;
+  also?: string;
+  signedOut?: boolean;
+}) {
+  return useUnstoredNotice(unstored, also, signedOut);
 }
 
 it('stays until closed, and comes back only for another failure', async () => {
@@ -93,5 +101,29 @@ it('says each reason, and another one for the same edits without announcing it',
   await show(null);
   await show({ why: 'failed', download: async () => true });
   expect(text()?.hasAttribute('aria-live')).toBe(false);
+  await act(async () => root.unmount());
+});
+
+it('uses the signed-out copy instead of back-online wording when the session ended', async () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const download = async () => true;
+  const show = (why: UnstoredEdits['why'], signedOut: boolean) =>
+    act(async () => root.render(<Notice unstored={{ why, download }} signedOut={signedOut} />));
+  const text = () => host.querySelector('[role="alert"] > span');
+
+  await show('full', true);
+  expect(text()?.textContent).toBe('board.contextual.unstoredFullSignedOut');
+  expect(text()?.hasAttribute('aria-live')).toBe(false);
+
+  for (const [why, key] of [
+    ['blocked', 'unstoredBlockedSignedOut'],
+    ['failed', 'unstoredFailedSignedOut'],
+    ['full', 'unstoredFullSignedOut'],
+  ] as const) {
+    await show(why, true);
+    expect(text()?.textContent).toBe(`board.contextual.${key}`);
+    expect(text()?.getAttribute('aria-live')).toBe('off');
+  }
   await act(async () => root.unmount());
 });

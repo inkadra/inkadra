@@ -10,26 +10,38 @@ const TEXTS = {
   failed: 'board.contextual.unstoredFailed',
 } as const;
 
+const SIGNED_OUT_TEXTS = {
+  full: 'board.contextual.unstoredFullSignedOut',
+  blocked: 'board.contextual.unstoredBlockedSignedOut',
+  failed: 'board.contextual.unstoredFailedSignedOut',
+} as const;
+
 /**
  * Says why the device does not store edits the server does not have either, until one of them has
  * them or the person closes it: closed, only a new failure brings it back. Null when not shown.
- * `also`: what another notice in the same place would say.
+ * `also`: what another notice in the same place would say. `signedOut`: the session ended rather
+ * than the network dropping.
  */
-export function useUnstoredNotice(unstored: UnstoredEdits | null | undefined, also?: string) {
+export function useUnstoredNotice(
+  unstored: UnstoredEdits | null | undefined,
+  also?: string,
+  signedOut = false,
+) {
   const { t } = useTranslation();
   const [closed, setClosed] = useState<readonly UnstoredEdits['download'][]>([]);
   const [said, setSaid] = useState<{ about: UnstoredEdits['download']; text: string } | null>(null);
-  const [announced, setAnnounced] = useState<{ about: unknown; why: string; quiet: boolean }>();
+  const [announced, setAnnounced] = useState<{ about: unknown; key: string; quiet: boolean }>();
   if (!unstored?.why || closed.includes(unstored.download)) return null;
   const { why, download } = unstored;
-  if (announced?.about !== download) setAnnounced({ about: download, why, quiet: false });
-  else if (announced.why !== why) setAnnounced({ about: download, why, quiet: true });
+  const key = (signedOut ? SIGNED_OUT_TEXTS : TEXTS)[why];
+  if (announced?.about !== download) setAnnounced({ about: download, key, quiet: false });
+  else if (announced.key !== key) setAnnounced({ about: download, key, quiet: true });
   const say = (text: string) => setSaid({ about: download, text });
   return (
     <div className="board-update-notice">
       <div role="alert">
         {/* Another reason for the same edits is shown, not announced again. */}
-        <span aria-live={announced?.quiet ? 'off' : undefined}>{t(TEXTS[why])}</span>
+        <span aria-live={announced?.quiet ? 'off' : undefined}>{t(key)}</span>
         {also && <p>{also}</p>}
       </div>
       {/* Apart: said on its own, without the notice again. */}

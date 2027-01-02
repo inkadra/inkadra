@@ -1409,6 +1409,7 @@ function BoardScreen({
   const unstoredNotice = useUnstoredNotice(
     conn?.unstored,
     conn?.schemaTooNew ? t('board.contextual.updateApp') : undefined,
+    conn?.status === 'signedOut',
   );
 
   if (!conn || !user) return null;

@@ -130,6 +130,8 @@ async function openBoard({
   off = [] as ModuleId[],
   extraQuery = '',
   kept,
+  status = 'synced',
+  unstored,
 }: {
   kind?: BoardKind;
   view?: string;
@@ -137,6 +139,8 @@ async function openBoard({
   off?: ModuleId[];
   extraQuery?: string;
   kept?: BoardConnection['kept'];
+  status?: BoardConnection['status'];
+  unstored?: BoardConnection['unstored'];
 } = {}) {
   await updatePreferences({ modulesOff: off });
   const [P, ROOT, BOARD] = [id(), id(), id()];
@@ -151,12 +155,13 @@ async function openBoard({
   mock.conn = {
     store,
     provider: { awareness: null, on: () => {}, off: () => {} },
-    status: 'synced',
+    status,
     readOnly: false,
     accessChangedAt: null,
     saves: createSaveStore(),
     merge: vi.fn(async () => {}),
     ...(kept ? { kept } : {}),
+    ...(unstored ? { unstored } : {}),
   } as unknown as BoardConnection;
   const base = { projectId: P, position: 'a0', coverAssetId: null, docSchemaVersion: 1 };
   const times = { createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
@@ -500,4 +505,15 @@ it.each([
   });
   expect(patch).toHaveBeenCalledWith(`/boards/${ids.boardId}`, { title: 'Renamed on a phone' });
   expect(name()?.tagName).toBe('SPAN');
+});
+
+it('shows signed-out unstored copy rather than back-online wording when the session ends', async () => {
+  await openBoard({
+    status: 'signedOut',
+    unstored: { why: 'full', download: async () => true },
+  });
+  const alert = host.querySelector('[role="alert"]')?.textContent ?? '';
+  expect(alert).not.toContain('back online');
+  expect(alert).not.toContain('torni online');
+  expect(alert).toMatch(/sign in again|accedere di nuovo/i);
 });
