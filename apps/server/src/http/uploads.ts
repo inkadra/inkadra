@@ -501,6 +501,8 @@ export function registerUploads(app: FastifyInstance, deps: Deps) {
   app.addContentTypeParser('application/offset+octet-stream', (_req, _payload, done) => done(null));
 
   async function handle(req: FastifyRequest, reply: FastifyReply) {
+    // tus would run the method this header names, past the checks below for the real one.
+    delete req.raw.headers['x-http-method-override'];
     if (req.method === 'OPTIONS') {
       reply.hijack();
       return tus.handle(req.raw, reply.raw);
