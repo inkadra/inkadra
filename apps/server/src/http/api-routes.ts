@@ -32,6 +32,7 @@ import {
   type User,
   VIDEO_LIVE_CAPABILITY,
   VIDEO_RENDITIONS_CAPABILITY,
+  VIEWFINDER_CAPABILITY,
 } from '@inkadra/shared';
 import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -218,6 +219,8 @@ export function registerApiRoutes(app: FastifyInstance, deps: Deps) {
         TRASHED_BOARDS_CAPABILITY,
         // The calendar link follows the preference `calendarCallWrap`.
         CALENDAR_CALL_WRAP_CAPABILITY,
+        // Viewfinder photos, camera packages and lens checks: off until the release (0158).
+        ...(config.VIEWFINDER ? [VIEWFINDER_CAPABILITY] : []),
         // Settings → Server runs the load test (#908): only where a worker can run it.
         ...(deps.jobs.runLoadTest ? [LOAD_TEST_CAPABILITY] : []),
         // Only where live playback actually runs: a GPU fast enough, and turned on (0128).

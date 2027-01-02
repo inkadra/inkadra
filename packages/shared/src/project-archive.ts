@@ -7,6 +7,7 @@ import { GuestRole, PickValue } from './guests.ts';
 import { ProjectIcon, ProjectTimeZone, ProjectType } from './projects.ts';
 import { ReviewStatus } from './reviews.ts';
 import { ShootingDayInput } from './schedule.ts';
+import { CameraPackageSettings, PhotoScene, ViewfinderPhotoSettings } from './viewfinder.ts';
 
 /**
  * The project archive: a zip that any Inkadra server can import (docs/decisions/0037,
@@ -29,6 +30,7 @@ import { ShootingDayInput } from './schedule.ts';
  *     classifications.json             ArchiveClassifications: labels of the values used
  *     export-settings.json             ArchiveExportSettings: PDF/image export settings and logo
  *     guests.json                      ArchiveGuests: guest review decisions and proofing
+ *     viewfinder.json                  ArchiveViewfinder: viewfinder photos and camera packages
  *
  * Ids are the ones of the exporting server. An import gives projects, boards, files, comments
  * and versions new ids and rewrites references; element ids inside documents stay. Readers
@@ -321,6 +323,35 @@ export const ArchiveClassifications = z.object({
 });
 export type ArchiveClassifications = z.infer<typeof ArchiveClassifications>;
 
+/**
+ * Viewfinder photos and camera packages (decision 0158), when the project has any. The position
+ * stored with a photo is not exported, nor whether the project keeps positions. `assetId` is one
+ * of `assets.json`; `scene` is null when its board is not in the archive. An importer leaves out
+ * a photo whose file was skipped.
+ */
+export const ArchiveViewfinder = z.object({
+  packages: z.array(
+    z.object({
+      name: z.string().trim().min(1).max(120),
+      settings: CameraPackageSettings.strip(),
+      createdBy: Id.nullable(),
+      createdAt: Timestamp,
+    }),
+  ),
+  photos: z.array(
+    z.object({
+      assetId: Id,
+      scene: orNull(PhotoScene),
+      settings: ViewfinderPhotoSettings.strip(),
+      note: z.string().max(4000),
+      takenAt: Timestamp,
+      createdBy: Id.nullable(),
+      createdAt: Timestamp,
+    }),
+  ),
+});
+export type ArchiveViewfinder = z.infer<typeof ArchiveViewfinder>;
+
 /** What `checkArchiveStructure` needs: the parsed entries, ids only. */
 export interface ArchiveStructure {
   boards: Array<
@@ -329,6 +360,8 @@ export interface ArchiveStructure {
   /** The export logo, from `export-settings.json`. */
   logoAssetId?: string | null;
   assets: Array<Pick<ArchiveAsset, 'id'>>;
+  /** The photos of `viewfinder.json`, when the archive has one. */
+  photos?: Array<Pick<ArchiveViewfinder['photos'][number], 'assetId'>>;
   comments: Array<Pick<ArchiveComment, 'id' | 'boardId' | 'threadId'>>;
   versions: Array<Pick<ArchiveVersion, 'id' | 'boardId'>>;
   reviews: ArchiveReviews;
@@ -381,6 +414,10 @@ export function checkArchiveStructure(a: ArchiveStructure): string | null {
     unique(
       'shooting day',
       a.schedule.map((d) => d.id),
+    ) ??
+    unique(
+      'photo of file',
+      (a.photos ?? []).map((p) => p.assetId),
     );
   if (dup) return dup;
   const boards = new Map(a.boards.map((b) => [b.id, b]));
@@ -406,6 +443,7 @@ export function checkArchiveStructure(a: ArchiveStructure): string | null {
     if (b.coverAssetId !== null && !assets.has(b.coverAssetId))
       return `board ${b.id}: missing cover`;
   if (a.logoAssetId && !assets.has(a.logoAssetId)) return 'export logo: missing file';
+  if (a.photos?.some((p) => !assets.has(p.assetId))) return 'photo: missing file';
   const comments = new Map(a.comments.map((c) => [c.id, c]));
   for (const c of a.comments) {
     if (!boards.has(c.boardId)) return `comment ${c.id}: missing board`;

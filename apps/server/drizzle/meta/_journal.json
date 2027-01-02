@@ -456,6 +456,13 @@
       "when": 1798534658299,
       "tag": "0064_search-tags-text-and-fk-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798904351426,
+      "tag": "0065_viewfinder",
+      "breakpoints": true
     }
   ]
 }

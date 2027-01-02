@@ -17,26 +17,17 @@ import type { FastifyInstance } from 'fastify';
 import { leaveUploadBoard, projectRole, requireFileToShow, touchesProject } from '../access.ts';
 import type { Auth } from '../auth.ts';
 import type { Database } from '../db/client.ts';
-import {
-  asset,
-  assetVariant,
-  board,
-  boardDoc,
-  boardVersion,
-  project,
-  projectExportSettings,
-  sharePick,
-} from '../db/schema.ts';
+import { asset, assetVariant, project, projectExportSettings } from '../db/schema.ts';
 import { recordDeletions } from '../file-deletions.ts';
 import type { Jobs } from '../jobs.ts';
 import { sniffImage } from '../media/heic.ts';
 import { removeFilesLater } from '../queues.ts';
-import { animatedVariantKey, type Storage } from '../storage.ts';
+import type { Storage } from '../storage.ts';
 import { iso } from './api-routes.ts';
 import { toAsset } from './assets-routes.ts';
 import { requireActor } from './auth-routes.ts';
 import { HttpError } from './errors.ts';
-import { renditionFiles } from './hls.ts';
+import { dropUnusedFile } from './unused-file.ts';
 
 interface Deps {
   db: Database;
@@ -158,59 +149,6 @@ async function checkLogoInTx(tx: Tx, projectId: string, assetId: string, storage
     throw new HttpError('bad_request', 'The logo file cannot be read.');
 }
 
-/**
- * Deletes a replaced logo when nothing else may show it: no board cover, no guest pick, and its
- * id in no board document or version of the project (a version restore brings cards and their
- * files back, decision 0013). The id is looked for in the stored bytes, where Yjs keeps strings
- * as UTF-8: a false match only keeps the file. Returns the storage keys to remove.
- */
-async function dropUnusedLogo(tx: Tx, projectId: string, assetId: string): Promise<string[]> {
-  const needle = Buffer.from(assetId, 'utf8');
-  const boards = tx.select({ id: board.id }).from(board).where(eq(board.projectId, projectId));
-  const [cover] = await tx
-    .select({ id: board.id })
-    .from(board)
-    .where(and(eq(board.projectId, projectId), eq(board.coverAssetId, assetId)))
-    .limit(1);
-  const [pick] = await tx
-    .select({ id: sharePick.boardId })
-    .from(sharePick)
-    .where(eq(sharePick.assetId, assetId))
-    .limit(1);
-  const [inDoc] = await tx
-    .select({ id: boardDoc.boardId })
-    .from(boardDoc)
-    .where(
-      and(inArray(boardDoc.boardId, boards), sql`position(${needle} in ${boardDoc.state}) > 0`),
-    )
-    .limit(1);
-  const [inVersion] = await tx
-    .select({ id: boardVersion.id })
-    .from(boardVersion)
-    .where(
-      and(
-        inArray(boardVersion.boardId, boards),
-        sql`position(${needle} in ${boardVersion.state}) > 0`,
-      ),
-    )
-    .limit(1);
-  if (cover || pick || inDoc || inVersion) return [];
-  // Locked by the caller (share mode): a reprocess saving copies now is read below or waits.
-  const [file] = await tx.select().from(asset).where(eq(asset.id, assetId));
-  if (!file) return [];
-  const variants = await tx
-    .select({ key: assetVariant.storageKey, size: assetVariant.size })
-    .from(assetVariant)
-    .where(eq(assetVariant.assetId, assetId));
-  const renditions = await renditionFiles(tx, [assetId]);
-  await tx.delete(asset).where(eq(asset.id, assetId));
-  return [
-    file.storageKey,
-    ...renditions,
-    ...variants.flatMap((v) => [v.key, animatedVariantKey(assetId, v.size)]),
-  ];
-}
-
 export function registerExportSettingsRoutes(app: FastifyInstance, deps: Deps) {
   const { db, auth } = deps;
 
@@ -296,7 +234,7 @@ export function registerExportSettingsRoutes(app: FastifyInstance, deps: Deps) {
         });
       const previous = before?.logoAssetId ?? null;
       if (logoAssetId === undefined || !previous || previous === logoAssetId) return [];
-      const files = await dropUnusedLogo(tx, projectId, previous);
+      const files = await dropUnusedFile(tx, projectId, previous);
       await recordDeletions(tx, files);
       return files;
     });

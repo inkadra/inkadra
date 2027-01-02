@@ -20,6 +20,8 @@ import {
   ArchiveReviews,
   ArchiveShootingDay,
   ArchiveVersion,
+  ArchiveViewfinder,
+  CAMERA_PACKAGES_MAX,
   CATALOG_UUID,
   checkArchiveStructure,
   EXPORT_LOGO_MAX_BYTES,
@@ -46,6 +48,7 @@ import {
   board,
   boardDoc,
   boardVersion,
+  cameraPackage,
   comment,
   elementReview,
   elementReviewEvent,
@@ -57,6 +60,7 @@ import {
   sharePick,
   shootingDay,
   user,
+  viewfinderPhoto,
 } from '../db/schema.ts';
 import { clearDeletions, recordDeletions, removeFiles } from '../file-deletions.ts';
 import { readPreferences, readTheme } from '../http/export-settings-routes.ts';
@@ -263,7 +267,17 @@ export async function importProject(
       }),
       { links: [], guests: [], reviews: [], history: [], picks: [] },
     );
+    const viewfinder = await optionalJson(
+      zip,
+      'viewfinder.json',
+      z.object({
+        packages: list(ArchiveViewfinder.shape.packages.element, CAMERA_PACKAGES_MAX),
+        photos: list(ArchiveViewfinder.shape.photos.element, LIMITS.assets),
+      }),
+      { packages: [], photos: [] },
+    );
     const problem = checkArchiveStructure({
+      photos: viewfinder.photos,
       guests: guestData,
       boards: listed,
       assets,
@@ -691,6 +705,37 @@ export async function importProject(
           updatedBy: userId,
         });
       }
+
+      await insertBatches(
+        tx,
+        cameraPackage,
+        viewfinder.packages.map((row) => ({
+          ...row,
+          projectId,
+          createdBy: personOrNull(row.createdBy),
+          importedAuthor: nameOf(row.createdBy),
+          createdAt: new Date(row.createdAt),
+        })),
+      );
+      await insertBatches(
+        tx,
+        viewfinderPhoto,
+        viewfinder.photos.flatMap(({ assetId, scene, ...photo }) => {
+          const file = stored.get(assetId);
+          if (!file) return [];
+          const boardId = scene ? boardIds.get(scene.boardId) : undefined;
+          return {
+            ...photo,
+            projectId,
+            assetId: file.id,
+            scene: scene && boardId ? { boardId, elementId: scene.elementId } : null,
+            takenAt: new Date(photo.takenAt),
+            createdBy: personOrNull(photo.createdBy),
+            importedAuthor: nameOf(photo.createdBy),
+            createdAt: new Date(photo.createdAt),
+          };
+        }),
+      );
 
       return { commentCount: comments.length };
     });
