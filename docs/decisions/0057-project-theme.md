@@ -26,11 +26,11 @@ already hold one logo per project, shown on the PDF.
 - On screen the accent is the tag colour of the current app theme. On paper it is always the
   **light theme's darker variant of the same hue**, which reads at 4.5:1 on white
   (`theme.test.ts` holds every colour to it).
-- Heading fonts: **Inter, Fraunces, Space Grotesk, IBM Plex Mono**, weight 600, Latin subset,
-  from the `@fontsource` packages (SIL Open Font License 1.1, like Inter). They are bundled with
-  the app and served by the instance, never from a font service. The browser loads WOFF2 with
-  `FontFace` only where a heading font is shown (presentation, export, the dialog's previews);
-  the PDF embeds the WOFF file as a subset, because fontkit reads WOFF without Brotli. Text the
+- Heading fonts: **Inter, Fraunces, Space Grotesk, IBM Plex Mono**, weight 600, from
+  the `@expo-google-fonts` packages (SIL Open Font License 1.1, like Inter). They are bundled
+  with the app and served by the instance, never from a font service. The browser loads a font
+  with `FontFace` only where it is shown (presentation, export, the dialog's previews); the PDF
+  embeds a subset of the same TrueType file, which fontkit reads without Brotli. Text the
   heading font cannot draw falls back to Inter 600, measured and drawn alike.
 - The theme reaches headings only: the presentation's shot titles, progress and scene heading,
   the PDF cover title and accent bar, and the running header with its accent rule. Body text
@@ -44,7 +44,14 @@ already hold one logo per project, shown on the PDF.
 
 - One more JSON column and no new endpoint. A new font is one entry in `THEME_FONTS` and its
   files; an unknown stored value falls back to Inter.
-- About 100 KB of font files ship with the image (three fonts, WOFF2 and WOFF); a client
+- About 300 KB of font files ship with the image (three TrueType fonts); a client
   downloads one only when a project uses it.
 - Custom uploaded fonts are not offered: their licences cannot be checked, and they could
   carry anything a font parser has to survive.
+
+## Update 2027-01-02: one TrueType file per heading font
+
+The page used a WOFF2 and the PDF a WOFF of Fontsource's Latin subset. Fontsource 6 no longer has
+WOFF files, and the subset has no Ł, Š or İ: a title with one of them printed whole in Inter, and
+mixed two fonts in a word on screen. Both now use the font's whole static file, like Inter in
+decision 0038. Text in the Latin subset looks and measures as before.

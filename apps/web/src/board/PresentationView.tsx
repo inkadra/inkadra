@@ -79,7 +79,7 @@ export function PresentationView({
         if (live) setSettings(loaded);
       },
       async () => {
-        const remembered = await keptTheme(projectId, 'screen');
+        const remembered = await keptTheme(projectId);
         if (live) setKept(remembered);
       },
     );

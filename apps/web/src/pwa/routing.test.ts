@@ -122,8 +122,8 @@ describe('kept files', () => {
     expect(isKept('assets/pdf.worker.min-MVUSs2IG.mjs')).toBe(true);
     expect(isKept('assets/Inter_400Regular-C38fXH4l.ttf')).toBe(true);
     expect(isKept('assets/index-Bzm8OgW2.js.map')).toBe(false);
-    // The heading font a PDF embeds; Inter's WOFF is a fallback nobody loads.
-    expect(isKept('assets/fraunces-latin-600-normal-3aH1UR1I.woff')).toBe(true);
+    // The heading font a PDF embeds is TrueType; WOFF files are fallbacks nobody loads.
+    expect(isKept('assets/Fraunces_600SemiBold-3aH1UR1I.ttf')).toBe(true);
     expect(isKept('assets/inter-latin-400-normal-CyCys3Eg.woff')).toBe(false);
     expect(isKept('index.html')).toBe(false);
     expect(isKept('sw.js')).toBe(false);

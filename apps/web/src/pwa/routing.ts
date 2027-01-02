@@ -7,14 +7,11 @@
 export const OFFLINE_PAGE = '/offline.html';
 
 /**
- * Build files worth keeping: scripts, styles and fonts, all fingerprinted by Vite. A PDF embeds
- * its heading font as WOFF; Inter's WOFF copies are for browsers without WOFF2, so nobody loads them.
+ * Build files worth keeping: scripts, styles and fonts, all fingerprinted by Vite. WOFF files are
+ * fallbacks for browsers without WOFF2, so nobody loads them; PDFs embed TrueType fonts.
  */
 export function isKept(fileName: string): boolean {
-  return (
-    fileName === 'offline.js' ||
-    /^assets\/([^/]+\.(m?js|css|woff2|ttf)|(?!inter-)[^/]+\.woff)$/.test(fileName)
-  );
+  return fileName === 'offline.js' || /^assets\/[^/]+\.(m?js|css|woff2|ttf)$/.test(fileName);
 }
 
 const TYPES: Record<string, RegExp> = {

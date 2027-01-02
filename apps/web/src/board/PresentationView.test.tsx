@@ -9,7 +9,7 @@ import * as Y from 'yjs';
 import { api } from '../lib/api.ts';
 import { PresentationView } from './PresentationView.tsx';
 import { BoardStore } from './store.ts';
-import { headingFamily, headingScreenUrl, screenAccent } from './theme.ts';
+import { headingFamily, headingUrl, screenAccent } from './theme.ts';
 
 const disposals: Array<() => void> = [];
 afterEach(() => {
@@ -372,7 +372,7 @@ describe('PresentationView', () => {
       headingFamily('fraunces'),
     );
     expect(offlineDialog?.style.getPropertyValue('--present-accent')).toBe(screenAccent('teal'));
-    expect(fetchMock).toHaveBeenCalledWith(headingScreenUrl('fraunces'));
+    expect(fetchMock).toHaveBeenCalledWith(headingUrl('fraunces'));
     disposals.pop()?.();
 
     // Offline, font never loaded on this device: falls back to Inter.

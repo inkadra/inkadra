@@ -9,7 +9,7 @@ import semibold from '@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf
 import bold from '@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf?url';
 import { fontCoverage, measureFrom } from '@inkadra/print/measure';
 import type { ThemeFont } from '@inkadra/shared';
-import { headingFamily, headingPdfUrl, loadHeadingFont } from '../theme.ts';
+import { headingFamily, headingUrl, loadHeadingFont } from '../theme.ts';
 import type { FontWeight, Measure, Op } from './pages.ts';
 
 export interface Fonts {
@@ -58,7 +58,7 @@ function loadInter(): Promise<Inter> {
 export function loadFonts(heading: ThemeFont = 'inter'): Promise<Fonts> {
   let fonts = loading.get(heading);
   if (!fonts) {
-    const url = headingPdfUrl(heading);
+    const url = headingUrl(heading);
     fonts = Promise.all([
       loadInter(),
       url ? fetchFont(url) : null,

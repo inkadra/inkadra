@@ -69,16 +69,16 @@ test('3D and font cards on a real board', async ({ page, baseURL }, info) => {
   header.writeUInt32LE(180, 8);
   header.writeUInt32LE(160, 12);
   header.writeUInt32LE(0x4e4f534a, 16);
-  const fontDir = '../apps/web/node_modules/@fontsource/fraunces/files';
-  const woff = await readFile(join(fontDir, 'fraunces-latin-400-normal.woff'));
+  const fontDir = '../packages/ui/node_modules/@fontsource/inter/files';
+  const woff = await readFile(join(fontDir, 'inter-latin-400-normal.woff'));
   const files = [
     { name: 'cube.glb', type: 'model/gltf-binary', body: Buffer.concat([header, json]) },
-    { name: 'Fraunces-Regular.ttf', type: 'font/ttf', body: sfntFromWoff(woff) },
-    { name: 'Fraunces-Regular.woff', type: 'font/woff', body: woff },
+    { name: 'Inter-Regular.ttf', type: 'font/ttf', body: sfntFromWoff(woff) },
+    { name: 'Inter-Regular.woff', type: 'font/woff', body: woff },
     {
-      name: 'Fraunces-Regular.woff2',
+      name: 'Inter-Regular.woff2',
       type: 'font/woff2',
-      body: await readFile(join(fontDir, 'fraunces-latin-400-normal.woff2')),
+      body: await readFile(join(fontDir, 'inter-latin-400-normal.woff2')),
     },
   ];
   const ids: string[] = [];
@@ -116,7 +116,7 @@ test('3D and font cards on a real board', async ({ page, baseURL }, info) => {
         hasText: new RegExp(`^${extension.replace('.', String.raw`\.`)}$`),
       }),
     });
-    await expect(card.locator('.fcard__meta')).toContainText(/Fraunces · Regular · \d+ glifi/);
+    await expect(card.locator('.fcard__meta')).toContainText(/Inter · Regular · \d+ glifi/);
     await expect(card.locator('[data-font-loaded="true"]')).toBeVisible();
   }
   const session = await page.context().newCDPSession(page);
@@ -140,7 +140,7 @@ test('3D and font cards on a real board', async ({ page, baseURL }, info) => {
     const result = await session.send('CSS.getPlatformFontsForNode', { nodeId });
     expect(
       result.fonts.some(
-        (font) => font.isCustomFont && font.glyphCount > 0 && font.familyName.includes('Fraunces'),
+        (font) => font.isCustomFont && font.glyphCount > 0 && font.familyName.includes('Inter'),
       ),
     ).toBe(true);
   }
@@ -169,8 +169,8 @@ test('3D and font cards on a real board', async ({ page, baseURL }, info) => {
       const specimen = page.locator('.font-specimen--viewer[data-font-loaded="true"]');
       await expect(specimen).toBeVisible();
       const text = page.getByRole('textbox', { name: 'Testo di esempio' });
-      await text.fill('Aa — Fraunces\nInkadra 123');
-      await expect(text).toHaveValue('Aa — Fraunces\nInkadra 123');
+      await text.fill('Aa — Inter\nInkadra 123');
+      await expect(text).toHaveValue('Aa — Inter\nInkadra 123');
       await expect(page.locator('.viewer__thumbnails img')).toHaveCount(0);
       await expect(
         page.locator('.viewer__thumb-placeholder').filter({ hasText: 'WOFF2' }),
