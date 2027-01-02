@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 import {
+  AspectRatio,
   addElement,
   compareZ,
-  type Element,
+  Element,
   FrameShape,
   frameMarkMap,
   MAX_SHAPES,
@@ -170,44 +171,81 @@ export type NewScene = Partial<Omit<SceneElement, 'id' | 'type' | 'x' | 'y' | 'p
   frames: Array<Partial<Omit<FrameElement, 'id' | 'type' | 'parent' | 'x' | 'y'>>>;
 };
 
-/**
- * Many scenes with their frames after the existing ones, in one transaction: an import is
- * undone in one step. Scenes without a number continue from the last one, as `addScene`
- * does. The document is read once, so a long script does not slow down with every card.
- */
-export function addScenes(doc: Y.Doc, scenes: readonly NewScene[], opts: Opts): SceneElement[] {
-  const all = currentElements(doc);
+/** Maximum characters stored in a frame's `lens` and `notes` fields (matches doc-schema). */
+export const MAX_FRAME_LENS = 60;
+export const MAX_FRAME_NOTES = 4000;
+
+/** A photo to turn into a storyboard frame, in the order chosen by the user. */
+export interface PhotoFrameInput {
+  assetId: string;
+  /** Omitted = the aspect ratio of the board. */
+  aspect?: AspectRatio;
+  /** Focal length or lens name; values past `MAX_FRAME_LENS` are truncated with an ellipsis. */
+  lens?: string;
+  /** Director's notes; values past `MAX_FRAME_NOTES` are truncated with an ellipsis. */
+  notes?: string;
+}
+
+/** Where to place frames made from photos: after a scene's existing frames, or in a new scene. */
+export type PhotoFrameTarget =
+  | { sceneId: string }
+  | {
+      newScene: Partial<
+        Omit<SceneElement, 'id' | 'type' | 'x' | 'y' | 'z' | 'parent' | 'createdBy' | 'createdAt'>
+      >;
+    };
+
+export interface PhotoFramesResult {
+  /** The target scene (existing or newly created), or null when `newScene` received no photos. */
+  scene: SceneElement | null;
+  /** The created frames, in the order of the input photos. */
+  frames: FrameElement[];
+}
+
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+
+function fitText(text: string, max: number): string | undefined {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length <= max) return trimmed;
+  let end = max - 1;
+  if (isHighSurrogate(trimmed.charCodeAt(end - 1))) end -= 1;
+  return `${trimmed.slice(0, end).trimEnd()}…`;
+}
+
+function planNewScenes(
+  all: Element[],
+  scenes: readonly NewScene[],
+  opts: Opts,
+  now: number,
+): Array<{ scene: SceneElement; frames: FrameElement[] }> {
   const existing = all.filter((e): e is SceneElement => e.type === 'scene');
   let right = existing.reduce((m, s) => Math.max(m, s.x + s.w), -Infinity);
   let last = Number.parseInt(existing.sort(compareZ).at(-1)?.number ?? '0', 10);
   if (!Number.isFinite(last)) last = existing.length;
   const sceneKeys = generateNKeysBetween(keyAtEnd(all, null), null, scenes.length);
-  const created: SceneElement[] = [];
-  const now = Date.now();
-  doc.transact(() => {
-    scenes.forEach(({ frames, ...fields }, i) => {
-      const parsed = Number.parseInt(fields.number ?? '', 10);
-      last = fields.number ? (Number.isFinite(parsed) ? parsed : last + 1) : last + 1;
-      const scene = {
-        ...fields,
-        title: fields.title ?? '',
-        number: fields.number ?? String(last),
-        type: 'scene',
-        id: newElementId(),
-        x: Number.isFinite(right) ? right + 40 : 0,
-        y: 0,
-        w: fields.w ?? DEFAULT_WIDTH.scene,
-        z: sceneKeys[i] ?? keyAtEnd(all, null),
-        parent: null,
-        createdBy: opts.userId,
-        createdAt: now,
-      } satisfies SceneElement;
-      right = scene.x + scene.w;
-      addElement(doc, scene);
-      created.push(scene);
-      const keys = generateNKeysBetween(null, null, frames.length);
-      frames.forEach((frame, j) => {
-        addElement(doc, {
+  return scenes.map(({ frames, ...fields }, i) => {
+    const parsed = Number.parseInt(fields.number ?? '', 10);
+    last = fields.number ? (Number.isFinite(parsed) ? parsed : last + 1) : last + 1;
+    const scene = {
+      ...fields,
+      title: fields.title ?? '',
+      number: fields.number ?? String(last),
+      type: 'scene',
+      id: newElementId(),
+      x: Number.isFinite(right) ? right + 40 : 0,
+      y: 0,
+      w: fields.w ?? DEFAULT_WIDTH.scene,
+      z: sceneKeys[i] ?? keyAtEnd(all, null),
+      parent: null,
+      createdBy: opts.userId,
+      createdAt: now,
+    } satisfies SceneElement;
+    right = scene.x + scene.w;
+    const keys = generateNKeysBetween(null, null, frames.length);
+    const builtFrames = frames.map(
+      (frame, j) =>
+        ({
           ...frame,
           type: 'frame',
           id: newElementId(),
@@ -218,11 +256,158 @@ export function addScenes(doc: Y.Doc, scenes: readonly NewScene[], opts: Opts): 
           parent: scene.id,
           createdBy: opts.userId,
           createdAt: now,
-        });
-      });
-    });
+        }) satisfies FrameElement,
+    );
+    return { scene, frames: builtFrames };
+  });
+}
+
+/**
+ * Many scenes with their frames after the existing ones, in one transaction: an import is
+ * undone in one step. Scenes without a number continue from the last one, as `addScene`
+ * does. The document is read once, so a long script does not slow down with every card.
+ */
+export function addScenes(doc: Y.Doc, scenes: readonly NewScene[], opts: Opts): SceneElement[] {
+  const planned = planNewScenes(currentElements(doc), scenes, opts, Date.now());
+  doc.transact(() => {
+    for (const { scene, frames } of planned) {
+      addElement(doc, scene);
+      for (const frame of frames) addElement(doc, frame);
+    }
   }, opts.origin);
-  return created;
+  return planned.map((entry) => entry.scene);
+}
+
+type PhotoFrameFields = Pick<FrameElement, 'assetId' | 'aspect' | 'lens' | 'notes'>;
+
+function photoFrameFields(photo: PhotoFrameInput): PhotoFrameFields {
+  if (!photo || typeof photo !== 'object') {
+    throw new RangeError('Photo entry must be an object.');
+  }
+  if (typeof photo.assetId !== 'string' || photo.assetId.trim().length === 0) {
+    throw new RangeError('Photo assetId must be a non-empty string.');
+  }
+  let aspect: AspectRatio | undefined;
+  if (photo.aspect !== undefined) {
+    const parsed = AspectRatio.safeParse(photo.aspect);
+    if (!parsed.success) {
+      throw new RangeError(`Invalid frame aspect ratio: ${String(photo.aspect)}.`);
+    }
+    aspect = parsed.data;
+  }
+  let lens: string | undefined;
+  if (photo.lens !== undefined) {
+    if (typeof photo.lens !== 'string') {
+      throw new RangeError('Photo lens must be a string.');
+    }
+    lens = fitText(photo.lens, MAX_FRAME_LENS);
+  }
+  let notes: string | undefined;
+  if (photo.notes !== undefined) {
+    if (typeof photo.notes !== 'string') {
+      throw new RangeError('Photo notes must be a string.');
+    }
+    notes = fitText(photo.notes, MAX_FRAME_NOTES);
+  }
+  return {
+    assetId: photo.assetId,
+    ...(aspect !== undefined ? { aspect } : {}),
+    ...(lens !== undefined ? { lens } : {}),
+    ...(notes !== undefined ? { notes } : {}),
+  };
+}
+
+/**
+ * Turns an ordered list of photos into storyboard frames in one transaction: one undo removes
+ * everything and a failure writes nothing. Frames are appended after the target scene's existing
+ * frames, or placed in a new scene positioned after the existing scenes. An empty photo list
+ * changes nothing (after validating the target).
+ */
+export function addFramesFromPhotos(
+  doc: Y.Doc,
+  target: PhotoFrameTarget,
+  photos: readonly PhotoFrameInput[],
+  opts: Opts,
+): PhotoFramesResult {
+  const hasSceneId =
+    target !== null &&
+    typeof target === 'object' &&
+    'sceneId' in target &&
+    target.sceneId !== undefined;
+  const hasNewScene =
+    target !== null &&
+    typeof target === 'object' &&
+    'newScene' in target &&
+    target.newScene !== undefined;
+  if (hasSceneId === hasNewScene) {
+    throw new RangeError('Target must specify either sceneId or newScene.');
+  }
+
+  const all = currentElements(doc);
+  const now = Date.now();
+
+  if (hasSceneId) {
+    const { sceneId } = target as { sceneId: string };
+    if (typeof sceneId !== 'string' || sceneId.length === 0) {
+      throw new RangeError('Target sceneId must be a non-empty string.');
+    }
+    const existing = all.find((e) => e.id === sceneId);
+    if (!existing) {
+      throw new RangeError(`Target scene "${sceneId}" does not exist.`);
+    }
+    if (existing.type !== 'scene') {
+      throw new RangeError(`Target "${sceneId}" is a "${existing.type}" element, not a scene.`);
+    }
+    if (photos.length === 0) return { scene: existing, frames: [] };
+
+    const fields = photos.map(photoFrameFields);
+    const siblings = childrenOf(all, existing.id);
+    const keys = keysAt(siblings, siblings.length, fields.length);
+    // Validate every frame before mutating Yjs so a failure writes nothing.
+    const frames = fields.map(
+      (f, i) =>
+        Element.parse({
+          ...f,
+          type: 'frame',
+          id: newElementId(),
+          x: 0,
+          y: 0,
+          w: DEFAULT_WIDTH.frame,
+          z: keys[i] as string,
+          parent: existing.id,
+          createdBy: opts.userId,
+          createdAt: now,
+        }) as FrameElement,
+    );
+    doc.transact(() => {
+      for (const frame of frames) addElement(doc, frame);
+    }, opts.origin);
+    return { scene: existing, frames };
+  }
+
+  const { newScene } = target as {
+    newScene: Partial<
+      Omit<SceneElement, 'id' | 'type' | 'x' | 'y' | 'z' | 'parent' | 'createdBy' | 'createdAt'>
+    >;
+  };
+  if (typeof newScene !== 'object' || newScene === null || Array.isArray(newScene)) {
+    throw new RangeError('Target newScene must be an object.');
+  }
+  const fields = photos.map(photoFrameFields);
+  const [planned] = planNewScenes(all, [{ ...newScene, frames: fields }], opts, now) as [
+    { scene: SceneElement; frames: FrameElement[] },
+  ];
+  // Validate the planned scene and every frame before mutating Yjs (including when photos is
+  // empty, so invalid scene fields are refused consistently).
+  const scene = Element.parse(planned.scene) as SceneElement;
+  const frames = planned.frames.map((frame) => Element.parse(frame) as FrameElement);
+  if (photos.length === 0) return { scene: null, frames: [] };
+
+  doc.transact(() => {
+    addElement(doc, scene);
+    for (const frame of frames) addElement(doc, frame);
+  }, opts.origin);
+  return { scene, frames };
 }
 
 /** A new frame in a scene (or loose when `sceneId` is null) before the frame at `index`. */
