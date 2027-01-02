@@ -6,6 +6,9 @@ Accepted, 2026-11-12. The maintainer approved the interactive mockups kept in
 menu and hints, direction B with one short notice). They are the reference for layout and copy. Builds on 0012
 (storyboards), 0022 and 0089 (shooting schedule), 0067 (no templates) and 0091 (Troupe).
 
+Amended by [0158](0158-viewfinder-photos-and-camera-packages.md): a sixth module, Viewfinder, joins
+the registry when its pages reach the web app.
+
 ## Context
 
 A board's kind is `board` or `storyboard`, and it only chooses the view a board opens on. The
