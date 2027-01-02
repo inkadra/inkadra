@@ -380,6 +380,7 @@ export function useBoardConnection(
 ): BoardConnection | null {
   const { user } = useSession();
   const userId = user?.id ?? '';
+  const boardKey = `${userId}:${boardId}`;
   const [conn, setConn] = useState<BoardConnection | null>(null);
 
   const [reload, setReload] = useState(0);
@@ -389,17 +390,17 @@ export function useBoardConnection(
   const [, setUnkeptChanges] = useState(0);
   const retryUnkept = useRef<ReturnType<typeof backoff> | null>(null);
   const merger = useRef<BoardConnection['merge']>(undefined);
-  /** The board on screen: what is set aside may be stored only after a switch to another one. */
-  const shown = useRef(boardId);
+  /** The board and account on screen: what is set aside may be stored only after a switch. */
+  const shown = useRef(boardKey);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: A refusal must reopen the document even though its board id is unchanged.
   useEffect(() => {
-    shown.current = boardId;
+    const cacheKey = boardKey;
+    shown.current = cacheKey;
     let refused = false;
     // A refusal at the size limit carries the deleted cards over to the reopened board; a reset
     // does not.
     let carryDeletions = false;
-    const cacheKey = `${userId}:${boardId}`;
     const cached = cachedBoards.get(cacheKey);
     let deletions = refusedDeletions.get(cacheKey);
     refusedDeletions.delete(cacheKey);
@@ -511,8 +512,8 @@ export function useBoardConnection(
       for (const kept of [live, stored])
         void Promise.resolve(kept).then(
           (done) => {
-            if (!done || shown.current !== boardId) return;
-            setKeptBoard(boardId);
+            if (!done || shown.current !== cacheKey) return;
+            setKeptBoard(cacheKey);
             why?.();
           },
           () => {},
@@ -680,7 +681,7 @@ export function useBoardConnection(
         const msg = readBoardNotice(payload);
         if (msg?.type === 'writeRefused') settleMerge(new RestoreError('refused'));
         if (msg?.type === 'writeRefused' && msg.reason === 'frozen') {
-          setLimitedBoard(boardId);
+          setLimitedBoard(cacheKey);
           // A rejected Yjs struct leaves a clock gap. Reopen from confirmed state before
           // sending further edits; never cache the unaccepted additions.
           if (!roleReadOnly && !refused) {
@@ -830,7 +831,7 @@ export function useBoardConnection(
       // The reopened board holds none of them, so it reloads at most once per run of resets.
       refused = true;
       // Said once they are set aside: earlier edits set aside are not what the server refused.
-      setAside(true, () => setRefusedBoard(boardId));
+      setAside(true, () => setRefusedBoard(cacheKey));
       setReload((value) => value + 1);
     };
     const onEdit = (_update: Uint8Array, origin: unknown) => {
@@ -943,16 +944,15 @@ export function useBoardConnection(
     if (!userId) return;
     let alive = true;
     void hasKept(userId, boardId).then((has) => {
-      if (alive && has) setKeptBoard(boardId);
+      if (alive && has) setKeptBoard(boardKey);
     });
     return () => {
       alive = false;
     };
-  }, [userId, boardId]);
+  }, [userId, boardId, boardKey]);
   // Refused edits the device had no room for: set aside once it has.
-  const unkeptKey = `${userId}:${boardId}`;
-  const held = unkept.get(unkeptKey);
-  const heldWhy = unkeptWhy.get(unkeptKey) ?? 'failed';
+  const held = unkept.get(boardKey);
+  const heldWhy = unkeptWhy.get(boardKey) ?? 'failed';
   useEffect(() => {
     // Of no use where the browser does not allow it.
     if (!held || heldWhy === 'blocked') return;
@@ -961,10 +961,10 @@ export function useBoardConnection(
       void keepAside(userId, boardId, held).then(
         () => {
           // Others may have joined them meanwhile.
-          if (unkept.get(unkeptKey) === held) holdUnkept(unkeptKey, null);
+          if (unkept.get(boardKey) === held) holdUnkept(boardKey, null);
           setUnkeptChanges((value) => value + 1);
           // Not on another board, nor for another account.
-          if (current) setKeptBoard(boardId);
+          if (current) setKeptBoard(boardKey);
         },
         () => current && retry.arm(),
       );
@@ -976,19 +976,19 @@ export function useBoardConnection(
       retry.stop();
       retryUnkept.current = null;
     };
-  }, [held, heldWhy, unkeptKey, userId, boardId]);
+  }, [held, heldWhy, boardKey, userId, boardId]);
   const refusedEdits = useMemo<UnstoredEdits | null>(
     () => (held ? { why: heldWhy, download: () => downloadKept(userId, boardId, held) } : null),
     [held, heldWhy, userId, boardId],
   );
-  const sizeLimited = limitedBoard === boardId;
+  const sizeLimited = limitedBoard === boardKey;
   // Said with the edits it set aside; once they are dealt with, the next notice is the usual one.
-  const updateRefused = refusedBoard === boardId && keptBoard === boardId;
+  const updateRefused = refusedBoard === boardKey && keptBoard === boardKey;
   const kept = useMemo<KeptChanges | null>(() => {
-    if (keptBoard !== boardId || !userId) return null;
+    if (keptBoard !== boardKey || !userId) return null;
     const settled = () => {
-      setKeptBoard((kept) => (kept === boardId ? null : kept));
-      setRefusedBoard((refused) => (refused === boardId ? null : refused));
+      setKeptBoard((kept) => (kept === boardKey ? null : kept));
+      setRefusedBoard((refused) => (refused === boardKey ? null : refused));
     };
     return {
       // Deleted only once the server has them: refused, they stay set aside.
@@ -1002,7 +1002,7 @@ export function useBoardConnection(
       download: () => downloadKept(userId, boardId),
       discard: () => discardKept(userId, boardId).then(settled),
     };
-  }, [keptBoard, boardId, userId]);
+  }, [keptBoard, boardKey, boardId, userId]);
   // The same object until something changes: the board page's effects depend on it.
   return useMemo(
     () =>

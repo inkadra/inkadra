@@ -204,6 +204,7 @@ export function useBoardView(
 /** /p/:projectId shows the root board, /p/:projectId/b/:boardId a nested one. */
 export function BoardPage() {
   const { projectId, boardId: param } = useParams();
+  const { user } = useSession();
   const { projects, shared } = useProjects();
   const project = projects?.find((p) => p.id === projectId);
   // A project deleted while its root board is open leaves the list: the board stays, to say so
@@ -225,7 +226,8 @@ export function BoardPage() {
   // the top board shared with them.
   return (
     <BoardScreen
-      key={boardId}
+      // Another tab may sign in as someone else: nothing on screen is theirs.
+      key={`${user?.id}:${boardId}`}
       projectId={projectId}
       projectName={project?.name ?? ''}
       projectIcon={project?.icon}
@@ -1409,6 +1411,7 @@ function BoardScreen({
   const unstoredNotice = useUnstoredNotice(
     conn?.unstored,
     conn?.schemaTooNew ? t('board.contextual.updateApp') : undefined,
+    conn?.status === 'signedOut',
   );
 
   if (!conn || !user) return null;

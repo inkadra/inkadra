@@ -81,6 +81,9 @@ vi.mock('../lib/api.ts', async (original) => ({
 }));
 // A full disk: setting refused edits aside fails.
 const diskFull = vi.hoisted(() => ({ on: false }));
+const keepAsideHook = vi.hoisted(() => ({
+  before: null as (() => Promise<void>) | null,
+}));
 const openHook = vi.hoisted(() => ({
   after: null as ((doc: Y.Doc) => Promise<void> | void) | null,
 }));
@@ -93,8 +96,11 @@ vi.mock('./local-boards.ts', async (original) => {
       if (openHook.after) await openHook.after(args[2]);
       return opened;
     },
-    keepAside: (...args: Parameters<typeof actual.keepAside>) =>
-      diskFull.on ? Promise.reject(new Error('QuotaExceededError')) : actual.keepAside(...args),
+    keepAside: async (...args: Parameters<typeof actual.keepAside>) => {
+      if (keepAsideHook.before) await keepAsideHook.before();
+      if (diskFull.on) throw new Error('QuotaExceededError');
+      return actual.keepAside(...args);
+    },
   };
 });
 vi.mock('../lib/session.tsx', () => ({ useSession: () => ({ user: person }) }));
@@ -215,6 +221,7 @@ afterEach(async () => {
   signedOut.clear();
   person.id = 'person-a';
   diskFull.on = false;
+  keepAsideHook.before = null;
   openHook.after = null;
   freeDisk();
   unkept.clear();
@@ -2281,4 +2288,59 @@ it('does not get stuck in opening when migrating an older unsaved copy fails on 
   } finally {
     free();
   }
+});
+
+it('does not leak limited, kept, or refused board state when another tab switches accounts', async () => {
+  // 1. Size-limited + kept state from person-a must not carry over to person-b on the same board.
+  const limitedId = 'acct-switch-limited';
+  const provider = await editSynced(limitedId, 'Limited draft');
+  await act(async () =>
+    provider.onStateless({ payload: JSON.stringify({ type: 'writeRefused', reason: 'frozen' }) }),
+  );
+  await settle();
+  expect(connection?.sizeLimited).toBe(true);
+  expect(connection?.kept).toBeTruthy();
+
+  person.id = 'person-b';
+  await act(async () => root!.render(<Board id={limitedId} />));
+  await settle();
+  expect(connection?.sizeLimited).toBe(false);
+  expect(connection?.kept).toBeNull();
+  expect(connection?.updateRefused).toBe(false);
+  await close();
+
+  // 2. Repeated-reset refused + kept state from person-a must not carry over to person-b,
+  // even when person-a's keepAside write finishes after the account switch.
+  person.id = 'person-a';
+  const refusedId = 'acct-switch-refused';
+  const now = vi.spyOn(Date, 'now');
+  let clock = 9_000_000;
+  now.mockImplementation(() => clock);
+  const refusedProvider = await editSynced(refusedId, 'Refused draft');
+  for (let attempt = 1; attempt < RESET_LIMIT; attempt++) {
+    await resetBy(refusedProvider);
+    await retryWait(attempt);
+    await act(async () => refusedProvider.handshake());
+    clock += 1000;
+  }
+  let releaseKeepAside!: () => void;
+  const keepAsidePaused = new Promise<void>((resolve) => {
+    releaseKeepAside = resolve;
+  });
+  keepAsideHook.before = () => keepAsidePaused;
+
+  await resetBy(refusedProvider);
+  await settle();
+
+  // Switch accounts on the same mounted board while person-a's keepAside is still in flight.
+  person.id = 'person-b';
+  await act(async () => root!.render(<Board id={refusedId} />));
+  await settle();
+  releaseKeepAside();
+  keepAsideHook.before = null;
+  await settle();
+
+  expect(connection?.kept).toBeNull();
+  expect(connection?.updateRefused).toBe(false);
+  expect(connection?.sizeLimited).toBe(false);
 });

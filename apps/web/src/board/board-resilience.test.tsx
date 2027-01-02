@@ -86,6 +86,8 @@ let root: Root;
 let store: BoardStore;
 let ids: { projectId: string; rootBoardId: string; boardId: string };
 let nav: NavigateFunction;
+/** Renders the open board again for another account, as when another tab signs in. */
+let showAs: (userId: string) => Promise<void>;
 
 function Shell({ children }: { children: ReactNode }) {
   const [header, setHeader] = useState<HeaderParts | null>(null);
@@ -130,6 +132,8 @@ async function openBoard({
   off = [] as ModuleId[],
   extraQuery = '',
   kept,
+  status = 'synced',
+  unstored,
 }: {
   kind?: BoardKind;
   view?: string;
@@ -137,6 +141,8 @@ async function openBoard({
   off?: ModuleId[];
   extraQuery?: string;
   kept?: BoardConnection['kept'];
+  status?: BoardConnection['status'];
+  unstored?: BoardConnection['unstored'];
 } = {}) {
   await updatePreferences({ modulesOff: off });
   const [P, ROOT, BOARD] = [id(), id(), id()];
@@ -151,12 +157,13 @@ async function openBoard({
   mock.conn = {
     store,
     provider: { awareness: null, on: () => {}, off: () => {} },
-    status: 'synced',
+    status,
     readOnly: false,
     accessChangedAt: null,
     saves: createSaveStore(),
     merge: vi.fn(async () => {}),
     ...(kept ? { kept } : {}),
+    ...(unstored ? { unstored } : {}),
   } as unknown as BoardConnection;
   const base = { projectId: P, position: 'a0', coverAssetId: null, docSchemaVersion: 1 };
   const times = { createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
@@ -187,29 +194,33 @@ async function openBoard({
   root = createRoot(host);
   const query = [view ? `view=${view}` : '', extraQuery].filter(Boolean).join('&');
   const path = isRoot ? `/p/${P}${query ? `?${query}` : ''}` : `/p/${P}/b/${BOARD}?${query}`;
-  await act(async () =>
-    root.render(
-      <SessionContext.Provider
-        value={{
-          instance: null,
-          user: { id: 'u1', name: 'Anna' } as never,
-          loading: false,
-          refresh: async () => {},
-        }}
-      >
-        <ProjectsContext.Provider value={{ projects: [project], boardCounts: new Map() } as never}>
-          <MemoryRouter initialEntries={[path]}>
-            <Shell>
-              <Routes>
-                <Route path="/p/:projectId" element={<BoardPage />} />
-                <Route path="/p/:projectId/b/:boardId" element={<BoardPage />} />
-              </Routes>
-            </Shell>
-          </MemoryRouter>
-        </ProjectsContext.Provider>
-      </SessionContext.Provider>,
-    ),
-  );
+  showAs = (userId) =>
+    act(async () =>
+      root.render(
+        <SessionContext.Provider
+          value={{
+            instance: null,
+            user: { id: userId, name: 'Anna' } as never,
+            loading: false,
+            refresh: async () => {},
+          }}
+        >
+          <ProjectsContext.Provider
+            value={{ projects: [project], boardCounts: new Map() } as never}
+          >
+            <MemoryRouter initialEntries={[path]}>
+              <Shell>
+                <Routes>
+                  <Route path="/p/:projectId" element={<BoardPage />} />
+                  <Route path="/p/:projectId/b/:boardId" element={<BoardPage />} />
+                </Routes>
+              </Shell>
+            </MemoryRouter>
+          </ProjectsContext.Provider>
+        </SessionContext.Provider>,
+      ),
+    );
+  await showAs('u1');
   await act(async () => void (await vi.dynamicImportSettled()));
 }
 
@@ -343,6 +354,30 @@ it('hides kept and conflict restore buttons when the module is turned off', asyn
   await act(async () => updatePreferences({ modulesOff: ['storyboard'] }));
   expect(findButton('Restore as new cards', host)).toBeUndefined();
   expect(restore).toHaveBeenCalledTimes(1);
+});
+
+it('drops the restore conflict of one account when another signs in on the same board', async () => {
+  const restore = vi.fn(async () => {
+    throw new RestoreError('conflict', {
+      older: false,
+      deleted: [],
+      changed: ['card-1'],
+      settings: [],
+      cards: ['card-1'],
+    });
+  });
+  await openBoard({
+    kept: { restore, download: vi.fn(async () => true), discard: vi.fn(async () => {}) },
+  });
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-tour="kept-restore"]')?.click(),
+  );
+  await vi.waitFor(() => expect(findButton('Restore as new cards', host)).toBeDefined());
+
+  mock.conn = { ...(mock.conn as BoardConnection), kept: null };
+  await showAs('u2');
+  expect(host.querySelector('.canvas')).not.toBeNull();
+  expect(findButton('Restore as new cards', host)).toBeUndefined();
 });
 
 it('hides restore and discard actions on kept banners while version preview is open', async () => {
@@ -500,4 +535,15 @@ it.each([
   });
   expect(patch).toHaveBeenCalledWith(`/boards/${ids.boardId}`, { title: 'Renamed on a phone' });
   expect(name()?.tagName).toBe('SPAN');
+});
+
+it('shows signed-out unstored copy rather than back-online wording when the session ends', async () => {
+  await openBoard({
+    status: 'signedOut',
+    unstored: { why: 'full', download: async () => true },
+  });
+  const alert = host.querySelector('[role="alert"]')?.textContent ?? '';
+  expect(alert).not.toContain('back online');
+  expect(alert).not.toContain('torni online');
+  expect(alert).toMatch(/sign in again|accedere di nuovo/i);
 });
