@@ -232,8 +232,11 @@ export function registerUploads(app: FastifyInstance, deps: Deps) {
       return originalKey(ctx.assetId);
     },
     generateUrl: (_req, { path, id }) => `${path}/${id.slice('originals/'.length)}`,
-    getFileIdFromRequest: (_req, lastPath) =>
-      lastPath && Id.safeParse(lastPath).success ? originalKey(lastPath) : undefined,
+    // The id the route has checked (handle), never one tus reads from the URL by itself.
+    getFileIdFromRequest: () => {
+      const ctx = context.getStore();
+      return ctx && originalKey(ctx.assetId);
+    },
     async onUploadCreate(_req, upload) {
       const ctx = context.getStore();
       if (!ctx) throw tusError(500, 'Upload outside a request');
