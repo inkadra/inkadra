@@ -5,6 +5,7 @@ import {
   check,
   customType,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -1817,5 +1818,100 @@ export const auditEvent = pgTable(
     index('audit_event_target_idx')
       .on(t.targetType, t.targetId)
       .where(sql`${t.targetType} is not null and ${t.targetId} is not null`),
+  ],
+);
+
+// Viewfinder (decision 0158) -------------------------------------------------
+
+/** A camera and its lenses, as the crew set them up. Project data, like the crew. */
+export const cameraPackage = pgTable(
+  'camera_package',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    settings: jsonb('settings').$type<import('@inkadra/shared').CameraPackageSettings>().notNull(),
+    createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+    importedAuthor: text('imported_author'),
+    revision: integer('revision').notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('camera_package_project_idx').on(t.projectId, t.createdAt, t.id),
+    index('camera_package_created_by_idx').on(t.createdBy),
+  ],
+);
+
+/**
+ * What the viewfinder knew when it took a picture or clip; the file is an ordinary asset. The
+ * position is for project members only, and only while `viewfinder_settings.location` is on.
+ */
+export const viewfinderPhoto = pgTable(
+  'viewfinder_photo',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    assetId: uuid('asset_id')
+      .notNull()
+      .unique()
+      .references(() => asset.id, { onDelete: 'cascade' }),
+    /** As `crew_member.character`: no key, so a scene that is gone reads as missing. */
+    scene: jsonb('scene').$type<{ boardId: string; elementId: string }>(),
+    settings: jsonb('settings')
+      .$type<import('@inkadra/shared').ViewfinderPhotoSettings>()
+      .notNull(),
+    note: text('note').notNull(),
+    takenAt: timestamp('taken_at', { withTimezone: true }).notNull(),
+    lat: doublePrecision('lat'),
+    lon: doublePrecision('lon'),
+    /** In metres. */
+    accuracy: doublePrecision('accuracy'),
+    createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+    importedAuthor: text('imported_author'),
+    revision: integer('revision').notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('viewfinder_photo_project_taken_idx').on(t.projectId, t.takenAt, t.id),
+    index('viewfinder_photo_created_by_idx').on(t.createdBy),
+  ],
+);
+
+/** Whether a project keeps where its photos were taken: off without a row. */
+export const viewfinderSettings = pgTable('viewfinder_settings', {
+  projectId: uuid('project_id')
+    .primaryKey()
+    .references(() => project.id, { onDelete: 'cascade' }),
+  location: boolean('location').notNull().default(false),
+  revision: integer('revision').notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * One person's measure of a phone camera: the horizontal angle of its whole still picture, and
+ * how far off it can be, as a share of it. No serial number or device id.
+ */
+export const lensCheck = pgTable(
+  'lens_check',
+  {
+    phoneModel: text('phone_model').notNull(),
+    camera: text('camera').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    fieldOfView: doublePrecision('field_of_view').notNull(),
+    error: doublePrecision('error').notNull(),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.phoneModel, t.camera, t.userId] }),
+    index('lens_check_user_idx').on(t.userId),
   ],
 );

@@ -19,6 +19,7 @@ import {
   type ArchiveReviews,
   type ArchiveShootingDay,
   type ArchiveVersion,
+  type ArchiveViewfinder,
   CATALOG_UUID,
   classificationOption,
   PROJECT_ARCHIVE_FORMAT,
@@ -37,6 +38,7 @@ import {
   board,
   boardDoc,
   boardVersion,
+  cameraPackage,
   comment,
   elementReview,
   elementReviewEvent,
@@ -47,6 +49,7 @@ import {
   sharePick,
   shootingDay,
   user,
+  viewfinderPhoto,
 } from '../db/schema.ts';
 import { fragmentText } from '../search/index-doc.ts';
 import type { Storage } from '../storage.ts';
@@ -258,6 +261,26 @@ export async function exportProject(
         .select()
         .from(projectExportSettings)
         .where(eq(projectExportSettings.projectId, projectId));
+      const packages = await tx
+        .select()
+        .from(cameraPackage)
+        .where(eq(cameraPackage.projectId, projectId))
+        .orderBy(asc(cameraPackage.createdAt), asc(cameraPackage.id));
+      // Named one by one: where a photo was taken is never read here (decision 0158).
+      const photos = await tx
+        .select({
+          assetId: viewfinderPhoto.assetId,
+          scene: viewfinderPhoto.scene,
+          settings: viewfinderPhoto.settings,
+          note: viewfinderPhoto.note,
+          takenAt: viewfinderPhoto.takenAt,
+          createdBy: viewfinderPhoto.createdBy,
+          importedAuthor: viewfinderPhoto.importedAuthor,
+          createdAt: viewfinderPhoto.createdAt,
+        })
+        .from(viewfinderPhoto)
+        .where(eq(viewfinderPhoto.projectId, projectId))
+        .orderBy(asc(viewfinderPhoto.takenAt), asc(viewfinderPhoto.id));
       return {
         p,
         ordered,
@@ -274,12 +297,14 @@ export async function exportProject(
         days,
         catalogs,
         exportSettings,
+        packages,
+        photos,
       };
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   );
   const { p, ordered, assets, versions, comments, reviews, events, days, catalogs } = snapshot;
-  const { exportSettings, guestReviews, guestEvents, picks, guests } = snapshot;
+  const { exportSettings, guestReviews, guestEvents, picks, guests, packages, photos } = snapshot;
   const assetIds = new Set(assets.map((a) => a.id));
   const people = new Set<string>();
   const add = (id: string | null) => {
@@ -598,6 +623,28 @@ export async function exportProject(
             : null,
       };
       await zip.addJson('export-settings.json', settings);
+    }
+
+    if (packages.length || photos.length) {
+      const exported = new Set(ordered.map((b) => b.id));
+      const viewfinder: ArchiveViewfinder = {
+        packages: packages.map((row) => ({
+          name: row.name,
+          settings: row.settings,
+          createdBy: author(row.createdBy, row.importedAuthor),
+          createdAt: iso(row.createdAt),
+        })),
+        photos: photos
+          .filter((photo) => assetIds.has(photo.assetId))
+          .map(({ scene, createdBy, importedAuthor, ...photo }) => ({
+            ...photo,
+            scene: scene && exported.has(scene.boardId) ? scene : null,
+            createdBy: author(createdBy, importedAuthor),
+            takenAt: iso(photo.takenAt),
+            createdAt: iso(photo.createdAt),
+          })),
+      };
+      await zip.addJson('viewfinder.json', viewfinder);
     }
 
     await zip.addJson('project.json', {

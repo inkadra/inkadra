@@ -65,6 +65,7 @@ import { registerSharingRoutes } from './sharing-routes.ts';
 import { registerTransferRoutes } from './transfers-routes.ts';
 import { registerUploads } from './uploads.ts';
 import { registerVersionRoutes } from './versions-routes.ts';
+import { registerViewfinderRoutes } from './viewfinder-routes.ts';
 
 export interface AppDeps {
   /** Live playback of video rungs (decision 0128); absent where copies are off. */
@@ -258,6 +259,8 @@ export async function createApp(deps: AppDeps) {
   registerReviewRoutes(app, deps);
   registerScheduleRoutes(app, deps);
   registerCrewRoutes(app, deps);
+  // Off until the release (decision 0158): without it the routes answer 404 as any unknown one.
+  if (config.VIEWFINDER) registerViewfinderRoutes(app, deps);
   registerNotificationRoutes(app, deps);
   registerCalendarRoutes(app, deps);
   registerFeedbackRoutes(app, deps);

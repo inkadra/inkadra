@@ -242,6 +242,23 @@ import {
   UpdateBoardVersion,
 } from './versions.ts';
 import { StartVideoBackfill, UpdateVideoSettings, VideoRung, VideoSettingsView } from './video.ts';
+import {
+  CameraPackage,
+  CameraPackageInput,
+  CameraPackages,
+  LensCheckInput,
+  LensCheckQuery,
+  LensCheckRemoval,
+  LensChecks,
+  UpdateCameraPackage,
+  UpdateViewfinderPhoto,
+  UpdateViewfinderSetting,
+  ViewfinderPhoto,
+  ViewfinderPhotoInput,
+  ViewfinderPhotoQuery,
+  ViewfinderPhotos,
+  ViewfinderSetting,
+} from './viewfinder.ts';
 
 export const API_VERSION = '0.10.0';
 
@@ -569,6 +586,172 @@ registry.registerPath({
   summary: 'List character cards available to link',
   request: { params: idParam('projectId') },
   responses: { 200: { description: 'Characters', ...json(CrewCharacters) }, ...errors },
+});
+
+// Viewfinder (decision 0158) --------------------------------------------------
+// Servers that answer these routes advertise `viewfinder`; on the others they are 404.
+const viewfinderRoute = { security: secured, tags: ['Viewfinder'] };
+const revisionBody = json(z.object({ revision: z.number().int().min(1) }).strict());
+const staleRow = {
+  description: 'Stale revision: details.current is the row as it is now.',
+  ...json(ApiError),
+};
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'get',
+  path: v1('/projects/{projectId}/camera-packages'),
+  summary: 'List the camera packages of a project',
+  request: { params: idParam('projectId') },
+  responses: { 200: { description: 'Packages', ...json(CameraPackages) }, ...errors },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'post',
+  path: v1('/projects/{projectId}/camera-packages'),
+  summary: 'Add a camera package',
+  request: {
+    headers: idempotencyKeyHeader,
+    params: idParam('projectId'),
+    body: json(CameraPackageInput),
+  },
+  responses: {
+    201: { description: 'Created', ...json(CameraPackage) },
+    409: {
+      description: 'details.reason `camera_package_limit`: the project has 50 already.',
+      ...json(ApiError),
+    },
+    ...errors,
+  },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'patch',
+  path: v1('/camera-packages/{packageId}'),
+  summary: 'Change a camera package with revision checking',
+  request: { params: idParam('packageId'), body: json(UpdateCameraPackage) },
+  responses: {
+    200: { description: 'Updated', ...json(CameraPackage) },
+    409: staleRow,
+    ...errors,
+  },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'delete',
+  path: v1('/camera-packages/{packageId}'),
+  summary: 'Remove a camera package with revision checking',
+  request: { params: idParam('packageId'), body: revisionBody },
+  responses: { 204: { description: 'Removed' }, 409: staleRow, ...errors },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'get',
+  path: v1('/projects/{projectId}/photos'),
+  summary: 'List viewfinder photos, newest first',
+  description:
+    'For project members only. With `boardId` and `elementId`, the photos of one scene. Positions are there only while the project keeps them.',
+  request: { params: idParam('projectId'), query: ViewfinderPhotoQuery },
+  responses: { 200: { description: 'Photos', ...json(ViewfinderPhotos) }, ...errors },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'post',
+  path: v1('/projects/{projectId}/photos'),
+  summary: 'Make a photo of an uploaded image or video',
+  description:
+    'The file is one this person uploaded to the project without a board. A scene whose card moved to another storyboard is stored where it is now.',
+  request: {
+    headers: idempotencyKeyHeader,
+    params: idParam('projectId'),
+    body: json(ViewfinderPhotoInput),
+  },
+  responses: {
+    201: { description: 'Created', ...json(ViewfinderPhoto) },
+    409: {
+      description:
+        'details.reason `photo_exists`: the file is a photo already, details.photoId. Without a reason, the scene is moving: try again.',
+      ...json(ApiError),
+    },
+    ...errors,
+    400: {
+      description:
+        'Invalid request, or a file that cannot be a photo. details.reason `photo_scene_missing`: the scene is on no board of the project; send the photo without it.',
+      ...json(ApiError),
+    },
+  },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'patch',
+  path: v1('/photos/{photoId}'),
+  summary: 'Change the note, scene or position of a photo with revision checking',
+  request: { params: idParam('photoId'), body: json(UpdateViewfinderPhoto) },
+  responses: {
+    200: { description: 'Updated', ...json(ViewfinderPhoto) },
+    409: staleRow,
+    ...errors,
+  },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'delete',
+  path: v1('/photos/{photoId}'),
+  summary: 'Delete a photo with revision checking',
+  description: 'Its file goes too, unless a board, a version, a guest pick or the logo uses it.',
+  request: { params: idParam('photoId'), body: revisionBody },
+  responses: { 204: { description: 'Deleted' }, 409: staleRow, ...errors },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'get',
+  path: v1('/projects/{projectId}/viewfinder'),
+  summary: 'Whether the project keeps where its photos were taken',
+  request: { params: idParam('projectId') },
+  responses: { 200: { description: 'Setting', ...json(ViewfinderSetting) }, ...errors },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'put',
+  path: v1('/projects/{projectId}/viewfinder'),
+  summary: 'Keep or stop keeping where photos are taken. Needs the owner role.',
+  request: { params: idParam('projectId'), body: json(UpdateViewfinderSetting) },
+  responses: {
+    200: { description: 'Setting', ...json(ViewfinderSetting) },
+    409: staleRow,
+    ...errors,
+  },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'get',
+  path: v1('/lens-checks'),
+  summary: "The checked angles of a phone model's cameras",
+  request: { query: LensCheckQuery },
+  responses: { 200: { description: 'Checks', ...json(LensChecks) }, ...errors },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'put',
+  path: v1('/lens-checks'),
+  summary: 'Save your own check of one camera of the phone',
+  request: { query: LensCheckQuery, body: json(LensCheckInput) },
+  responses: {
+    200: { description: 'Checks', ...json(LensChecks) },
+    409: {
+      description: 'details.reason `lens_check_limit`: you have 50 checks already.',
+      ...json(ApiError),
+    },
+    429: { description: 'More than 10 checks in a minute', ...json(ApiError) },
+    ...errors,
+  },
+});
+registry.registerPath({
+  ...viewfinderRoute,
+  method: 'delete',
+  path: v1('/lens-checks'),
+  summary: 'Remove your own check of one camera of the phone',
+  request: { query: LensCheckRemoval },
+  responses: { 204: { description: 'Removed' }, ...errors },
 });
 
 const schedulePath = v1('/boards/{boardId}/schedule');

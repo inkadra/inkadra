@@ -315,6 +315,13 @@ const Env = z.object({
   BACKUP_AGE_IDENTITY_FILE: optional,
 
   /**
+   * The mobile viewfinder's photos, camera packages and lens checks (decision 0158): without it
+   * their routes do not exist and the capability is not advertised. Off until the release, which
+   * turns the default to `true` here.
+   */
+  VIEWFINDER: bool('false'),
+
+  /**
    * The public demo (decision 0084): "Try the demo" makes a sandbox without an account, which
    * goes after DEMO_TTL with its files. Off by default; on, everything that could be abused is
    * closed (see `demoConfig`).

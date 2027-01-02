@@ -1,4 +1,120 @@
 {
   "comment": "Changes to /api/v1 since the base release, and to what packages/* export since the parent commit, each accepted on purpose as the exact line scripts/contract-check.mjs prints, with the PR that made it and why installed clients are safe (or BREAKING). CI fails on any other line, and warns on an openapi line it no longer prints: remove those once a release containing them is the base.",
-  "accepted": []
+  "accepted": [
+    {
+      "break": "openapi: #/components/schemas/CameraChoice: (absent) → {\"additionalProperties\":false,\"properties\":{\"id\":{\"maxLength\":80,\"minLength\":1,\"type\":[\"null\",\"string\"]},\"mode\":{\"additi…#8a3f5f0a516808df5d139f889c3abb0aef5937cbf0c8ea4d1906e861026c3425",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/CameraPackage: (absent) → {\"additionalProperties\":false,\"properties\":{\"createdAt\":{\"format\":\"date-time\",\"type\":\"string\"},\"createdBy\":{\"format\":\"uu…#143318c78539a70f66f1872e8d5fa8ea7b33dcf884179677a9b4e3a13ef0a3ce",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/CameraPackageInput: (absent) → {\"additionalProperties\":false,\"properties\":{\"name\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"},\"settings\":{\"$ref\":\"#…#252dde66dee51aea86f5cb370d53c184c70077f45caf6c7b2c3643d9b07bc6ce",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/CameraPackageSettings: (absent) → {\"additionalProperties\":false,\"properties\":{\"camera\":{\"$ref\":\"#/components/schemas/CameraChoice\"},\"frameLine\":{\"maximum\"…#744a7690f5f1e3b4aa2a81467b73d0a2494fc845d5d1f0da8a6706b4196351c7",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/CameraPackages: (absent) → {\"properties\":{\"items\":{\"items\":{\"$ref\":\"#/components/schemas/CameraPackage\"},\"type\":\"array\"},\"nextCursor\":{\"type\":\"null…#9c8ba2212ff5377ea4395c5292da12ecab8a61a66b59ca6a546d2b63a92bc08d",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/LensCheckInput: (absent) → {\"additionalProperties\":false,\"properties\":{\"camera\":{\"maxLength\":80,\"minLength\":1,\"type\":\"string\"},\"error\":{\"maximum\":0…#a436a1b4fa3e576d5e6ebf19305a2573f6225c5954dcfc3ed193b4bccd201429",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/LensChecks: (absent) → {\"additionalProperties\":false,\"properties\":{\"own\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"camera\":{\"maxLen…#04286f14c8046512a006e1b3c76e370e74bf2e469ac6e60669ac4d967dbc072f",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/PhotoLocation: (absent) → {\"additionalProperties\":false,\"properties\":{\"accuracy\":{\"maximum\":100000,\"minimum\":0,\"type\":[\"null\",\"number\"]},\"lat\":{\"m…#87061d39771cb5ca59cbfbe635c320358640a6affd9cd7b53b83cc72d755305b",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/PhotoScene: (absent) → {\"additionalProperties\":false,\"properties\":{\"boardId\":{\"format\":\"uuid\",\"type\":\"string\"},\"elementId\":{\"pattern\":\"^[A-Za-z…#b1375a8dedde979033e5611d7cf0d7cc2130004a13cb42f055e9219a37c85808",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/UpdateCameraPackage: (absent) → {\"additionalProperties\":false,\"properties\":{\"name\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"},\"revision\":{\"minimum\"…#700bd2764cdb033a7216c0f5c3f1db713c5f1fce4f55d6dd0068ba043852bc6a",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/UpdateViewfinderPhoto: (absent) → {\"additionalProperties\":false,\"properties\":{\"location\":{\"anyOf\":[{\"$ref\":\"#/components/schemas/PhotoLocation\"},{\"type\":\"…#dc0c637a0728c48e6b10da3ab41d16b98cc1e5c1cdc86b489a8a06a4843caa70",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/UpdateViewfinderSetting: (absent) → {\"additionalProperties\":false,\"properties\":{\"eraseLocations\":{\"type\":\"boolean\"},\"location\":{\"type\":\"boolean\"},\"revision\"…#fbdd1387fc82ab40dedde50804539051a838035f86c800536ca6ff38f3deed2d",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/ViewfinderPhoto: (absent) → {\"additionalProperties\":false,\"properties\":{\"assetId\":{\"format\":\"uuid\",\"type\":\"string\"},\"createdAt\":{\"format\":\"date-time…#8c9554ddc15fdcfaa92b828949e2854e9d67f2e2fc4201e308fd75652cc028a0",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/ViewfinderPhotoInput: (absent) → {\"additionalProperties\":false,\"properties\":{\"assetId\":{\"format\":\"uuid\",\"type\":\"string\"},\"location\":{\"anyOf\":[{\"$ref\":\"#/…#0e7371673690d34dfa4153277da1e530252d2d392e8207fc1aa5fd40976e771e",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/ViewfinderPhotoSettings: (absent) → {\"additionalProperties\":false,\"properties\":{\"angleOfView\":{\"additionalProperties\":false,\"properties\":{\"horizontal\":{\"exc…#2d02b0245e01258541cf6b3bb14119a1937d14ab0ee59bdaf254daace0faa36c",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/ViewfinderPhotos: (absent) → {\"properties\":{\"items\":{\"items\":{\"$ref\":\"#/components/schemas/ViewfinderPhoto\"},\"type\":\"array\"},\"nextCursor\":{\"maxLength…#bb91e53d685b269512c726804d504ca098fc6dbf7a5f28c0925a73f21d3ea63d",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/components/schemas/ViewfinderSetting: (absent) → {\"additionalProperties\":false,\"properties\":{\"location\":{\"type\":\"boolean\"},\"revision\":{\"minimum\":0,\"type\":\"integer\"}},\"re…#7efaf7a92d78db49ee6f80f0a7c5032f6e88b71562d8419e1b9b3c22d14b5a14",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1camera-packages~1{packageId}: (absent) → {\"delete\":{\"parameters\":[{\"in\":\"path\",\"name\":\"packageId\",\"required\":true,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}}],\"r…#18af4566b132d02151713b0168cf253ee40c0d9ac0c52df8fd1f0a12a33b6d14",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1lens-checks: (absent) → {\"delete\":{\"parameters\":[{\"in\":\"query\",\"name\":\"model\",\"required\":true,\"schema\":{\"maxLength\":80,\"minLength\":1,\"type\":\"str…#5a96a2dbcbeef8c16275c33e0c6d036fcabcb272fb639f1f6e863db61ee11ae4",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1photos~1{photoId}: (absent) → {\"delete\":{\"parameters\":[{\"in\":\"path\",\"name\":\"photoId\",\"required\":true,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}}],\"req…#7882bafe49a13f9f030d462370052215a3a46eccbb2cff58c7c510bef47cf2e1",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1projects~1{projectId}~1camera-packages: (absent) → {\"get\":{\"parameters\":[{\"in\":\"path\",\"name\":\"projectId\",\"required\":true,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}}],\"resp…#eb1b4ade15fb66eba65008229dcdf236ba6270605abd657a0dfad0b034fc52e6",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1projects~1{projectId}~1photos: (absent) → {\"get\":{\"parameters\":[{\"in\":\"path\",\"name\":\"projectId\",\"required\":true,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}},{\"in\":…#9a913f7fd2bbd45821438bccb6931e4d7f33afd264a7ea08d95a726c585dab56",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    },
+    {
+      "break": "openapi: #/paths/~1api~1v1~1projects~1{projectId}~1viewfinder: (absent) → {\"get\":{\"parameters\":[{\"in\":\"path\",\"name\":\"projectId\",\"required\":true,\"schema\":{\"format\":\"uuid\",\"type\":\"string\"}}],\"resp…#f44e132c48d2fb1caa2cce1941fc68b3e88aadd9965996ed455bb6781da5a13c",
+      "pr": 1243,
+      "why": "New, no existing field changes: behind the capability `viewfinder`, off by default (0158)."
+    }
+  ]
 }

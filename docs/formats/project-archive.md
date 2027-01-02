@@ -24,6 +24,7 @@ All JSON is UTF-8; timestamps are ISO 8601 with offset; ids are UUIDs of the exp
 | `classifications.json`           | Labels of the project type, tags and custom shot values used, by name            |
 | `export-settings.json`           | PDF and image export settings of the project and its logo (an asset id)          |
 | `guests.json`                    | Review decisions and photo proofing of share link guests, by guest name          |
+| `viewfinder.json`                | Viewfinder photos and camera packages, without the stored positions              |
 
 Inside documents, cards refer to files by `assetId` (image, file, frame, and the picture of a
 character or location card, from schema version 7), `references` (the reference pictures of a
@@ -49,6 +50,13 @@ guest picked, rejected or starred (1 to 5), with the picture the card showed (`a
 cleared it), and each guest one of `links`: its board, label, role and whether it had proofing.
 Links and guests get ids made for the archive. Nothing else of a link is exported: no address,
 token, password, expiry, use count or session, and no email.
+
+`viewfinder.json` (decision 0158, only when the project has any) lists `packages` (name and
+settings) and `photos`: the file (`assetId`, one of `assets.json`), its scene, the camera and lens
+it was taken for, note and time. Both name who made them (`createdBy`, one of `people.json`). The
+position stored with a photo is not exported, nor whether the project keeps positions: an imported
+project starts with that off. A photo whose file was skipped is left out, and the scene is null when
+its board is not in the archive.
 
 A file that is missing, too large or does not match its checksum is skipped. Its cards stay:
 image and file cards then show a missing file, while optional pictures (the reference of a

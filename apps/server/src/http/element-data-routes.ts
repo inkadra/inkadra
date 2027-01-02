@@ -32,6 +32,7 @@ import {
   shareLink,
   sharePick,
   shootingDay,
+  viewfinderPhoto,
 } from '../db/schema.ts';
 import { afterCommit } from '../notifications.ts';
 import { lockProduction } from '../production.ts';
@@ -366,6 +367,22 @@ export function registerElementDataRoutes(app: FastifyInstance, deps: Deps) {
             )
             .returning({ id: crewMember.id })
         : [];
+      // Viewfinder photos of a moved scene follow it the same way (0158). A scene keeps any number
+      // of them, so they never stand in the way of the move, and the answer does not count them.
+      await tx
+        .update(viewfinderPhoto)
+        .set({
+          scene: sql`jsonb_set(${viewfinderPhoto.scene}, '{boardId}', ${JSON.stringify(to)}::jsonb)`,
+          revision: sql`${viewfinderPhoto.revision} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(viewfinderPhoto.projectId, projectId),
+            sql`${viewfinderPhoto.scene}->>'boardId' = ${from}`,
+            inArray(sql`${viewfinderPhoto.scene}->>'elementId'`, elementIds),
+          ),
+        );
       // Notifications about the cards open them where they are now. Retried moves find the
       // ones about cards whose comments already went (the ids, not only `moving`).
       const commentIds = comments.map((c) => c.id);
