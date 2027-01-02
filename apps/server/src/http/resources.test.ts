@@ -521,6 +521,38 @@ describe.skipIf(!url)('projects, boards, uploads and assets (needs DATABASE_URL)
   const metadata = (filename: string, filetype: string, project = projectId) =>
     `projectId ${b64(project)},filename ${b64(filename)},filetype ${b64(filetype)}`;
 
+  it('ignores X-HTTP-Method-Override, which would reach tus past the checks for the real method', async () => {
+    const started = await call('owner', 'POST', '/api/v1/uploads', undefined, {
+      ...tus,
+      'upload-length': '4',
+      'upload-metadata': metadata('secret.txt', 'text/plain'),
+    });
+    const path = started.headers.location as string;
+    const id = path.slice(path.lastIndexOf('/') + 1);
+    // OPTIONS is answered without signing in, so it must stay OPTIONS.
+    const anonymous = async (method: string) => {
+      const res = await fetch(`${base}${path}`, {
+        method: 'OPTIONS',
+        headers: { ...tus, 'x-http-method-override': method },
+      });
+      return {
+        status: res.status,
+        offset: res.headers.get('upload-offset'),
+        body: await res.text(),
+      };
+    };
+    const ignored = { status: 204, offset: null, body: '' };
+    expect(await anonymous('HEAD')).toEqual(ignored);
+    expect(await anonymous('DELETE')).toEqual(ignored);
+    expect(await db.select().from(asset).where(eq(asset.id, id))).toHaveLength(1);
+    await call('owner', 'PATCH', path, Buffer.from('abcd'), {
+      ...tus,
+      'upload-offset': '0',
+      'content-type': 'application/offset+octet-stream',
+    });
+    expect(await anonymous('GET')).toEqual(ignored);
+  });
+
   it('derives client asset ids per uploader, retries without a second asset, also after a purge', async () => {
     const clientAssetId = crypto.randomUUID();
     const id = clientAssetUploadId(as.owner.id, clientAssetId);
