@@ -589,15 +589,21 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
     const [target] = await db.select({ id: user.id }).from(user).where(eq(user.id, userId));
     if (!target) throw new HttpError('not_found', 'User not found.');
     const { board: found } = await checkGrant(db, actor, boardId, userId, role);
+    const active = async (q: Pick<Database, 'select'>) => {
+      const [row] = await q
+        .select({ expiresAt: boardGrant.expiresAt })
+        .from(boardGrant)
+        .where(and(eq(boardGrant.boardId, boardId), eq(boardGrant.userId, userId), activeGrant()));
+      return row;
+    };
+    // The periodic sweep may remove the grant while the transaction waits for its locks.
+    const asked = await active(db);
     const saved = await db.transaction(async (tx) => {
       await lockGrant(tx, actor.id, userId, found.projectId, { sweepExpired: true });
       const [still] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId));
       if (!still) throw new HttpError('not_found', 'User not found.');
       const mine = await checkGrant(tx, actor, boardId, userId, role);
-      const [current] = await tx
-        .select({ expiresAt: boardGrant.expiresAt })
-        .from(boardGrant)
-        .where(and(eq(boardGrant.boardId, boardId), eq(boardGrant.userId, userId), activeGrant()));
+      const current = await active(tx);
       // Left out, the end date stays (older clients do not show it); owners never end.
       const end =
         role === 'owner'
@@ -607,10 +613,16 @@ export function registerSharingRoutes(app: FastifyInstance, deps: Deps) {
             : expiresAt;
       // Removing or extending an end date widens access: project owners only (decision 0041).
       if (
-        widensEnd(current?.expiresAt, end) &&
+        widensEnd((current ?? asked)?.expiresAt, end) &&
         (await projectRole(tx, actor, mine.board.projectId)) !== 'owner'
       )
         throw new HttpError('forbidden', 'Only project owners can remove or extend an end date.');
+      // Ended meanwhile: without `expiresAt`, temporary access would come back permanent.
+      if (!current && asked?.expiresAt && expiresAt === undefined && role !== 'owner')
+        throw new HttpError(
+          'not_found',
+          'This access ended while the change was being saved: share the board again.',
+        );
       const reset = !current || end?.getTime() !== current.expiresAt?.getTime();
       await tx
         .insert(boardGrant)
