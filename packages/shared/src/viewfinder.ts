@@ -12,6 +12,10 @@ export const VIEWFINDER_CAPABILITY = 'viewfinder';
 /** A 409 with this `details.reason` refuses one package too many. */
 export const CAMERA_PACKAGE_LIMIT = 'camera_package_limit';
 export const CAMERA_PACKAGES_MAX = 50;
+/** A 400 with this `details.reason`: the scene's board is not in the project. Send the photo without it. */
+export const PHOTO_SCENE_MISSING = 'photo_scene_missing';
+/** A 409 with this `details.reason`: the file is a photo already. */
+export const PHOTO_EXISTS = 'photo_exists';
 
 const Name = z.string().trim().min(1).max(120);
 const Millimetres = z.number().min(1).max(200);
@@ -194,7 +198,13 @@ export const UpdateViewfinderSetting = z
   .openapi('UpdateViewfinderSetting');
 export type UpdateViewfinderSetting = z.infer<typeof UpdateViewfinderSetting>;
 
-export const PhoneModel = Name.openapi({ description: 'As the phone names its model.' });
+/** Part of an address, which the server reads up to 100 characters once encoded. */
+export const PhoneModel = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .openapi({ description: 'As the phone names its model.' });
 export const LensCheckInput = z
   .strictObject({
     camera: Name.openapi({ description: 'Which camera of the phone, as the app names it.' }),
